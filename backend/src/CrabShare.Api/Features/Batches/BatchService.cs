@@ -102,6 +102,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             {
                 batch.SourcingPolicy = "CreditA1";
                 batch.SourcingTermsVersion = 2;
+                batch.PayablePolicyVersion = 2;
                 batch.SupplierTermsVersion = 1;
                 batch.SupplierAgreementStatus = "Draft";
             }

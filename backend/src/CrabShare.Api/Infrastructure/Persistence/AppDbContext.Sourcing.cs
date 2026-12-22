@@ -10,6 +10,7 @@ public partial class AppDbContext
     public DbSet<GoodsReceipt> GoodsReceipts => Set<GoodsReceipt>();
     public DbSet<SupplierPayable> SupplierPayables => Set<SupplierPayable>();
     public DbSet<SupplierPayment> SupplierPayments => Set<SupplierPayment>();
+    public DbSet<SupplierPaymentReport> SupplierPaymentReports => Set<SupplierPaymentReport>();
     public DbSet<PayableAdjustment> PayableAdjustments => Set<PayableAdjustment>();
     public DbSet<SupplierDocument> SupplierDocuments => Set<SupplierDocument>();
     public DbSet<IntakeException> IntakeExceptions => Set<IntakeException>();
@@ -37,6 +38,7 @@ public partial class AppDbContext
             .HasValue<GoodsReceipt>("GoodsReceipt")
             .HasValue<SupplierPayable>("SupplierPayable")
             .HasValue<SupplierPayment>("SupplierPayment")
+            .HasValue<SupplierPaymentReport>("SupplierPaymentReport")
             .HasValue<PayableAdjustment>("PayableAdjustment")
             .HasValue<SupplierDocument>("SupplierDocument")
             .HasValue<IntakeException>("IntakeException");

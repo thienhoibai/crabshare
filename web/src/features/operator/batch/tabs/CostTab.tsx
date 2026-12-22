@@ -87,7 +87,7 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
 
       {isCreditA1 && (
         <OpNote tone="info">
-          Chi phí thực tế của <b>Cua đầu vào</b> trên lô mua chịu được tự động ghi nhận đúng 1 lần khi tải Biên nhận bàn giao ở tab Nguồn cua &rarr; Công nợ nhà cung cấp (không nhập tay tại đây).
+          Chi phí thực tế của <b>Cua đầu vào</b> trên lô mua chịu V2 mới được tự động ghi nhận đúng 1 lần từ biên bản nghiệm thu QC điện tử khi hoàn tất phiếu nhận (không nhập tay tại đây). Với lô cũ, chi phí được ghi nhận khi tải Biên nhận bàn giao ở tab Nguồn cua &rarr; Công nợ nhà cung cấp.
         </OpNote>
       )}
 

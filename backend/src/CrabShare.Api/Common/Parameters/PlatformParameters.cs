@@ -161,7 +161,7 @@ public static class ParamKeys
         [InvestorSaleDays] = (0m, 60m, "Số ngày bán đầu tiên mà vốn góp trả tiền thức ăn và điện nước (ngày)"),
         [SupplierPayableReminderDays] = (0m, 30m, "Số ngày trước hạn để nhắc công nợ nhà cung cấp (ngày)"),
         [SupplierReplacementWindowHours] = (1m, 168m, "Thời gian tối đa để vựa giao bù đủ phần còn thiếu (giờ)"),
-        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau nghiệm thu từng phiếu (ngày)"),
+        [SupplierCreditDays] = (1m, 365m, "Thời hạn trả công nợ nhà cung cấp mặc định sau khi hoàn tất nghiệm thu đầu vào (ngày)"),
         [HarvestEarlyToleranceDays] = (0, 30, "Thu hoạch sớm hơn ngày đến hạn quá số ngày này thì phải nêu lý do và chụp ảnh (ngày)"),
         [HarvestOverdueEscalateDays] = (0, 30, "Quá hạn thu hoạch hơn số ngày này thì báo Admin, nhà đầu tư và khách đặt trước (ngày)"),
         [QcScheduleResponseOver24hMinutes] = (5, 720, "Hạn QC trả lời lịch kiểm khi còn > 24 giờ trước giờ hẹn (phút làm việc)"),

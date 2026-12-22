@@ -1294,6 +1294,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         }
         po.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+        await payables.TryLockGroupDueDateInTxAsync(po, batch, now, ct);
         await qc.CompleteAsync(QcAssignmentKinds.IncomingInspection, "GoodsReceipt", receipt.SupplyRecordId, ct);
         // Lô không lưu nuôi cân phân hạng ngay sau khi nhận cua nên phân người cân luôn; Lô có lưu nuôi thì phân khi bắt đầu thu hoạch.
         _gradingQc = !batch.HasHolding && receipt.AcceptedCount > 0 && await qc.TryAssignGradingAsync(batch.BatchId, ct) is { } weigher

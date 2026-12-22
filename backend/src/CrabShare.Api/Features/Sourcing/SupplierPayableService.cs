@@ -1,5 +1,7 @@
 using System.Data;
 using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -18,7 +20,7 @@ namespace CrabShare.Api.Features.Sourcing;
 /// WF-04 công nợ nhà cung cấp mua chịu (phương án A): phát sinh theo phiếu nhận Completed,
 /// chủ trại tự trả ngoài hệ thống và nộp chứng từ, Admin độc lập xác minh chứng từ / điều chỉnh.
 /// </summary>
-public sealed class SupplierPayableService(
+public sealed partial class SupplierPayableService(
     AppDbContext db,
     ICurrentUser me,
     TimeProvider clock,
@@ -49,11 +51,19 @@ public sealed class SupplierPayableService(
         if (!batch.IsCreditA1() && (po.CreditDays ?? 0) <= 0)
             return null;
         if (po.UnitPrice <= 0)
+        {
+            if (batch.UsesUnifiedPayablePolicy())
+                throw new BusinessRuleException("payable.incomplete_qc_data", "Phiếu nhận có cua đạt nhưng thiếu đơn giá hợp lệ để lập công nợ.");
             return null;
+        }
 
         var existing = await db.SupplierPayables.SingleOrDefaultAsync(p => p.ParentSupplyRecordId == receipt.SupplyRecordId, ct);
         if (existing is not null)
+        {
+            if (batch.UsesUnifiedPayablePolicy() && batch.SettlementBasis == "ActualCost" && existing.CostActualId is null)
+                await EnsureSeedActualCostInTxAsync(existing, batch, null, completedAt, ct);
             return existing;
+        }
 
         decimal exactWeightG;
         if (receipt.AcceptedWeightExactG is > 0)
@@ -69,7 +79,11 @@ public sealed class SupplierPayableService(
         }
 
         if (exactWeightG <= 0)
+        {
+            if (batch.UsesUnifiedPayablePolicy())
+                throw new BusinessRuleException("payable.incomplete_qc_data", "Phiếu nhận có cua đạt nhưng thiếu khối lượng đạt chính xác để lập công nợ.");
             return null;
+        }
 
         var principal = ComputePrincipalVnd(exactWeightG, po.UnitPrice);
         if (principal <= 0)
@@ -86,8 +100,15 @@ public sealed class SupplierPayableService(
         {
             creditDays = po.CreditDays ?? 7;
         }
+
+        var unified = batch.UsesUnifiedPayablePolicy();
         var completedVn = TodayVn(completedAt);
-        var dueDate = completedVn.AddDays(creditDays);
+        var poLocked = unified && po.DueDateStatus is "Locked" or "ShortCloseLocked" && po.CommonOriginalDueDate != null && po.CommonEffectiveDueDate != null;
+        DateOnly? origDue = unified ? (poLocked ? po.CommonOriginalDueDate : null) : completedVn.AddDays(creditDays);
+        DateOnly? effDue = unified ? (poLocked ? po.CommonEffectiveDueDate : null) : completedVn.AddDays(creditDays);
+        var dueStatus = unified ? (poLocked ? po.DueDateStatus! : "Provisional") : null;
+        string? minutesRef = unified ? $"BB-{receipt.ReceiptNo}" : null;
+        string? minutesJson = unified ? await BuildQcMinutesSnapshotAsync(receipt, lot, po, batch, exactWeightG, principal, completedAt, ct) : null;
 
         var payable = new SupplierPayable
         {
@@ -102,8 +123,13 @@ public sealed class SupplierPayableService(
             PrincipalAmountVnd = principal,
             CompletedAt = completedAt,
             CreditDays = creditDays,
-            OriginalDueDate = dueDate,
-            EffectiveDueDate = dueDate,
+            OriginalDueDate = origDue,
+            EffectiveDueDate = effDue,
+            PayablePolicyVersion = unified ? (byte)2 : (byte)1,
+            DueDateStatus = dueStatus,
+            IntakeFinalizedAt = poLocked ? po.IntakeFinalizedAt : null,
+            QcMinutesRef = minutesRef,
+            QcMinutesSnapshot = minutesJson,
             ReconciliationFlag = "None",
             RowVersion = 1,
             CreatedAt = completedAt,
@@ -111,6 +137,13 @@ public sealed class SupplierPayableService(
         };
         db.SupplierPayables.Add(payable);
         await db.SaveChangesAsync(ct);
+
+        if (unified && batch.SettlementBasis == "ActualCost" && payable.CostActualId is null)
+        {
+            await EnsureSeedActualCostInTxAsync(payable, batch, null, completedAt, ct);
+            await db.SaveChangesAsync(ct);
+        }
+
         await audit.WriteAsync("supplier_payable", payable.SupplyRecordId, "create", null,
             new
             {
@@ -124,6 +157,9 @@ public sealed class SupplierPayableService(
                 unitPrice = (long)payable.UnitPrice,
                 principalVnd = (long)payable.PrincipalAmountVnd,
                 payable.OriginalDueDate,
+                payable.DueDateStatus,
+                payable.QcMinutesRef,
+                payable.CostActualId,
             }, ct);
         return payable;
     }
@@ -154,7 +190,7 @@ public sealed class SupplierPayableService(
                 (filter.Status == null || s.Status == filter.Status) &&
                 (filter.OverdueOnly != true || s.IsOverdue) &&
                 (filter.DueSoonOnly != true || s.IsDueSoon) &&
-                (filter.MissingDocsOnly != true || !s.HasHandoverDocs)).ToList();
+                (filter.MissingDocsOnly != true || !s.HasSufficientIntakeEvidence)).ToList();
         }
 
         var groups = summaries
@@ -176,18 +212,40 @@ public sealed class SupplierPayableService(
                 g.Sum(x => x.OverpaidVnd)))
             .ToList();
 
+        var unified = batch.UsesUnifiedPayablePolicy();
+        var groupPo = unified
+            ? await db.ProcurementOrders.AsNoTracking()
+                .Where(p => p.BatchId == batch.BatchId && p.Status != "Cancelled")
+                .OrderByDescending(p => p.SupplyRecordId)
+                .FirstOrDefaultAsync(ct)
+            : null;
+        var reports = await ListReportsForBatchAsync(batch, ct);
+        var eligibleReportable = allSummaries
+            .Where(s => s.ReconciliationFlag is not ("Disputed" or "NeedsReconciliation"))
+            .Sum(s => s.ReportableRemainingVnd);
+        var canReport = unified && eligibleReportable > 0;
+        var canExtend = unified && groupPo is { DueDateStatus: "Locked" or "ShortCloseLocked", CommonEffectiveDueDate: not null } && allSummaries.Sum(x => x.RemainingVnd) > 0;
+        string? blockedReason = null;
+        if (unified && eligibleReportable <= 0 && allSummaries.Sum(x => x.RemainingVnd) > 0)
+        {
+            blockedReason = allSummaries.Sum(x => x.PendingPaidVnd) >= allSummaries.Sum(x => x.RemainingVnd)
+                ? "Đã báo trả đủ, chờ Admin kiểm tra."
+                : "Công nợ đang tạm khoá do tranh chấp hoặc cần đối soát.";
+        }
+
+        // Tổng thẻ luôn tính trên toàn bộ allSummaries, không đổi theo bộ lọc chi tiết.
         return new BatchSupplierPayablesResponse(
             batch.BatchCode,
             batch.SettlementBasis,
             batch.SourcingPolicy,
             reminderDays,
-            summaries.Sum(x => x.PrincipalAmountVnd),
-            summaries.Sum(x => x.VerifiedPaidVnd),
-            summaries.Sum(x => x.PendingPaidVnd),
-            summaries.Sum(x => x.RemainingVnd),
-            summaries.Count(x => x.IsOverdue),
-            summaries.Count(x => x.IsDueSoon),
-            summaries.Count(x => !x.HasHandoverDocs),
+            allSummaries.Sum(x => x.PrincipalAmountVnd),
+            allSummaries.Sum(x => x.VerifiedPaidVnd),
+            allSummaries.Sum(x => x.PendingPaidVnd),
+            allSummaries.Sum(x => x.RemainingVnd),
+            allSummaries.Count(x => x.IsOverdue),
+            allSummaries.Count(x => x.IsDueSoon),
+            allSummaries.Count(x => !x.HasSufficientIntakeEvidence),
             groups,
             batch.SourcingTermsVersion,
             seedBudgetVnd,
@@ -195,7 +253,19 @@ public sealed class SupplierPayableService(
             approvedReductionVnd,
             operatorOverageVnd,
             underBudgetVnd,
-            !isIntakeComplete);
+            !isIntakeComplete,
+            batch.PayablePolicyVersion,
+            groupPo is not null ? $"{batch.BatchCode}-{groupPo.SupplierPartyId}" : null,
+            groupPo?.DueDateStatus,
+            groupPo?.IntakeFinalizedAt,
+            groupPo?.CommonOriginalDueDate,
+            groupPo?.CommonEffectiveDueDate,
+            eligibleReportable,
+            allSummaries.Sum(x => x.OverpaidVnd),
+            canReport,
+            canExtend,
+            blockedReason,
+            reports);
     }
 
     internal static async Task<(long SeedBudgetVnd, bool IsIntakeComplete)> ComputeBatchSeedBudgetAsync(
@@ -305,7 +375,8 @@ public sealed class SupplierPayableService(
             docs.Select(d => new SupplierDocumentResponse(
                 d.SupplyRecordId, d.DocKind, d.ContentType, d.FileSizeBytes, d.Note, d.CreatedAt,
                 userNames.GetValueOrDefault(d.UploadedBy, $"#{d.UploadedBy}"),
-                $"/api/supplier-documents/{d.SupplyRecordId}/file")).ToList());
+                $"/api/supplier-documents/{d.SupplyRecordId}/file")).ToList(),
+            payable.QcMinutesSnapshot);
     }
 
     public async Task<SupplierDocumentResponse> UploadDocumentAsync(long payableId, UploadSupplierDocumentRequest req, CancellationToken ct)
@@ -435,6 +506,12 @@ public sealed class SupplierPayableService(
                     join p in db.SupplierPayments.AsNoTracking() on d.RelatedSupplyRecordId equals p.SupplyRecordId
                     where d.Sha256 == sha256 && d.DocKind == "PaymentProof" && p.ReviewStatus != "Rejected"
                     select p.PaymentNo
+                ).FirstOrDefaultAsync(ct)
+                ?? await (
+                    from d in db.SupplierDocuments.AsNoTracking()
+                    join r in db.SupplierPaymentReports.AsNoTracking() on d.RelatedSupplyRecordId equals r.SupplyRecordId
+                    where d.Sha256 == sha256 && d.DocKind == "PaymentProof" && r.ReviewStatus != "Rejected"
+                    select r.PaymentNo
                 ).FirstOrDefaultAsync(ct);
                 if (dupProof is not null)
                     throw new ConflictException("payable.duplicate_proof",
@@ -520,34 +597,47 @@ public sealed class SupplierPayableService(
     {
         await RequireAdminAsync(ct);
         var statusFilter = string.IsNullOrWhiteSpace(reviewStatus) ? "PendingReview" : reviewStatus.Trim();
+        var reports = await db.SupplierPaymentReports.AsNoTracking()
+            .Where(r => statusFilter == "All" || r.ReviewStatus == statusFilter)
+            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.SupplyRecordId)
+            .Take(200)
+            .ToListAsync(ct);
+        // Chỉ trả dòng con cũ độc lập (PaymentReportId == null); dòng phân bổ của báo trả tổng nằm trong Allocations của mục Report.
         var payments = await db.SupplierPayments.AsNoTracking()
-            .Where(p => statusFilter == "All" || p.ReviewStatus == statusFilter)
+            .Where(p => p.PaymentReportId == null && (statusFilter == "All" || p.ReviewStatus == statusFilter))
             .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.SupplyRecordId)
             .Take(200)
             .ToListAsync(ct);
-        if (payments.Count == 0) return [];
+        if (payments.Count == 0 && reports.Count == 0) return [];
 
-        var payableIds = payments.Select(p => p.ParentSupplyRecordId).Distinct().ToList();
-        var payables = await db.SupplierPayables.AsNoTracking()
+        var reportIds = reports.Select(r => r.SupplyRecordId).ToList();
+        var reportChildren = reportIds.Count == 0 ? [] : await db.SupplierPayments.AsNoTracking()
+            .Where(p => p.PaymentReportId != null && reportIds.Contains(p.PaymentReportId.Value))
+            .ToListAsync(ct);
+
+        var payableIds = payments.Select(p => p.ParentSupplyRecordId)
+            .Concat(reportChildren.Select(c => c.ParentSupplyRecordId)).Distinct().ToList();
+        var payables = payableIds.Count == 0 ? new Dictionary<long, SupplierPayable>() : await db.SupplierPayables.AsNoTracking()
             .Where(p => payableIds.Contains(p.SupplyRecordId))
             .ToDictionaryAsync(p => p.SupplyRecordId, ct);
 
         var receiptIds = payables.Values.Select(p => p.ParentSupplyRecordId).Distinct().ToList();
-        var poIds = payables.Values.Where(p => p.RelatedSupplyRecordId != null).Select(p => p.RelatedSupplyRecordId!.Value).Distinct().ToList();
-        var batchIds = payments.Select(p => p.BatchId).Distinct().ToList();
-        var supplierIds = payments.Select(p => p.SupplierPartyId).Distinct().ToList();
-        var submitterIds = payments.Select(p => p.SubmittedBy).Distinct().ToList();
-        var payIds = payments.Select(p => p.SupplyRecordId).ToList();
+        var poIds = payables.Values.Where(p => p.RelatedSupplyRecordId != null).Select(p => p.RelatedSupplyRecordId!.Value)
+            .Concat(reports.Select(r => r.ParentSupplyRecordId)).Distinct().ToList();
+        var batchIds = payments.Select(p => p.BatchId).Concat(reports.Select(r => r.BatchId)).Distinct().ToList();
+        var supplierIds = payments.Select(p => p.SupplierPartyId).Concat(reports.Select(r => r.SupplierPartyId)).Distinct().ToList();
+        var submitterIds = payments.Select(p => p.SubmittedBy).Concat(reports.Select(r => r.SubmittedBy)).Distinct().ToList();
+        var docRelatedIds = payments.Select(p => p.SupplyRecordId).Concat(reportIds).ToList();
 
-        var receiptNos = await db.GoodsReceipts.AsNoTracking().Where(r => receiptIds.Contains(r.SupplyRecordId)).ToDictionaryAsync(r => r.SupplyRecordId, r => r.ReceiptNo, ct);
-        var poNos = await db.ProcurementOrders.AsNoTracking().Where(p => poIds.Contains(p.SupplyRecordId)).ToDictionaryAsync(p => p.SupplyRecordId, p => p.PoNo, ct);
-        var batchCodes = await db.Batches.AsNoTracking().Where(b => batchIds.Contains(b.BatchId)).ToDictionaryAsync(b => b.BatchId, b => b.BatchCode, ct);
-        var supplierNames = await db.Parties.AsNoTracking().Where(p => supplierIds.Contains(p.PartyId)).ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
-        var userNames = await db.AppUsers.AsNoTracking().Where(u => submitterIds.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName, ct);
-        var docs = await db.SupplierDocuments.AsNoTracking()
-            .Where(d => d.RelatedSupplyRecordId != null && payIds.Contains(d.RelatedSupplyRecordId.Value))
+        var receiptNos = receiptIds.Count == 0 ? [] : await db.GoodsReceipts.AsNoTracking().Where(r => receiptIds.Contains(r.SupplyRecordId)).ToDictionaryAsync(r => r.SupplyRecordId, r => r.ReceiptNo, ct);
+        var poNos = poIds.Count == 0 ? [] : await db.ProcurementOrders.AsNoTracking().Where(p => poIds.Contains(p.SupplyRecordId)).ToDictionaryAsync(p => p.SupplyRecordId, p => p.PoNo, ct);
+        var batchCodes = batchIds.Count == 0 ? [] : await db.Batches.AsNoTracking().Where(b => batchIds.Contains(b.BatchId)).ToDictionaryAsync(b => b.BatchId, b => b.BatchCode, ct);
+        var supplierNames = supplierIds.Count == 0 ? [] : await db.Parties.AsNoTracking().Where(p => supplierIds.Contains(p.PartyId)).ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
+        var userNames = submitterIds.Count == 0 ? [] : await db.AppUsers.AsNoTracking().Where(u => submitterIds.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName, ct);
+        var docs = docRelatedIds.Count == 0 ? [] : await db.SupplierDocuments.AsNoTracking()
+            .Where(d => d.RelatedSupplyRecordId != null && docRelatedIds.Contains(d.RelatedSupplyRecordId.Value))
             .ToListAsync(ct);
-        var docByPay = docs.GroupBy(d => d.RelatedSupplyRecordId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.SupplyRecordId).First());
+        var docByRel = docs.GroupBy(d => d.RelatedSupplyRecordId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.SupplyRecordId).First());
 
         var remainingByPayable = new Dictionary<long, long>();
         foreach (var pay in payables.Values)
@@ -556,11 +646,55 @@ public sealed class SupplierPayableService(
             remainingByPayable[pay.SupplyRecordId] = remaining;
         }
 
-        return payments.Select(p =>
+        var result = new List<AdminSupplierPaymentQueueItem>();
+        foreach (var r in reports)
+        {
+            var children = reportChildren.Where(c => c.PaymentReportId == r.SupplyRecordId).OrderBy(c => c.SupplyRecordId).ToList();
+            var allocs = children.Select(c =>
+            {
+                var p = payables.GetValueOrDefault(c.ParentSupplyRecordId);
+                return new PaymentAllocationItem(c.SupplyRecordId, c.ParentSupplyRecordId, p?.PayableNo ?? "",
+                    p is not null ? receiptNos.GetValueOrDefault(p.ParentSupplyRecordId, "") : "", (long)(c.AmountVnd ?? 0m));
+            }).ToList();
+            var doc = docByRel.GetValueOrDefault(r.SupplyRecordId);
+            var sumPrincipal = children.Sum(c => payables.TryGetValue(c.ParentSupplyRecordId, out var pp) ? (long)pp.PrincipalAmountVnd : 0L);
+            var sumRemaining = children.Sum(c => remainingByPayable.GetValueOrDefault(c.ParentSupplyRecordId));
+            result.Add(new AdminSupplierPaymentQueueItem(
+                r.SupplyRecordId,
+                r.PaymentNo,
+                0,
+                $"{children.Count} phiếu",
+                batchCodes.GetValueOrDefault(r.BatchId, ""),
+                string.Join(", ", allocs.Select(a => a.ReceiptNo).Where(x => !string.IsNullOrEmpty(x))),
+                poNos.GetValueOrDefault(r.ParentSupplyRecordId, ""),
+                r.SupplierPartyId,
+                supplierNames.GetValueOrDefault(r.SupplierPartyId, ""),
+                sumPrincipal,
+                sumRemaining,
+                (long)r.AmountVnd,
+                r.PaidAt,
+                r.PaymentMethod,
+                r.PaymentReference,
+                r.ProofKind ?? "OperatorBankSlip",
+                ProofKindLabel(r.ProofKind),
+                r.IsOperatorAdvance,
+                r.ReviewStatus,
+                r.ReviewNote,
+                userNames.GetValueOrDefault(r.SubmittedBy, $"#{r.SubmittedBy}"),
+                r.RowVersion,
+                r.CreatedAt,
+                doc?.SupplyRecordId,
+                doc is null ? null : $"/api/supplier-documents/{doc.SupplyRecordId}/file",
+                r.Note,
+                "Report",
+                allocs));
+        }
+
+        foreach (var p in payments)
         {
             var pay = payables[p.ParentSupplyRecordId];
-            var doc = docByPay.GetValueOrDefault(p.SupplyRecordId);
-            return new AdminSupplierPaymentQueueItem(
+            var doc = docByRel.GetValueOrDefault(p.SupplyRecordId);
+            result.Add(new AdminSupplierPaymentQueueItem(
                 p.SupplyRecordId,
                 p.PaymentNo,
                 pay.SupplyRecordId,
@@ -586,8 +720,12 @@ public sealed class SupplierPayableService(
                 p.CreatedAt,
                 doc?.SupplyRecordId,
                 doc is null ? null : $"/api/supplier-documents/{doc.SupplyRecordId}/file",
-                p.Note);
-        }).ToList();
+                p.Note,
+                "LegacyPayment",
+                null));
+        }
+
+        return result.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).Take(200).ToList();
     }
 
     public async Task<SupplierPaymentResponse> ReviewPaymentAsync(long paymentId, ReviewSupplierPaymentRequest req, CancellationToken ct)
@@ -605,6 +743,8 @@ public sealed class SupplierPayableService(
                               .FromSqlInterpolated($"SELECT * FROM dbo.supply_record WITH (UPDLOCK, HOLDLOCK) WHERE record_type = 'SupplierPayment' AND supply_record_id = {paymentId}")
                               .SingleOrDefaultAsync(ct)
                           ?? throw new NotFoundException("payable.payment_not_found", "Không tìm thấy giao dịch báo trả.");
+            if (payment.PaymentReportId is not null)
+                throw new ConflictException("payable.review_via_report_required", "Dòng phân bổ thuộc báo trả tổng; vui lòng duyệt toàn bộ báo trả tổng.");
             var payable = await LockPayableAsync(payment.ParentSupplyRecordId, ct);
 
             if (payment.SubmittedBy == me.UserId)
@@ -658,6 +798,8 @@ public sealed class SupplierPayableService(
                          ?? throw new NotFoundException("payable.not_found", "Không tìm thấy khoản công nợ nhà cung cấp.");
         var preBatch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == prePayable.BatchId, ct);
         await RequirePayableWriterAsync(preBatch, ct);
+        if (preBatch.UsesUnifiedPayablePolicy() && req.AdjustmentKind is "CreditNoteReduction" or "PaymentReversal" && !await IsConfirmedAdminAsync(ct))
+            throw new ForbiddenException("payable.admin_only", "Chỉ Admin độc lập mới được lập điều chỉnh giảm trừ hoặc đảo ghi nhận cho lô chính sách mới.");
 
         StoredFile? stored = null;
         string? contentType = null;
@@ -881,6 +1023,24 @@ public sealed class SupplierPayableService(
                 if (adj.AdjustmentKind == "DueDateExtension" && adj.AfterDueDate is { } newDue)
                 {
                     payable.EffectiveDueDate = newDue;
+                    if (adj.AdjustmentScope == "Group" && payable.RelatedSupplyRecordId is { } groupPoId)
+                    {
+                        var groupPo = await db.ProcurementOrders.SingleOrDefaultAsync(p => p.SupplyRecordId == groupPoId, ct);
+                        if (groupPo is not null)
+                        {
+                            groupPo.CommonEffectiveDueDate = newDue;
+                            groupPo.UpdatedAt = now;
+                        }
+                        var groupPayables = await db.SupplierPayables
+                            .Where(p => p.BatchId == payable.BatchId && p.RelatedSupplyRecordId == groupPoId)
+                            .ToListAsync(ct);
+                        foreach (var gp in groupPayables)
+                        {
+                            gp.EffectiveDueDate = newDue;
+                            gp.RowVersion++;
+                            gp.UpdatedAt = now;
+                        }
+                    }
                 }
                 else if (adj.AdjustmentKind == "CreditNoteReduction" && adj.AmountVnd is { } reductionAmt)
                 {
@@ -958,7 +1118,7 @@ public sealed class SupplierPayableService(
     private async Task EnsureSeedActualCostInTxAsync(
         SupplierPayable payable,
         Batch batch,
-        SupplierDocument doc,
+        SupplierDocument? doc,
         DateTimeOffset now,
         CancellationToken ct)
     {
@@ -967,7 +1127,12 @@ public sealed class SupplierPayableService(
             .Include(v => v.StandardCostItems)
             .SingleOrDefaultAsync(ct);
         var seedItem = cost?.StandardCostItems.FirstOrDefault(i => i.Category == "Seed");
-        if (seedItem is null) return;
+        if (seedItem is null)
+        {
+            if (doc is null && batch.UsesUnifiedPayablePolicy())
+                throw new BusinessRuleException("payable.missing_seed_cost_item", "Phiên bản chi phí khoá thiếu dòng Cua đầu vào (Seed) để ghi chi phí thực tế.");
+            return;
+        }
 
         var existingActual = await db.CostActuals.SingleOrDefaultAsync(c => c.SourceSupplyRecordId == payable.ParentSupplyRecordId, ct);
         if (existingActual is not null)
@@ -976,13 +1141,20 @@ public sealed class SupplierPayableService(
             return;
         }
 
+        var docRef = doc is not null
+            ? $"{payable.PayableNo} · {doc.DocKind}"
+            : $"{payable.PayableNo} · {payable.QcMinutesRef ?? $"BB-GR-{payable.ParentSupplyRecordId}"}";
+        var note = doc is not null
+            ? $"Ghi nhận tự động một lần từ phiếu nghiệm thu & chứng từ {doc.DocKind}"
+            : $"Ghi nhận tự động một lần từ biên bản nghiệm thu QC điện tử {payable.QcMinutesRef}";
+
         var row = new CostActual
         {
             BatchId = batch.BatchId,
             CostItemId = seedItem.CostRecordId,
             Amount = payable.PrincipalAmountVnd,
-            DocumentRef = $"{payable.PayableNo} · {doc.DocKind}",
-            Note = $"Ghi nhận tự động một lần từ phiếu nghiệm thu & chứng từ {doc.DocKind}",
+            DocumentRef = docRef,
+            Note = note,
             IncurredOn = TodayVn(payable.CompletedAt ?? now),
             RecordedBy = me.UserId,
             RecordedAt = now,
@@ -1065,12 +1237,14 @@ public sealed class SupplierPayableService(
                 : remaining == 0
                     ? "Paid"
                     : (verifiedPaid > 0 || approvedReduction > 0) ? "Partial" : "Unpaid";
-            var isOverdue = todayVn > p.EffectiveDueDate && remaining > 0;
-            var isDueSoon = !isOverdue && remaining > 0 && todayVn.AddDays(reminderDays) >= p.EffectiveDueDate;
+            var isOverdue = p.EffectiveDueDate is { } due && todayVn > due && remaining > 0;
+            var isDueSoon = p.EffectiveDueDate is { } dueSoon && !isOverdue && remaining > 0 && todayVn.AddDays(reminderDays) >= dueSoon;
+            var hasInternalQcMinutes = !string.IsNullOrWhiteSpace(p.QcMinutesRef);
             var hasHandoverDocs = batch.IsSingleSupplierV2()
                 ? pDocs.Any(d => d.DocKind is "HandoverReceipt" or "SupplierConfirmation")
                 : (!string.IsNullOrWhiteSpace(r?.HandoverRef)
                     || pDocs.Any(d => d.DocKind is "HandoverReceipt" or "SupplierConfirmation"));
+            var hasSufficientIntakeEvidence = batch.UsesUnifiedPayablePolicy() ? hasInternalQcMinutes : hasHandoverDocs;
             var partnerLabel = p.SupplierVerifiedHandover || pDocs.Any(d => d.DocKind == "SupplierConfirmation")
                 ? "Có xác nhận từ vựa"
                 : hasHandoverDocs ? "Có biên nhận bàn giao (chưa xác nhận đối tác)" : "Chưa đối chiếu với vựa";
@@ -1114,7 +1288,11 @@ public sealed class SupplierPayableService(
                 r?.HandoverRef,
                 netPayable,
                 overpaid,
-                remaining == 0 && approvedReduction > 0 && verifiedPaid == 0 && !needsReconciliation);
+                remaining == 0 && approvedReduction > 0 && verifiedPaid == 0 && !needsReconciliation,
+                p.DueDateStatus,
+                hasInternalQcMinutes,
+                p.QcMinutesRef,
+                hasSufficientIntakeEvidence);
         }).ToList();
     }
 
@@ -1230,15 +1408,15 @@ public sealed class SupplierPayableService(
             pendingExtensions += pPendingAdjs.Count(x => x.AdjustmentKind == "DueDateExtension");
             if (p.ReconciliationFlag == "Disputed") disputed++;
             if (overpaid > 0 || p.ReconciliationFlag == "NeedsReconciliation") needsRecon++;
-            if (!handoverDocPayableIds.Contains(p.SupplyRecordId)) missingDocs++;
+            if (!handoverDocPayableIds.Contains(p.SupplyRecordId) && !(p.PayablePolicyVersion >= 2 && !string.IsNullOrWhiteSpace(p.QcMinutesRef))) missingDocs++;
 
-            if (todayVn > p.EffectiveDueDate && remaining > 0)
+            if (p.EffectiveDueDate is { } due && todayVn > due && remaining > 0)
             {
                 overdueCount++;
                 overdueRemaining += remaining;
                 var hasPendingProof = pendingPaid > 0;
                 if (hasPendingProof) overdueWithPending++;
-                overdueItems.Add(new OverduePayableItem(p.SupplyRecordId, p.PayableNo, p.EffectiveDueDate, remaining, pendingPaid, hasPendingProof));
+                overdueItems.Add(new OverduePayableItem(p.SupplyRecordId, p.PayableNo, due, remaining, pendingPaid, hasPendingProof));
             }
         }
 
@@ -1380,7 +1558,8 @@ public sealed class SupplierPayableService(
         p.CreatedAt,
         doc?.SupplyRecordId,
         doc is null ? null : $"/api/supplier-documents/{doc.SupplyRecordId}/file",
-        p.Note);
+        p.Note,
+        p.PaymentReportId);
 
     private static PayableAdjustmentResponse MapAdjustment(PayableAdjustment a, Dictionary<long, string> names, SupplierDocument? doc) => new(
         a.SupplyRecordId,

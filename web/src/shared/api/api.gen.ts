@@ -244,6 +244,42 @@ export interface AdminSettlementSummary {
   updatedAt: string | null
 }
 
+export interface PaymentAllocationItem {
+  paymentId: number
+  payableId: number
+  payableNo: string
+  receiptNo: string
+  amountVnd: number
+}
+
+export interface SupplierPaymentReportResponse {
+  reportId: number
+  paymentNo: string
+  batchCode: string
+  supplierPartyId: number
+  supplierName: string
+  amountVnd: number
+  paidAt: string
+  paymentMethod: string
+  paymentReference: string | null
+  proofKind: string
+  proofLabel: string
+  isOperatorAdvance: boolean
+  reviewStatus: string
+  reviewNote: string | null
+  submittedBy: number
+  submittedByName: string
+  reviewedBy: number | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  rowVersion: number
+  createdAt: string
+  documentId: number | null
+  documentUrl: string | null
+  note: string | null
+  allocations: PaymentAllocationItem[]
+}
+
 export interface AdminSupplierPaymentQueueItem {
   paymentId: number
   paymentNo: string
@@ -271,6 +307,8 @@ export interface AdminSupplierPaymentQueueItem {
   documentId: number | null
   documentUrl: string | null
   note: string | null
+  itemKind?: string
+  allocations?: PaymentAllocationItem[] | null
 }
 
 export interface AdminUserDetailResponse {
@@ -595,6 +633,18 @@ export interface BatchSupplierPayablesResponse {
   operatorOverageVnd?: number
   underBudgetVnd?: number
   isProvisional?: boolean
+  payablePolicyVersion?: number
+  groupKey?: string | null
+  dueDateStatus?: string | null
+  intakeFinalizedAt?: string | null
+  commonOriginalDueDate?: string | null
+  commonEffectiveDueDate?: string | null
+  totalReportableRemainingVnd?: number
+  totalOverpaidVnd?: number
+  canReportPayment?: boolean
+  canRequestExtension?: boolean
+  blockedReason?: string | null
+  paymentReports?: SupplierPaymentReportResponse[] | null
 }
 
 export interface BoxEvidenceResponse {
@@ -3889,6 +3939,7 @@ export interface SupplierPayableDetailResponse {
   payments: SupplierPaymentResponse[]
   adjustments: PayableAdjustmentResponse[]
   documents: SupplierDocumentResponse[]
+  qcMinutesSnapshot?: string | null
 }
 
 export interface SupplierPayableGroupResponse {
@@ -3930,8 +3981,8 @@ export interface SupplierPayableSummaryResponse {
   reportableRemainingVnd: number
   creditDays: number
   completedAt: string
-  originalDueDate: string
-  effectiveDueDate: string
+  originalDueDate: string | null
+  effectiveDueDate: string | null
   status: string
   isOverdue: boolean
   isDueSoon: boolean
@@ -3947,6 +3998,10 @@ export interface SupplierPayableSummaryResponse {
   netPayableVnd?: number
   overpaidVnd?: number
   isSettledByCreditNote?: boolean
+  dueDateStatus?: string | null
+  hasInternalQcMinutes?: boolean
+  qcMinutesRef?: string | null
+  hasSufficientIntakeEvidence?: boolean
 }
 
 export interface SupplierPaymentResponse {
@@ -3971,6 +4026,7 @@ export interface SupplierPaymentResponse {
   documentId: number | null
   documentUrl: string | null
   note: string | null
+  paymentReportId?: number | null
 }
 
 export interface SupplierRefResponse {
