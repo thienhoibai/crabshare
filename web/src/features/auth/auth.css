@@ -181,7 +181,6 @@
   cursor: pointer;
   transition: border-color 170ms var(--ease), background-color 170ms var(--ease), transform 170ms var(--ease), box-shadow 170ms var(--ease);
 }
-.auth-welcome-card:disabled { opacity: 0.68; cursor: wait; }
 .auth-welcome-card__tile {
   display: grid;
   place-items: center;

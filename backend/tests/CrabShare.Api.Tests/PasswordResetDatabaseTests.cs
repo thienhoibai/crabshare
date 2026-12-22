@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Auth;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -156,6 +157,43 @@ public sealed class PasswordResetDatabaseTests(KycDatabaseFixture fixture) : ICl
         var session = (await after.Content.ReadFromJsonAsync<AuthResponse>())!;
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
         Assert.True((await client.GetFromJsonAsync<AccountProfileResponse>("/api/auth/profile"))!.HasPassword);
+    }
+
+    [Fact]
+    public async Task Tai_khoan_chua_co_mat_khau_dang_con_phien_dat_mat_khau_khong_can_mat_khau_hien_tai()
+    {
+        using var app = App(new CapturingEmailSender());
+        using var client = app.CreateClient();
+        var email = $"nopass-session-{Guid.NewGuid():N}@gmail.com";
+        var reg = await client.PostAsJsonAsync("/api/auth/register", new
+        {
+            email,
+            password = "unused-password-123",
+            fullName = "Lê Hoàng",
+            phone = $"09{Random.Shared.NextInt64(10000000, 99999999)}",
+            role = "Customer",
+        });
+        reg.EnsureSuccessStatusCode();
+        var user = (await reg.Content.ReadFromJsonAsync<AuthResponse>())!.User;
+
+        string sessionToken;
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            Assert.Equal(1, await db.AppUsers.Where(u => u.UserId == user.UserId)
+                .ExecuteUpdateAsync(s => s.SetProperty(u => u.PasswordHash, "")));
+            sessionToken = scope.ServiceProvider.GetRequiredService<TokenService>()
+                .Create(user.UserId, user.Email, user.FullName, user.Roles, null, "").Token;
+        }
+
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", sessionToken);
+        Assert.False((await client.GetFromJsonAsync<AccountProfileResponse>("/api/auth/profile"))!.HasPassword);
+        var set = await client.PostAsJsonAsync("/api/auth/change-password", new { currentPassword = (string?)null, newPassword = "first-password-456" });
+        Assert.Equal(HttpStatusCode.OK, set.StatusCode);
+
+        client.DefaultRequestHeaders.Authorization = null;
+        Assert.Equal(HttpStatusCode.OK,
+            (await client.PostAsJsonAsync("/api/auth/login", new { email, password = "first-password-456" })).StatusCode);
     }
 
     [Fact]
