@@ -430,7 +430,7 @@ export default function BoxDetailPanel({
         <div className="op-form__group">
           <div className="op-inline" style={{ justifyContent: 'space-between' }}>
             <strong style={{ fontSize: 14, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Sprout size={16} /> {box.deadCrabCode ? 'Thả bù / Thả cua' : 'Thả cua vào hộp'}
+              <Sprout size={16} /> Thả cua vào hộp
             </strong>
             <label
               className="op-check"
