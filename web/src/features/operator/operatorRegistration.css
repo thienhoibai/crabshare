@@ -23,7 +23,7 @@
 
 .op-reg .op-form {
   display: grid;
-  gap: 24px;
+  gap: 16px;
 }
 
 .op-reg .op-form__row {
@@ -31,6 +31,31 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: 16px;
+}
+
+/* Ba ô ngắn một hàng; hẹp thì tự xuống hàng và ô cuối giãn cho đầy. */
+.op-reg__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.op-reg__row > .op-form__row {
+  display: contents;
+}
+
+.op-reg__row .op-field {
+  flex: 1 1 280px;
+}
+
+.op-reg__row > .op-note {
+  flex: 1 1 100%;
+}
+
+/* Thanh trên và thanh nút dính ở đáy không che ô đang nhập khi chuyển bằng phím Tab. */
+.op-reg .op-form :is(input, button, summary, a, [tabindex]) {
+  scroll-margin-block: 96px;
 }
 
 .op-reg .op-field {
@@ -104,6 +129,14 @@
   color: var(--cs-ok-ink, #1c6b3c);
 }
 
+/* Giấy chứng nhận và ảnh dàn nuôi: hai cột khi đủ rộng */
+.op-reg__files {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  align-items: start;
+  gap: 16px 24px;
+}
+
 /* Hướng dẫn giấy tờ pháp lý nhúng ngay trong phần tải hồ sơ */
 .op-reg__dossier {
   display: grid;
@@ -112,10 +145,10 @@
 
 .op-doc-guide {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 72px minmax(0, 1fr);
   align-items: start;
-  gap: 20px;
-  padding: 16px;
+  gap: 16px;
+  padding: 12px;
   border-radius: 8px;
   border: 1px solid var(--cs-line, rgba(21, 19, 15, 0.14));
   background: var(--cs-paper-warm, #faf9f4);
@@ -152,7 +185,21 @@
 
 .op-doc-guide__body {
   display: grid;
-  gap: 14px;
+  gap: 8px;
+}
+
+.op-doc-guide .op-more {
+  border-top: 0;
+}
+
+.op-doc-guide .op-more > summary {
+  min-height: 44px;
+  padding: 0;
+  color: var(--accent);
+}
+
+.op-doc-guide .op-more__body {
+  padding: 0 0 4px;
 }
 
 .op-doc-guide__body h3 {
@@ -268,7 +315,7 @@
 }
 
 .op-upload--zone {
-  min-height: 148px;
+  min-height: 112px;
 }
 
 .op-upload--tile {
@@ -337,6 +384,11 @@
   border: 0;
   border-radius: 0;
   background: none;
+}
+
+/* Trong form chỉ cần nhận ra đúng tờ vừa chọn, bấm vào ảnh để đọc chữ. */
+.op-reg .op-form .op-reg__doc :is(.op-reg__preview, .op-thumb) {
+  height: 160px;
 }
 
 .op-reg__preview {
@@ -468,8 +520,56 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: 16px;
-  padding-top: 8px;
+  gap: 8px 16px;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  padding-block: 12px max(12px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--cs-line);
+  background: var(--surface, #ffffff);
+}
+
+/* Cổng người nuôi trên điện thoại có thanh tab nổi ở đáy, nút không dính để khỏi nằm dưới thanh đó. */
+@media (max-width: 900px) {
+  html:has(.o2-tabbar) .op-reg .op-formfoot {
+    position: static;
+  }
+}
+
+@media (min-width: 561px) {
+  .op-reg .op-form .op-photo-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+.op-reg .op-form .address-pin-picker > p {
+  font-size: 14px;
+}
+
+/* Bản đồ nằm bên phải, chữ và nút bên trái. Hàng cuối 1fr nhận phần cao dư để các dòng bên trái không bị giãn. */
+@media (min-width: 1180px) {
+  .op-reg .op-form .address-pin-picker {
+    grid-template-columns: 195px 195px minmax(0, 1fr);
+    grid-template-rows: repeat(11, auto) 1fr;
+    justify-items: start;
+    gap: 0 10px;
+  }
+
+  .op-reg .op-form .address-pin-picker > * {
+    grid-column: 1 / 3;
+    margin-bottom: 10px;
+  }
+
+  .op-reg .op-form .address-pin-picker > button {
+    grid-column: auto;
+    padding-inline: 16px;
+  }
+
+  .op-reg .op-form .address-pin-picker > :is(div[aria-label], .app-pin-map__placeholder) {
+    grid-area: 1 / 3 / -1 / 4;
+    justify-self: stretch;
+    margin: 0 0 0 10px;
+  }
 }
 
 .op-reg .rd-btn:disabled {
@@ -489,25 +589,24 @@
   }
 
   .op-reg .op-formfoot {
-    flex-direction: column-reverse;
-    align-items: stretch;
+    gap: 8px;
+  }
+
+  .op-reg .op-formfoot > [role="status"] {
+    flex-basis: 100%;
   }
 
   .op-reg .op-formfoot > button {
-    width: 100%;
+    padding-inline: 14px;
+    white-space: nowrap;
+  }
+
+  .op-reg .op-formfoot > button[type="submit"] {
+    flex: 1;
   }
 }
 
 @media (max-width: 560px) {
-  .op-doc-guide {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .op-doc-guide__figure {
-    width: 200px;
-    justify-self: center;
-  }
-
   .op-photo-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
