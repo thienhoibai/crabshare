@@ -84,6 +84,7 @@ public static class ParamKeys
     public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
     public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
     public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
+    public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -125,6 +126,7 @@ public static class ParamKeys
         WholesaleMaxReceiveHours,
         DispatchMaxEarlyHours,
         WholesaleMaxDeliveries,
+        HandoverPaymentMinutes,
     };
 
     /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
@@ -211,6 +213,7 @@ public static class ParamKeys
         [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),
         [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
         [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
+        [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

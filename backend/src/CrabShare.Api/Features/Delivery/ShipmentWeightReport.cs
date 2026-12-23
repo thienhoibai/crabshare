@@ -109,7 +109,8 @@ public sealed partial class DeliveryService
             var (s, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             if (order.CustomerId != me.UserId) await access.RequireOperatorAsync(batch, ct);
             if (await db.ShipmentReweighs.AnyAsync(r => r.ShipmentId == s.DeliveryRecordId && r.ActorId == me.UserId && r.RequestId == req.RequestId, ct)) return;
-            if (s.Status != "Dispatched") throw new ConflictException("delivery.closed", "Chỉ cân lại khi đợt đang giao nhận.");
+            if (s.Status != "Dispatched" || await SalesLedger.AwaitingPayment(db).AnyAsync(a => a.ShipmentId == s.DeliveryRecordId, ct))
+                throw new ConflictException("delivery.closed", "Chỉ cân lại khi đợt đang giao nhận và chưa chốt số cân.");
             var crab = await (from a in db.InventoryAllocations join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
                               where a.TrancheId == s.TrancheId && a.Status == "Shipped" && c.CrabCode == req.CrabCode.Trim()
                               select c.CrabUnitId).SingleOrDefaultAsync(ct);

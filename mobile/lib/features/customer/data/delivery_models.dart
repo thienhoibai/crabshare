@@ -118,8 +118,16 @@ class Shipment {
   /// Tiền cọc sẽ trừ vào chuyến này khi xác nhận; null khi máy chủ không gửi.
   final int? depositShare;
 
+  /// Đã chốt số cân mà khách chưa trả đủ: trại còn giữ cua, trả xong mới giao.
+  bool get awaitingHandover =>
+      status == 'Dispatched' &&
+      acceptance?.status == 'Confirmed' &&
+      (acceptance?.balanceDue ?? 0) > 0 &&
+      acceptance?.balancePaidAt == null;
+
   ShipmentStage get stage {
     final a = acceptance;
+    if (awaitingHandover) return ShipmentStage.pay;
     return switch (status) {
       'Dispatched' => a?.status == 'Pending' ? ShipmentStage.accept : ShipmentStage.transit,
       'Scheduled' => ShipmentStage.scheduled,
