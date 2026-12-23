@@ -24,8 +24,8 @@
 .resale-address__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
 .resale-address__heading label { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; }
 .resale-address__heading a { text-decoration: underline; }
-.resale-address__map { display: flex; flex-wrap: wrap; gap: .5rem; min-width: 0; }
-.resale-address__map .leaflet-container { width: 100%; border: 1px solid var(--cs-line, var(--line)); border-radius: 8px; }
+.resale-address__map { min-width: 0; overflow: hidden; border: 1px solid var(--cs-line, var(--line)); border-radius: 8px; }
+.resale-address__map .leaflet-container { width: 100%; }
 .resale-address > .rd-btn { white-space: normal; }
 .resale-count { display: inline-flex; align-items: center; gap: .5rem; }
 .resale-count .op-input { width: 6rem; }

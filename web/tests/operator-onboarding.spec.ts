@@ -128,7 +128,7 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký doanh nghiệp, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/company.jpg')
   await page.getByLabel('Chủ hộ / Người đại diện').fill('Nguyễn Văn Năm')
   await page.getByLabel('Số điện thoại liên hệ').fill('0901234567')
-  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ cơ sở nuôi').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
 
   await expect.poll(() => api.sent('PUT', '/api/me/party')[0]?.body).toMatchObject({
@@ -233,7 +233,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('bac lieu')
   await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
   await expect(ward).toHaveValue('')
-  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ cơ sở nuôi').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
   await expect(page.getByText('Vui lòng chọn Phường / Xã.')).toBeVisible()
   await ward.click()
@@ -252,7 +252,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(page.getByText('Vui lòng tải Giấy chứng nhận đăng ký kinh doanh trước khi gửi xét duyệt.')).toBeVisible()
   await expect(page.getByText('Vui lòng tải ít nhất 1 ảnh dàn nuôi và hộp có số trước khi gửi xét duyệt.')).toBeVisible()
 
-  const street = page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)')
+  const street = page.getByLabel('Địa chỉ cơ sở nuôi')
   await page.route('https://nominatim.openstreetmap.org/search?**', route => {
     const query = new URL(route.request().url()).searchParams.get('q')
     return route.fulfill({ json: query?.startsWith('Xã Năm Căn,')
@@ -273,16 +273,16 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.context().grantPermissions(['geolocation'])
   await page.context().setGeolocation({ latitude: 9.18, longitude: 105.16 })
   await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
-  await expect(page.getByText('Chưa xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await expect(page.getByText('Chưa ghim vị trí')).toBeVisible()
   await pinAtCenter.click()
-  await expect(page.getByText('Đã xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await expect(page.getByText('Đã ghim vị trí')).toBeVisible()
   await page.getByRole('button', { name: 'Lưu nháp' }).click()
   await expect.poll(() => api.sent('PUT', '/api/operators/me').at(-1)?.body).toMatchObject({ farmLatitude: 9.18, farmLongitude: 105.16 })
   await page.reload()
-  await expect(page.getByText('Đã xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await expect(page.getByText('Đã ghim vị trí')).toBeVisible()
 
   await street.fill('Ấp Kinh Tắc, cổng phụ')
-  await expect(page.getByText('Chưa xác nhận ghim vị trí cơ sở nuôi.')).toBeVisible()
+  await expect(page.getByText('Chưa ghim vị trí')).toBeVisible()
   await street.fill('Ấp Kinh Tắc')
   await page.getByLabel('Bản đồ vị trí trại').click({ position: { x: 80, y: 100 } })
   await pinAtCenter.click()
@@ -302,7 +302,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(2)
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
-  await expect(page.getByText('Hồ sơ đã gửi và đang chờ Admin xét duyệt.')).toBeVisible()
+  await expect(page.getByText('Đang chờ Admin xét duyệt')).toBeVisible()
   await expect(page.getByText(party.partyCode)).toBeVisible()
 
   await expect(page.getByText(/Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau/)).toBeVisible()
@@ -599,7 +599,7 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
   await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).click()
   await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).fill('nam can')
   await page.getByRole('option', { name: 'Xã Năm Căn' }).click()
-  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ cơ sở nuôi').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
   await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
   await page.locator('#op-reg-business-cert').setInputFiles({
@@ -687,7 +687,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).click()
   await page.getByRole('combobox', { name: /^Phường \/ Xã/ }).fill('nam can')
   await page.getByRole('option', { name: 'Xã Năm Căn' }).click()
-  await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').fill('Ấp Kinh Tắc')
+  await page.getByLabel('Địa chỉ cơ sở nuôi').fill('Ấp Kinh Tắc')
   await page.getByRole('button', { name: 'Dùng vị trí hiện tại' }).click()
   await page.getByRole('button', { name: 'Ghim tại tâm bản đồ' }).click()
   await page.locator('#op-reg-business-cert').setInputFiles({
@@ -770,7 +770,7 @@ test('hồ sơ nháp mở lại khi danh mục địa chỉ tải chậm không 
     await expect(page.getByRole('button', { name: 'Tìm địa chỉ trên bản đồ' })).toHaveCount(0)
     releaseDirectory()
     await expect(page.getByText('Vui lòng xác nhận ghim vị trí cơ sở nuôi trên bản đồ trước khi gửi xét duyệt.')).toBeVisible()
-    await page.getByLabel('Địa chỉ cơ sở nuôi chính (Cơ sở 1)').press('Enter')
+    await page.getByLabel('Địa chỉ cơ sở nuôi').press('Enter')
     await expect(page.getByRole('status').filter({ hasText: 'Bản đồ đang hiển thị khu vực Xã Năm Căn' })).toBeVisible()
   } finally {
     releaseDirectory()

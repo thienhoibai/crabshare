@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { getBrowserPosition, searchVnAddress } from './addressSearch'
 import type { MapPosition } from './LocationMap'
-import { OpBtn } from '../ui/console'
+import { InfoTip, OpBtn } from '../ui/console'
+import { LocateFixed, Search } from '../ui/icons'
 import './address-pin-picker.css'
 
 const LocationMap = lazy(() => import('./LocationMap'))
@@ -27,6 +28,7 @@ export function AddressPinPicker({ kind, id, streetLine, locality, center, initi
   onSelect: (point: MapPosition | null) => void
 }) {
   const farm = kind === 'farm'
+  const titleId = useId()
   const target = farm ? 'vị trí cơ sở nuôi' : 'cổng nhận hàng'
   const [focus, setFocus] = useState<MapPosition | null>(null)
   const [wardView, setWardView] = useState(false)
@@ -72,22 +74,34 @@ export function AddressPinPicker({ kind, id, streetLine, locality, center, initi
       if (!request.signal.aborted) setBusy(false)
     }
   }
-  return <fieldset id={id} tabIndex={id ? -1 : undefined} disabled={disabled}
-    className="op-subform address-pin-picker" aria-invalid={!!error} aria-describedby={error && id ? `${id}-error` : undefined}>
-    <legend>{farm ? 'Vị trí cơ sở nuôi trên bản đồ' : 'Vị trí nhận hàng'}</legend>
-    <p>Nhập số nhà và tên đường, sau đó nhấn Enter hoặc bấm “Tìm địa chỉ trên bản đồ”. Ghim đúng {target} để tính khoảng cách giao.</p>
-    <div className="op-inline">
-      <OpBtn type="button" name="searchAddressOnMap" variant="ghost" disabled={busy} onClick={() => void locate(false)}>Tìm địa chỉ trên bản đồ</OpBtn>
-      {'geolocation' in navigator && <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => void locate(true)}>Dùng vị trí hiện tại</OpBtn>}
-    </div>
-    <p role="status" aria-live="polite">{busy ? 'Đang tìm vị trí…' : message}</p>
-    <Suspense fallback={<div className="op-state op-loading app-pin-map__placeholder"><span className="op-spin" aria-hidden="true" /><span>Đang tải bản đồ…</span></div>}>
-      <LocationMap label={farm ? 'Bản đồ vị trí trại' : 'Bản đồ điểm nhận'} disabled={disabled}
-        center={center} initialZoom={initialZoom} focusPoint={focus} wardView={wardView} position={position} onSelect={confirm} />
-    </Suspense>
-    <small>{farm
-      ? position ? 'Đã xác nhận ghim vị trí cơ sở nuôi.' : 'Chưa xác nhận ghim vị trí cơ sở nuôi.'
-      : position ? 'Đã chọn ghim điểm nhận.' : 'Chưa xác nhận ghim điểm nhận.'}</small>
-    {error && <p id={id ? `${id}-error` : undefined} className="op-field__error">{error}</p>}
-  </fieldset>
+  return (
+    <fieldset id={id} tabIndex={id ? -1 : undefined} disabled={disabled} className="address-pin-picker"
+      aria-labelledby={titleId} aria-invalid={!!error} aria-describedby={error && id ? `${id}-error` : undefined}>
+      <div className="pin-map__head">
+        <div className="pin-map__title">
+          <span id={titleId} className="op-label">{farm ? 'Vị trí cơ sở nuôi trên bản đồ' : 'Vị trí nhận hàng'}{farm && <b className="op-danger" aria-hidden="true">*</b>}</span>
+          <InfoTip align="start" label="Cách ghim vị trí" text={<>
+            Bấm “Tìm địa chỉ trên bản đồ”, hoặc nhấn Enter ở ô địa chỉ. Sau đó phóng to và chạm đúng {target},
+            hoặc đưa dấu cộng tới đó rồi bấm “Ghim tại tâm bản đồ”. Vị trí này dùng để tính khoảng cách giao hàng.
+          </>} />
+        </div>
+        <div className="pin-map__find">
+          <OpBtn type="button" sm name="searchAddressOnMap" variant="ghost" disabled={busy} onClick={() => void locate(false)}>
+            <Search size={16} aria-hidden="true" /> Tìm địa chỉ trên bản đồ
+          </OpBtn>
+          {'geolocation' in navigator && <OpBtn type="button" sm variant="ghost" disabled={busy} onClick={() => void locate(true)}>
+            <LocateFixed size={16} aria-hidden="true" /> Dùng vị trí hiện tại
+          </OpBtn>}
+        </div>
+      </div>
+      <div className="pin-map">
+        <p role="status" aria-live="polite" className="pin-map__message">{busy ? 'Đang tìm vị trí…' : message}</p>
+        <Suspense fallback={<div className="op-state op-loading app-pin-map__placeholder"><span className="op-spin" aria-hidden="true" /><span>Đang tải bản đồ…</span></div>}>
+          <LocationMap label={farm ? 'Bản đồ vị trí trại' : 'Bản đồ điểm nhận'} disabled={disabled}
+            center={center} initialZoom={initialZoom} focusPoint={focus} wardView={wardView} position={position} onSelect={confirm} />
+        </Suspense>
+      </div>
+      {error && <p id={id ? `${id}-error` : undefined} className="op-field__error">{error}</p>}
+    </fieldset>
+  )
 }

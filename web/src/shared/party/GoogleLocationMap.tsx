@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { LocationMapProps, MapPosition } from './LocationMap'
 import { loadGoogleMap } from './googleMaps'
-import { OpBtn } from '../ui/console'
+import { PinMapFoot } from './PinMapFoot'
 
 const latLng = (p: MapPosition) => ({ lat: p.latitude, lng: p.longitude })
 
@@ -65,16 +65,20 @@ export default function GoogleLocationMap({ label, readOnly = false, height = 32
     return () => marker.setMap(null)
   }, [map, position, focusPoint, wardView])
 
-  return <>
-    <div ref={container} aria-label={label} style={{ height, isolation: 'isolate' }} />
-    {!readOnly && <>
-      <OpBtn type="button" variant="ghost" disabled={!map} onClick={() =>
-        map?.fitBounds({ south: 6.8, west: 102, north: 23.4, east: 117.4 }, 16)}>Xem toàn Việt Nam</OpBtn>
-      {zoom < 16 && <small>Chạm để phóng to, rồi đặt ghim đúng vị trí.</small>}
-      <OpBtn type="button" variant="ghost" disabled={disabled || !map || zoom < 16} onClick={() => {
-        const point = map?.getCenter()
-        if (point) onSelect({ latitude: point.lat(), longitude: point.lng() })
-      }}>Ghim tại tâm bản đồ</OpBtn>
-    </>}
-  </>
+  const canvas = <div ref={container} aria-label={label} style={{ height, isolation: 'isolate' }} />
+  if (readOnly) return canvas
+  return (
+    <>
+      <div className="pin-map__canvas">
+        {canvas}
+        {map && zoom >= 16 && <span className={`pin-map__aim ${position ? 'is-pinned' : ''}`} aria-hidden="true" />}
+      </div>
+      <PinMapFoot pinned={!!position} ready={!!map && zoom >= 16} disabled={disabled}
+        onNationwide={() => map?.fitBounds({ south: 6.8, west: 102, north: 23.4, east: 117.4 }, 16)}
+        onPin={() => {
+          const point = map?.getCenter()
+          if (point) onSelect({ latitude: point.lat(), longitude: point.lng() })
+        }} />
+    </>
+  )
 }
