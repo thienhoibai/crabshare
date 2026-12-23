@@ -203,6 +203,72 @@ test('không đọc được sơ đồ hộp của Lô thì gõ mã hộp cách 
   expect(api.sent('POST', REPORT)[0].body).toMatchObject({ BoxCodes: 'R02-T1-01,R02-T1-02', CrabsSeen: '37' })
 })
 
+/** Lần thăm giữa vụ: hệ thống giao sẵn các hộp phải kiểm, hộp cuối phải kiểm lại vì lần trước không thấy cua. */
+const sampled: QcTaskResponse = {
+  ...taskVisit, requiredBoxCodes: ['R02-T1-01', 'R02-T1-02', 'R02-T1-03', 'R02-T1-04', 'R02-T1-05'], recheckBoxCodes: ['R02-T1-05'],
+}
+const boxOf = (main: Locator, code: string) => main.getByRole('group', { name: `Hộp ${code}` })
+
+test('hệ thống giao hộp: phải ghi có cua hay không cho từng hộp, số cua tự tính, gửi kèm hộp không thấy cua', async ({ page, api }) => {
+  api.get('/api/qc/tasks', [sampled])
+  api.post(REPORT, () => reply(201, { ...report, boxCodes: sampled.requiredBoxCodes ?? [], crabsSeen: 4, visitOutcome: 'Anomaly', missingBoxCodes: ['R02-T1-02'] } satisfies SiteVisitReportResponse))
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 0/5', level: 2 })).toBeVisible()
+  await expect(boxOf(main, 'R02-T1-05').getByText('Kiểm lại')).toBeVisible()
+  await expect(main.getByText('Kiểm lại')).toHaveCount(1)
+  // Hộp ngoài danh sách không hiện, số cua không gõ tay.
+  await expect(main.getByText('R02-T1-06')).toHaveCount(0)
+  await expect(main.getByLabel('Số cua đã thấy')).toHaveCount(0)
+
+  await main.getByLabel('Nhận xét').fill(report.findings)
+  await main.getByLabel('Chụp ảnh').setInputFiles(photo('trai.png'))
+  for (const code of ['R02-T1-01', 'R02-T1-02', 'R02-T1-03']) await boxOf(main, code).getByRole('button', { name: 'Có cua' }).click()
+  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 3/5', level: 2 })).toBeVisible()
+  const submit = submitOf(main)
+  await expect(submit).toHaveText('Còn thiếu: 2 hộp chưa ghi')
+  await expect(submit).toBeDisabled()
+
+  for (const code of ['R02-T1-04', 'R02-T1-05']) await boxOf(main, code).getByRole('button', { name: 'Có cua' }).click()
+  // Bấm nhầm thì bấm lại nút kia.
+  await boxOf(main, 'R02-T1-02').getByRole('button', { name: 'Không có' }).click()
+  await expect(boxOf(main, 'R02-T1-02').getByRole('button', { pressed: true })).toHaveText('Không có')
+  await submit.click()
+  const dialog = page.getByRole('dialog', { name: 'Gửi biên bản thăm trại' })
+  await expect(valueOf(dialog, 'Hộp đã xem')).toHaveText('5')
+  await expect(valueOf(dialog, 'Cua đã thấy')).toHaveText('4 con')
+  await expect(valueOf(dialog, 'Không thấy cua')).toHaveText('R02-T1-02')
+  await dialog.getByRole('button', { name: 'Gửi biên bản' }).click()
+  await expect(main.getByRole('heading', { name: 'Đã lập biên bản', level: 1 })).toBeVisible()
+  expect(api.sent('POST', REPORT)[0].body).toEqual({
+    Latitude: '8.601200', Longitude: '104.957300', BoxCodes: 'R02-T1-01,R02-T1-02,R02-T1-03,R02-T1-04,R02-T1-05', CrabsSeen: '4',
+    MissingBoxCodes: 'R02-T1-02', Findings: report.findings, Photo: 'file:trai.png',
+  })
+})
+
+test('hộp vừa đổi trong lúc kiểm: máy chủ báo thiếu hộp thì danh sách tải lại, các hộp đã ghi vẫn giữ', async ({ page, api }) => {
+  let task = sampled
+  api.get('/api/qc/tasks', () => [task])
+  api.post(REPORT, () => {
+    task = { ...sampled, requiredBoxCodes: ['R02-T1-01', 'R02-T1-02', 'R02-T1-03', 'R02-T1-04', 'R02-T1-06'], recheckBoxCodes: [] }
+    return reply(422, { status: 422, detail: 'Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: R02-T1-06.' })
+  })
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  for (const code of sampled.requiredBoxCodes ?? []) await boxOf(main, code).getByRole('button', { name: 'Có cua' }).click()
+  await main.getByLabel('Nhận xét').fill(report.findings)
+  await main.getByLabel('Chụp ảnh').setInputFiles(photo('trai.png'))
+  await submitOf(main).click()
+  const dialog = page.getByRole('dialog', { name: 'Gửi biên bản thăm trại' })
+  await dialog.getByRole('button', { name: 'Gửi biên bản' }).click()
+  await expect(dialog.getByText('Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: R02-T1-06.')).toBeVisible()
+  await dialog.getByText('Đóng', { exact: true }).click()
+
+  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 4/5', level: 2 })).toBeVisible()
+  await expect(boxOf(main, 'R02-T1-05')).toHaveCount(0)
+  await expect(submitOf(main)).toHaveText('Còn thiếu: 1 hộp chưa ghi')
+})
+
 for (const [what, id] of [['việc không có trong danh sách của tôi', 999], ['việc thuộc loại khác', taskGrading.assignmentId]] as const) {
   test(`mở biên bản của ${what} thì báo không có việc này và không gọi API của Lô`, async ({ page, api }) => {
     await page.goto(`/qc/site-visits/${id}`)

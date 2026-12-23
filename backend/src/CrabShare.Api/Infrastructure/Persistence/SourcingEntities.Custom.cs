@@ -396,6 +396,8 @@ public sealed class QcAssignment : QcRecord
     [Column("attempt_no")] public int? AttemptNo { get; set; }
     [Column("schedule_round_key"), MaxLength(40), Unicode(false)] public string? ScheduleRoundKey { get; set; }
     [Column("assignment_source"), MaxLength(30), Unicode(false)] public string? AssignmentSource { get; set; }
+    /// <summary>Chuỗi ngẫu nhiên để bốc hộp phải kiểm khi thăm trại; giữ bí mật, không trả ra API.</summary>
+    [Column("sample_seed"), MaxLength(32), Unicode(false)] public string? SampleSeed { get; set; }
 }
 
 [Table("qc_inspector_region")]

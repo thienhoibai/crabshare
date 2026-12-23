@@ -421,6 +421,19 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     private async Task<JsonElement> SubmitSiteVisitAsync(string code, string boxCodes, int crabsSeen, long? targetAssignmentId = null)
         => await Br15Fixture.Body(await PostSiteVisitReportAsync(code, boxCodes, crabsSeen, targetAssignmentId));
 
+    /// <summary>QC thăm trại giữa vụ, kiểm đúng các hộp hệ thống giao; mặc định hộp nào cũng có cua.</summary>
+    private async Task<JsonElement> SubmitSampledSiteVisitAsync(string code, int? crabsSeen = null)
+    {
+        using var admin = f.Admin();
+        var assignmentId = (await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{code}/site-visits", null))).GetProperty("assignmentId").GetInt64();
+        await using var db = f.OpenDb();
+        var qcId = await db.QcAssignments.Where(a => a.QcRecordId == assignmentId).Select(a => a.QcUserId).SingleAsync();
+        using var qc = f.Client(qcId, Roles.QcInspector);
+        var task = (await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"))).EnumerateArray().Single(t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
+        var boxes = task.GetProperty("requiredBoxCodes").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        return await SubmitSiteVisitAsync(code, string.Join(',', boxes), crabsSeen ?? boxes.Length, assignmentId);
+    }
+
     private async Task<long> ReleaseTranche1Async(BatchCtx ctx)
     {
         using var client = ctx.Farmer.Client(f);
@@ -501,7 +514,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked1));
 
         // Bây giờ kiểm đúng hộp nhưng thấy 0 con
-        var zeroCrabReport = await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 0);
+        var zeroCrabReport = await SubmitSampledSiteVisitAsync(ctx.Code, crabsSeen: 0);
         Assert.Equal("Anomaly", zeroCrabReport.GetProperty("visitOutcome").GetString());
         var blocked2 = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked2));
@@ -1516,7 +1529,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
 
             f.Clock.SetUtcNow(eligibleAt);
             await SeedRecentBoxEvidenceAsync(ctx.BatchId, ctx.Farmer.OperatorId, 10, eligibleAt.AddMinutes(-30));
-            await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 2);
+            await SubmitSampledSiteVisitAsync(ctx.Code);
             var okAtBoundary = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
             okAtBoundary.EnsureSuccessStatusCode();
         }
@@ -1637,7 +1650,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             if (d < 10) f.Clock.Advance(TimeSpan.FromDays(1));
         }
         await SeedRecentBoxEvidenceAsync(ctxMiss.BatchId, ctxMiss.Farmer.OperatorId, 10, f.Clock.GetUtcNow().AddMinutes(-30));
-        await SubmitSiteVisitAsync(ctxMiss.Code, "0001,0002", 2);
+        await SubmitSampledSiteVisitAsync(ctxMiss.Code);
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await cMiss.PostAsync($"/api/batches/{ctxMiss.Code}/tranches/2/request", null)));
 
         // Phần 2: Đủ nhật ký + bằng chứng + thăm trại -> xin được mốc 2; gắn cờ sau khi xin phải chặn tại duyệt
@@ -1656,7 +1669,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             if (d < 10) f.Clock.Advance(TimeSpan.FromDays(1));
         }
         await SeedRecentBoxEvidenceAsync(ctx.BatchId, ctx.Farmer.OperatorId, 10, f.Clock.GetUtcNow().AddMinutes(-30));
-        await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 2);
+        await SubmitSampledSiteVisitAsync(ctx.Code);
         var req2 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null));
         var t2Id = req2.GetProperty("trancheId").GetInt64();
 
