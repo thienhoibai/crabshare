@@ -291,8 +291,21 @@ public sealed class ContractService(
     /// <summary>
     /// Bỏ bản quét đang chờ đối chiếu, quay lại ký số: bên đã tải (nhà đầu tư, chủ hộ nuôi) tự rút, hoặc Admin trả lại khi bản quét
     /// thiếu chữ ký. Các chữ ký số đã có giữ nguyên, file hiện hành trở về bản trước bản quét.
+    /// Lô ký trước trả sau đã có tiền: báo chủ hộ nuôi là giờ cần họ ký, vì tin báo tiền về có thể đã nói chưa cần ký gì.
     /// </summary>
-    public Task<ContractResponse> WithdrawScanAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    public async Task<ContractResponse> WithdrawScanAsync(long contractId, CancellationToken ct)
+    {
+        var (response, returned) = await WithdrawScanInTransactionAsync(contractId, ct);
+        // Bản quét đã gỡ xong: bên gọi ngắt kết nối lúc này thì vẫn phải báo, vì không gỡ lại được lần hai
+        if (emailNotifier is not null && returned is { } r)
+            await emailNotifier.NotifyScanReturnedToOperatorAsync(response.ContractId, r.ByAdmin, r.SignBefore, CancellationToken.None);
+        return response;
+    }
+
+    /// <param name="SignBefore">Hạn chủ hộ nuôi ký; null khi đã quá hạn và nhà đầu tư rút lại tiền được.</param>
+    private sealed record ScanReturned(bool ByAdmin, DateTimeOffset? SignBefore);
+
+    private Task<(ContractResponse Response, ScanReturned? Returned)> WithdrawScanInTransactionAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var contract = await LoadForScanAsync(contractId, ct);
@@ -311,7 +324,11 @@ public sealed class ContractService(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("investment_contract", contract.ContractRecordId, admin ? "scan_reject" : "scan_withdraw", before,
             new { contract.Status, contract.SigningMethod, by = me.UserId }, now, ct);
-        return await DescribeAsync(contract.ContractRecordId, ct);
+        // Chính chủ hộ nuôi rút thì họ đã biết, không báo
+        var returned = role != ContractStatuses.Operator
+            && Funding.ContributionConfirmation.OperatorSignDueAt(contract.Contribution, contract.Contribution.Batch, now) is { } dueAt
+                ? new ScanReturned(admin, dueAt > now ? dueAt : null) : null;
+        return (await DescribeAsync(contract.ContractRecordId, ct), returned);
     }, ct);
 
     /// <summary>

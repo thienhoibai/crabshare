@@ -33,9 +33,16 @@ public sealed class FundingCloseJob(IServiceScopeFactory scopes, ILogger<Funding
         foreach (var batch in result.Batches)
             Logger.LogInformation("Lô {BatchCode}: {Outcome}, vốn xác nhận {Capital:N0} đ, {Investors} nhà đầu tư, {Refunds} lệnh hoàn",
                 batch.BatchCode, batch.Outcome, batch.ConfirmedCapital, batch.InvestorCount, batch.RefundCount);
-        var refunds = await services.GetRequiredService<CancelledBatchRefundService>().RunAsync(ct);
-        if (refunds.Sent + refunds.Failed > 0)
-            Logger.LogInformation("Tự hoàn tiền Lô không mở: đã gửi {Sent} lệnh, {Failed} lệnh lỗi chờ Admin", refunds.Sent, refunds.Failed);
+        try
+        {
+            var refunds = await services.GetRequiredService<CancelledBatchRefundService>().RunAsync(ct);
+            if (refunds.Sent + refunds.Failed > 0)
+                Logger.LogInformation("Tự hoàn tiền Lô không mở: đã gửi {Sent} lệnh, {Failed} lệnh lỗi chờ Admin", refunds.Sent, refunds.Failed);
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            Logger.LogError(ex, "Bước tự hoàn tiền Lô không mở lỗi, sẽ chạy lại ở lượt sau; vẫn nhắc ký như thường");
+        }
         // Sau khi chốt vốn: khoản tới hạn gọi vốn đã hết hạn và được hoàn, không nhắc ký nữa
         var reminded = await services.GetRequiredService<OperatorSignReminderService>().RunAsync(ct);
         if (reminded > 0)

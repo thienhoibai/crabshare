@@ -10,6 +10,7 @@ using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Email;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Tests.Br15;
 using Microsoft.AspNetCore.Hosting;
@@ -901,6 +902,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
     [Theory]
     [InlineData(true, Paper.None)]
     [InlineData(true, Paper.Accepted)]
+    [InlineData(true, Paper.Waiting)]
     [InlineData(false, Paper.None)]
     [InlineData(false, Paper.Accepted)]
     [InlineData(false, Paper.Waiting)]
@@ -944,7 +946,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
 
     public enum Later { ScanApproved, PaperAccepted, ScanBeforeFirstRun, ScanRejectedAfter24Hours }
 
-    /// <summary>Bản ký tay đi đường nào sau khi tiền về thì chủ hộ nuôi vẫn có đúng một tin báo tiền.</summary>
+    /// <summary>Bản ký tay đi đường nào sau khi tiền về thì chủ hộ nuôi vẫn có đúng một tin báo tiền; Admin trả bản đó lại thì có thêm tin mời ký.</summary>
     [Theory]
     [InlineData(Later.ScanApproved)]
     [InlineData(Later.PaperAccepted)]
@@ -969,10 +971,82 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         await RunJobAsync();
 
         Assert.Equal(later is Later.ScanApproved or Later.PaperAccepted ? "Confirmed" : "Reserved", (await RowAsync(hold)).Status);
+        var messages = (await OwnerInboxAsync(hold)).Skip(inbox).ToList();
+        var subjects = (await OwnerMailAsync(hold)).Skip(mails).Select(m => m.Subject).ToList();
+        Assert.Contains("đã chuyển 12.000.000 đ", messages[0].Title);
+        Assert.Contains(scanFirst ? "chờ Admin đối chiếu" : "Ký trước", messages[0].Body);
+        Assert.Contains("đã chuyển 12.000.000 đ", subjects[0]);
+        if (later == Later.ScanRejectedAfter24Hours)
+        {
+            Assert.Contains("trả lại bản ký tay", Assert.Single(messages.Skip(1)).Title);
+            Assert.Contains("trả lại bản ký tay", Assert.Single(subjects.Skip(1)));
+        }
+        else
+        {
+            Assert.Single(messages);
+            Assert.Single(subjects);
+        }
+    }
+
+    // ---------- Bản ký tay bị trả lại khi tiền đã về ----------
+
+    /// <summary>Tin báo tiền về nói "chưa cần ký gì" khi bản ký tay còn chờ Admin. Bản đó bị trả lại thì chủ hộ nuôi phải được mời ký ngay.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 25)]
+    [InlineData(false, 1)]
+    [InlineData(false, 25)]
+    public async Task Owner_is_asked_to_sign_when_a_paid_contract_loses_its_scan(bool byAdmin, int hoursSincePaid)
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await Br15Fixture.Body(await (byAdmin ? hold.Owner : hold.Investor).PostAsync($"/api/contracts/{contractId}/scan", Scan()));
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-hoursSincePaid));
+        var (inbox, mails) = ((await OwnerInboxAsync(hold)).Count, (await OwnerMailAsync(hold)).Count);
+
+        if (byAdmin) await RejectScanAsync(contractId);
+        else await Br15Fixture.Body(await hold.Investor.DeleteAsync($"/api/contracts/{contractId}/scan"));
+
+        var row = await RowAsync(hold);
+        await using var db = f.OpenDb();
+        var investor = await db.AppUsers.Where(u => u.UserId == row.InvestorId).Select(u => u.FullName).SingleAsync();
         var message = Assert.Single((await OwnerInboxAsync(hold)).Skip(inbox));
-        Assert.Contains("đã chuyển 12.000.000 đ", message.Title);
-        Assert.Contains(scanFirst ? "chờ Admin đối chiếu" : "Ký trước", message.Body);
-        Assert.Contains("đã chuyển 12.000.000 đ", Assert.Single((await OwnerMailAsync(hold)).Skip(mails)).Subject);
+        var mail = Assert.Single((await OwnerMailAsync(hold)).Skip(mails));
+        Assert.Equal($"/operator/contract?id={contractId}", message.Link);
+        Assert.Contains("Ký hợp đồng", mail.TextBody);
+        Assert.Equal((byAdmin ? "Admin đã trả lại bản ký tay" : $"Nhà đầu tư {investor} đã rút bản ký tay") + ", hợp đồng chờ bạn ký", message.Title);
+        Assert.Contains("bản ký tay", mail.Subject);
+        foreach (var text in new[] { message.Body, mail.TextBody })
+        {
+            Assert.Contains(await ContractNoAsync(contractId), text);
+            Assert.Contains("12.000.000 đ", text);
+            Assert.Equal(hoursSincePaid < 24, text.Contains($"Ký số trước {VnTime(row.PaidAt!.Value.AddHours(24))}"));
+            Assert.Equal(hoursSincePaid > 24, text.Contains("Đã quá 24 giờ từ khi tiền về, nhà đầu tư có thể rút lại tiền"));
+        }
+    }
+
+    public enum NothingToAsk { OwnerTookItBack, NoMoneyYet, OldBatch, FundingDeadlinePassed }
+
+    /// <summary>Không mời ký khi chính chủ hộ nuôi rút, khi tiền chưa về, ở Lô cũ, hoặc khi khoản góp sắp được hoàn vì hết hạn gọi vốn.</summary>
+    [Theory]
+    [InlineData(NothingToAsk.OwnerTookItBack)]
+    [InlineData(NothingToAsk.NoMoneyYet)]
+    [InlineData(NothingToAsk.OldBatch)]
+    [InlineData(NothingToAsk.FundingDeadlinePassed)]
+    public async Task Owner_is_not_asked_to_sign_when_the_returned_scan_leaves_nothing_to_do(NothingToAsk why)
+    {
+        var hold = await HoldAsync(legacy: why == NothingToAsk.OldBatch);
+        var contractId = why == NothingToAsk.NoMoneyYet
+            ? await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId) : await SignAndPayAsync(hold);
+        await UploadScanAsync(hold, contractId);
+        if (why == NothingToAsk.FundingDeadlinePassed) await SetDeadlineAsync(hold, DateTimeOffset.UtcNow.AddSeconds(-1));
+        var (inbox, mails) = ((await OwnerInboxAsync(hold)).Count, (await OwnerMailAsync(hold)).Count);
+
+        if (why == NothingToAsk.OwnerTookItBack) await Br15Fixture.Body(await hold.Owner.DeleteAsync($"/api/contracts/{contractId}/scan"));
+        else await RejectScanAsync(contractId);
+
+        Assert.Equal(inbox, (await OwnerInboxAsync(hold)).Count);
+        Assert.Equal(mails, (await OwnerMailAsync(hold)).Count);
     }
 
     /// <summary>Bên gọi webhook ngắt kết nối đúng lúc giao dịch vừa lưu xong. Nó gửi lại thì chỉ còn là giao dịch trùng, nên tin phải đi ngay lần này.</summary>
@@ -1108,6 +1182,133 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.Equal("Funding", await check.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Status).SingleAsync());
         await RunJobAsync();
         Assert.Equal("Cancelled", await check.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Status).SingleAsync());
+    }
+
+    // ---------- Một lệnh hoàn lỗi không chặn lệnh khác và việc nhắc ký ----------
+
+    /// <summary>Cho hai Lô tới hạn khi chưa đủ vốn, mỗi Lô có một khoản đã trả tiền: cả hai bị huỷ. Trả về hai lệnh hoàn chờ gửi, cũ trước.</summary>
+    private async Task<(PaymentInstruction First, PaymentInstruction Second)> TwoRefundsToSendAsync()
+    {
+        var ids = new List<long>();
+        foreach (var hold in new[] { await HoldAsync(), await HoldAsync() })
+        {
+            await SignAndPayAsync(hold);
+            await SetDeadlineAsync(hold, DateTimeOffset.UtcNow.AddSeconds(-1));
+            ids.Add(hold.ContributionId);
+        }
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<FundingCloseService>().RunAsync(CancellationToken.None);
+        await using var db = f.OpenDb();
+        var refunds = await db.PaymentInstructions.AsNoTracking().Where(i => ids.Contains(i.ContributionId!.Value))
+            .OrderBy(i => i.PaymentRecordId).ToListAsync();
+        Assert.Equal(["Created", "Created"], refunds.Select(i => i.Status));
+        return (refunds[0], refunds[1]);
+    }
+
+    private async Task<string> InstructionStatusAsync(PaymentInstruction instruction)
+    {
+        await using var db = f.OpenDb();
+        return await db.PaymentInstructions.Where(i => i.PaymentRecordId == instruction.PaymentRecordId).Select(i => i.Status).SingleAsync();
+    }
+
+    /// <summary>Một khoản đã trả tiền 13 giờ, lượt job tới phải nhắc người nuôi ký.</summary>
+    private async Task<Func<Task<int>>> PaidThirteenHoursAgoAsync()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-13));
+        return async () => (await OperatorNoticesAsync(hold, contractId)).Count(n => n.Title.Contains("vẫn chờ bạn ký"));
+    }
+
+    /// <summary>Trung gian đã nhận lệnh nhưng CrabShare không lưu được kết quả: lệnh giữ nguyên Created, lượt sau gửi lại và chỉ ghi chi một lần.</summary>
+    [Fact]
+    public async Task Refund_that_keeps_failing_stops_neither_the_next_refund_nor_the_reminders()
+    {
+        var (stuck, next) = await TwoRefundsToSendAsync();
+        var remindersAsync = await PaidThirteenHoursAgoAsync();
+        long blocker;
+        await using (var db = f.OpenDb())
+        {
+            // Mã giao dịch chi của lệnh này đã có dòng khác giữ, nên lưu kết quả lần nào cũng vỡ ràng buộc duy nhất
+            var taken = new ProviderTransaction
+            {
+                ProviderTxnId = $"FAKE-OUT-CHI{stuck.PaymentRecordId:D8}", BatchAccountId = stuck.BatchAccountId, Direction = "In", Amount = 1,
+                MatchStatus = "Unmatched", OccurredAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow,
+            };
+            db.ProviderTransactions.Add(taken);
+            await db.SaveChangesAsync();
+            blocker = taken.PaymentRecordId;
+        }
+
+        await RunJobAsync();
+        await RunJobAsync();
+
+        Assert.Equal("Created", await InstructionStatusAsync(stuck));
+        Assert.Equal("Succeeded", await InstructionStatusAsync(next));
+        Assert.Equal(1, await remindersAsync());
+
+        await using var check = f.OpenDb();
+        await check.ProviderTransactions.Where(t => t.PaymentRecordId == blocker).ExecuteDeleteAsync();
+        await RunJobAsync();
+        await RunJobAsync();
+        Assert.Equal("Succeeded", await InstructionStatusAsync(stuck));
+        foreach (var refund in new[] { stuck, next })
+        {
+            Assert.Equal(1, await check.ProviderTransactions.CountAsync(t => t.InstructionId == refund.PaymentRecordId && t.Direction == "Out"));
+            Assert.Equal(["send"], await check.AuditLogs.Where(a => a.EntityType == "payment_instruction" && a.EntityId == refund.PaymentRecordId
+                && a.ActionType != "create").Select(a => a.ActionType).ToListAsync());
+        }
+    }
+
+    /// <summary>Phạm vi dịch vụ mà bước tự hoàn tiền nhận một kết nối CSDL đã đóng: truy vấn đầu tiên của nó lỗi ngay. Dịch vụ khác là thật.</summary>
+    private sealed class RefundStepCannotStart(IServiceProvider app, AppDbContext closed) : IServiceScopeFactory
+    {
+        public IServiceScope CreateScope() => new Scope(app.CreateScope(), closed);
+
+        private sealed class Scope(IServiceScope real, AppDbContext closed) : IServiceScope, IServiceProvider, IAsyncDisposable
+        {
+            public IServiceProvider ServiceProvider => this;
+            public object? GetService(Type type) => type == typeof(CancelledBatchRefundService)
+                ? ActivatorUtilities.CreateInstance<CancelledBatchRefundService>(real.ServiceProvider, closed) : real.ServiceProvider.GetService(type);
+            public void Dispose() => real.Dispose();
+            public ValueTask DisposeAsync() => ((IAsyncDisposable)real).DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task Reminders_run_even_when_the_refund_step_cannot_start()
+    {
+        var remindersAsync = await PaidThirteenHoursAgoAsync();
+        var closed = f.OpenDb();
+        await closed.DisposeAsync();
+
+        await ActivatorUtilities.CreateInstance<FundingCloseJob>(f.Factory.Services, new RefundStepCannotStart(f.Factory.Services, closed))
+            .RunOnceAsync(CancellationToken.None);
+
+        Assert.Equal(1, await remindersAsync());
+    }
+
+    /// <summary>API đang tắt giữa lúc gửi một lệnh hoàn: dừng hẳn, không coi đó là lệnh lỗi rồi gửi lệnh kế tiếp.</summary>
+    [Fact]
+    public async Task Stopping_the_job_is_not_treated_as_a_failing_refund()
+    {
+        await RunJobAsync();   // gửi hết lệnh các test trước để lại
+        var (first, second) = await TwoRefundsToSendAsync();
+        using var stop = new CancellationTokenSource();
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+
+        await using (var gate = f.OpenDb())
+        await using (await gate.Database.BeginTransactionAsync())
+        {
+            await AuditChain.LockAndReadTailAsync(gate, CancellationToken.None);
+            var running = scope.ServiceProvider.GetRequiredService<CancelledBatchRefundService>().RunAsync(stop.Token);
+            await WaitForQueueAsync(1);
+            await stop.CancelAsync();
+            await Assert.ThrowsAnyAsync<Exception>(() => running);
+        }
+
+        Assert.Equal("Created", await InstructionStatusAsync(first));
+        Assert.Equal("Created", await InstructionStatusAsync(second));
     }
 
     // ---------- Nhà đầu tư rút lại ----------

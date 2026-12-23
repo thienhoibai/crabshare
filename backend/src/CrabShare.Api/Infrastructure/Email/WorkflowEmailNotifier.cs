@@ -49,6 +49,10 @@ public interface IWorkflowEmailNotifier
     /// <summary>Tiền của nhà đầu tư đã về từ lâu mà người nuôi vẫn chưa ký: nhắc họ ký trước <paramref name="dueAt"/>.</summary>
     Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Tiền đã về mà bản ký tay bị Admin trả lại hoặc bị nhà đầu tư rút: mời người nuôi ký trước <paramref name="signBefore"/>;
+    /// null là đã quá 24 giờ và nhà đầu tư có thể rút lại tiền.</summary>
+    Task NotifyScanReturnedToOperatorAsync(long contractId, bool byAdmin, DateTimeOffset? signBefore, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Hợp đồng chưa đủ chữ ký sau 24 giờ kể từ khi tiền về: báo nhà đầu tư được chọn chờ tiếp hoặc rút lại.
     /// <paramref name="scanPending"/>: bản ký tay đang chờ Admin đối chiếu, không phải người nuôi chưa ký.</summary>
     Task NotifyOperatorSignatureOverdueAsync(long contractId, bool scanPending, CancellationToken ct) => Task.CompletedTask;
@@ -497,6 +501,31 @@ public sealed class WorkflowEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email nhắc người nuôi ký hợp đồng {ContractId}", contractId);
+        }
+    }
+
+    public async Task NotifyScanReturnedToOperatorAsync(long contractId, bool byAdmin, DateTimeOffset? signBefore, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var owner = await OwnerEmailAsync(c.OperatorId, ct);
+            if (owner is null) return;
+
+            var code = Mask(c.BatchCode);
+            var what = byAdmin ? "Admin đã trả lại bản ký tay" : $"Nhà đầu tư {c.InvestorName} đã rút bản ký tay";
+            await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Chờ bạn ký",
+                $"[CrabShare] {what}, chờ bạn ký hợp đồng Lô {code}",
+                $"{what}, hợp đồng chờ bạn ký",
+                $"Hợp đồng {c.ContractNo} góp {FormatVnd(c.Amount)} cho Lô {code} đã có tiền, chỉ còn chữ ký của bạn. " + (signBefore is { } due
+                    ? $"Mở hợp đồng, xem lại rồi bấm Ký số trước {FormatVnTime(due)}."
+                    : "Đã quá 24 giờ từ khi tiền về, nhà đầu tư có thể rút lại tiền. Mở hợp đồng, xem lại rồi bấm Ký số sớm."),
+                "Ký hợp đồng", $"{BaseUrl()}/operator/contract?id={contractId}", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email mời người nuôi ký sau khi bản ký tay bị trả lại, hợp đồng {ContractId}", contractId);
         }
     }
 
