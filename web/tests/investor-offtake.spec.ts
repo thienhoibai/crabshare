@@ -179,6 +179,8 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   await expect(page.locator('.o2-out')).toHaveCount(0)
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ }).click()
+  // Bấm avatar khi menu cũ chưa đóng hẳn thì menu vừa mở bị đóng theo.
+  await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(page).toHaveURL(/\/customer\/profile$/)
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Hồ sơ khách hàng thử' })).toBeVisible()

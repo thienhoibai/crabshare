@@ -303,6 +303,8 @@ test('người nuôi mở ba trang tài khoản từ avatar góc phải, không 
   ]) {
     await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
     await page.getByRole('menuitem', { name: item, exact: true }).click()
+    // Bấm avatar khi menu cũ chưa đóng hẳn thì menu vừa mở bị đóng theo.
+    await expect(page.getByRole('menu')).toHaveCount(0)
     await expect(page).toHaveURL(new RegExp(`${path}$`))
     await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
     await expect(menu.locator('[aria-current="page"]')).toHaveCount(0)
