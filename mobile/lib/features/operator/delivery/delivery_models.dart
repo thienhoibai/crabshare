@@ -246,6 +246,13 @@ class Shipment {
   /// Việc của người nuôi lúc này: ghi cân lần hai khi đã tới điểm hẹn. Biên bản còn chờ khách thì vẫn ghi lại được.
   bool get canRecordReceipt => status == 'Dispatched' && !needsArrival && (acceptance == null || acceptance!.isPending);
 
+  /// Đã chốt số cân, chờ khách trả đủ tiền rồi mới giao cua.
+  bool get awaitingPayment =>
+      status == 'Dispatched' &&
+      acceptance?.status == 'Confirmed' &&
+      (acceptance?.balanceDue ?? 0) > 0 &&
+      acceptance?.balancePaidAt == null;
+
   /// Đã ghi biên bản, đang chờ khách xác nhận.
   bool get awaitingCustomer => status == 'Dispatched' && (acceptance?.isPending ?? false);
 

@@ -198,7 +198,7 @@
 @media (max-width: 1100px) { .op-aside { position: static; } }
 .op-big { font-size: 38px; line-height: 1.06; letter-spacing: -0.015em; font-weight: 700; font-variant-numeric: tabular-nums; }
 .op-big small { font-size: 15px; letter-spacing: 0; color: var(--muted); font-variation-settings: normal; font-weight: 500; }
-.op-dl { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; margin: 0; font-size: 14px; }
+.op-dl { display: grid; grid-template-columns: minmax(40%, 1fr) auto; gap: 8px 12px; margin: 0; font-size: 14px; }
 .op-dl dt { color: var(--muted); }
 .op-dl dd { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
 .op-dl .is-total { padding-top: 10px; border-top: 1px solid var(--line); font-size: 16px; color: var(--fg); font-weight: 700; }

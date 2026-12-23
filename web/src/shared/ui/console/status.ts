@@ -76,8 +76,10 @@ const MAPS = {
     Dispatched: ['Đang giao', 'gold'],
     /** Máy chủ vẫn để Dispatched; đã có giờ tới điểm hẹn thì hiện nhãn này. */
     Arrived: ['Đã tới điểm hẹn', 'info'],
+    AwaitingPayment: ['Chờ trả tiền', 'warn'],
     Accepted: ['Đã nghiệm thu', 'ok'],
     Refused: ['Khách từ chối nhận', 'danger'],
+    UnpaidReturn: ['Khách không trả tiền', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
   acceptance: {

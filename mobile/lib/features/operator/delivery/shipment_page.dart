@@ -85,8 +85,13 @@ class ShipmentPage extends ConsumerWidget {
         ArriveCard(shipmentNo: s.shipmentNo, onDone: reload)
       else if (s.canRecordReceipt && acc == null)
         ReceiptCard(view: v, onDone: reload)
-      else if (acc != null)
+      else if (acc != null) ...[
+        if (s.awaitingPayment) ...[
+          const AppCard(child: Text('Chờ khách trả tiền, chưa giao cua. Máy báo đủ tiền thì bạn mới giao. Quá hạn mà khách chưa trả, mở chuyến này trên web để chọn chờ thêm hoặc mang cua về.')),
+          const SizedBox(height: 12),
+        ],
         _AcceptanceCard(shipment: s),
+      ],
       if (s.awaitingCustomer) MoreSection(label: 'Ghi lại cân lần hai', children: [ReceiptCard(view: v, onDone: reload)]),
       if (!s.needsDispatch && s.lines.isNotEmpty)
         MoreSection(label: 'Hàng trong chuyến', children: [AppCard(child: _Lines(lines: s.lines))]),

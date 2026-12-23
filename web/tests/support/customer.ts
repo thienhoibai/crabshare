@@ -95,6 +95,12 @@ export const shipmentAccepted: ShipmentResponse = {
   },
 }
 
+/** Đã chốt số cân, trại còn giữ cua: khách trả đủ trong 30 phút thì trại mới giao, chưa có hoá đơn. */
+export const shipmentHeld: ShipmentResponse = {
+  ...shipmentAccepted, status: 'Dispatched', arrivedAt: daysFromNow(-0.01), deliveredAt: null, returnWindowEndsAt: null,
+  acceptance: { ...shipmentAccepted.acceptance!, balanceDueAt: daysFromNow(1 / 48) },
+}
+
 export const deliveriesAccepted: OrderDeliveriesResponse = {
   ...deliveriesToAccept, depositApplied: 2_268_000, shipments: [shipmentAccepted], returnWindowEndsAt: shipmentAccepted.returnWindowEndsAt,
   invoices: [{ invoiceNo: 'INV-2611-0007', trancheSeq: 1, amount: 3_636_000, sellerName: 'Trại cua Tư Bền', buyerName: 'Nhà hàng Biển Xanh', status: 'Active', issuedAt: daysFromNow(0) }],

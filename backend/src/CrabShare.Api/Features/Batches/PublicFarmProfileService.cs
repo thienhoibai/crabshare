@@ -105,7 +105,7 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
             var batchIds = batches.Select(b => b.BatchId);
             var orderIds = db.SalesOrders.AsNoTracking().Where(o => batchIds.Contains(o.BatchId)).Select(o => o.OrderId);
             deliveredKg = await db.DeliveryAcceptances.AsNoTracking()
-                .Where(a => a.Status == "Confirmed" && orderIds.Contains(a.OrderId))
+                .Where(a => a.Status == "Confirmed" && orderIds.Contains(a.OrderId) && db.Shipments.Any(s => s.DeliveryRecordId == a.ShipmentId && s.Status == "Accepted"))
                 .SumAsync(a => (decimal?)a.AcceptedKg, ct) ?? 0m;
         }
         if (publication.PublishRatings)

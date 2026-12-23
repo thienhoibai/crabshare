@@ -182,7 +182,7 @@ export default function OrderDetailPage() {
   const refundPaid = d?.refundPaid ?? 0
   const unpaid = shipments.reduce((sum, s) => sum + (s.acceptance?.status === 'Confirmed' && !s.acceptance.balancePaidAt ? s.acceptance.balanceDue ?? 0 : 0), 0)
   const debtOffset = shipments.reduce((sum, s) => sum + (s.acceptance?.debtOffset ?? 0), 0)
-  const debtPaid = shipments.some(({ acceptance: a }) => !!a?.balancePaidAt && !!a.balanceDueAt && Date.parse(a.balancePaidAt) > Date.parse(a.balanceDueAt))
+  const debtPaid = shipments.some(({ acceptance: a, deliveredAt }) => !!a?.balancePaidAt && a.balancePaidAt !== deliveredAt && !!a.balanceDueAt && Date.parse(a.balancePaidAt) > Date.parse(a.balanceDueAt))
   const specName = (code: string) => spec.specName(code, o.lines.find((l) => l.specCode === code)?.specName)
   const minDate = earliestDeliveryDate(order.data?.earliestDeliveryDate ?? batch.data?.expectedReceiptDate)
   const splitLines: SplitLine[] = o.lines.map((l) => ({ specCode: l.specCode, specName: specName(l.specCode), pricePerKg: l.pricePerKg, conversionWeightG: l.conversionWeightG, mode: l.mode, qty: (l.mode === 'ByKg' ? l.qtyKg : l.qtyCrabs) ?? 0 }))

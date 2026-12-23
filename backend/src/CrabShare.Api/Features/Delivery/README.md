@@ -12,7 +12,9 @@ thì nhả phân bổ và bù con khác. `GET /api/batches/{code}/allocations`, 
 | Thiếu cua cả đợt: huỷ đợt | `POST /api/delivery-tranches/{id}/cancel` `{reason}` | người nuôi |
 | Xuất, cân lần một | `POST /api/shipments/{no}/dispatch` `{lines:[{lineId, dispatchedCrabs, dispatchedKg}]}` | người nuôi |
 | Nhận, cân lần hai, biên bản | `POST /api/shipments/{no}/receipt` `{lines:[{lineId, receivedCrabs, receivedKg, acceptedCrabs, acceptedKg}], rejectedCrabCodes, discrepancyReason}` | người nuôi |
-| Xác nhận nghiệm thu | `POST /api/shipments/{no}/acceptance/confirm` → tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt | khách |
+| Xác nhận nghiệm thu | `POST /api/shipments/{no}/acceptance/confirm` → tiền hàng, trừ cọc, phần còn lại qua VietQR; trại còn giữ cua | khách |
+| Trả đủ tại điểm hẹn | tiền vào đủ → chuyến `Accepted`, cua `Delivered`, hoá đơn đợt, bắt đầu hạn đổi trả | hệ thống |
+| Quá hạn chưa trả | `POST /api/shipments/{no}/handover/wait` (thêm một hạn, mã cũ dùng tiếp) hoặc `/handover/take-back` (khách mất cọc, cua về tồn) | người nuôi |
 | Từ chối nhận (mất cọc) | `POST /api/shipments/{no}/acceptance/refuse` `{reason}` | khách |
 | Đối soát cua bị trả hoặc thiếu sau khi chốt chuyến | `POST /api/shipments/{no}/excluded-crabs/resolve` `{crabs:[{crabCode, outcome: Returned\|Lost, note}]}` | người nuôi |
 
@@ -20,7 +22,9 @@ Tiền hàng = Σ kg nghiệm thu × giá mỗi kg; cọc tính trên cả đơn
 biên bản trại ghi trong `AcceptanceConfirmHours` (mặc định 12 giờ) và không gửi biên bản riêng thì hệ thống tự xác nhận theo biên bản đó.
 Khách đã nhập số cân mà trại không trả lời trong cùng hạn đó thì tính là trại đồng ý; yêu cầu trả cả chuyến vì lỗi trại thì chuyển Admin quyết
 (`GET /api/admin/shipment-returns`, `POST /api/admin/shipments/{no}/return-decision` `{accept, decision}`): chấp nhận thì hoàn cọc, không thì khách nhập số cân hoặc bỏ hàng và mất cọc.
-Quá hạn trả phần còn lại thì đơn mất cọc (BR-168, BR-169): cua chưa giao quay về tồn để bán lại; đợt đã nghiệm thu vẫn là hàng đã giao, giữ hoá đơn,
+Trả đủ rồi mới giao cua: chốt số cân xong khách có `HandoverPaymentMinutes` phút (mặc định 30) để trả, chuyến vẫn `Dispatched`. Quá hạn thì trại chọn chờ thêm hay mang cua về; bỏ quên quá `AcceptanceConfirmHours` giờ thì hệ thống tự đóng như mang cua về. Hệ thống chốt số cân thay một bên im lặng thì hạn trả là `BalancePaymentHours` giờ.
+
+Đơn giao trước V109 (đã nhận cua, chưa trả đủ) giữ luật cũ. Quá hạn trả phần còn lại thì đơn mất cọc (BR-168, BR-169): cua chưa giao quay về tồn để bán lại; đợt đã nghiệm thu vẫn là hàng đã giao, giữ hoá đơn,
 cọc chưa dùng bù trừ vào khoản nợ, phần nợ còn lại nằm trên biên bản (`balanceDue` chưa trả) và không vào doanh thu tới khi thu được.
 Người mua trả nợ ở trang đơn: `POST /api/shipments/{no}/debt-payment` cấp mã chuyển khoản mới (mã còn hạn thì dùng lại), nhận tới khi Lô công bố
 quyết toán; sau đó mã bị huỷ và tiền tới muộn được hoàn. Trả xong đơn vẫn `Forfeited`, tiền hàng được cộng vào doanh thu `PreOrderDelivered` khi đọc

@@ -25,12 +25,15 @@ export interface VietQrInfo {
  * @param status trạng thái mới nhất của yêu cầu (hỏi lại bằng usePaymentRequest); mặc định Pending.
  * @param onExpire gọi một lần khi hết hạn — đồng hồ về 0 hoặc máy chủ báo Expired trước (đồng hồ máy lệch) —
  *   để trang tải lại giữ chỗ.
+ * @param dueAt hạn phải trả khi ngắn hơn hạn của mã: đồng hồ đếm theo hạn này, qua hạn mã vẫn dùng được.
  */
-export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }: {
-  payment: VietQrInfo; status?: PaymentStatus; onExpire?: () => void; manualLabel?: string
+export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel, dueAt }: {
+  payment: VietQrInfo; status?: PaymentStatus; onExpire?: () => void; manualLabel?: string; dueAt?: string | null
 }) {
   const until = Date.parse(payment.expiresAt)
   const cd = useCountdown(status === 'Pending' ? until : null)
+  const due = useCountdown(status === 'Pending' && dueAt ? Date.parse(dueAt) : null)
+  const timer = !dueAt ? { label: 'Mã hết hạn sau', text: cd.text } : due.left > 0 ? { label: 'Trả trong', text: due.text } : { label: 'Đã quá hạn trả,', text: 'mã vẫn dùng được' }
   const timedOut = status === 'Pending' && cd.left <= 0
   const ended = timedOut || status === 'Expired'
   const notified = useRef(false)
@@ -72,7 +75,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
   }
 
   // Máy chủ đã bật cổng VNPay: trả tiền trên cổng VNPay (thẻ, tài khoản ngân hàng, VNPAY-QR) thay cho mã QR thử nghiệm
-  if (methods.data?.vnPay) return <VnPayPanel payment={payment} timer={cd.text} />
+  if (methods.data?.vnPay) return <VnPayPanel payment={payment} timer={timer} />
 
   // Nội dung QR của FakePaymentGateway: không phải mã ngân hàng thật
   const sandbox = payment.qrContent.startsWith('VIETQR|SANDBOX|')
@@ -88,7 +91,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
         <p className="vq-info__amount">{formatVnd(payment.amount)}</p>
         <p className="vq-info__label">Nội dung chuyển khoản</p>
         <p className="vq-info__ref">{payment.referenceCode}</p>
-        <p className="vq-timer" role="timer" aria-live="off"><Clock size={14} /> Mã hết hạn sau <b>{cd.text}</b></p>
+        <p className="vq-timer" role="timer" aria-live="off"><Clock size={14} /> {timer.label} <b>{timer.text}</b></p>
         <p className="rd-note"><ScanLine size={14} /> {sandbox ? 'Mã thử nghiệm, không chuyển tiền thật.' : 'Quét bằng app ngân hàng, số tiền và nội dung đã điền sẵn.'}</p>
       </div>
       <ManualTransfer payment={payment} label={manualLabel} />
@@ -97,7 +100,7 @@ export function VietQrBox({ payment, status = 'Pending', onExpire, manualLabel }
 }
 
 /** Trả qua cổng VNPay: bấm nút thì trình duyệt sang VNPay; trả xong VNPay đưa khách về trang kết quả (/payments/vnpay). */
-function VnPayPanel({ payment, timer }: { payment: VietQrInfo; timer: string }) {
+function VnPayPanel({ payment, timer }: { payment: VietQrInfo; timer: { label: string; text: string } }) {
   const checkout = useVnPayCheckout()
   return (
     <div className="vq vq--vnpay">
@@ -106,7 +109,7 @@ function VnPayPanel({ payment, timer }: { payment: VietQrInfo; timer: string }) 
         <p className="vq-info__amount">{formatVnd(payment.amount)}</p>
         <p className="vq-info__label">Mã thanh toán</p>
         <p className="vq-info__ref">{payment.referenceCode}</p>
-        <p className="vq-timer" role="timer" aria-live="off"><Clock size={14} /> Hết hạn sau <b>{timer}</b></p>
+        <p className="vq-timer" role="timer" aria-live="off"><Clock size={14} /> {timer.label} <b>{timer.text}</b></p>
       </div>
       <div className="vq-pay">
         <button type="button" className="rd-btn rd-btn--primary" disabled={checkout.isPending || checkout.isSuccess}

@@ -82,8 +82,17 @@ export type ShipmentStage = 'weigh' | 'accept' | 'pay' | 'reweigh' | 'awaitFarm'
 /** Bước khách phải tự làm: nhập số cân, xác nhận biên bản, cân lại hoặc trả tiền. */
 export const needsBuyer = (s: ShipmentResponse) => ['weigh', 'accept', 'pay', 'reweigh'].includes(shipmentStage(s))
 
+/** Đã chốt số cân mà khách chưa trả đủ: trại còn giữ cua, trả xong mới giao. Đơn cũ đã giao rồi thì chuyến là Accepted. */
+export const awaitingHandover = (s: ShipmentResponse) =>
+  s.status === 'Dispatched' && s.acceptance?.status === 'Confirmed' && (s.acceptance.balanceDue ?? 0) > 0 && !s.acceptance.balancePaidAt
+
+/** Tiền dự kiến trả khi nhận, theo số kg trại đã xuất. */
+export const expectedPayment = (s: ShipmentResponse, credit: number) =>
+  Math.max(0, s.lines.reduce((sum, l) => sum + Math.round((l.dispatchedKg ?? 0) * l.pricePerKg), 0) - credit)
+
 export function shipmentStage(s: ShipmentResponse): ShipmentStage {
   if (s.status === 'Dispatched') {
+    if (awaitingHandover(s)) return 'pay'
     const receipt = s.reviews?.find(r => r.stage === 'Receipt')
     if (receipt?.status === 'Disputed' || receipt?.status === 'ReturnDenied') return 'reweigh'
     if (receipt?.status === 'Pending' || receipt?.status === 'Escalated') return 'awaitFarm'
@@ -99,7 +108,7 @@ export function shipmentStage(s: ShipmentResponse): ShipmentStage {
 }
 
 /** Chuyến đã nhận mà quá hạn trả phần còn lại. debtPayable có giá trị là đơn đã đóng vì quá hạn. */
-export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay'
+export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay' && !awaitingHandover(s)
   && (s.acceptance?.debtPayable != null || (!!s.acceptance?.balanceDueAt && Date.parse(s.acceptance.balanceDueAt) <= Date.now()))
 
 /** Chuyến đã nghiệm thu và còn trong hạn đổi trả (BR-172). */
