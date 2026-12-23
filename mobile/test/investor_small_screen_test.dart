@@ -49,9 +49,18 @@ FakeApi _api() {
     ..get('/api/batches/$_code/money-summary', moneySummary(contributed: 180000000, disbursed: 153333333))
     ..get('/api/batches/$_code/progress', progressJson())
     ..get('/api/batches/$_code/decisions', [
-      decisionJson()..['proposal'] = 'Đề xuất thanh lý sớm vì tỷ lệ cua chết vượt ngưỡng trong ba ngày liên tiếp, người nuôi không khắc phục được nguồn nước.',
+      decisionJson()
+        ..['proposal'] = 'Đề xuất thanh lý sớm vì tỷ lệ cua chết vượt ngưỡng trong ba ngày liên tiếp, người nuôi không khắc phục được nguồn nước.'
+        ..['source'] = 'AutoSurvival'
+        ..['triggerThresholdPct'] = 70
+        ..['survival'] = {
+          'baseCount': 4000, 'deadAtOpen': 1200, 'deadLatest': 1333, 'remainingDays': 120, 'disbursedCapital': 1234567890,
+          'undisbursedCapital': 9876543210, 'myCapital': 180000000, 'myWeightPct': 33.33,
+        },
       decisionJson(no: 'QD0002', status: 'Passed', canVote: false, myChoice: 'Yes', yes: 153333333),
     ])
+    ..get('/api/batches/$_code/survival-status', survivalStatusJson(
+        applies: true, hold: 'Đang biểu quyết thanh lý sớm (QD-20261112-000017, hạn 09:00 15/11/2026); tạm dừng tới khi có kết quả.'))
     ..get('/api/batches/$_code/settlement-readiness', readinessJson())
     ..get('/api/batches/$_code/water-readings', [])
     ..get('/api/batches/$_code/device-images', [for (var i = 1; i <= 7; i++) deviceImageJson(i, 'NC-R02-17${i.toString().padLeft(2, '0')}')])

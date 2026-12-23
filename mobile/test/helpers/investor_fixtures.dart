@@ -236,3 +236,11 @@ void expectNoProjection() {
     expect(find.textContaining(word), findsNothing, reason: 'Màn không được có "$word"');
   }
 }
+
+/// GET /api/batches/{code}/survival-status. Mặc định Lô không thuộc chính sách nên màn không hiện khối tỷ lệ sống.
+Map<String, dynamic> survivalStatusJson({bool applies = false, String? hold}) => {
+  'batchCode': 'CS-P1', 'applies': applies, 'baseCount': applies ? 40 : null, 'dead': applies ? 12 : null, 'alive': applies ? 28 : null,
+  'survivalPct': applies ? 70 : null, 'thresholds': applies ? [70, 50, 30] : [], 'passedThresholds': applies ? [70] : [],
+  'nextThreshold': applies ? 50 : null, 'openDecisionNo': applies ? 'QD0001' : null, 'depleted': false, 'canPropose': false,
+  'proposeBlockedReason': null, 'needsNewIncident': false, 'incidents': [], 'disbursementHold': hold,
+};

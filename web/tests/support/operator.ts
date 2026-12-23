@@ -2,6 +2,7 @@
    đơn đặt trước, đợt giao, chuyến giao, hộp nuôi, ảnh bằng chứng và trang tổng quan.
    `mockOperator(api)` đăng ký dữ liệu mặc định cho mọi trang trong OPERATOR_PAGES; từng test ghi đè phần nó cần
    (đăng ký sau thắng đăng ký trước). */
+import { noSurvivalPolicy } from './investor'
 import type {
   AlertResponse, AllocationResponse, BatchGradingSummary, BatchProgressResponse, BatchResponse, CaptureRequestResponse, CostPlanResponse, CrabUnitResponse,
   DeviceResponse, GoodsReceiptResponse, GradeDecisionResponse, MoneySummaryResponse, OperatorDashboardResponse, OperatorEvidenceItem, OperatorResponse,
@@ -679,6 +680,8 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => ({ ...progress, batchCode: codeIn(call) }))
   api.get(/^\/api\/batches\/[^/]+\/money-summary$/, (call) => ({ ...money, batchCode: codeIn(call) }))
+  // Mặc định Lô không thuộc chính sách biểu quyết theo tỷ lệ sống nên không hiện khối tỷ lệ sống.
+  api.get(/^\/api\/batches\/[^/]+\/survival-status$/, (call) => ({ ...noSurvivalPolicy(codeIn(call)), canPropose: true }))
 
   // Nhật ký chăm sóc.
   api.get(/^\/api\/batches\/[^/]+\/production-thresholds$/, thresholdState)

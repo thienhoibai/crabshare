@@ -33,10 +33,10 @@ test.describe('biểu quyết', () => {
     await expect(current.getByText(decisionOpen.proposal)).toBeVisible()
     await expect(page.getByText('Bán phần dư')).toHaveCount(0)
 
-    await current.getByRole('button', { name: 'Không đồng ý' }).click()
-    await page.getByRole('dialog', { name: 'Biểu quyết: Không đồng ý' }).getByRole('button', { name: 'Gửi phiếu không đồng ý' }).click()
+    await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()
+    await page.getByRole('dialog', { name: 'Biểu quyết: Tiếp tục nuôi' }).getByRole('button', { name: 'Gửi phiếu tiếp tục nuôi' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhận phiếu của bạn.' })).toBeVisible()
-    await expect(current.getByText('Bạn đã chọn: Không đồng ý')).toBeVisible()
+    await expect(current.getByText('Bạn đã chọn: Tiếp tục nuôi')).toBeVisible()
     await expect(current.getByText(`${vnd(50_000_000)}, 25%`)).toBeVisible()
     await expect(current.getByRole('button')).toHaveCount(0)
     await expect(openTab).toHaveText('Đang mở')

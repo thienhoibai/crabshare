@@ -39,6 +39,9 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
   SettlementFeedbackDays: { group: 'Khiếu nại', name: 'Hạn góp ý quyết toán', unit: 'ngày', min: 1, max: 60, help: 'Tính từ lúc công bố bảng quyết toán.' }, // BR-202
   LiquidationMinTurnoutPct: { group: 'Góp vốn', name: 'Vốn bỏ phiếu tối thiểu khi thanh lý sớm', unit: '%', min: 0, max: 100, help: 'Hết hạn mà vốn đã bỏ phiếu thấp hơn mức này thì gia hạn một lần và nhắc người chưa bỏ phiếu. Sau đó chốt theo phiếu đã có.' },
+  SurvivalVotePct1: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ nhất', unit: '%', min: 1, max: 99, integer: true, help: 'Tỷ lệ sống từ mốc này trở xuống thì hệ thống tự mở biểu quyết thanh lý sớm. Lô đã duyệt giữ mốc cũ.' },
+  SurvivalVotePct2: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ hai', unit: '%', min: 1, max: 99, integer: true, help: 'Phải nhỏ hơn mốc thứ nhất. Lô đã duyệt giữ mốc cũ.' },
+  SurvivalVotePct3: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ ba', unit: '%', min: 1, max: 99, integer: true, help: 'Phải nhỏ hơn mốc thứ hai. Sau mốc này không còn phiếu tự động. Lô đã duyệt giữ mốc cũ.' },
   LiquidationExtensionHours: { group: 'Góp vốn', name: 'Gia hạn biểu quyết thanh lý sớm', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Chỉ gia hạn một lần cho mỗi cuộc biểu quyết.' },
   Grade2DiscountMinPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, thấp nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được thấp hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },
   Grade2DiscountMaxPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, cao nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được cao hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },

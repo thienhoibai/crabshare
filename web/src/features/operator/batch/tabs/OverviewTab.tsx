@@ -10,7 +10,9 @@ import type {
   BatchResponse,
   CancelBatchRequest,
   MoneySummaryResponse,
+  SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
+import { SurvivalSummary } from '../../../../shared/batch/survival'
 import {
   Field,
   Money,
@@ -134,6 +136,12 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
     undefined,
     { retry: false },
   )
+  // Tỷ lệ sống chỉ có ý nghĩa từ lúc Lô đã chốt vốn.
+  const survival = useGet<SurvivalStatusResponse>(
+    opened && b.batchMode === 'P' && b.status !== 'Funding' && b.status !== 'Cancelled' ? `${api}/survival-status` : null,
+    undefined,
+    { retry: false },
+  )
   const [cancelling, setCancelling] = useState(false)
   const [openingEarly, setOpeningEarly] = useState(false)
   const [reason, setReason] = useState('')
@@ -227,6 +235,8 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
             ]}
           />
         )}
+
+        {survival.data && <SurvivalSummary status={survival.data} audience="operator" />}
 
         {money.data && (
           <OpPanel title="Tiền của Lô" subtitle="Số dư tài khoản của Lô gồm cả tiền cọc và tiền hàng của khách.">
