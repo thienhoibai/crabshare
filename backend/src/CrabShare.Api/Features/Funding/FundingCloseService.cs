@@ -201,6 +201,25 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
     }
 
     /// <summary>
+    /// Nhà đầu tư đã chuyển tiền rút lại vì người nuôi chưa ký trong hạn: khoản góp hết hạn, hợp đồng huỷ, lập lệnh hoàn đủ số đã trả (Admin gửi).
+    /// Chữ ký của người nuôi cũng khoá chuỗi audit trước, nên ai tới trước thì việc đó có hiệu lực, việc sau bị từ chối.
+    /// </summary>
+    public Task WithdrawPaidAsync(long contributionId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    {
+        await audit.LockAsync(ct);
+        var userId = me?.UserId ?? throw new AppException(StatusCodes.Status401Unauthorized, "auth.required", "Bạn cần đăng nhập.");
+        var contribution = await db.Contributions.Include(c => c.Batch).SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
+                           ?? throw new NotFoundException("contribution.not_found", "Không tìm thấy khoản góp.");
+        if (contribution.InvestorId != userId)
+            throw new ForbiddenException("contribution.not_owner", "Khoản góp này không phải của bạn.");
+        var now = Now();
+        if (ContributionConfirmation.OperatorSignDueAt(contribution, contribution.Batch, now) is not { } dueAt || dueAt > now)
+            throw new BusinessRuleException("contribution.not_withdrawable", "Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.");
+        await ExpireAsync(contribution, "Nhà đầu tư rút lại vì người nuôi chưa ký sau 24 giờ", now, ct,
+            refundNote: "Hoàn tiền góp: nhà đầu tư rút lại vì người nuôi chưa ký sau 24 giờ");
+    }, ct);
+
+    /// <summary>
     /// Lô mở (BR-080…083): chỉ mua và nuôi số con được cấp vốn; phần vốn lẻ không đủ một con hoàn cho nhà đầu tư theo tỷ lệ vốn,
     /// làm tròn phần dư lớn nhất; tỷ lệ vốn chốt trên phần vốn giữ lại; tạo các mốc giải ngân theo tỷ lệ (BR-146); Lô chuyển Sourcing.
     /// </summary>
@@ -371,7 +390,8 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
     }
 
     /// <summary>Giữ chỗ → Expired, kèm các mã VietQR còn chờ của nó. Chỉ gọi khi khoản đang Reserved (đã khoá chuỗi audit).</summary>
-    private async Task ExpireAsync(Contribution contribution, string reason, DateTimeOffset now, CancellationToken ct)
+    /// <param name="refundNote">Ghi chú lệnh hoàn; để trống thì ghi là hợp đồng chưa đủ chữ ký khi hết hạn.</param>
+    private async Task ExpireAsync(Contribution contribution, string reason, DateTimeOffset now, CancellationToken ct, string? refundNote = null)
     {
         contribution.Status = "Expired";
         contribution.UpdatedAt = now;
@@ -394,7 +414,7 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct, includeFullySigned: unpaidSignFirst);
 
         // BR-073: khoản đã trả tiền nhưng tới hạn vẫn chưa đủ chữ ký thì không tính vào vốn và được hoàn phần đã trả
-        await refunds.RefundPaidContributionAsync(contribution, $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
+        await refunds.RefundPaidContributionAsync(contribution, refundNote ?? $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

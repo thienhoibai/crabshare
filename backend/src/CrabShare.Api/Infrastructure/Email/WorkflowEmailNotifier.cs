@@ -46,6 +46,12 @@ public interface IWorkflowEmailNotifier
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Tiền của nhà đầu tư đã về, mời người nuôi ký trước <paramref name="dueAt"/>. <paramref name="reminder"/>: nhắc lại vì vẫn chưa ký.</summary>
+    Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, bool reminder, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Người nuôi chưa ký trong 24 giờ sau khi tiền về: báo nhà đầu tư được chọn chờ tiếp hoặc rút lại.</summary>
+    Task NotifyOperatorSignatureOverdueAsync(long contractId, CancellationToken ct) => Task.CompletedTask;
+
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
     Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
@@ -419,15 +425,7 @@ public sealed class WorkflowEmailNotifier(
     {
         try
         {
-            var c = await db.InvestmentContracts.AsNoTracking()
-                .Where(x => x.ContractRecordId == contractId)
-                .Select(x => new
-                {
-                    x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
-                    InvestorName = x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
-                        ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName,
-                })
-                .SingleOrDefaultAsync(ct);
+            var c = await ContractInfoAsync(contractId, ct);
             if (c is null) return;
 
             var code = Mask(c.BatchCode);
@@ -474,6 +472,73 @@ public sealed class WorkflowEmailNotifier(
             log.LogWarning(ex, "Lỗi chuẩn bị email ký hợp đồng {ContractId}", contractId);
         }
     }
+
+    public async Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, bool reminder, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var owner = await OwnerEmailAsync(c.OperatorId, ct);
+            if (owner is null) return;
+
+            var code = Mask(c.BatchCode);
+            var money = FormatVnd(c.Amount);
+            var due = FormatVnTime(dueAt);
+            // Quá hạn thì nhà đầu tư rút lại được, hoặc khoản góp tự hoàn nếu đó là hạn gọi vốn: câu này đúng cho cả hai
+            var detail = $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Ký số trước {due}. " +
+                         "Quá hạn mà bạn chưa ký, khoản góp có thể được hoàn lại cho nhà đầu tư.";
+            var link = $"{BaseUrl()}/operator/contract?id={contractId}";
+            if (reminder)
+                await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Nhắc ký",
+                    $"[CrabShare] Nhắc bạn ký hợp đồng Lô {code} trước {due}",
+                    $"Nhà đầu tư {c.InvestorName} đã chuyển {money}, hợp đồng vẫn chờ bạn ký",
+                    detail, "Ký hợp đồng", link, ct);
+            else
+                await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                    $"[CrabShare] Nhà đầu tư {c.InvestorName} đã chuyển tiền, chờ bạn ký hợp đồng Lô {code}",
+                    $"Nhà đầu tư {c.InvestorName} đã ký và chuyển {money}, chỉ còn chữ ký của bạn",
+                    detail, "Ký hợp đồng", link, ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email mời người nuôi ký hợp đồng {ContractId}", contractId);
+        }
+    }
+
+    public async Task NotifyOperatorSignatureOverdueAsync(long contractId, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var investor = await UserEmailAsync(c.InvestorId, ct);
+            if (investor is null) return;
+
+            var code = Mask(c.BatchCode);
+            await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Người nuôi chưa ký",
+                $"[CrabShare] Người nuôi chưa ký hợp đồng Lô {code} sau 24 giờ",
+                "Người nuôi chưa ký hợp đồng sau 24 giờ",
+                $"Bạn đã ký hợp đồng {c.ContractNo} và chuyển {FormatVnd(c.Amount)} cho Lô {code}. " +
+                "Bạn có thể tiếp tục chờ người nuôi ký, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
+                "Xem hợp đồng", $"{BaseUrl()}/investor/contracts?id={contractId}", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email báo người nuôi quá hạn ký hợp đồng {ContractId}", contractId);
+        }
+    }
+
+    private sealed record ContractInfo(string ContractNo, string BatchCode, long OperatorId, decimal Amount, long InvestorId, string InvestorName);
+
+    private Task<ContractInfo?> ContractInfoAsync(long contractId, CancellationToken ct) =>
+        db.InvestmentContracts.AsNoTracking()
+            .Where(x => x.ContractRecordId == contractId)
+            .Select(x => new ContractInfo(
+                x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
+                x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
+                    ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName))
+            .SingleOrDefaultAsync(ct);
 
     public async Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct)
     {

@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using CrabShare.Api.Common.Auditing;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Tests.Br15;
@@ -520,5 +522,382 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         Assert.Equal("FullySigned", await ContractStatusAsync(contractId));
         await using var db = f.OpenDb();
         Assert.Equal(1, await db.AuditLogs.CountAsync(a => a.EntityType == "contribution" && a.EntityId == hold.ContributionId && a.ActionType == "confirm"));
+    }
+
+    // ---------- Nhắc người nuôi ký ----------
+
+    /// <summary>Nhà đầu tư ký rồi chuyển đủ tiền, chờ người nuôi ký. Trả về mã hợp đồng.</summary>
+    private async Task<long> SignAndPayAsync(Hold hold)
+    {
+        var contractId = await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId);
+        Assert.Equal("Matched", await Br15Scenario.PayAsync(f, await Br15Scenario.PaymentReferenceAsync(hold.Investor, hold.ContributionId)));
+        return contractId;
+    }
+
+    /// <summary>Một lượt của job chạy mỗi phút.</summary>
+    private Task RunJobAsync() => ActivatorUtilities.CreateInstance<FundingCloseJob>(f.Factory.Services).RunOnceAsync(CancellationToken.None);
+
+    private async Task<int> RemindAsync()
+    {
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<OperatorSignReminderService>().RunAsync(CancellationToken.None);
+    }
+
+    /// <summary>Thông báo về hợp đồng này mà một người đã nhận, cũ trước.</summary>
+    private async Task<List<UserNotification>> NoticesAsync(long userId, string link)
+    {
+        await using var db = f.OpenDb();
+        return await db.UserNotifications.AsNoTracking().Where(n => n.UserId == userId && n.Link == link).OrderBy(n => n.UserRecordId).ToListAsync();
+    }
+
+    private Task<List<UserNotification>> OperatorNoticesAsync(Hold hold, long contractId)
+        => NoticesAsync(hold.Batch.Farmer.UserId, $"/operator/contract?id={contractId}");
+
+    private async Task<List<UserNotification>> InvestorNoticesAsync(Hold hold, long contractId)
+        => await NoticesAsync((await RowAsync(hold)).InvestorId, $"/investor/contracts?id={contractId}");
+
+    private async Task<List<Alert>> AlertsAsync(Hold hold)
+    {
+        await using var db = f.OpenDb();
+        return await db.Alerts.AsNoTracking().Where(a => a.BatchId == hold.Batch.BatchId && a.AlertType == "MilestoneDelay").ToListAsync();
+    }
+
+    private async Task<string> ContractNoAsync(long contractId)
+    {
+        await using var db = f.OpenDb();
+        return await db.InvestmentContracts.Where(c => c.ContractRecordId == contractId).Select(c => c.ContractNo).SingleAsync();
+    }
+
+    [Fact]
+    public async Task Each_reminder_stage_is_sent_once()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        Assert.Empty(await OperatorNoticesAsync(hold, contractId));
+
+        await RunJobAsync();
+        await RunJobAsync();
+        var first = Assert.Single(await OperatorNoticesAsync(hold, contractId));
+        Assert.Contains("chỉ còn chữ ký của bạn", first.Title);
+        Assert.Contains("12.000.000 đ", first.Title);
+        Assert.Contains((await RowAsync(hold)).PaidAt!.Value.AddHours(24).ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm"), first.Body);
+        Assert.Equal(1, (await RowAsync(hold)).SignNoticeStage);
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-11 * 60 - 50));
+        await RunJobAsync();
+        Assert.Single(await OperatorNoticesAsync(hold, contractId));
+        await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-15));
+        await RunJobAsync();
+        await RunJobAsync();
+        var both = await OperatorNoticesAsync(hold, contractId);
+        Assert.Equal(2, both.Count);
+        Assert.Contains("vẫn chờ bạn ký", both[1].Title);
+        Assert.Equal(2, (await RowAsync(hold)).SignNoticeStage);
+        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await AlertsAsync(hold));
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-12));
+        await RunJobAsync();
+        await RunJobAsync();
+        Assert.Equal(2, (await OperatorNoticesAsync(hold, contractId)).Count);
+        var overdue = Assert.Single(await InvestorNoticesAsync(hold, contractId));
+        Assert.Contains("chưa ký hợp đồng sau 24 giờ", overdue.Title);
+        Assert.Contains("hoàn đủ 100%", overdue.Body);
+        var alert = Assert.Single(await AlertsAsync(hold));
+        Assert.Equal("Open", alert.Status);
+        Assert.Contains(await ContractNoAsync(contractId), alert.Message);
+        Assert.Equal(3, (await RowAsync(hold)).SignNoticeStage);
+        Assert.Equal("Reserved", (await RowAsync(hold)).Status);
+        Assert.True(Flag(await ContributionAsync(hold), "canWithdraw"));
+    }
+
+    [Fact]
+    public async Task Reminders_stop_once_the_operator_signs()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await RunJobAsync();
+        await Br15Fixture.Body(await SignAsync(hold.Owner, contractId));
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-13));
+        await RunJobAsync();
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-13));
+        await RunJobAsync();
+
+        Assert.Single(await OperatorNoticesAsync(hold, contractId));
+        Assert.DoesNotContain(await InvestorNoticesAsync(hold, contractId), n => n.Title.Contains("chưa ký"));
+        Assert.Empty(await AlertsAsync(hold));
+    }
+
+    [Fact]
+    public async Task Job_that_slept_for_30_hours_sends_only_the_last_stage()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-30));
+
+        await RunJobAsync();
+        await RunJobAsync();
+
+        Assert.Empty(await OperatorNoticesAsync(hold, contractId));
+        Assert.Single(await InvestorNoticesAsync(hold, contractId));
+        Assert.Single(await AlertsAsync(hold));
+    }
+
+    [Fact]
+    public async Task Two_job_runs_at_the_same_time_send_one_message()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+
+        // Cả hai lượt đều đã thấy khoản này tới mốc trước khi lượt nào ghi được.
+        await QueueAsync(RemindAsync, RemindAsync);
+
+        Assert.Single(await OperatorNoticesAsync(hold, contractId));
+    }
+
+    [Fact]
+    public async Task Two_late_contributions_in_one_batch_are_both_in_the_admin_alert()
+    {
+        var first = await HoldAsync();
+        var second = await JoinAsync(first);
+        var firstNo = await ContractNoAsync(await SignAndPayAsync(first));
+        var secondNo = await ContractNoAsync(await SignAndPayAsync(second));
+
+        await ShiftPaidAtAsync(first, TimeSpan.FromHours(-25));
+        await RunJobAsync();
+        var alert = Assert.Single(await AlertsAsync(first));
+        Assert.Contains(firstNo, alert.Message);
+        Assert.DoesNotContain(secondNo, alert.Message);
+
+        await ShiftPaidAtAsync(second, TimeSpan.FromHours(-25));
+        await RunJobAsync();
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<AlertJob>().RunAsync();   // job cảnh báo hằng ngày không đóng cảnh báo này
+
+        alert = Assert.Single(await AlertsAsync(first));
+        Assert.Equal("Open", alert.Status);
+        Assert.Contains(firstNo, alert.Message);
+        Assert.Contains(secondNo, alert.Message);
+    }
+
+    /// <summary>Hạn gọi vốn tới trước 24 giờ: khoản góp hết hạn và được hoàn ngay lúc đó, nên không ai được hứa là rút lại được.</summary>
+    [Fact]
+    public async Task Funding_deadline_refunds_instead_of_offering_a_withdrawal()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        var end = DateTimeOffset.UtcNow.AddSeconds(-1);
+        await using (var db = f.OpenDb())
+        {
+            await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).ExecuteUpdateAsync(s => s.SetProperty(b => b.FundingDeadline, end));
+            await db.Contributions.Where(c => c.ContributionId == hold.ContributionId).ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAt, end));
+        }
+
+        await RemindAsync();   // kể cả khi việc chốt vốn chưa kịp chạy
+        await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable");
+        await RunJobAsync();
+
+        Assert.Empty(await OperatorNoticesAsync(hold, contractId));
+        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await AlertsAsync(hold));
+        Assert.Equal("Void", await ContractStatusAsync(contractId));
+        Assert.Equal(1, await RefundsAsync(hold));
+    }
+
+    /// <summary>Người nuôi ký tay, bản quét đang chờ Admin đối chiếu: họ không ký số được nên không nhắc; Admin trả lại thì nhắc tiếp.</summary>
+    [Fact]
+    public async Task Operator_is_not_reminded_while_admin_checks_the_scan()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await Br15Fixture.Body(await hold.Owner.PostAsync($"/api/contracts/{contractId}/scan", Scan()));
+        await RunJobAsync();
+        Assert.Empty(await OperatorNoticesAsync(hold, contractId));
+
+        using (var admin = f.Admin())
+            await Br15Fixture.Body(await admin.DeleteAsync($"/api/contracts/{contractId}/scan"));
+        await RunJobAsync();
+        Assert.Single(await OperatorNoticesAsync(hold, contractId));
+    }
+
+    // ---------- Nhà đầu tư rút lại ----------
+
+    private const string NotWithdrawable = "Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.";
+
+    private static Task<HttpResponseMessage> WithdrawAsync(Hold hold, HttpClient? client = null)
+        => (client ?? hold.Investor).PostAsync($"/api/contributions/{hold.ContributionId}/withdraw", null);
+
+    /// <summary>Giữ khoá audit cho tới khi mọi việc đều đang xếp hàng, theo đúng thứ tự gọi, rồi thả: tất cả đã bắt đầu trước khi việc đầu tiên xong.</summary>
+    private async Task<T[]> QueueAsync<T>(params Func<Task<T>>[] work)
+    {
+        await using var gate = f.OpenDb();
+        await using var transaction = await gate.Database.BeginTransactionAsync();
+        await AuditChain.LockAndReadTailAsync(gate, CancellationToken.None);
+        await using var watch = f.OpenDb();
+        var running = new List<Task<T>>();
+        foreach (var start in work)
+        {
+            running.Add(Task.Run(start));
+            for (var i = 0; await WaitingAsync() < running.Count; i++)
+            {
+                Assert.True(i < 200, "Việc không xếp hàng sau khoá audit.");
+                await Task.Delay(50);
+            }
+        }
+        await transaction.CommitAsync();
+        return await Task.WhenAll(running);
+
+        Task<int> WaitingAsync() => watch.Database.SqlQueryRaw<int>(
+            "SELECT COUNT(*) AS Value FROM sys.dm_tran_locks WHERE resource_database_id = DB_ID() AND resource_type = 'OBJECT' AND request_status = 'WAIT'")
+            .SingleAsync();
+    }
+
+    [Fact]
+    public async Task Withdrawal_after_24_hours_refunds_everything_and_frees_the_place()
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        var investorId = (await RowAsync(hold)).InvestorId;
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-23 * 60 - 55));
+        Assert.Equal(NotWithdrawable, await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable"));
+        Assert.Equal("Reserved", (await RowAsync(hold)).Status);
+        Assert.Equal(0, await RefundsAsync(hold));
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-6));
+        Assert.Equal(HttpStatusCode.NoContent, (await WithdrawAsync(hold)).StatusCode);
+
+        Assert.Equal("Expired", (await RowAsync(hold)).Status);
+        Assert.Equal("Void", await ContractStatusAsync(contractId));
+        await using (var db = f.OpenDb())
+        {
+            var refund = await db.PaymentInstructions.SingleAsync(i => i.ContributionId == hold.ContributionId);
+            Assert.Equal(("Refund", (decimal)Amount, "Created"), (refund.InstructionType, refund.Amount, refund.Status));
+            Assert.Equal("Hoàn tiền góp: nhà đầu tư rút lại vì người nuôi chưa ký sau 24 giờ", refund.BeneficiaryNote);
+            var audit = await db.AuditLogs.SingleAsync(a => a.EntityType == "contribution" && a.EntityId == hold.ContributionId && a.ActionType == "expire");
+            Assert.Equal(investorId, audit.ActorUserId);
+        }
+
+        // Rút lần nữa, hoặc người nuôi ký sau đó: đều không được, không có lệnh hoàn thứ hai.
+        await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable");
+        await RejectedAsync(await SignAsync(hold.Owner, contractId), "contract.void");
+        Assert.Equal(1, await RefundsAsync(hold));
+
+        // Chỗ trống lại ngay. Đã bỏ giữ chỗ 2 lần trước đó: nếu lần rút này cũng tính là bỏ thì không giữ chỗ lại được.
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            for (var i = 1; i <= FundingPolicy.MaxAbandonedHolds; i++)
+                db.Contributions.Add(new Contribution
+                {
+                    BatchId = hold.Batch.BatchId, InvestorId = investorId, Amount = Amount, Status = "Expired",
+                    ReservedAt = now.AddHours(-i - 1), ExpiresAt = now.AddHours(-i), CreatedAt = now, UpdatedAt = now,
+                });
+            await db.SaveChangesAsync();
+        }
+        var batch = await Br15Fixture.Body(await hold.Investor.GetAsync($"/api/funding/batches/{hold.Batch.Code}"));
+        Assert.Equal(0, batch.GetProperty("reservedCapital").GetInt64());
+        Assert.Equal(HttpStatusCode.Created,
+            (await hold.Investor.PostAsJsonAsync($"/api/batches/{hold.Batch.Code}/contributions", new { amount = Amount })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Only_the_owner_withdraws_an_existing_contribution()
+    {
+        var hold = await HoldAsync();
+        await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-25));
+        var (_, stranger) = await Br15Scenario.FundingInvestorAsync(f);
+
+        await RejectedAsync(await WithdrawAsync(hold, stranger), "contribution.not_owner", HttpStatusCode.Forbidden);
+        await RejectedAsync(await WithdrawAsync(hold with { ContributionId = long.MaxValue }), "contribution.not_found", HttpStatusCode.NotFound);
+
+        Assert.Equal("Reserved", (await RowAsync(hold)).Status);
+        Assert.Equal(0, await RefundsAsync(hold));
+    }
+
+    [Fact]
+    public async Task Unpaid_and_confirmed_contributions_cannot_be_withdrawn()
+    {
+        var hold = await HoldAsync();
+        Assert.Equal(NotWithdrawable, await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable"));
+
+        var contractId = await SignAndPayAsync(hold);
+        await Br15Fixture.Body(await SignAsync(hold.Owner, contractId));
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-25));
+        Assert.Equal(NotWithdrawable, await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable"));
+
+        Assert.Equal("Confirmed", (await RowAsync(hold)).Status);
+        Assert.Equal("FullySigned", await ContractStatusAsync(contractId));
+        Assert.Equal(0, await RefundsAsync(hold));
+    }
+
+    [Fact]
+    public async Task Legacy_batch_has_no_reminders_and_no_withdrawal()
+    {
+        var hold = await HoldAsync(legacy: true);
+        var contractId = await SignAndPayAsync(hold);
+        var before = (await OperatorNoticesAsync(hold, contractId)).Count;   // Lô cũ mời người nuôi ký ngay khi nhà đầu tư ký
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-30));
+
+        await RunJobAsync();
+        Assert.Equal(NotWithdrawable, await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable"));
+
+        Assert.Equal(before, (await OperatorNoticesAsync(hold, contractId)).Count);
+        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await AlertsAsync(hold));
+        var row = await RowAsync(hold);
+        Assert.Equal(("Reserved", (byte)0), (row.Status, row.SignNoticeStage));
+        Assert.Equal(0, await RefundsAsync(hold));
+    }
+
+    /// <summary>Người nuôi ký đúng lúc nhà đầu tư rút: chỉ việc tới trước có hiệu lực, không vừa xác nhận vừa hoàn tiền.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Withdrawal_and_the_operators_signature_at_the_same_time(bool withdrawFirst)
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-25));
+        Task<HttpResponseMessage> Withdraw() => WithdrawAsync(hold);
+        Task<HttpResponseMessage> Sign() => SignAsync(hold.Owner, contractId);
+
+        var done = withdrawFirst ? await QueueAsync(Withdraw, Sign) : await QueueAsync(Sign, Withdraw);
+
+        var row = await RowAsync(hold);
+        if (withdrawFirst)
+        {
+            Assert.Equal(HttpStatusCode.NoContent, done[0].StatusCode);
+            await RejectedAsync(done[1], "contract.void");
+            Assert.Equal(("Expired", (DateTimeOffset?)null), (row.Status, row.ConfirmedAt));
+            Assert.Equal("Void", await ContractStatusAsync(contractId));
+            Assert.Equal(1, await RefundsAsync(hold));
+        }
+        else
+        {
+            Assert.Equal(HttpStatusCode.OK, done[0].StatusCode);
+            await RejectedAsync(done[1], "contribution.not_withdrawable");
+            Assert.Equal("Confirmed", row.Status);
+            Assert.Equal("FullySigned", await ContractStatusAsync(contractId));
+            Assert.Equal(0, await RefundsAsync(hold));
+        }
+        await using var db = f.OpenDb();
+        Assert.Equal(withdrawFirst ? 1 : 0, await db.PaymentInstructions.CountAsync(i => i.ContributionId == hold.ContributionId));
+    }
+
+    [Fact]
+    public async Task Withdrawing_twice_at_the_same_time_refunds_once()
+    {
+        var hold = await HoldAsync();
+        await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-25));
+
+        var done = await QueueAsync(() => WithdrawAsync(hold), () => WithdrawAsync(hold));
+
+        Assert.Equal(HttpStatusCode.NoContent, done[0].StatusCode);
+        await RejectedAsync(done[1], "contribution.not_withdrawable");
+        Assert.Equal(1, await RefundsAsync(hold));
     }
 }

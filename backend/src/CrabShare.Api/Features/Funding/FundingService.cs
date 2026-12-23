@@ -434,9 +434,7 @@ public sealed class FundingService(
     private static ContributionResponse ToResponse(Contribution c, Batch batch, DateTimeOffset now, bool paid, bool investorSigned)
     {
         var status = c.Status == "Reserved" && c.ExpiresAt <= now ? "Expired" : c.Status;
-        DateTimeOffset? signDueAt = batch.FundingPolicyVersion is not null && status == "Reserved" && c.PaidAt is { } paidAt
-            ? FundingPolicy.OperatorSignDueAt(paidAt, batch.FundingDeadline)
-            : null;
+        var signDueAt = ContributionConfirmation.OperatorSignDueAt(c, batch, now);
         return new ContributionResponse(
             c.ContributionId, batch.BatchCode, batch.Title, (long)c.Amount, status,
             c.ReservedAt, c.ExpiresAt, c.ConfirmedAt, paid || c.Status == "Confirmed",

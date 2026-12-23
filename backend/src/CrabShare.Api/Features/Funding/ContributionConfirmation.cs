@@ -34,6 +34,13 @@ public static class ContributionConfirmation
     public static bool AwaitsMoney(Contribution contribution) =>
         contribution.Batch.FundingPolicyVersion is not null && contribution.Status == "Reserved" && contribution.PaidAt is null;
 
+    /// <summary>Hạn người nuôi ký của khoản còn giữ chỗ và đã có tiền ở Lô ký trước trả sau; khoản khác thì null.
+    /// Tới hạn này mà khoản vẫn còn giữ chỗ thì nhà đầu tư rút lại được: nút, máy chủ và email báo quá hạn đều xét theo đây.</summary>
+    public static DateTimeOffset? OperatorSignDueAt(Contribution contribution, Batch batch, DateTimeOffset now) =>
+        batch.FundingPolicyVersion is not null && contribution.Status == "Reserved" && contribution.ExpiresAt > now && contribution.PaidAt is { } paidAt
+            ? FundingPolicy.OperatorSignDueAt(paidAt, batch.FundingDeadline)
+            : null;
+
     /// <summary>Khoản đang giữ chỗ đã đủ tiền và đủ chữ ký thì chuyển Confirmed và ghi audit; chưa đủ thì để nguyên. Trả true khi vừa xác nhận.</summary>
     /// <param name="trigger">Việc vừa hoàn tất: <c>payment</c> hoặc <c>contract</c>.</param>
     public static async Task<bool> TryConfirmAsync(AppDbContext db, IAuditLog audit, Contribution contribution, string trigger, object? detail,
