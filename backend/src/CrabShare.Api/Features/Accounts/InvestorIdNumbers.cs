@@ -29,12 +29,16 @@ public static class InvestorIdNumbers
     }
 
     /// <summary>
-    /// Lý do không gắn được số này cho <paramref name="userId"/>; null là gắn được.
+    /// Lý do không gắn được số này cho <paramref name="investor"/>; null là gắn được.
     /// Gọi trong transaction đã khoá chuỗi audit, để hai tài khoản nộp cùng một số được xét lần lượt.
     /// </summary>
-    public static async Task<AppException?> FindConflictAsync(AppDbContext db, long userId, string idNumber, CancellationToken ct)
+    public static async Task<AppException?> FindConflictAsync(AppDbContext db, Investor investor, string idNumber, CancellationToken ct)
     {
-        if (await OwnerIdAsync(db, idNumber, ct) is { } owner && owner != userId) return AlreadyUsed();
+        // Đổi số phải qua Admin xem giấy tờ và gỡ số cũ. Xét trước phần trùng để không lộ số mới đã có tài khoản khác dùng hay chưa.
+        if (investor.IdNumberDigest is { } current && current != PartyDirectory.RelatedIdDigest(db, idNumber))
+            return new BusinessRuleException("kyc.id_number_changed",
+                "Số CCCD này khác số đã xác minh trước đó của tài khoản. Hãy liên hệ hỗ trợ để đổi giấy tờ.");
+        if (await OwnerIdAsync(db, idNumber, ct) is { } owner && owner != investor.UserId) return AlreadyUsed();
         // Người nuôi không được góp vốn (quyết định 2026-12-06): mã số thuế hộ nuôi 12 số chính là số định danh của chủ hộ.
         return await db.Operators.AnyAsync(o => o.Status == "Approved" && o.TaxCode == idNumber, ct)
             ? new BusinessRuleException("kyc.id_belongs_to_operator",

@@ -565,6 +565,61 @@ public class KycDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDat
         Assert.Equal(digest, verified.IdNumberDigest);
     }
 
+    /// <summary>
+    /// Người đã có số CCCD xác minh bằng thẻ mang số khác: giữ số cũ, chờ Admin gỡ sau khi xem giấy tờ.
+    /// Câu trả lời như nhau dù số mới đã có tài khoản khác dùng hay chưa, để không dò được số của người khác.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Card_with_a_different_number_is_refused_and_the_verified_number_is_kept(bool usedByAnotherAccount)
+    {
+        const string message = "Số CCCD này khác số đã xác minh trước đó của tài khoản. Hãy liên hệ hỗ trợ để đổi giấy tờ.";
+        string idNumber = NewIdNumber(), otherNumber = NewIdNumber();
+        if (usedByAnotherAccount) await fixture.CreateInvestorAsync("Verified", otherNumber);
+        var userId = await fixture.CreateInvestorAsync("Unverified", idNumber);
+        var before = await InvestorAsync(userId);
+
+        using (var factory = WithProvider(new CardProvider(otherNumber)))
+        using (var client = Client(factory, userId))
+        using (var response = await SubmitAsync(client))
+        {
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal(("kyc.id_number_changed", message), await ErrorAsync(response));
+        }
+
+        var refused = await InvestorAsync(userId);
+        Assert.Equal("Rejected", refused.VerificationStatus);
+        Assert.Null(refused.VerifiedAt);
+        Assert.Equal(before.IdNumberDigest, refused.IdNumberDigest);
+        Assert.Equal(before.IdNumberLast4, refused.IdNumberLast4);
+        var check = Assert.Single(await ChecksAsync(userId));
+        Assert.Equal("Failed", check.Result);
+        Assert.Equal(message, check.FailureReason);
+        await AssertNumberIsNowhereElseAsync(idNumber);
+        await AssertNumberIsNowhereElseAsync(otherNumber);
+    }
+
+    [Fact]
+    public async Task Card_with_the_same_number_verifies_the_investor_again()
+    {
+        var idNumber = NewIdNumber();
+        var userId = await fixture.CreateInvestorAsync("Unverified", idNumber);
+        var before = await InvestorAsync(userId);
+        using var factory = WithProvider(new CardProvider(idNumber));
+        using var client = Client(factory, userId);
+
+        using var response = await SubmitAsync(client);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var verified = await InvestorAsync(userId);
+        Assert.Equal("Verified", verified.VerificationStatus);
+        Assert.NotNull(verified.VerifiedAt);
+        Assert.Equal(before.IdNumberDigest, verified.IdNumberDigest);
+        Assert.Equal(before.IdNumberLast4, verified.IdNumberLast4);
+        Assert.Equal("Passed", Assert.Single(await ChecksAsync(userId)).Result);
+    }
+
     /// <summary>Nhà cung cấp eKYC trả số CCCD cho trước; bỏ trống tên thì tên trên thẻ khớp hồ sơ.</summary>
     private sealed class CardProvider(string? idNumber, bool passed = true, string? cardName = null) : IEkycProvider
     {

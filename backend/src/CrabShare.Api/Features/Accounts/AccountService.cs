@@ -81,7 +81,7 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
             // Thẻ không đạt thì không xét trùng: người cầm thẻ của người khác không dò được số đó đã có tài khoản hay chưa.
             var refusal = cardFailure is not null ? null
                 : alreadyUsed ? InvestorIdNumbers.AlreadyUsed()
-                : await InvestorIdNumbers.FindConflictAsync(db, current.UserId, idNumber!, ct);
+                : await InvestorIdNumbers.FindConflictAsync(db, current, idNumber!, ct);
             var failureReason = cardFailure ?? refusal?.Message;
             var passed = failureReason is null;
 
