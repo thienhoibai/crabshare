@@ -38,6 +38,7 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
 
   return (
     <OpConfirm
+      wide
       title={`${spec.title} · mốc ${tranche.trancheNo}`}
       sub={`${tranche.batchCode} · ${tranche.operatorName}`}
       confirmLabel={spec.confirm}
