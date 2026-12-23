@@ -25,6 +25,9 @@ function instructionLabel(status: string | null | undefined): string {
   }
 }
 
+/** Lý do từ máy chủ có kèm mã quy tắc nội bộ; người nuôi chỉ cần đọc phần chữ. */
+const plainReason = (reason: string | null) => reason?.replace(/\s*\((BR|BL|UC|TL)-[^)]*\)/g, '') ?? null
+
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
   const resolvedName = name ?? t.milestoneName ?? undefined
   const title = `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''} · ${formatVnd(t.plannedAmount)}`
@@ -38,7 +41,7 @@ function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
       return { title, sub: `Đã quá hạn giải trình 72 giờ (${formatDateTime(t.explanationDeadline)}) · Chờ Admin xử lý`, state: 'bad' }
     }
     const due = dueText(t.explanationDeadline)
-    return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${t.blockedReason}` : ''}`, state: 'bad' }
+    return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${plainReason(t.blockedReason)}` : ''}`, state: 'bad' }
   }
   if (!isNext) {
     return {
@@ -48,7 +51,14 @@ function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
     }
   }
   const midCycleNote = t.milestoneKind === 'MidCycle' && t.midCycleEligibleAt ? ` · Mở từ ${formatDateTime(t.midCycleEligibleAt)}` : ''
-  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${t.blockedReason ?? t.unlockCondition}${midCycleNote}`, state: 'now' }
+  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${plainReason(t.blockedReason) ?? t.unlockCondition}${midCycleNote}`, state: 'now' }
+}
+
+/** Nơi người nuôi tự gỡ được điều đang chặn mốc; các lý do khác chờ Admin hoặc kiểm phẩm. */
+function fixLink(t: MilestoneTranche | undefined): { href: string; text: string } | null {
+  if (t?.blockerCode === 'tranche.evidence_flagged') return { href: '/operator/evidence', text: 'Xử lý bằng chứng bị gắn cờ' }
+  if (t?.blockerCode === 'tranche.missing_box_photos') return { href: `/operator/batches/${enc(t.batchCode)}/holding`, text: 'Thêm ảnh hộp ở tab Lưu nuôi' }
+  return null
 }
 
 export function MilestoneFlow({ rows, owner, names }: {
@@ -71,12 +81,14 @@ export function MilestoneFlow({ rows, owner, names }: {
   )
   const next = nextMilestone(rows)
   const ready = rows.find((t) => t.canRequest)
+  const fix = fixLink(next)
   const needsNote = target?.status === 'NeedsExplanation'
   const noteText = explanationNote.trim()
 
   return (
     <>
       <OpFlow steps={rows.map((t) => step(t, t === next, names?.[t.trancheNo]))} />
+      {fix && <a className="op-link" href={fix.href}>{fix.text}</a>}
       {ready && (owner
         ? <div><OpBtn onClick={() => { request.reset(); setExplanationNote(''); setTarget(ready) }}><HandCoins size={17} /> {ready.status === 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc {ready.trancheNo}</OpBtn></div>
         : <small className="rd-muted">Chủ hộ nuôi mới gửi được yêu cầu giải ngân.</small>)}

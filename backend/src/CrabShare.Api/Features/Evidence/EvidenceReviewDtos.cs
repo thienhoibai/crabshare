@@ -19,4 +19,5 @@ public sealed record ReviewDetection(string ModelVersion, bool? CrabDetected, de
 public sealed record ReviewDecision(long Id, long ReviewerId, string ReviewerName, string Verdict, string? Note, DateTimeOffset ReviewedAt);
 public sealed record ReviewEvidenceDetail(ReviewEvidenceSummary Evidence, string Source, DateTimeOffset? CapturedAt,
     decimal? Latitude, decimal? Longitude, string Sha256, string? PerceptualHash, string? Explanation,
-    DateTimeOffset? ExplainedAt, IReadOnlyList<ReviewDetection> Detections, IReadOnlyList<ReviewDecision> Reviews, bool CanReview);
+    DateTimeOffset? ExplainedAt, IReadOnlyList<ReviewDetection> Detections, IReadOnlyList<ReviewDecision> Reviews, bool CanReview,
+    long? ReplacesEvidenceId, IReadOnlyList<EvidenceReplacement> Replacements);

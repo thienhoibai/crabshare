@@ -15,7 +15,7 @@ type Verdict = 'Pass' | 'Fail' | 'NeedMoreEvidence'
 const VERDICTS: Record<Verdict, { title: string; effect: string; variant: 'primary' | 'ink' | 'danger' }> = {
   Pass: { title: 'Chấp nhận bằng chứng', effect: 'Bằng chứng được tính là hợp lệ cho Lô.', variant: 'primary' },
   Fail: { title: 'Không chấp nhận bằng chứng', effect: 'Bằng chứng không được tính cho Lô.', variant: 'danger' },
-  NeedMoreEvidence: { title: 'Yêu cầu bổ sung', effect: 'Bằng chứng vẫn bị gắn cờ, chờ người nuôi giải trình thêm.', variant: 'primary' },
+  NeedMoreEvidence: { title: 'Yêu cầu bổ sung', effect: 'Bằng chứng vẫn bị gắn cờ, chờ người nuôi giải trình hoặc gửi ảnh thay thế.', variant: 'primary' },
 }
 
 const crumb = <OpBack href="/admin/evidence"><ArrowLeft size={16} /> Thẩm định bằng chứng</OpBack>
@@ -99,6 +99,20 @@ export default function EvidenceDetailPage() {
                   {d.explainedAt && <small className="op-muted">{formatDateTime(d.explainedAt)}</small>}
                 </OpPanel>
               )}
+              {d.replacements.length > 0 && (
+                <OpPanel title="Ảnh thay thế của người nuôi" subtitle="Chụp lại cùng hộp. Kết luận ở trang này chỉ áp dụng cho ảnh gốc.">
+                  {d.replacements.map((r) => (
+                    <div key={r.id} className="op-stack">
+                      <AuthImage path={`/api/review/evidence/${r.id}/image`} alt={`Ảnh thay thế số ${r.id}`} />
+                      <span className="op-inline">
+                        <a className="op-link" href={`/admin/evidence/${r.id}`}>Bằng chứng #{r.id}</a>
+                        <StatusBadge kind="evidence" value={r.reviewStatus} />
+                        <small className="op-muted">Chụp {formatDateTime(r.capturedAt)} · Rủi ro {riskText(r.riskScore)}{r.crabDetected === false ? ' · AI không thấy cua' : ''}</small>
+                      </span>
+                    </div>
+                  ))}
+                </OpPanel>
+              )}
               {d.reviews.length > 0 && (
                 <OpPanel title="Phán quyết đã có">
                   <ul className="op-feed">
@@ -114,6 +128,7 @@ export default function EvidenceDetailPage() {
               )}
             </div>
             <OpAside>
+              {d.replacesEvidenceId !== null && <OpNote tone="info">Ảnh này thay cho <a className="op-link" href={`/admin/evidence/${d.replacesEvidenceId}`}>bằng chứng #{d.replacesEvidenceId}</a>.</OpNote>}
               {d.canReview ? (
                 <>
                   <OpBtn full onClick={() => setVerdict('Pass')}><CheckCircle2 size={17} /> Chấp nhận</OpBtn>
@@ -121,13 +136,14 @@ export default function EvidenceDetailPage() {
                   <OpBtn full variant="danger" onClick={() => setVerdict('Fail')}><XCircle size={17} /> Không chấp nhận</OpBtn>
                 </>
               ) : d.evidence.reviewStatus === 'Flagged' && (
-                <OpNote>Đang chờ người nuôi giải trình thêm.</OpNote>
+                <OpNote>Đang chờ người nuôi giải trình hoặc gửi ảnh thay thế.</OpNote>
               )}
               <OpDl items={[
                 { label: 'Hộp', value: d.evidence.slotCode ?? '—' },
                 { label: 'Giờ chụp', value: d.capturedAt ? formatDateTime(d.capturedAt) : 'Không có' },
                 { label: 'Điểm rủi ro', value: riskText(d.evidence.riskScore) },
                 { label: 'Giải trình', value: d.explanation ? 'Đã gửi' : 'Chưa có' },
+                { label: 'Ảnh thay thế', value: d.replacements.length > 0 ? `${d.replacements.length} ảnh` : 'Chưa có' },
               ]} />
               <OpMore label="Chi tiết kỹ thuật">
                 <OpDl items={[
