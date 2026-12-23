@@ -226,7 +226,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | DELETE | `/api/contracts/{id}/scan` |  |  | ContractResponse | Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số: bên đã tải tự rút, hoặc Admin trả lại |
 | GET | `/api/admin/batches/{code}/contracts` |  |  | ContractSummary[] | Kho hợp đồng của một lô (admin xem / tải) |
 | GET | `/api/batches/{code}/contract-preview/content` |  |  | ContractPreviewContentResponse | Nội dung bản xem trước hợp đồng góp vốn của Lô P (mẫu và giá trị đã điền) để hiển thị giao diện xem trước trên web; không lưu gì |
-| GET | `/api/batches/{code}/contract-preview` |  |  |  | Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư) để người nuôi xem trước khi gửi duyệt và Admin xem khi duyệt; không lưu gì |
+| GET | `/api/batches/{code}/contract-preview` |  |  |  | Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư): người nuôi xem trước khi gửi duyệt, Admin xem khi duyệt, nhà đầu tư xem khi Lô đang gọi vốn; không lưu gì |
 | GET | `/api/contracts/{id}/file` |  |  |  | Tải file PDF hiện hành của hợp đồng (bản cuối khi đã đủ chữ ký); mã băm được kiểm tra lại trước khi trả |
 | GET | `/api/contracts/{id}` |  |  | ContractResponse | Thông tin hợp đồng + chữ ký; nhà đầu tư của khoản góp, hộ nuôi của lô hoặc admin |
 | GET | `/api/me/contracts` |  |  | ContractSummary[] | Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư) |

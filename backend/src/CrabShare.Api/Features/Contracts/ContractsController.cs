@@ -33,7 +33,7 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
     }
 
     [HttpGet("batches/{code}/contract-preview")]
-    [EndpointSummary("Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư) để người nuôi xem trước khi gửi duyệt và Admin xem khi duyệt; không lưu gì")]
+    [EndpointSummary("Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư): người nuôi xem trước khi gửi duyệt, Admin xem khi duyệt, nhà đầu tư xem khi Lô đang gọi vốn; không lưu gì")]
     public async Task<FileContentResult> Preview(string code, CancellationToken ct)
     {
         var (pdf, fileName) = await contracts.PreviewForBatchAsync(code, ct);
