@@ -3,6 +3,7 @@
    Lô cũ: tiền và chữ ký song song, người dùng chuyển qua lại được. */
 import { useEffect, useState } from 'react'
 import { useParams, useSearchParams } from 'react-router'
+import type { RefetchOptions } from '@tanstack/react-query'
 import { ArrowLeft, Check } from '../../../shared/ui/icons'
 import type { ContributionResponse, FundingBatchResponse } from '../../../shared/api/api.gen'
 import { useAuthStore } from '../../../shared/auth/authStore'
@@ -57,9 +58,9 @@ export default function ContributePage() {
     )
   }
 
-  // Đã có dữ liệu thì một lần hỏi lại bị lỗi không thay cả trang bằng màn hình lỗi: giữ trang, lần hỏi sau vẫn chạy.
-  const flow = (f: FundingBatchResponse) => <Flow f={f} refresh={() => refetch()} />
-  return funding.data ? flow(funding.data) : <QueryView query={funding}>{flow}</QueryView>
+  // Lô ký trước trả sau đã có dữ liệu thì giữ trang khi một lần hỏi lại bị lỗi, rồi tự hỏi tiếp. Lô cũ hiện màn hình lỗi có nút Thử lại.
+  const flow = (f: FundingBatchResponse) => <Flow f={f} failed={funding.isError} refresh={(options) => refetch(options)} />
+  return funding.data && (funding.data.signFirst || !funding.isError) ? flow(funding.data) : <QueryView query={funding}>{flow}</QueryView>
 }
 
 /** Chưa xác minh, hoặc (Lô mới) đã xác minh trước đây nhưng phải xác minh lại một lần để ghi nhận số CCCD. */
@@ -81,7 +82,12 @@ function SignFirstKycNote() {
   return <OpNote tone="danger">{kyc.data?.needsIdNumber ? 'Cần xác minh lại một lần để góp vốn vào Lô mới.' : 'Bạn chưa xác minh danh tính.'}</OpNote>
 }
 
-function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<{ isError: boolean }> }) {
+function Flow({ f, failed, refresh }: {
+  f: FundingBatchResponse
+  /** Lần hỏi Lô gần nhất bị lỗi. */
+  failed: boolean
+  refresh: (options?: RefetchOptions) => Promise<{ isError: boolean }>
+}) {
   const user = useAuthStore((s) => s.user)
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions')
   const [params] = useSearchParams()
@@ -112,10 +118,11 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
   const dueIn = useCountdown(due)
   const overdue = due !== null && dueIn.left === 0
   const { refetch: refetchMine } = contributions
-  const reload = () => Promise.all([refresh(), refetchMine()])
+  const reload = (options?: RefetchOptions) => Promise.all([refresh(options), refetchMine(options)])
   // Một đồng hồ vừa về 0 (hết giờ giữ chỗ, tới hạn ký, tới giờ có chỗ): hỏi lại. Đồng hồ máy có thể nhanh hơn máy chủ,
-  // nên ở Lô ký trước trả sau còn thấy trạng thái cũ thì vài giây hỏi lại một lần. Lô cũ chỉ hỏi lại một lần.
-  const timeUp = expired || overdue
+  // nên ở Lô ký trước trả sau còn thấy trạng thái cũ, hoặc lần hỏi Lô vừa rồi bị lỗi, thì vài giây hỏi lại một lần. Lô cũ chỉ hỏi lại một lần.
+  // Nhịp hỏi không huỷ lời gọi còn đang chờ: máy chủ trả lời chậm hơn nhịp thì câu trả lời vẫn tới được.
+  const timeUp = expired || overdue || failed
   useEffect(() => {
     if (!timeUp) return
     if (!signFirst) {
@@ -123,7 +130,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
       return
     }
     void reload()
-    const t = window.setInterval(() => void reload(), 4000)
+    const t = window.setInterval(() => void reload({ cancelRefetch: false }), 4000)
     return () => window.clearInterval(t)
     // chỉ chạy khi đồng hồ vừa về 0 hoặc hết về 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -170,7 +177,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
   // Tải lại có thể lỗi: còn chưa biết thì hỏi tiếp, để trang tự ra khỏi trạng thái đang tải.
   useEffect(() => {
     if (!releasing) return
-    const t = window.setInterval(() => void refetchMine(), 4000)
+    const t = window.setInterval(() => void refetchMine({ cancelRefetch: false }), 4000)
     return () => window.clearInterval(t)
   }, [releasing, refetchMine])
   const lapsed = signFirst && !!released && !released.paid && !releasedConfirmed && !releasing

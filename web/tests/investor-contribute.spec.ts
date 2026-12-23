@@ -1116,3 +1116,65 @@ test('Lô mới: một lần hỏi lại bị 503 thì vẫn giữ trang và h�
   server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, canWithdraw: true } }
   await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toBeVisible({ timeout: 10_000 })
 })
+
+/** Lần hỏi Lô kế tiếp sau khi gọi hàm trả về thì bị 503. */
+function failNextBatch(api: Api, server: Server) {
+  let fail = false
+  api.get(`/api/funding/batches/${NEW}`, () => {
+    if (!fail) return server.funding
+    fail = false
+    return reply(503, { status: 503, detail: 'Máy chủ đang bận.' })
+  })
+  return () => { fail = true }
+}
+
+async function holdTenMillion(page: Page, beforeConfirm: () => void) {
+  await page.getByRole('button', { name: vnd(10_000_000), exact: true }).click()
+  await page.getByRole('button', { name: 'Giữ chỗ 15 phút' }).click()
+  beforeConfirm()
+  await page.getByRole('dialog').getByRole('button', { name: 'Giữ chỗ', exact: true }).click()
+}
+
+test('Lô mới: giữ chỗ xong mà lần tải lại Lô bị 503 thì trang tự hỏi lại rồi sang hợp đồng', async ({ page, api }) => {
+  const server = serveNew(api)
+  const failNext = failNextBatch(api, server)
+  await page.goto(URL)
+  await holdTenMillion(page, failNext)
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(panel(page, 'Hợp đồng').getByRole('button', { name: 'Xác nhận ký' })).toBeVisible()
+})
+
+test('Lô cũ: giữ chỗ xong mà lần tải lại Lô bị 503 thì hiện màn hình lỗi có nút Thử lại', async ({ page, api }) => {
+  const server = serve(api, { funding: { ...fundingNew, me: { kycVerified: true, riskAcknowledged: true } }, risk: riskDisclosure })
+  const failNext = failNextBatch(api, server)
+  await page.goto(URL)
+  await holdTenMillion(page, failNext)
+  await expect(page.getByText('Không tải được dữ liệu')).toBeVisible()
+  await page.getByRole('button', { name: 'Thử lại' }).click()
+  await expect(step(page, 4)).toBeVisible()
+})
+
+test('Lô mới: máy chủ trả lời chậm hơn nhịp hỏi lại thì hết giữ chỗ vẫn về được bước số tiền', async ({ page, api }) => {
+  await page.clock.install()
+  const server = serveNew(api, 'signed', { expiresAt: soon(60_000) })
+  let slow = false
+  const waiting: (() => void)[] = []
+  api.get(`/api/funding/batches/${NEW}`, async () => {
+    if (slow) await new Promise<void>((answer) => waiting.push(answer))
+    return server.funding
+  })
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  lapse(server)
+  slow = true
+  await page.clock.fastForward('01:05')
+  await expect.poll(() => waiting.length).toBeGreaterThan(0)
+  // Mỗi câu trả lời tới sau khi hỏi 5 giây theo đồng hồ của trang, lâu hơn nhịp 4 giây.
+  for (let i = 0; i < 4; i++) {
+    await page.clock.runFor(5_000)
+    waiting.shift()?.()
+  }
+  await expect(newStep(page, 3)).toBeVisible()
+  slow = false
+  waiting.splice(0).forEach((answer) => answer())
+})
