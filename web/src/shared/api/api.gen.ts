@@ -303,6 +303,7 @@ export interface AdminUserResponse {
   status: string
   roles: string[]
   verificationStatus: string | null
+  idNumberLast4: string | null
   createdAt: string
   lastLoginAt: string | null
 }

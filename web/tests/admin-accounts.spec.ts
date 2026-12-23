@@ -287,6 +287,55 @@ test.describe('Quản trị', () => {
     await expect(search.getByText('Không tìm thấy')).toHaveCount(0)
   })
 
+  test('hộp duyệt ngoại lệ: trùng số hoặc khác số thì nói cho Quản trị việc cần làm', async ({ page, api }) => {
+    let code = 'kyc.id_already_used'
+    api.post(EXCEPTION, () => reply(code === 'kyc.id_already_used' ? 409 : 422,
+      { code, detail: 'Câu này viết cho nhà đầu tư. Hãy liên hệ hỗ trợ.' }))
+    await page.goto(`/admin/users/${investorUser.userId}`)
+    await page.getByRole('button', { name: 'Duyệt ngoại lệ' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Duyệt ngoại lệ xác minh danh tính' })
+    await dialog.getByRole('textbox', { name: /^Số CCCD/ }).fill(ID_NUMBER)
+    await dialog.getByLabel('Căn cứ duyệt ngoại lệ').fill('Kiểm tra')
+    const confirm = dialog.getByRole('button', { name: 'Duyệt ngoại lệ' })
+
+    await confirm.click()
+    await expect(dialog.getByText('Số CCCD này đang thuộc một tài khoản khác. Dùng Tìm theo số CCCD để đối chiếu.')).toBeVisible()
+    await expect(dialog.getByText('liên hệ hỗ trợ')).toHaveCount(0)
+
+    code = 'kyc.id_number_changed'
+    await confirm.click()
+    await expect(dialog.getByText('Tài khoản này đang giữ một số CCCD khác. Gỡ CCCD cũ trước khi duyệt.')).toBeVisible()
+    await expect(dialog.getByText('liên hệ hỗ trợ')).toHaveCount(0)
+  })
+
+  test('hồ sơ nhà đầu tư đang giữ số CCCD: hiện 4 số cuối và gỡ được ngay tại đó', async ({ page, api }) => {
+    const user = serveUser(api)
+    user.current = { ...userDetail, user: { ...investorUser, verificationStatus: 'Verified', idNumberLast4: '1234' } }
+    api.post(RELEASE, () => {
+      user.current = { ...userDetail, user: { ...investorUser, verificationStatus: 'Unverified', idNumberLast4: null } }
+      return user.current.user
+    })
+    await page.goto(`/admin/users/${investorUser.userId}`)
+    await expect(fact(page, 'Số CCCD')).toContainText('•••• 1234')
+    await page.getByRole('button', { name: 'Gỡ CCCD' }).click()
+    const release = page.getByRole('dialog', { name: 'Gỡ CCCD', exact: true })
+    await expect(release).toContainText(investorUser.fullName)
+    await expect(release).toContainText(investorUser.email)
+    const confirm = release.getByRole('button', { name: 'Gỡ CCCD' })
+    await expect(confirm).toBeDisabled()
+    await release.getByLabel('Lý do').fill(' Gõ nhầm số khi duyệt ')
+    await confirm.click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Đã gỡ CCCD.' })).toBeVisible()
+    await expect(release).toHaveCount(0)
+    await expect(fact(page, 'Xác minh nhà đầu tư')).toContainText('Chưa xác minh')
+    await expect(page.getByRole('button', { name: 'Gỡ CCCD' })).toHaveCount(0)
+    await expect(page.getByText('•••• 1234')).toHaveCount(0)
+    const body: AdminAccountDecisionRequest = { reason: 'Gõ nhầm số khi duyệt' }
+    expect(api.sent('POST', RELEASE).map((c) => c.body)).toEqual([body])
+    expect(api.writes()).toEqual([`POST ${RELEASE}`])
+  })
+
   test('tài khoản không có thì báo lỗi của máy chủ, không dựng hồ sơ mẫu', async ({ page, api }) => {
     api.get(`${USERS}/999`, () => reply(404, { status: 404, detail: 'Không tìm thấy người dùng.' }))
     await page.goto('/admin/users/999')

@@ -337,11 +337,11 @@ export const auditPage = (extra: Partial<AuditLogPage> = {}): AuditLogPage => ({
 
 export const investorUser: AdminUserResponse = {
   userId: 42, fullName: 'Nguyễn An', email: 'nguyen-an@test.local', phone: '0901234567', status: 'Active', roles: ['Investor', 'Customer'],
-  verificationStatus: 'Rejected', createdAt: daysFromNow(-30), lastLoginAt: null,
+  verificationStatus: 'Rejected', idNumberLast4: null, createdAt: daysFromNow(-30), lastLoginAt: null,
 }
 export const operatorUser: AdminUserResponse = {
   userId: 43, fullName: 'Trần Văn Bền', email: 'tu-ben@test.local', phone: null, status: 'Locked', roles: ['OperatorMember'],
-  verificationStatus: null, createdAt: daysFromNow(-200), lastLoginAt: daysFromNow(-9),
+  verificationStatus: null, idNumberLast4: null, createdAt: daysFromNow(-200), lastLoginAt: daysFromNow(-9),
 }
 export const adminUsers: AdminUserResponse[] = [investorUser, operatorUser]
 

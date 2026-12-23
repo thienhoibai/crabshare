@@ -88,7 +88,10 @@
 - `POST /api/admin/investors/{id}/release-id-number` `{ reason }`: xoá mã băm và
   4 số cuối, đưa nhà đầu tư về `Unverified` (đối tác cá nhân đã xác minh về
   `Pending`); khoản đã góp giữ nguyên; không giữ số thì 422 `kyc.id_number_missing`.
-- Số CCCD không vào URL, log, audit hay câu lỗi; audit chỉ ghi `hasIdNumber`.
+- Số CCCD không vào URL, log, audit hay câu lỗi; audit chỉ ghi `hasIdNumber`. Lý do
+  của hai việc duyệt và gỡ mà chứa số (kể cả viết cách) thì 422
+  `kyc.reason_contains_id_number`.
+- Response người dùng của quản trị có `idNumberLast4` (4 số cuối), không có mã băm.
 - Tất cả endpoint yêu cầu JWT PlatformAdmin và vai admin/Active hiện tại trên DB.
   Không dùng role cũ trong JWT để vượt quyền đã bị thu hồi.
 - Giao dịch Serializable ghi user/KYC/investor + audit atomically, hash audit theo

@@ -46,7 +46,7 @@ public sealed class AdminIdNumberRequest
 }
 
 public sealed record AdminUserResponse(long UserId, string FullName, string Email, string? Phone,
-    string Status, IReadOnlyList<string> Roles, string? VerificationStatus, DateTimeOffset CreatedAt, DateTimeOffset? LastLoginAt);
+    string Status, IReadOnlyList<string> Roles, string? VerificationStatus, string? IdNumberLast4, DateTimeOffset CreatedAt, DateTimeOffset? LastLoginAt);
 public sealed record AdminKycResponse(long Id, long UserId, string FullName, string Email, string CheckType,
     string Result, string? ProviderReference, DateTimeOffset? ConsentAt, DateTimeOffset CheckedAt,
     string? FailureReason, long? ReviewedBy, bool CanApproveException);

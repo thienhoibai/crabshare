@@ -26,7 +26,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
         }
         return await query.OrderByDescending(u => u.UserId).Select(u => new AdminUserResponse(u.UserId, u.FullName, u.Email, u.Phone,
             u.Status, u.AppUserRoles.OrderBy(r => r.RoleCode).Select(r => r.RoleCode).ToList(),
-            u.Investor == null ? null : u.Investor.VerificationStatus, u.CreatedAt, u.LastLoginAt)).ToPagedAsync(paging, ct);
+            u.Investor == null ? null : u.Investor.VerificationStatus, u.Investor == null ? null : u.Investor.IdNumberLast4, u.CreatedAt, u.LastLoginAt)).ToPagedAsync(paging, ct);
     }
 
     public async Task<AdminUserDetailResponse> GetUserAsync(long id, CancellationToken ct)
@@ -98,6 +98,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
         Task<AdminKycResponse> ApproveAsync() => TransactionAsync(async previousHash =>
         {
             await RequireAdminAsync(ct);
+            if (InvestorIdNumbers.AppearsIn(reason, number)) throw InvestorIdNumbers.InReason();
             var candidate = await db.KycChecks.AsNoTracking().SingleOrDefaultAsync(c => c.UserRecordId == id, ct)
                 ?? throw new NotFoundException("kyc.check_not_found", "Không tìm thấy lần xác minh.");
             if (candidate.UserId == me.UserId) throw new ForbiddenException("kyc.cannot_approve_self", "Không được tự duyệt ngoại lệ danh tính của mình.");
@@ -155,6 +156,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
                 .Include(i => i.User).ThenInclude(u => u.AppUserRoles).SingleOrDefaultAsync(ct) ?? throw MissingUser();
             if (investor.IdNumberDigest is null)
                 throw new BusinessRuleException("kyc.id_number_missing", "Tài khoản này không giữ số CCCD nào.");
+            if (InvestorIdNumbers.HeldNumberAppearsIn(db, reason, investor.IdNumberDigest)) throw InvestorIdNumbers.InReason();
             var old = AuditChain.Snapshot(new { investor.VerificationStatus, investor.VerifiedAt, HasIdNumber = true });
             var now = Now();
             investor.IdNumberDigest = null; investor.IdNumberLast4 = null;
@@ -199,7 +201,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
         c.UserId != me.UserId && c.CheckType == "EkycIdFace" && c.Result == "Failed" && c.ConsentAt != null && c.UserRecordId == latestId
         && c.User.Status == "Active" && c.User.Investor is { VerificationStatus: not "Verified" });
     private static AdminUserResponse User(AppUser u) => new(u.UserId, u.FullName, u.Email, u.Phone, u.Status,
-        u.AppUserRoles.Select(r => r.RoleCode).Order().ToList(), u.Investor?.VerificationStatus, u.CreatedAt, u.LastLoginAt);
+        u.AppUserRoles.Select(r => r.RoleCode).Order().ToList(), u.Investor?.VerificationStatus, u.Investor?.IdNumberLast4, u.CreatedAt, u.LastLoginAt);
     private static NotFoundException MissingUser() => new("users.not_found", "Không tìm thấy người dùng.");
     private static BusinessRuleException InvalidCheck() => new("kyc.exception_not_allowed", "Chỉ được duyệt lần eKYC thất bại mới nhất, có đồng ý điều khoản, của nhà đầu tư đang hoạt động và chưa Verified.");
 }

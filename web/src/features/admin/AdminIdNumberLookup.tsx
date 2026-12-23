@@ -1,27 +1,22 @@
 /* Số CCCD bị tranh chấp: tìm tài khoản đang giữ số (POST /api/admin/investors/find-by-id-number), xem đúng người rồi mới gỡ
-   (POST /api/admin/investors/{id}/release-id-number, lý do bắt buộc). Số CCCD chỉ nằm trong thân yêu cầu và bị xoá khỏi ô khi đã tìm xong hoặc đóng hộp. */
+   (AdminReleaseIdNumber). Số CCCD chỉ nằm trong thân yêu cầu và bị xoá khỏi ô khi đã tìm xong hoặc đóng hộp. */
 import { useState } from 'react'
 import { Search } from '../../shared/ui/icons'
-import type { AdminAccountDecisionRequest, AdminIdNumberRequest, AdminUserResponse } from '../../shared/api/api.gen'
+import type { AdminIdNumberRequest, AdminUserResponse } from '../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpKv, OpModal, StatusBadge, useSend } from '../../shared/ui/console'
-import { IdNumberField, ReasonField, isIdNumber } from './adminPartA'
+import { IdNumberField, isIdNumber } from './adminPartA'
+import AdminReleaseIdNumber from './AdminReleaseIdNumber'
 
 export default function AdminIdNumberLookup() {
   const [step, setStep] = useState<'search' | 'found' | 'release' | null>(null)
   const [idNumber, setIdNumber] = useState('')
-  const [reason, setReason] = useState('')
   const [user, setUser] = useState<AdminUserResponse | null>(null)
 
   const find = useSend<AdminUserResponse, AdminIdNumberRequest>('post', '/api/admin/investors/find-by-id-number', {
     quietError: true,
     onSuccess: (res) => { setUser(res); setIdNumber(''); setStep('found') },
   })
-  const release = useSend<AdminUserResponse, AdminAccountDecisionRequest>(
-    'post',
-    () => `/api/admin/investors/${user?.userId}/release-id-number`,
-    { success: 'Đã gỡ CCCD. Nhà đầu tư cần xác minh lại.', quietError: true, onSuccess: () => close() },
-  )
-  const close = () => { setStep(null); setIdNumber(''); setReason(''); setUser(null); find.reset(); release.reset() }
+  const close = () => { setStep(null); setIdNumber(''); setUser(null); find.reset() }
 
   return (
     <>
@@ -58,21 +53,7 @@ export default function AdminIdNumberLookup() {
         </OpModal>
       )}
 
-      {step === 'release' && user && (
-        <OpConfirm
-          title="Gỡ CCCD"
-          sub={`${user.fullName} · ${user.email} · sẽ phải xác minh lại, khoản đã góp giữ nguyên`}
-          confirmLabel="Gỡ CCCD"
-          variant="danger"
-          pending={release.isPending}
-          error={release.error}
-          disabled={!reason.trim()}
-          onConfirm={() => release.mutate({ reason: reason.trim() })}
-          onClose={close}
-        >
-          <ReasonField value={reason} onChange={setReason} />
-        </OpConfirm>
-      )}
+      {step === 'release' && user && <AdminReleaseIdNumber user={user} onClose={close} />}
     </>
   )
 }

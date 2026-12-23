@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Parties;
@@ -52,6 +53,21 @@ public static class InvestorIdNumbers
         investor.IdNumberDigest = PartyDirectory.RelatedIdDigest(db, idNumber);
         investor.IdNumberLast4 = idNumber[^4..];
     }
+
+    /// <summary>
+    /// Lý do của Quản trị ghi nguyên văn vào audit_log, bảng chỉ thêm và được băm chuỗi: số lọt vào đó thì không gỡ được nữa.
+    /// Vì vậy lý do chứa số phải bị từ chối trước khi ghi, kể cả khi số được viết cách bằng khoảng trắng, dấu chấm hay gạch nối.
+    /// </summary>
+    public static bool AppearsIn(string reason, string idNumber) => Squash(reason).Contains(idNumber, StringComparison.Ordinal);
+
+    /// <summary>Như <see cref="AppearsIn"/> khi chỉ còn mã băm: thử mọi đoạn 12 chữ số, nên số tham chiếu khác không bị chặn nhầm.</summary>
+    public static bool HeldNumberAppearsIn(AppDbContext db, string reason, string digest)
+        => Regex.Matches(Squash(reason), "[0-9]{12,}").Any(run => Enumerable.Range(0, run.Length - 11)
+            .Any(start => PartyDirectory.RelatedIdDigest(db, run.Value.Substring(start, 12)) == digest));
+
+    private static string Squash(string text) => Regex.Replace(text, @"[\s.\p{Pd}]", "");
+
+    public static AppException InReason() => new BusinessRuleException("kyc.reason_contains_id_number", "Lý do không được chứa số CCCD.");
 
     public static AppException AlreadyUsed() => new ConflictException("kyc.id_already_used",
         "Giấy tờ này đã được dùng cho một tài khoản nhà đầu tư. Hãy đăng nhập tài khoản đó hoặc liên hệ hỗ trợ.");

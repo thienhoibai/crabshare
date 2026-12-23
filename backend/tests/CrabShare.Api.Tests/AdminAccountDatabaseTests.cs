@@ -228,6 +228,50 @@ public class AdminAccountDatabaseTests(KycDatabaseFixture fixture) : IClassFixtu
         Assert.DoesNotContain(saved.IdNumberDigest!, audit.OldValue + audit.NewValue);
     }
 
+    [Fact]
+    public async Task Exception_refuses_a_reason_that_carries_the_id_number_and_changes_nothing()
+    {
+        var admin = await CreateUser(); var userId = await fixture.CreateInvestorAsync("Rejected"); var id = await Check(userId); var n = NewIdNumber();
+        using var client = Client(admin.UserId);
+        foreach (var written in new[] { n, $"{n[..3]} {n[3..6]} {n[6..9]} {n[9..]}", $"{n[..3]}.{n[3..6]}-{n[6..9]}–{n[9..]}", "Mã 99" + n + "7" })
+        {
+            using var response = await Approve(client, id, n, $"Đã xem CCCD {written} tại văn phòng");
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var error = await ErrorAsync(response);
+            Assert.Equal("kyc.reason_contains_id_number", error.Code);
+            Assert.Contains("Lý do không được chứa số CCCD.", JsonDocument.Parse(error.Body).RootElement.GetProperty("detail").GetString());
+            Assert.DoesNotContain(written, error.Body);
+        }
+        var investor = await InvestorAsync(userId);
+        Assert.Equal(("Rejected", (string?)null), (investor.VerificationStatus, investor.IdNumberDigest));
+        Assert.Equal("Failed", (await Run(db => db.KycChecks.SingleAsync(c => c.UserRecordId == id))).Result);
+        Assert.False(await Run(db => db.AuditLogs.AnyAsync(a => a.EntityType == "KycCheck" && a.EntityId == id)));
+
+        // Số tham chiếu 12 chữ số khác không bị chặn.
+        (await Approve(client, id, n, $"Đối chiếu biên bản {NewIdNumber()}")).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task Release_refuses_a_reason_that_carries_the_held_number_and_changes_nothing()
+    {
+        var admin = await CreateUser(); var n = NewIdNumber(); var userId = await fixture.CreateInvestorAsync("Verified", n);
+        var digest = (await InvestorAsync(userId)).IdNumberDigest;
+        using var client = Client(admin.UserId);
+        foreach (var written in new[] { n, $"{n[..4]} {n[4..8]}.{n[8..]}", $"{n[..6]}-{n[6..]}", "4" + n + "21" })
+        {
+            using var response = await Release(client, userId, $"Gỡ số {written} theo đơn");
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var error = await ErrorAsync(response);
+            Assert.Equal("kyc.reason_contains_id_number", error.Code);
+            Assert.DoesNotContain(written, error.Body);
+        }
+        var investor = await InvestorAsync(userId);
+        Assert.Equal(("Verified", digest), (investor.VerificationStatus, investor.IdNumberDigest));
+        Assert.False(await Run(db => db.AuditLogs.AnyAsync(a => a.EntityType == "Investor" && a.EntityId == userId)));
+
+        (await Release(client, userId, $"Theo đơn số {NewIdNumber()}")).EnsureSuccessStatusCode();
+    }
+
     [Theory]
     [InlineData("used", HttpStatusCode.Conflict, "kyc.id_already_used")]
     [InlineData("operator", HttpStatusCode.UnprocessableEntity, "kyc.id_belongs_to_operator")]
@@ -292,6 +336,17 @@ public class AdminAccountDatabaseTests(KycDatabaseFixture fixture) : IClassFixtu
         Assert.DoesNotContain(idNumber, await response.Content.ReadAsStringAsync());
         var user = (await response.Content.ReadFromJsonAsync<AdminUserResponse>())!;
         Assert.Equal((userId, "Người Giữ Số", status, "Verified"), (user.UserId, user.FullName, user.Status, user.VerificationStatus!));
+        Assert.Equal(idNumber[^4..], user.IdNumberLast4);
+
+        // Trang tài khoản và danh sách chỉ nhận 4 số cuối, không bao giờ nhận mã băm.
+        var digest = (await InvestorAsync(userId)).IdNumberDigest!;
+        foreach (var path in new[] { $"/api/admin/users/{userId}", "/api/admin/users?q=" + user.Email })
+        {
+            var json = await client.GetStringAsync(path);
+            Assert.Contains($"\"idNumberLast4\":\"{idNumber[^4..]}\"", json);
+            Assert.DoesNotContain(digest, json);
+            Assert.DoesNotContain(idNumber, json);
+        }
     }
 
     [Fact]

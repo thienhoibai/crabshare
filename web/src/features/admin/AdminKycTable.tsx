@@ -3,10 +3,18 @@
    Chỉ lần eKYC giấy tờ và khuôn mặt không đạt, mới nhất, đã có đồng ý của nhà đầu tư mới duyệt ngoại lệ được (canApproveException).
    Bấm một dòng để xem mã tham chiếu, thời điểm đồng ý và người duyệt. */
 import { useState } from 'react'
+import axios from 'axios'
 import { ShieldCheck } from '../../shared/ui/icons'
 import type { AdminKycResponse, ApproveKycExceptionRequest } from '../../shared/api/api.gen'
-import { OpBtn, OpConfirm, OpKv, OpModal, OpTable, StatusBadge, formatDateTime, useSend, type Column } from '../../shared/ui/console'
+import type { ApiProblem } from '../../shared/api/http'
+import { OpBtn, OpConfirm, OpKv, OpModal, OpNote, OpTable, StatusBadge, formatDateTime, useSend, type Column } from '../../shared/ui/console'
 import { IdNumberField, ReasonField, isIdNumber, kycTypeLabel } from './adminPartA'
+
+/** Câu báo lỗi của máy chủ cho hai mã này viết cho nhà đầu tư; ở hộp duyệt người đọc là Quản trị. */
+const ADMIN_REFUSALS: Record<string, string> = {
+  'kyc.id_already_used': 'Số CCCD này đang thuộc một tài khoản khác. Dùng Tìm theo số CCCD để đối chiếu.',
+  'kyc.id_number_changed': 'Tài khoản này đang giữ một số CCCD khác. Gỡ CCCD cũ trước khi duyệt.',
+}
 
 export default function AdminKycTable({ rows, showUser = true, empty }: { rows: AdminKycResponse[]; showUser?: boolean; empty: string }) {
   const [target, setTarget] = useState<AdminKycResponse | null>(null)
@@ -19,6 +27,8 @@ export default function AdminKycTable({ rows, showUser = true, empty }: { rows: 
     { success: 'Đã duyệt ngoại lệ. Nhà đầu tư được xác minh.', quietError: true, onSuccess: () => close() },
   )
   const close = () => { setTarget(null); setIdNumber(''); approve.reset() }
+  const code = axios.isAxiosError<ApiProblem>(approve.error) ? approve.error.response?.data?.code : undefined
+  const refusal = code ? ADMIN_REFUSALS[code] : undefined
 
   const columns: Column<AdminKycResponse>[] = [
     ...(showUser ? [{
@@ -60,13 +70,14 @@ export default function AdminKycTable({ rows, showUser = true, empty }: { rows: 
           sub={`${target.fullName} · sẽ được coi là đã xác minh`}
           confirmLabel="Duyệt ngoại lệ"
           pending={approve.isPending}
-          error={approve.error}
+          error={refusal ? undefined : approve.error}
           disabled={!isIdNumber(idNumber) || !reason.trim()}
           onConfirm={() => approve.mutate({ idNumber: idNumber.trim(), reason: reason.trim() })}
           onClose={close}
         >
           <IdNumberField value={idNumber} onChange={setIdNumber} hint="12 chữ số, đọc trên giấy tờ gốc" />
           <ReasonField value={reason} onChange={setReason} label="Căn cứ duyệt ngoại lệ" autoFocus={false} />
+          {refusal && <OpNote tone="danger">{refusal}</OpNote>}
         </OpConfirm>
       )}
     </>
