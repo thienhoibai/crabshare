@@ -24,7 +24,7 @@ public sealed record ContractSignatureResponse(string Role, byte Order, string S
 
 /// <param name="CurrentHash">Mã băm của file hiện hành: bản nháp, bản sau chữ ký người nuôi, hoặc bản cuối.</param>
 /// <param name="NextSigner">Bên còn lại phải ký khi một bên đã ký (OperatorSigned → Investor, InvestorSigned → Operator);
-/// null khi chưa ai ký, đã đủ chữ ký hoặc đã huỷ.</param>
+/// chưa ai ký thì là Investor ở Lô ký trước trả sau, null ở Lô cũ (bên nào ký trước cũng được). Đã đủ chữ ký hoặc đã huỷ thì null.</param>
 /// <param name="CanSign">Người đang xem có được bấm ký ngay bây giờ không.</param>
 /// <param name="AwaitingPayment">Lô ký trước trả sau: nhà đầu tư đã ký, người nuôi chờ tiền về rồi mới ký được.</param>
 /// <param name="LegalNotice">Cảnh báo bản demo: mẫu chưa rà soát pháp lý.</param>
@@ -36,6 +36,7 @@ public sealed record ContractResponse(
     IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, bool AwaitingPayment, string LegalNotice);
 
 /// <summary>Một dòng trong danh sách hợp đồng (người nuôi, nhà đầu tư, admin).</summary>
+/// <param name="NextSigner">Như <see cref="ContractResponse.NextSigner"/>.</param>
 /// <param name="AwaitingPayment">Như <see cref="ContractResponse.AwaitingPayment"/>.</param>
 public sealed record ContractSummary(
     long ContractId, string ContractNo, string Status, string SigningMethod, string BatchCode, string BatchTitle,

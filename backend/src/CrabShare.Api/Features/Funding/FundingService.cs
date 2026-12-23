@@ -281,7 +281,7 @@ public sealed class FundingService(
         {
             await audit.LockAsync(ct);
             var investor = await RequireInvestorAsync(ct);
-            var contribution = await db.Contributions.SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
+            var contribution = await db.Contributions.Include(c => c.Batch).SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
                                ?? throw new NotFoundException("contribution.not_found", "Không tìm thấy khoản góp.");
             if (contribution.InvestorId != investor.UserId)
                 throw new ForbiddenException("contribution.not_owner", "Khoản góp này không phải của bạn.");
@@ -301,7 +301,9 @@ public sealed class FundingService(
             }
             await audit.WriteAsync("contribution", contributionId, "cancel_reservation", new { status = "Reserved" },
                 new { status = "Expired", reason = "Nhà đầu tư huỷ giữ chỗ" }, now, ct);
-            await ContractVoiding.VoidUnsignedAsync(db, audit, [contributionId], "Nhà đầu tư huỷ giữ chỗ", now, ct);
+            // Khoản này chưa có tiền (đã kiểm tra ở trên), nên Lô ký trước trả sau huỷ cả bản giấy Admin đã nhận
+            await ContractVoiding.VoidUnsignedAsync(db, audit, [contributionId], "Nhà đầu tư huỷ giữ chỗ", now, ct,
+                includeFullySigned: contribution.Batch.FundingPolicyVersion is not null);
         }, ct);
 
     // ---------- Chuyển tiền ----------

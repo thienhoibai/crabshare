@@ -127,8 +127,9 @@ public sealed class ContractService(
         if (!IsActive(contract.Contribution, now))
             throw new BusinessRuleException("contract.contribution_inactive", "Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.");
         if (contract.ContractSignatures.Any(s => s.SignerRole == role))
-            throw new ConflictException("contract.already_signed", role == ContractStatuses.Operator
-                ? "Người nuôi đã ký hợp đồng này." : "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.");
+            throw new ConflictException("contract.already_signed", role == ContractStatuses.Operator ? "Người nuôi đã ký hợp đồng này."
+                : Funding.ContributionConfirmation.AwaitsMoney(contract.Contribution) ? "Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản."
+                : "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.");
         if (role == ContractStatuses.Operator && Funding.ContributionConfirmation.AwaitsMoney(contract.Contribution))
             throw new BusinessRuleException("contract.payment_pending", "Nhà đầu tư chưa chuyển tiền. Bạn ký được khi tiền đã về.");
         var otherSigned = contract.ContractSignatures.Any(s => s.SignerRole != role);
@@ -191,7 +192,7 @@ public sealed class ContractService(
     {
         var operatorId = me.RequireOperatorId();
         var rows = await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId)).ToListAsync(ct);
-        return rows.OrderBy(r => r.AwaitingPayment ? 2 : r.Status switch { ContractStatuses.InvestorSigned => 0, ContractStatuses.Draft => 1, ContractStatuses.OperatorSigned => 2, ContractStatuses.FullySigned => 3, _ => 4 })
+        return rows.OrderBy(r => r.AwaitingPayment || r.NextSigner == ContractStatuses.Investor ? 2 : r.Status switch { ContractStatuses.InvestorSigned => 0, ContractStatuses.Draft => 1, ContractStatuses.OperatorSigned => 2, ContractStatuses.FullySigned => 3, _ => 4 })
             .ThenByDescending(r => r.CreatedAt).ToList();
     }
 
@@ -408,8 +409,10 @@ public sealed class ContractService(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
+            // Cùng quy tắc với NextSigner, viết lại để chạy trong SQL
             c.SigningMethod != ContractStatuses.DigitalSignature ? null
-                : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor
+                : c.Status == ContractStatuses.OperatorSigned
+                  || (c.Status == ContractStatuses.Draft && c.Contribution.Batch.FundingPolicyVersion != null) ? ContractStatuses.Investor
                 : c.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
             // Cùng quy tắc với IsAwaitingPayment, viết lại để chạy trong SQL
             c.Status == ContractStatuses.InvestorSigned && c.Contribution.Batch.FundingPolicyVersion != null
@@ -421,9 +424,10 @@ public sealed class ContractService(
     private static bool IsAwaitingPayment(InvestmentContract c, DateTimeOffset now)
         => c.Status == ContractStatuses.InvestorSigned && IsActive(c.Contribution, now) && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution);
 
-    /// <summary>Bên còn lại phải ký khi đã có một chữ ký số; chưa ai ký thì null.</summary>
+    /// <summary>Bên phải ký tiếp. Chưa ai ký: Lô ký trước trả sau thì là nhà đầu tư, Lô cũ thì null (bên nào ký trước cũng được).</summary>
     private static string? NextSigner(InvestmentContract c) => c.SigningMethod != ContractStatuses.DigitalSignature ? null : c.Status switch
     {
+        ContractStatuses.Draft when c.Contribution.Batch.FundingPolicyVersion is not null => ContractStatuses.Investor,
         ContractStatuses.OperatorSigned => ContractStatuses.Investor,
         ContractStatuses.InvestorSigned => ContractStatuses.Operator,
         _ => null,

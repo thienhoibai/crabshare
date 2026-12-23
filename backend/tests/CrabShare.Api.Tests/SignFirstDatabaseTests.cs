@@ -57,10 +57,10 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
 
     private static bool IsNull(JsonElement body, string name) => body.GetProperty(name).ValueKind == JsonValueKind.Null;
 
-    private static async Task<string> RejectedAsync(HttpResponseMessage response, string code)
+    private static async Task<string> RejectedAsync(HttpResponseMessage response, string code, HttpStatusCode status = HttpStatusCode.UnprocessableEntity)
     {
         var text = await response.Content.ReadAsStringAsync();
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(status, response.StatusCode);
         using var body = JsonDocument.Parse(text);
         Assert.Equal(code, body.RootElement.GetProperty("code").GetString());
         return body.RootElement.GetProperty("detail").GetString()!;
@@ -93,10 +93,14 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         await db.PaymentRequests.Where(r => r.ContributionId == hold.ContributionId).ExecuteUpdateAsync(s => s.SetProperty(r => r.ExpiresAt, end));
     }
 
-    private async Task RunExpiryAsync()
+    private sealed class LaterClock(TimeSpan later) : TimeProvider { public override DateTimeOffset GetUtcNow() => DateTimeOffset.UtcNow + later; }
+
+    /// <summary>Chạy job hết hạn giữ chỗ như thể đã qua thêm <paramref name="later"/>.</summary>
+    private async Task RunExpiryAsync(TimeSpan later = default)
     {
         await using var scope = f.Factory.Services.CreateAsyncScope();
-        await scope.ServiceProvider.GetRequiredService<FundingCloseService>().ExpireReservationsAsync(CancellationToken.None);
+        await ActivatorUtilities.CreateInstance<FundingCloseService>(scope.ServiceProvider, new LaterClock(later))
+            .ExpireReservationsAsync(CancellationToken.None);
     }
 
     private static MultipartFormDataContent Scan()
@@ -138,9 +142,12 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         var hold = await HoldAsync();
         var contractId = await DraftAsync(hold);
 
-        // Chưa ai ký: người nuôi không ký trước được.
-        Assert.False(Flag(await ContractAsync(hold.Owner, contractId), "canSign"));
-        Assert.False(Flag(await ContractAsync(hold.Owner, contractId), "awaitingPayment"));
+        // Chưa ai ký: người nuôi không ký trước được, danh sách báo đang chờ nhà đầu tư.
+        var draft = await ContractAsync(hold.Owner, contractId);
+        Assert.False(Flag(draft, "canSign"));
+        Assert.False(Flag(draft, "awaitingPayment"));
+        Assert.Equal("Investor", draft.GetProperty("nextSigner").GetString());
+        Assert.Equal("Investor", (await OperatorRowAsync(hold, contractId)).GetProperty("nextSigner").GetString());
         await RejectedAsync(await SignAsync(hold.Owner, contractId), "contract.payment_pending");
 
         // Nhà đầu tư đã ký, tiền chưa về.
@@ -175,19 +182,45 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         Assert.True(IsNull(await ContributionAsync(hold), "operatorSignDueAt"));
     }
 
-    [Fact]
-    public async Task Operator_list_puts_contracts_waiting_for_money_below_those_ready_to_sign()
+    /// <summary>Thêm một nhà đầu tư giữ chỗ ở cùng Lô.</summary>
+    private async Task<Hold> JoinAsync(Hold first)
     {
-        var hold = await HoldAsync();
-        var ready = await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId);
+        var (_, investor) = await Br15Scenario.FundingInvestorAsync(f);
+        var reserved = await Br15Fixture.Body(await investor.PostAsJsonAsync($"/api/batches/{first.Batch.Code}/contributions", new { amount = Amount }));
+        return first with { Investor = investor, ContributionId = reserved.GetProperty("contributionId").GetInt64() };
+    }
+
+    [Fact]
+    public async Task Operator_list_puts_contracts_waiting_for_the_investor_below_those_ready_to_sign()
+    {
+        var first = await HoldAsync();
+        var ready = await Br15Scenario.SignAsInvestorAsync(first.Investor, first.ContributionId);
+        await Br15Scenario.PayAsync(f, await Br15Scenario.PaymentReferenceAsync(first.Investor, first.ContributionId));
+        var unsigned = await DraftAsync(await JoinAsync(first));
+        var second = await JoinAsync(first);
+        var unpaid = await Br15Scenario.SignAsInvestorAsync(second.Investor, second.ContributionId);
+
+        var list = await Br15Fixture.Body(await first.Owner.GetAsync("/api/operator/contracts"));
+
+        // Chờ nhà đầu tư ký hay chờ chuyển tiền là cùng một nhóm, mới hơn đứng trước.
+        Assert.Equal([ready, unpaid, unsigned], list.EnumerateArray().Select(c => c.GetProperty("contractId").GetInt64()));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Investor_signing_twice_is_told_the_real_next_step(bool legacy)
+    {
+        const string waitForOperator = "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.";
+        var hold = await HoldAsync(legacy);
+        var contractId = await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId);
+
+        Assert.Equal(legacy ? waitForOperator : "Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.",
+            await RejectedAsync(await SignAsync(hold.Investor, contractId), "contract.already_signed", HttpStatusCode.Conflict));
+
         await Br15Scenario.PayAsync(f, await Br15Scenario.PaymentReferenceAsync(hold.Investor, hold.ContributionId));
-        var (_, other) = await Br15Scenario.FundingInvestorAsync(f);
-        var second = await Br15Fixture.Body(await other.PostAsJsonAsync($"/api/batches/{hold.Batch.Code}/contributions", new { amount = Amount }));
-        var waiting = await Br15Scenario.SignAsInvestorAsync(other, second.GetProperty("contributionId").GetInt64());
-
-        var list = await Br15Fixture.Body(await hold.Owner.GetAsync("/api/operator/contracts"));
-
-        Assert.Equal([ready, waiting], list.EnumerateArray().Select(c => c.GetProperty("contractId").GetInt64()));
+        Assert.Equal(waitForOperator,
+            await RejectedAsync(await SignAsync(hold.Investor, contractId), "contract.already_signed", HttpStatusCode.Conflict));
     }
 
     [Fact]
@@ -217,7 +250,10 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         var payment = await RequestPaymentAsync(hold);
         Assert.Equal(HttpStatusCode.Created, payment.StatusCode);
         var contractId = await DraftAsync(hold);
-        Assert.True(Flag(await ContractAsync(hold.Owner, contractId), "canSign"));
+        var draft = await ContractAsync(hold.Owner, contractId);
+        Assert.True(Flag(draft, "canSign"));
+        Assert.True(IsNull(draft, "nextSigner"));
+        Assert.True(IsNull(await OperatorRowAsync(hold, contractId), "nextSigner"));
         await Br15Fixture.Body(await SignAsync(hold.Owner, contractId));
 
         await Br15Scenario.PayAsync(f, (await Br15Fixture.Body(payment)).GetProperty("referenceCode").GetString()!);
@@ -334,6 +370,53 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         Assert.Equal(status, await ContractStatusAsync(contractId));
     }
 
+    /// <summary>Nhà đầu tư huỷ giữ chỗ, hoặc người nuôi huỷ Lô: hợp đồng đủ chữ ký mà chưa có tiền không được sống sót ở Lô mới.</summary>
+    [Theory]
+    [InlineData(false, false, "Void")]
+    [InlineData(false, true, "Void")]
+    [InlineData(true, false, "FullySigned")]
+    [InlineData(true, true, "FullySigned")]
+    public async Task Cancelling_an_unpaid_hold_voids_its_paper_contract_only_on_a_new_batch(bool legacy, bool byOperator, string status)
+    {
+        var hold = await HoldAsync(legacy);
+        var contractId = await DraftAsync(hold);
+        await AcceptPaperAsync(contractId);
+
+        if (byOperator) await Br15Fixture.Body(await CancelBatchAsync(hold));
+        else Assert.Equal(HttpStatusCode.NoContent, (await hold.Investor.DeleteAsync($"/api/contributions/{hold.ContributionId}")).StatusCode);
+
+        Assert.Equal("Expired", (await RowAsync(hold)).Status);
+        Assert.Equal(status, await ContractStatusAsync(contractId));
+    }
+
+    private static Task<HttpResponseMessage> CancelBatchAsync(Hold hold)
+        => hold.Owner.PostAsJsonAsync($"/api/batches/{hold.Batch.Code}/cancel", new { reason = "Trại gặp sự cố" });
+
+    /// <summary>Đã có khoản góp được xác nhận thì người nuôi không huỷ được Lô, nên hợp đồng của khoản đó và của người khác giữ nguyên.</summary>
+    [Fact]
+    public async Task Confirmed_contribution_keeps_its_contract_when_the_operator_tries_to_cancel_the_batch()
+    {
+        var confirmed = await HoldAsync();
+        var contractId = await DraftAsync(confirmed);
+        await AcceptPaperAsync(contractId);
+        await Br15Scenario.PayAsync(f, await Br15Scenario.PaymentReferenceAsync(confirmed.Investor, confirmed.ContributionId));
+        var unpaid = await JoinAsync(confirmed);
+        var unpaidContract = await DraftAsync(unpaid);
+        await AcceptPaperAsync(unpaidContract);
+
+        await RejectedAsync(await CancelBatchAsync(confirmed), "batch.has_confirmed_capital");
+
+        Assert.Equal("Confirmed", (await RowAsync(confirmed)).Status);
+        Assert.Equal("FullySigned", await ContractStatusAsync(contractId));
+        Assert.Equal("Reserved", (await RowAsync(unpaid)).Status);
+        Assert.Equal("FullySigned", await ContractStatusAsync(unpaidContract));
+
+        // Người chưa trả tiền tự huỷ: chỉ hợp đồng của họ bị huỷ.
+        Assert.Equal(HttpStatusCode.NoContent, (await unpaid.Investor.DeleteAsync($"/api/contributions/{unpaid.ContributionId}")).StatusCode);
+        Assert.Equal("Void", await ContractStatusAsync(unpaidContract));
+        Assert.Equal("FullySigned", await ContractStatusAsync(contractId));
+    }
+
     // ---------- Tiền về cùng lúc với việc khác: khoá audit quyết định thứ tự, thử cả hai ----------
 
     [Theory]
@@ -348,8 +431,11 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
         if (moneyFirst)
         {
             Assert.Equal("Matched", await Br15Scenario.PayAsync(f, reference));
-            await RunExpiryAsync();
-            Assert.Equal("Reserved", (await RowAsync(hold)).Status);
+            await RunExpiryAsync(later: TimeSpan.FromMinutes(31));   // đồng hồ giữ chỗ 30 phút đã hết
+            var row = await RowAsync(hold);
+            Assert.Equal("Reserved", row.Status);
+            await using var db = f.OpenDb();
+            Assert.Equal(await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.FundingDeadline).SingleAsync(), row.ExpiresAt);
             Assert.Equal("InvestorSigned", await ContractStatusAsync(contractId));
             Assert.Equal(0, await RefundsAsync(hold));
         }

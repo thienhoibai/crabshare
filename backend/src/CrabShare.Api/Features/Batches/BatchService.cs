@@ -1518,7 +1518,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             batch.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             // Người đã trả tiền nhưng hợp đồng chưa đủ chữ ký cũng được hoàn đủ (BR-073, BR-079).
-            await ContractVoiding.VoidUnsignedAsync(db, audit, reserved.Select(c => c.ContributionId).ToList(), "Người nuôi huỷ Lô", now, ct);
+            // Khoản còn giữ chỗ mà hợp đồng đã đủ chữ ký thì chắc chắn chưa có tiền (có cả hai là đã xác nhận): Lô ký trước trả sau huỷ cả bản đó.
+            await ContractVoiding.VoidUnsignedAsync(db, audit, reserved.Select(c => c.ContributionId).ToList(), "Người nuôi huỷ Lô", now, ct,
+                includeFullySigned: batch.FundingPolicyVersion is not null);
             foreach (var c in reserved)
                 await refunds.RefundPaidContributionAsync(c, $"Hoàn 100% vốn góp: người nuôi huỷ lô {batch.BatchCode}", now, ct);
             await hooks.OnBatchCancelledAsync(batch, "Người nuôi huỷ Lô", ct);
