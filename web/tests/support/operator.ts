@@ -691,6 +691,9 @@ export function mockOperator(api: Api): void {
   // Đo và phân hạng.
   api.get(/^\/api\/batches\/[^/]+\/grading$/, grading)
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
+  // Mặc định Lô chưa có cua để bán qua đơn có hoá đơn nên mục "Bán có hoá đơn" ẩn; test nào cần thì giả lập lại.
+  api.get(/^\/api\/batches\/[^/]+\/sellable-crabs$/, [])
+  api.get(/^\/api\/batches\/[^/]+\/decisions$/, [])
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
   // Lượt đo đang mở của Lô: mặc định chưa có lượt nào.
   api.get(/^\/api\/batches\/[^/]+\/measurement-sessions$/, { items: [], page: 1, pageSize: 100, total: 0 })

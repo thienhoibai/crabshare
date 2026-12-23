@@ -76,13 +76,9 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await more(page, 'Đợt đã xong hoặc đã huỷ').click()
     await expect(page.getByRole('row').filter({ hasText: trancheDone.recipientName })).toContainText('Đã nghiệm thu')
 
-    await more(page, 'Đơn đặt trước').click()
-    const order = page.getByRole('row').filter({ has: page.getByRole('button', { name: orderToShip.orderNo, exact: true }) })
-    await expect(order).toContainText(`${L}: 40 con`)
-    await expect(order).toContainText(vnd(orderToShip.estimatedValue))
-    await expect(order).toContainText(`${vnd(orderToShip.depositAmount)}Đã cọc`)
-    await expect(order).toContainText(`Đợt 1 · ${vnDay(trancheToShip.dueDate)}`)
-    await expect(order).toContainText('Đã xác nhận')
+    // Đơn nào cũng đã có đợt giao ở bảng trên, nên không liệt kê lại lần nữa.
+    await expect(page.getByText('Đơn chưa có đợt giao')).toHaveCount(0)
+    await expect(page.getByText('Đơn đặt trước', { exact: true })).toHaveCount(1)
 
     await more(page, 'Phân bổ cua').click()
     await expect(page.getByRole('row').filter({ hasText: 'C-000150' })).toContainText('Thay hạng')
