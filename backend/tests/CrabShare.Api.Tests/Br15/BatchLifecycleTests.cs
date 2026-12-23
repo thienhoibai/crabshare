@@ -407,6 +407,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     {
         var code = await FundingBatchAsync();
         var investor = await f.CreateUserAsync("NĐT góp %", Roles.Investor);
+        await f.GiveIdNumberAsync(investor);
         using var client = f.Client(investor, Roles.Investor, Roles.Customer);
         var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
         await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements", new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));

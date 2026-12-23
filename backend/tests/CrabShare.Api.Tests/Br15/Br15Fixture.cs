@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authentication;
@@ -167,6 +168,17 @@ public class Br15Fixture : IAsyncLifetime
         db.AppUsers.Add(user);
         await db.SaveChangesAsync();
         return user.UserId;
+    }
+
+    /// <summary>Ghi số CCCD đã xác minh cho nhà đầu tư, như khi eKYC đạt. Lô có giới hạn mỗi người chỉ nhận người đã có số này.</summary>
+    public async Task GiveIdNumberAsync(long userId, string? idNumber = null)
+    {
+        idNumber ??= $"001{Next():D9}";
+        await using var db = OpenDb();
+        var investor = await db.Investors.SingleAsync(i => i.UserId == userId);
+        investor.IdNumberDigest = PartyDirectory.RelatedIdDigest(db, idNumber);
+        investor.IdNumberLast4 = idNumber[^4..];
+        await db.SaveChangesAsync();
     }
 
     public async Task<long> PartyIdOfUserAsync(long userId)

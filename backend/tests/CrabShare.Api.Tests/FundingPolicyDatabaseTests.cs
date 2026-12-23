@@ -146,6 +146,7 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
     private async Task<(long UserId, HttpClient Client)> InvestorAsync()
     {
         var userId = await f.CreateUserAsync("Nhà đầu tư", Roles.Investor);
+        await f.GiveIdNumberAsync(userId);
         var client = f.Client(userId, Roles.Investor, Roles.Customer);
         var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
         await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements",
@@ -325,6 +326,26 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
 
         var reserved = await ReservedAsync(await ReserveAsync(client, batch, new { pct = 90 }));
         Assert.Equal(18_000_000, reserved.GetProperty("amount").GetInt64());
+    }
+
+    [Fact]
+    public async Task Investor_verified_without_an_id_number_can_only_join_legacy_batches()
+    {
+        var batch = await OpenBatchAsync();
+        var (userId, client) = await InvestorAsync();
+        Assert.True((await FundingViewAsync(client, batch)).GetProperty("me").GetProperty("kycVerified").GetBoolean());
+        await using (var db = f.OpenDb())
+            await db.Investors.Where(i => i.UserId == userId).ExecuteUpdateAsync(s => s
+                .SetProperty(i => i.IdNumberDigest, (string?)null).SetProperty(i => i.IdNumberLast4, (string?)null));
+
+        Assert.False((await FundingViewAsync(client, batch)).GetProperty("me").GetProperty("kycVerified").GetBoolean());
+        await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.kyc_required");
+
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.FundingPolicyVersion, (int?)null).SetProperty(b => b.MaxInvestorContribution, (decimal?)null));
+        Assert.True((await FundingViewAsync(client, batch)).GetProperty("me").GetProperty("kycVerified").GetBoolean());
+        await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
     }
 
     // ---------- Giữ chỗ rồi bỏ ----------

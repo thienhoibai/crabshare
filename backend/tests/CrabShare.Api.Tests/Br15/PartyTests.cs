@@ -3,7 +3,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Parties;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CrabShare.Api.Tests.Br15;
 
@@ -219,6 +221,37 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         using var strangerBuyer = stranger.Client(f);
         var allowed = await Br15Fixture.PostJson(strangerBuyer, "/api/preorders", new { batchCode = batch.Code, deliverySiteId = stranger.SiteId, lines });
         Assert.Equal(HttpStatusCode.Created, allowed.StatusCode);
+    }
+
+    [Fact]
+    public async Task Investor_is_related_to_the_farmer_by_the_verified_id_number()
+    {
+        const string ownNumber = "079123450011", siblingNumber = "079123450012", strangerNumber = "079123450013";
+        var farmer = await f.CreateFarmerAsync();
+        await using (var db = f.OpenDb())
+            await db.Operators.Where(o => o.OperatorId == farmer.OperatorId).ExecuteUpdateAsync(s => s.SetProperty(o => o.TaxCode, ownNumber));
+        async Task<long> InvestorPartyAsync(string? idNumber)
+        {
+            var userId = await f.CreateUserAsync("Nhà đầu tư", Roles.Investor);
+            if (idNumber is not null) await f.GiveIdNumberAsync(userId, idNumber);
+            return await f.PartyIdOfUserAsync(userId);
+        }
+        var own = await InvestorPartyAsync(ownNumber);
+        var sibling = await InvestorPartyAsync(siblingNumber);
+        long[] candidates = [own, sibling, await InvestorPartyAsync(strangerNumber), await InvestorPartyAsync(null)];
+        async Task<IEnumerable<long>> RelatedAsync()
+        {
+            await using var scope = f.Factory.Services.CreateAsyncScope();
+            var directory = scope.ServiceProvider.GetRequiredService<PartyDirectory>();
+            return (await directory.RelatedAmongAsync([farmer.PartyId], candidates, CancellationToken.None)).Order();
+        }
+
+        // Người nuôi chưa khai ai: vẫn nhận ra tài khoản nhà đầu tư mang đúng mã số thuế của hộ nuôi.
+        Assert.Equal([own], await RelatedAsync());
+
+        using var client = farmer.Client(f);
+        await Br15Fixture.Body(await client.PostAsJsonAsync("/api/me/related-parties", new { fullName = "Nguyễn Văn Em", relation = "Em ruột", idNumber = siblingNumber }));
+        Assert.Equal([own, sibling], await RelatedAsync());
     }
 
     [Fact]

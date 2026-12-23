@@ -124,7 +124,7 @@ public sealed class FundingService(
             (long)confirmed, (long)reserved, remaining,
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(),
             batch.FundingOpenAt, batch.FundingDeadline, IsOpen(batch, now), await HoldMinutesAsync(batch, ct),
-            new FundingEligibility(investor.KycVerified, await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
+            new FundingEligibility(investor.KycVerified && (!newPolicy || investor.HasIdNumber), await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
             mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct)),
             (long?)batch.MaxInvestorContribution, room.Min, room.Max, room.Block, waitUntil, SignFirst: newPolicy);
     }
@@ -154,6 +154,9 @@ public sealed class FundingService(
             var now = Now();
             if (!IsOpen(batch, now))
                 throw new BusinessRuleException("funding.not_open", "Lô này hiện không nhận góp vốn.");
+            // Trần mỗi người chỉ có nghĩa khi một người có một tài khoản, nên Lô có trần đòi số CCCD đã ghi nhận.
+            if (batch.FundingPolicyVersion is not null && !investor.HasIdNumber)
+                throw new BusinessRuleException("funding.kyc_required", "Bạn cần xác minh lại danh tính (eKYC) một lần để góp vốn vào Lô mới.");
             // BR-057: quy đổi tỷ lệ % ra số tiền, làm tròn tới đồng. Chủ trại và Nhà đầu tư tách bạch vai trò (2026-12-06).
             var amount = req.Pct is { } pct ? (long)decimal.Round(pct / 100m * batch.TargetCapital, 0, MidpointRounding.AwayFromZero) : req.Amount;
             req.Amount = amount;
@@ -367,7 +370,7 @@ public sealed class FundingService(
 
     // ---------- Dùng chung ----------
 
-    private sealed record InvestorInfo(long UserId, bool KycVerified, string? PartyType);
+    private sealed record InvestorInfo(long UserId, bool KycVerified, bool HasIdNumber, string? PartyType);
 
     private async Task<InvestorInfo> RequireInvestorAsync(CancellationToken ct)
     {
@@ -378,11 +381,11 @@ public sealed class FundingService(
             where i.UserId == userId
             join party in db.Parties on i.User.PartyId equals (long?)party.PartyId into parties
             from party in parties.DefaultIfEmpty()
-            select new { i.UserId, i.VerificationStatus, UserStatus = i.User.Status, PartyType = party != null ? party.PartyType : null })
+            select new { i.UserId, i.VerificationStatus, HasIdNumber = i.IdNumberDigest != null, UserStatus = i.User.Status, PartyType = party != null ? party.PartyType : null })
             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("funding.investor_not_found", "Không tìm thấy hồ sơ nhà đầu tư.");
         if (investor.UserStatus == "Locked")
             throw new ForbiddenException("auth.locked", "Tài khoản đã bị khoá.");
-        return new InvestorInfo(investor.UserId, investor.VerificationStatus == "Verified", investor.PartyType);
+        return new InvestorInfo(investor.UserId, investor.VerificationStatus == "Verified", investor.HasIdNumber, investor.PartyType);
     }
 
     private async Task<bool> IsOperatorUserAsync(long userId, CancellationToken ct)
