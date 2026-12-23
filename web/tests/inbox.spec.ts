@@ -53,7 +53,7 @@ test('đánh dấu đã đọc hết và danh sách trống có lời hướng d
   expect(api.sent('POST', '/api/me/inbox/read').map((c) => c.body)).toEqual([{ id: null, upTo: 5 }])
 })
 
-test('vừa đăng nhập: tin chưa đọc hiện to từng tin, biểu quyết trước; Tiếp theo, Để sau, mở đúng trang', { tag: '@smoke' }, async ({ page, api }) => {
+test('vừa đăng nhập: tin chưa đọc hiện ngay dưới chuông từng tin, biểu quyết trước; Tiếp theo, Để sau, mở đúng trang', { tag: '@smoke' }, async ({ page, api }) => {
   mockInvestor(api)
   const items = [
     item(9, { category: 'Giao hàng', title: 'Chuyến hàng đã tới', tone: 'Success', link: '/investor/portfolio' }),
@@ -69,6 +69,12 @@ test('vừa đăng nhập: tin chưa đọc hiện to từng tin, biểu quyết
   const dialog = page.getByRole('dialog', { name: 'Bạn có 3 tin mới' })
   await expect(dialog.getByRole('heading', { name: 'Lô BE2 mở biểu quyết đến 16:00 25/12/2026' })).toBeVisible()
   await expect(dialog.getByText('Tin 1 / 3')).toBeVisible()
+  // Khung tin mở ngay dưới chuông, sát mép phải, không phủ tối cả màn hình.
+  const bell = await page.getByRole('main').getByRole('button', { name: 'Thông báo, 3 chưa đọc' }).boundingBox()
+  const box = await dialog.boundingBox()
+  expect(box!.y).toBeGreaterThan(bell!.y + bell!.height - 1)
+  expect(Math.abs(box!.x + box!.width - (bell!.x + bell!.width))).toBeLessThan(12)
+  await expect(page.locator('.op-modal__scrim')).toHaveCount(0)
   await expect(dialog.getByRole('button', { name: 'Mở để biểu quyết' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Tiếp theo' }).click()
   await expect(dialog.getByRole('heading', { name: 'Bảng quyết toán mới' })).toBeVisible()
@@ -86,7 +92,7 @@ test('vừa đăng nhập: tin chưa đọc hiện to từng tin, biểu quyết
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('đăng nhập lại cùng tài khoản trong cùng tab thì tin chưa đọc vẫn hiện to', async ({ page, api }) => {
+test('đăng nhập lại cùng tài khoản trong cùng tab thì tin chưa đọc vẫn hiện dưới chuông', async ({ page, api }) => {
   mockInvestor(api)
   const user = userOf('Investor')
   api.get('/api/me/inbox/pulse', { latestId: 9, unread: 1 })

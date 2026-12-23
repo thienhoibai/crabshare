@@ -10,7 +10,6 @@ import { AccountAvatarMenu } from '../AccountAvatarMenu'
 import { PageTransition } from '../PageTransition'
 import { Logo, Shell } from '../kit/kit'
 import { InboxBell, useInboxPulse } from './inbox'
-import { InboxSpotlight } from './InboxSpotlight'
 import { AREAS, PROFILE_PATHS, type Area, type NavItem } from './nav'
 import './console.css'
 import './console-v15.css'
@@ -133,7 +132,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
   const { unread, spotlight, closeSpotlight } = useInboxPulse(user?.userId)
-  const bell = <InboxBell unread={unread} allHref={config.bell} onAllPage={location.pathname === config.bell} />
+  const bell = <InboxBell unread={unread} allHref={config.bell} onAllPage={location.pathname === config.bell} spotlight={spotlight} onSpotlightClose={closeSpotlight} />
   const card = area === 'operator' ? <OperatorCard current={navPath === '/operator/register'} /> : (
     <div className="o2-farm">
       <small>Cổng</small>
@@ -180,7 +179,6 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
         </nav>
       </div>
 
-      {spotlight.length > 0 && <InboxSpotlight items={spotlight} onClose={closeSpotlight} />}
       <div ref={setDrawerHost} />
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal container={drawerHost ?? undefined}>
