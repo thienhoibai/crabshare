@@ -165,7 +165,7 @@ class MoneySummary {
   }
 }
 
-/// Khoản góp của tôi trên mọi Lô, dùng để tìm khoản đang giữ chỗ chờ chuyển khoản.
+/// Một khoản góp của tôi, dùng cho luồng góp vốn và để tìm khoản đang giữ chỗ.
 class MyContribution {
   const MyContribution({
     required this.id,
@@ -173,12 +173,32 @@ class MyContribution {
     required this.amount,
     required this.status,
     required this.expiresAt,
+    this.paid = false,
+    this.investorSigned,
+    this.operatorSignDueAt,
+    this.canWithdraw = false,
   });
   final int id, amount;
   final String batchCode, status;
   final DateTime expiresAt;
 
-  bool waitingForPayment([DateTime? now]) => status == 'Reserved' && expiresAt.isAfter(now ?? DateTime.now());
+  /// Tiền của khoản này đã về.
+  final bool paid;
+
+  /// Tôi đã ký hợp đồng của khoản này; null khi máy chủ bản cũ không cho biết.
+  final bool? investorSigned;
+
+  /// Hạn người nuôi ký, chỉ có ở khoản đã trả tiền của Lô ký trước trả sau.
+  final DateTime? operatorSignDueAt;
+
+  /// Quá hạn mà người nuôi chưa ký: tôi rút lại được.
+  final bool canWithdraw;
+
+  /// Đang giữ chỗ và chưa hết hạn.
+  bool isHeld([DateTime? now]) => status == 'Reserved' && expiresAt.isAfter(now ?? DateTime.now());
+
+  /// Đang giữ chỗ mà tiền chưa về.
+  bool waitingForPayment([DateTime? now]) => isHeld(now) && !paid;
 
   factory MyContribution.fromJson(Json j) => MyContribution(
     id: intOf(j, 'contributionId'),
@@ -186,6 +206,10 @@ class MyContribution {
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
     expiresAt: dateOf(j, 'expiresAt'),
+    paid: boolOf(j, 'paid'),
+    investorSigned: j['investorSigned'] is bool ? j['investorSigned'] as bool : null,
+    operatorSignDueAt: dateOrNull(j, 'operatorSignDueAt'),
+    canWithdraw: boolOf(j, 'canWithdraw'),
   );
 }
 

@@ -10,7 +10,8 @@ import '../../../shared/widgets/pill_tabs.dart';
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
 
-/// Màn Hợp đồng góp vốn của Hộ nuôi (`/o/contracts`): Chủ hộ ký trước (Draft -> OperatorSigned) ngay trong app bằng PDF + SHA-256.
+/// Màn Hợp đồng góp vốn của Hộ nuôi (`/o/contracts`): ký ngay trong app bằng PDF + SHA-256.
+/// Lô ký trước trả sau: nhà đầu tư ký và chuyển tiền trước, hộ nuôi ký sau cùng. Lô cũ: ai ký trước cũng được.
 class OperatorContractsPage extends ConsumerStatefulWidget {
   const OperatorContractsPage({super.key});
 
@@ -22,8 +23,8 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
   String _tab = 'mine';
 
   bool _matches(OperatorContractSummary c, String tab) => switch (tab) {
-    'mine' => c.status == 'Draft' || c.status == 'InvestorSigned',
-    'investor' => c.status == 'OperatorSigned',
+    'mine' => c.waitsForMe,
+    'investor' => c.status == 'OperatorSigned' || c.awaitingPayment || c.awaitingInvestor,
     'done' => c.status == 'FullySigned',
     _ => true,
   };
@@ -52,7 +53,10 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
             children: [
               const SubPageHeader(title: 'Hợp đồng góp vốn'),
               const SizedBox(height: 6),
-              Text('Hai bên ký số trên cùng một tệp PDF. Bên nào ký trước cũng được.', style: Theme.of(context).textTheme.bodySmall),
+              Text(
+                'Lô mới: nhà đầu tư ký và chuyển tiền trước, bạn ký sau cùng. Lô cũ: ai ký trước cũng được.',
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
               const SizedBox(height: 12),
               PillTabs(
                 items: [
@@ -85,7 +89,16 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
                         Row(
                           children: [
                             Expanded(child: Text(c.investorName, style: Theme.of(context).textTheme.titleMedium)),
-                            StatusPill(kind: 'contract', value: c.status),
+                            if (c.awaitingPayment || c.awaitingInvestor)
+                              Flexible(
+                                child: InfoChip(
+                                  label: c.awaitingPayment ? 'Chờ nhà đầu tư chuyển tiền' : 'Chờ nhà đầu tư ký',
+                                  background: palette.surfaceMuted,
+                                  foreground: palette.inkMuted,
+                                ),
+                              )
+                            else
+                              StatusPill(kind: 'contract', value: c.status),
                           ],
                         ),
                         const SizedBox(height: 4),
@@ -100,9 +113,7 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
                               ),
                             ),
                             Text(
-                              (c.status == 'Draft' || c.status == 'InvestorSigned')
-                                  ? 'Xem và ký ngay →'
-                                  : 'Xem hợp đồng →',
+                              c.waitsForMe ? 'Xem và ký ngay →' : 'Xem hợp đồng →',
                               style: TextStyle(color: palette.accentText, fontWeight: FontWeight.w600, fontSize: 13),
                             ),
                           ],

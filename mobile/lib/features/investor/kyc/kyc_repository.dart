@@ -14,10 +14,14 @@ class KycVerification {
     required this.status,
     this.failureReason,
     this.verifiedAt,
+    this.needsIdNumber = false,
   });
   final KycStatus status;
   final String? failureReason;
   final DateTime? verifiedAt;
+
+  /// Đã xác minh từ trước nhưng chưa có số CCCD: phải xác minh lại một lần để góp vốn vào Lô mới.
+  final bool needsIdNumber;
 
   factory KycVerification.fromJson(Map<String, dynamic> json) =>
       KycVerification(
@@ -31,6 +35,7 @@ class KycVerification {
         verifiedAt: json['verifiedAt'] == null
             ? null
             : DateTime.parse(json['verifiedAt'] as String),
+        needsIdNumber: json['needsIdNumber'] == true,
       );
 }
 

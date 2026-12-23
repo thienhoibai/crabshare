@@ -1,0 +1,541 @@
+import 'package:crabshare_mobile/core/api/api_client.dart';
+import 'package:crabshare_mobile/core/auth/session.dart';
+import 'package:crabshare_mobile/features/investor/contracts/contracts_page.dart';
+import 'package:crabshare_mobile/features/investor/contribute/contribute_page.dart';
+import 'package:crabshare_mobile/features/investor/contribute/sign_first_steps.dart';
+import 'package:crabshare_mobile/features/investor/home/investor_todos.dart';
+import 'package:crabshare_mobile/features/operator/finance/operator_contracts_page.dart';
+import 'package:crabshare_mobile/shared/widgets/vietqr_sheet.dart';
+import 'package:dio/dio.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'helpers/discovery_fakes.dart';
+import 'helpers/investor_fixtures.dart';
+import 'helpers/operator_core_fixtures.dart' show loadAppFonts;
+
+/// Lô ký trước trả sau (`signFirst`): bước đang mở suy từ dữ liệu máy chủ, mỗi người có mức góp riêng.
+/// Lô cũ (máy chủ không trả `signFirst`) giữ nguyên luồng tiền và chữ ký song song.
+const _code = 'CS-F1';
+const _fundingPath = '/api/funding/batches/$_code';
+
+/// Đủ cao để mọi thẻ của màn đều được dựng.
+const _tall = Size(390, 1700);
+
+String _fromNow(Duration d) => DateTime.now().toUtc().add(d).toIso8601String();
+
+Map<String, dynamic> _hold({
+  int id = 31,
+  String status = 'Reserved',
+  bool signed = false,
+  bool paid = false,
+  bool canWithdraw = false,
+  String? dueAt,
+  String? expiresAt,
+}) => {
+  'contributionId': id, 'batchCode': _code, 'batchTitle': 'Lô đang gọi vốn', 'amount': 5000000, 'status': status,
+  'reservedAt': _fromNow(const Duration(minutes: -1)), 'expiresAt': expiresAt ?? _fromNow(const Duration(minutes: 14)),
+  'confirmedAt': null, 'paid': paid, 'investorSigned': signed, 'paidAt': null, 'operatorSignDueAt': dueAt,
+  'canWithdraw': canWithdraw,
+};
+
+/// Mã hợp đồng của một khoản góp trong máy chủ giả.
+int _contractIdOf(int contributionId) => 900 + contributionId;
+
+/// Máy chủ giả của Lô [_code]: trạng thái đổi theo từng lời gọi ghi như backend thật.
+class _Server {
+  _Server({this.held}) {
+    api
+      ..routes['GET $_fundingPath'] = ((_) => down ? _refuse(503, 'Máy chủ đang bận.') : funding)
+      ..routes['GET /api/me/contributions'] = ((_) => [?held, ...past])
+      ..get('/api/me/contracts', [])
+      ..routes['POST /api/batches/$_code/contributions'] = ((_) => held = _hold());
+    for (final id in [31, 32]) {
+      final contractId = _contractIdOf(id);
+      api
+        ..routes['POST /api/contributions/$id/contract'] = ((_) => contract(id))
+        ..routes['GET /api/contracts/$contractId'] = ((_) => contract(id))
+        ..routes['POST /api/contracts/$contractId/sign'] = ((_) {
+          held = _hold(id: id, signed: true);
+          return contract(id);
+        })
+        ..routes['POST /api/contributions/$id/payment-requests'] = ((_) => payment())
+        ..routes['DELETE /api/contributions/$id'] = ((_) {
+          held = null;
+          return ResponseBody.fromString('', 204);
+        })
+        ..routes['POST /api/contributions/$id/withdraw'] = ((_) {
+          past = [_hold(id: id, status: 'Expired', signed: true, paid: true)];
+          held = null;
+          return ResponseBody.fromString('', 204);
+        });
+    }
+  }
+
+  final api = FakeApi();
+
+  /// Khoản đang giữ chỗ và các khoản khác của tôi.
+  Map<String, dynamic>? held;
+  List<Map<String, dynamic>> past = [];
+
+  /// Trường của Lô mà từng bài kiểm đổi.
+  Map<String, dynamic> batch = {};
+  bool down = false;
+  String? paymentExpiresAt;
+
+  Map<String, dynamic> get funding => {
+    'batchCode': _code, 'title': 'Cua gạch Phú Tân tháng 12', 'crabType': 'RoeCrab', 'status': 'Funding',
+    'operatorName': 'HTX Phú Tân', 'minContribution': 2000000, 'targetCapital': 120000000, 'maxCapital': 150000000,
+    'confirmedCapital': 55000000, 'reservedCapital': 5000000, 'remainingCapacity': 90000000, 'investorCount': 6,
+    'fundingDeadline': '2099-12-20T05:00:00Z', 'isOpen': true, 'reservationMinutes': 15,
+    'me': {'kycVerified': true, 'riskAcknowledged': true}, 'myActiveReservation': held,
+    'signFirst': true, 'maxPerInvestor': 30000000, 'myMin': 2000000, 'myMax': 30000000, 'amountBlock': null, 'waitUntil': null,
+    ...batch,
+  };
+
+  Map<String, dynamic> contract(int contributionId) {
+    final signed = held?['investorSigned'] == true;
+    final id = _contractIdOf(contributionId);
+    return {
+      'contractId': id, 'contractNo': 'HD-$id', 'status': signed ? 'InvestorSigned' : 'Draft', 'signingMethod': 'DigitalSignature',
+      'batchCode': _code, 'operatorName': 'HTX Phú Tân', 'investorName': 'Nguyễn Minh', 'contributionId': contributionId,
+      'amount': 5000000, 'templateVersion': 'HDGV-2026.1', 'currentHash': 'sha256-abc', 'legalNotice': '',
+      'signatures': [
+        if (signed) {'role': 'Investor', 'signedAt': _fromNow(Duration.zero)},
+      ],
+      'nextSigner': signed ? 'Operator' : 'Investor',
+      'canSign': !signed && held?['contributionId'] == contributionId,
+      'awaitingPayment': signed && held?['paid'] != true,
+    };
+  }
+
+  Map<String, dynamic> payment() => {
+    'paymentRequestId': 71, 'purpose': 'Contribution', 'status': 'Pending', 'batchCode': _code, 'referenceCode': 'CSF171',
+    'amount': 5000000, 'qrContent': 'VIETQR|SANDBOX|CSF171', 'expiresAt': paymentExpiresAt ?? _fromNow(const Duration(minutes: 14)),
+    'accountNo': '0123456789', 'providerName': 'CrabShare',
+  };
+
+  int get fundingReads => api.paths('GET').where((p) => p == _fundingPath).length;
+  List<String> get paymentCalls => [for (final p in api.paths('POST')) if (p.endsWith('/payment-requests')) p];
+
+  Future<void> open(WidgetTester tester) =>
+      pumpInvestor(tester, api, home: const ContributePage(batchCode: _code), size: _tall);
+}
+
+ResponseBody _refuse(int status, String detail, {String? code}) => jsonResponse({'detail': detail, 'code': ?code}, status);
+
+/// Để trôi quá một nhịp hỏi lại rồi chờ màn tải xong.
+Future<void> _nextPoll(WidgetTester tester) async {
+  await tester.pump(const Duration(seconds: 5));
+  await settle(tester);
+}
+
+/// Gỡ màn để huỷ các đồng hồ hỏi lại trước khi bài kiểm kết thúc.
+Future<void> _close(WidgetTester tester) async {
+  expect(tester.takeException(), isNull);
+  await tester.pumpWidget(const SizedBox());
+}
+
+void main() {
+  setUpAll(() => initializeDateFormatting('vi_VN'));
+  setUpAll(loadAppFonts);
+
+  testWidgets('Lô mới: đang giữ chỗ mà chưa ký thì ở bước hợp đồng và không xin mã chuyển khoản', (tester) async {
+    final server = _Server(held: _hold());
+    await server.open(tester);
+
+    expect(find.text('Bước 4/5'), findsOneWidget);
+    expect(find.text('Ký hợp đồng trước, rồi mới chuyển khoản. Không cần USB token.'), findsOneWidget);
+    expect(find.text('Xem và ký hợp đồng'), findsOneWidget);
+    expect(find.byType(VietQrCard), findsNothing);
+    await _nextPoll(tester);
+    expect(server.paymentCalls, isEmpty);
+    expectNoProjection();
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: ký xong thì tờ hợp đồng đóng lại và hiện mã VietQR', (tester) async {
+    final server = _Server(held: _hold());
+    await server.open(tester);
+
+    await tapVisible(tester, find.text('Xem và ký hợp đồng'));
+    expect(find.text('Hợp đồng HD-931'), findsOneWidget);
+    await tapVisible(tester, find.text('Ký số hợp đồng'));
+    expect(
+      find.textContaining('Ký xong thì bạn chuyển khoản, người nuôi ký sau khi tiền về. Đã ký thì không sửa được nội dung.'),
+      findsOneWidget,
+    );
+    await tapVisible(tester, find.text('Xác nhận ký số'));
+    await settle(tester);
+
+    expect(find.text('Hợp đồng HD-931'), findsNothing);
+    expect(find.text('Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.'), findsOneWidget);
+    expect(find.text('Bước 5/5'), findsOneWidget);
+    expect(find.byType(VietQrCard), findsOneWidget);
+    expect(server.paymentCalls, ['/api/contributions/31/payment-requests']);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: đã ký thì mở lại trang vào thẳng mã VietQR; mã còn hạn thì không xin lại', (tester) async {
+    final server = _Server(held: _hold(signed: true));
+    await server.open(tester);
+    expect(find.text('Bước 5/5'), findsOneWidget);
+    expect(find.byType(VietQrCard), findsOneWidget);
+    expect(find.text('Nội dung: CSF171'), findsOneWidget);
+    await _nextPoll(tester);
+    expect(server.paymentCalls, hasLength(1));
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới còn dưới 24 giờ: bước chuyển khoản nói trước giờ đóng Lô và cam kết hoàn', (tester) async {
+    final server = _Server(held: _hold(signed: true))..batch = {'fundingDeadline': _fromNow(const Duration(hours: 5))};
+    await server.open(tester);
+    expect(find.textContaining('Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.'), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: tạo mã lỗi thì báo lý do và có nút Thử lại', (tester) async {
+    final server = _Server(held: _hold(signed: true));
+    server.api.routes['POST /api/contributions/31/payment-requests'] = (_) => _refuse(503, 'Cổng thanh toán đang bận.');
+    await server.open(tester);
+    expect(find.text('Cổng thanh toán đang bận.'), findsOneWidget);
+    expect(find.byType(VietQrCard), findsNothing);
+
+    server.api.routes['POST /api/contributions/31/payment-requests'] = (_) => server.payment();
+    await tapVisible(tester, find.text('Thử lại'));
+    expect(find.byType(VietQrCard), findsOneWidget);
+    expect(find.text('Cổng thanh toán đang bận.'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: chỉ góp được đúng một số tiền thì ô điền sẵn, khoá, và gửi đúng số đó', (tester) async {
+    final server = _Server()..batch = {'myMin': 2500000, 'myMax': 2500000};
+    await server.open(tester);
+    final field = tester.widget<TextField>(find.widgetWithText(TextField, 'Số tiền góp (VNĐ)'));
+    expect(field.controller!.text, '2500000');
+    expect(field.enabled, isFalse);
+    expect(find.byType(ChoiceChip), findsNothing);
+
+    await tapVisible(tester, find.text('Giữ chỗ 15 phút'));
+    await tapVisible(tester, find.text('Xác nhận giữ chỗ'));
+    await settle(tester);
+    final reserve = server.api.requests.firstWhere((r) => r.path == '/api/batches/$_code/contributions');
+    expect(reserve.data, {'amount': 2500000});
+    expect(find.text('Xem và ký hợp đồng'), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: mức góp riêng của tôi hiện trên màn và vượt mức thì nói rõ trần nào', (tester) async {
+    final server = _Server()
+      ..past = [_hold(id: 40, status: 'Confirmed', signed: true, paid: true)]
+      ..batch = {'myMax': 25000000};
+    await server.open(tester);
+    expect(find.text('Bạn góp tối đa'), findsOneWidget);
+    expect(find.text('25.000.000 đ'), findsOneWidget);
+
+    final amount = find.widgetWithText(TextField, 'Số tiền góp (VNĐ)');
+    await tester.enterText(amount, '26000000');
+    await settle(tester);
+    expect(
+      find.text('Mỗi nhà đầu tư góp tối đa 30.000.000 đ ở lô này. Bạn còn được góp 25.000.000 đ.'),
+      findsOneWidget,
+    );
+    await tester.enterText(amount, '1000000');
+    await settle(tester);
+    expect(find.text('Số tiền góp tối thiểu là 2.000.000 đ.'), findsOneWidget);
+    await _close(tester);
+  });
+
+  test('mỗi lý do chưa góp được có một câu như máy chủ', () {
+    expect(
+      amountBlockMessage('WaitingForHolds', mine: 0, waitUntil: DateTime(2099, 3, 5, 9, 30, 10)),
+      'Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau 09:31 ngày 05/03/2099.',
+    );
+    expect(
+      amountBlockMessage('InvestorLimit', mine: 29000000, maxPerInvestor: 30000000),
+      'Mỗi nhà đầu tư góp tối đa 30.000.000 đ ở lô này. Bạn còn được góp 1.000.000 đ, thấp hơn mức góp ít nhất của lô.',
+    );
+    expect(
+      amountBlockMessage('InvestorLimit', mine: 30000000, maxPerInvestor: 30000000),
+      'Mỗi nhà đầu tư góp tối đa 30.000.000 đ ở lô này. Bạn còn được góp 0 đ.',
+    );
+    expect(amountBlockMessage('Full', mine: 0), 'Lô đã nhận đủ vốn tối đa.');
+  });
+
+  testWidgets('Lô mới: đang bị chặn thì không có ô nhập, chỉ có lý do', (tester) async {
+    final server = _Server()..batch = {'myMin': 0, 'myMax': 0, 'amountBlock': 'Full'};
+    await server.open(tester);
+    expect(find.text('Lô đã nhận đủ vốn tối đa.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: huỷ được giữ chỗ khi chưa ký, không báo là hết giờ', (tester) async {
+    final server = _Server(held: _hold());
+    await server.open(tester);
+    await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Huỷ giữ chỗ'));
+    expect(
+      find.text('Hợp đồng chưa đủ chữ ký của khoản này sẽ bị huỷ và chỗ được trả lại.'),
+      findsOneWidget,
+    );
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Huỷ giữ chỗ'));
+    await settle(tester);
+    expect(server.api.paths('DELETE'), ['/api/contributions/31']);
+    expect(find.text('Bước 3/5'), findsOneWidget);
+    expect(find.text('Đã hết thời gian giữ chỗ.'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: đồng hồ máy nhanh hơn máy chủ thì trang hỏi lại tới khi chỗ được trả', (tester) async {
+    final past = _fromNow(const Duration(minutes: -1));
+    final server = _Server(held: _hold(signed: true, expiresAt: past))..paymentExpiresAt = past;
+    await server.open(tester);
+    expect(find.text('Bước 5/5'), findsOneWidget);
+    var reads = server.fundingReads;
+    for (var i = 0; i < 2; i++) {
+      await _nextPoll(tester);
+      expect(server.fundingReads, greaterThan(reads));
+      reads = server.fundingReads;
+    }
+
+    server
+      ..past = [_hold(signed: true, status: 'Expired', expiresAt: past)]
+      ..held = null;
+    await _nextPoll(tester);
+    expect(find.text('Bước 3/5'), findsOneWidget);
+    expect(find.text('Đã hết thời gian giữ chỗ.'), findsOneWidget);
+    expect(find.byType(VietQrCard), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: một lần hỏi lại bị lỗi thì vẫn giữ trang và hỏi tiếp', (tester) async {
+    final server = _Server(held: _hold());
+    await server.open(tester);
+    server.down = true;
+    await _nextPoll(tester);
+    expect(find.text('Xem và ký hợp đồng'), findsOneWidget);
+    server
+      ..down = false
+      ..held = _hold(signed: true);
+    await _nextPoll(tester);
+    expect(find.byType(VietQrCard), findsOneWidget);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: giữ chỗ lại sau khi hết giờ thì mở hợp đồng của khoản mới', (tester) async {
+    final server = _Server(held: _hold());
+    await server.open(tester);
+    await tapVisible(tester, find.text('Xem và ký hợp đồng'));
+    expect(find.text('Hợp đồng HD-931'), findsOneWidget);
+    await tapVisible(tester, find.byIcon(Icons.close_rounded));
+
+    server
+      ..past = [_hold(status: 'Expired')]
+      ..held = _hold(id: 32);
+    await _nextPoll(tester);
+    await tapVisible(tester, find.text('Xem và ký hợp đồng'));
+    expect(server.api.paths('POST').last, '/api/contributions/32/contract');
+    expect(find.text('Hợp đồng HD-932'), findsOneWidget);
+    expect(find.text('Hợp đồng HD-931'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: đã trả tiền thì chờ người nuôi ký, chưa quá hạn thì chưa rút được', (tester) async {
+    final server = _Server(held: _hold(signed: true, paid: true, dueAt: '2099-12-13T05:00:00Z'));
+    await server.open(tester);
+    expect(find.textContaining('Đã nhận 5.000.000 đ. Chờ người nuôi ký trước '), findsOneWidget);
+    expect(find.text('Rút lại, hoàn đủ 100%'), findsNothing);
+    expect(find.text('Huỷ giữ chỗ'), findsNothing);
+    expect(server.paymentCalls, isEmpty);
+
+    // Người nuôi ký trong lúc trang đang mở: thấy khoản góp đã được xác nhận.
+    server
+      ..past = [_hold(status: 'Confirmed', signed: true, paid: true)]
+      ..held = null;
+    await _nextPoll(tester);
+    expect(find.text('Khoản góp 5.000.000 đ đã được xác nhận.'), findsOneWidget);
+    expect(find.text('Đã hết thời gian giữ chỗ.'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: người nuôi quá hạn ký thì rút lại được và được hoàn đủ', (tester) async {
+    final server = _Server(
+      held: _hold(signed: true, paid: true, canWithdraw: true, dueAt: _fromNow(const Duration(hours: -1))),
+    );
+    await server.open(tester);
+    await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rút lại, hoàn đủ 100%'));
+    expect(
+      find.text('Bạn rút lại 5.000.000 đ ở Lô $_code. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.'),
+      findsOneWidget,
+    );
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Rút lại, hoàn đủ 100%'));
+    await settle(tester);
+    expect(server.api.paths('POST'), contains('/api/contributions/31/withdraw'));
+    expect(find.text('Đã ghi nhận hoàn 5.000.000 đ. Admin sẽ chuyển khoản hoàn cho bạn.'), findsOneWidget);
+    expect(find.text('Bước 3/5'), findsOneWidget);
+    expect(find.text('Đã hết thời gian giữ chỗ.'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: máy chủ từ chối rút lại thì báo lý do', (tester) async {
+    final server = _Server(
+      held: _hold(signed: true, paid: true, canWithdraw: true, dueAt: _fromNow(const Duration(hours: -1))),
+    );
+    server.api.routes['POST /api/contributions/31/withdraw'] = (_) =>
+        _refuse(422, 'Khoản góp này chưa rút lại được.', code: 'contribution.not_withdrawable');
+    await server.open(tester);
+    await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rút lại, hoàn đủ 100%'));
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Rút lại, hoàn đủ 100%'));
+    await settle(tester);
+    expect(find.text('Khoản góp này chưa rút lại được.'), findsOneWidget);
+    expect(find.textContaining('Đã ghi nhận hoàn'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô cũ (máy chủ không trả signFirst): vẫn xin mã chuyển khoản ngay khi giữ chỗ', (tester) async {
+    final held = myContributionJson()
+      ..['contributionId'] = 31
+      ..['expiresAt'] = _fromNow(const Duration(minutes: 14));
+    final server = _Server(held: held);
+    server.api.routes['GET $_fundingPath'] = (_) {
+      final old = {...server.funding};
+      for (final key in ['signFirst', 'maxPerInvestor', 'myMin', 'myMax', 'amountBlock', 'waitUntil']) {
+        old.remove(key);
+      }
+      return old;
+    };
+    await server.open(tester);
+    expect(find.text('Bước 4/5'), findsOneWidget);
+    expect(find.text('Chuyển khoản VietQR'), findsWidgets);
+    expect(find.byType(VietQrCard), findsOneWidget);
+    expect(find.text('Lập / Ký hợp đồng'), findsOneWidget);
+    expect(server.paymentCalls, isNotEmpty);
+
+    await tapVisible(tester, find.text('Lập / Ký hợp đồng'));
+    expect(find.text('Lập hợp đồng từ mẫu & Ký'), findsOneWidget);
+    expect(find.text('Về bước chuyển khoản'), findsOneWidget);
+    await _close(tester);
+  });
+
+  group('việc cần làm ở Trang chủ', () {
+    Future<List<InvestorTodo>> todos({
+      required List<Map<String, dynamic>> held,
+      List<Map<String, dynamic>> contracts = const [],
+      bool needsIdNumber = false,
+    }) {
+      final api = FakeApi()
+        ..get('/api/investor/portfolio', portfolioPage([]))
+        ..get('/api/me/kyc', {
+          'verificationStatus': 'Verified', 'verifiedAt': null, 'lastCheck': null, 'needsIdNumber': needsIdNumber,
+        })
+        ..get('/api/me/contributions', held)
+        ..get('/api/me/contracts', contracts)
+        ..get('/api/me/settlements', []);
+      final container = ProviderContainer(overrides: [
+        sessionProvider.overrideWith(TestSession.new),
+        dioProvider.overrideWithValue(api.dio),
+      ]);
+      addTearDown(container.dispose);
+      return container.read(investorTodosProvider.future);
+    }
+
+    Future<List<String>> titles(Map<String, dynamic> held, [List<Map<String, dynamic>> contracts = const []]) async =>
+        [for (final t in await todos(held: [held], contracts: contracts)) t.title];
+
+    test('phải ký trước thì nói ký, không nói chuyển khoản, và chỉ một dòng', () async {
+      final draft = contractJson(id: 31, status: 'Draft')..['contributionStatus'] = 'Reserved';
+      expect(await titles(_hold(), [draft]), ['Ký hợp đồng rồi chuyển khoản, Lô $_code']);
+      expect(await titles(_hold()), ['Tiếp tục góp vốn Lô $_code']);
+      // Chỗ đã hết hạn thì hợp đồng còn sót lại không ký được nữa.
+      expect(await titles(_hold(expiresAt: _fromNow(const Duration(minutes: -1))), [draft]), isEmpty);
+    });
+
+    test('đã ký thì chuyển khoản; đã trả tiền thì chỉ báo khi rút lại được', () async {
+      final signed = contractJson(id: 31, nextSigner: 'Operator', status: 'InvestorSigned')..['awaitingPayment'] = true;
+      expect(await titles(_hold(signed: true), [signed]), ['Chuyển khoản cho Lô $_code']);
+      const due = '2099-12-13T05:00:00Z';
+      expect(await titles(_hold(signed: true, paid: true, dueAt: due)), isEmpty);
+      expect(
+        await titles(_hold(signed: true, paid: true, dueAt: due, canWithdraw: true)),
+        ['Người nuôi chưa ký, Lô $_code'],
+      );
+    });
+
+    test('Lô cũ: chưa trả thì chuyển khoản và ký song song, đã trả thì chỉ còn ký', () async {
+      final draft = contractJson(id: 31, nextSigner: null, status: 'Draft');
+      expect(await titles(_hold(), [draft]), ['Chuyển khoản cho Lô $_code', 'Ký hợp đồng HD-31']);
+      expect(await titles(_hold(paid: true), [draft]), ['Ký hợp đồng HD-31']);
+      expect(await titles(_hold(paid: true)), ['Ký hợp đồng Lô $_code']);
+    });
+
+    test('đã xác minh mà chưa có số CCCD thì mời xác minh lại', () async {
+      final list = await todos(held: [], needsIdNumber: true);
+      expect(list.single.kind, TodoKind.kyc);
+      expect(list.single.sub, 'Cần xác minh lại một lần để góp vốn vào Lô mới.');
+    });
+  });
+
+  testWidgets('hợp đồng của tôi: đã ký ở Lô mới thì nhắc chuyển khoản, không nhắc ký', (tester) async {
+    final api = FakeApi()
+      ..get('/api/me/contracts', [
+        contractJson(id: 31, nextSigner: 'Operator', status: 'InvestorSigned')..['awaitingPayment'] = true,
+      ]);
+    await pumpInvestor(tester, api, home: const ContractsPage(), size: _tall);
+    expect(find.text('Chờ bạn chuyển khoản'), findsOneWidget);
+    expect(find.text('Chuyển khoản cho Lô $_code'), findsOneWidget);
+    expect(find.text('Tới lượt bạn ký'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('tờ hợp đồng của khoản đã hết giờ giữ chỗ không nói tôi đã ký và không mời ký', (tester) async {
+    final server = _Server();
+    server.api.get('/api/me/contracts', [contractJson(id: 931, status: 'Draft')]);
+    await pumpInvestor(tester, server.api, home: const ContractsPage(), size: _tall);
+    await tapVisible(tester, find.text('HD-931'));
+    expect(
+      find.text('Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('Bạn đã ký'), findsNothing);
+    expect(find.text('Đang chờ ký'), findsNothing);
+    expect(find.text('Ký số hợp đồng'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('người nuôi: tab Chờ tôi ký bỏ hợp đồng còn chờ nhà đầu tư ký hoặc chuyển tiền', (tester) async {
+    final api = FakeApi()
+      ..get('/api/operator/contracts', [
+        contractJson(id: 1, nextSigner: 'Operator', status: 'InvestorSigned'),
+        contractJson(id: 2, nextSigner: null, status: 'Draft'),
+        contractJson(id: 3, nextSigner: 'Investor', status: 'Draft'),
+        contractJson(id: 4, nextSigner: 'Operator', status: 'InvestorSigned')..['awaitingPayment'] = true,
+        contractJson(id: 5),
+      ]);
+    await pumpInvestor(
+      tester,
+      api,
+      home: const OperatorContractsPage(),
+      session: testSession(roles: [Roles.operatorMember]),
+      size: _tall,
+    );
+    Finder row(int id) => find.text('HD-$id · Lô $_code');
+    expect(row(1), findsOneWidget);
+    expect(row(2), findsOneWidget);
+    for (final id in [3, 4, 5]) {
+      expect(row(id), findsNothing);
+    }
+    expect(find.text('2'), findsOneWidget);
+    expect(find.text('Xem và ký ngay →'), findsNWidgets(2));
+
+    await tapVisible(tester, find.text('Chờ NĐT'));
+    for (final id in [3, 4, 5]) {
+      expect(row(id), findsOneWidget);
+    }
+    expect(find.text('Chờ nhà đầu tư ký'), findsOneWidget);
+    expect(find.text('Chờ nhà đầu tư chuyển tiền'), findsOneWidget);
+    expect(find.text('Xem và ký ngay →'), findsNothing);
+    await _close(tester);
+  });
+}

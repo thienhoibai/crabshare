@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../app/theme/app_theme.dart';
 import '../../core/api/api_client.dart';
 import '../../core/api/json.dart';
+import '../../core/auth/session.dart';
 import '../../core/format/dates.dart';
 import '../../core/format/money.dart';
 import 'app_parts.dart';
@@ -41,22 +42,29 @@ class ContractDetail {
     required this.legalNotice,
     required this.signatures,
     this.nextSigner,
+    this.awaitingPayment = false,
   });
 
   final int contractId;
   final String contractNo;
   final String batchCode;
   final int amount;
-  final String status; // Draft | OperatorSigned | FullySigned | Void
+  final String status; // Draft | OperatorSigned | InvestorSigned | FullySigned | Void
   final String operatorName;
   final String investorName;
   final String? nextSigner;
+
+  /// Lô ký trước trả sau: nhà đầu tư đã ký, người nuôi chờ tiền về rồi mới ký được.
+  final bool awaitingPayment;
   final bool canSign;
   final String currentHash;
   final String templateVersion;
   final String signingMethod;
   final String legalNotice;
   final List<ContractSignature> signatures;
+
+  /// Lô ký trước trả sau và nhà đầu tư chưa ký. Ở Lô cũ, bản chưa ai ký không ghi người ký tiếp theo.
+  bool get signsBeforePaying => status == 'Draft' && nextSigner == 'Investor';
 
   factory ContractDetail.fromJson(Json j) => ContractDetail(
     contractId: intOf(j, 'contractId'),
@@ -67,6 +75,7 @@ class ContractDetail {
     operatorName: str(j, 'operatorName'),
     investorName: str(j, 'investorName'),
     nextSigner: strOrNull(j, 'nextSigner'),
+    awaitingPayment: boolOf(j, 'awaitingPayment'),
     canSign: boolOf(j, 'canSign'),
     currentHash: str(j, 'currentHash'),
     templateVersion: str(j, 'templateVersion'),
@@ -180,11 +189,14 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
   Future<void> _sign() async {
     final detail = _contract;
     if (detail == null || _signing) return;
+    final consequence = detail.signsBeforePaying
+        ? 'Ký xong thì bạn chuyển khoản, người nuôi ký sau khi tiền về. Đã ký thì không sửa được nội dung.'
+        : 'Sau khi ký không sửa được nội dung hợp đồng.';
     final ok = await showConfirmSheet(
       context,
       title: 'Ký số hợp đồng ${detail.contractNo}',
       message:
-          'Lô ${detail.batchCode} · Vốn góp ${formatVnd(detail.amount)}. Sau khi ký không sửa được nội dung hợp đồng.',
+          'Lô ${detail.batchCode} · Vốn góp ${formatVnd(detail.amount)}. $consequence',
       confirmLabel: 'Xác nhận ký số',
     );
     if (ok == null || !mounted) return;
@@ -205,15 +217,27 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
       });
       _schedulePoll(updated);
       final toastMsg = switch (updated.status) {
+        _ when updated.awaitingPayment =>
+          'Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.',
         'InvestorSigned' => 'Đã ký hợp đồng. Đã báo người nuôi ký.',
         'OperatorSigned' => 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.',
         'FullySigned' => 'Hợp đồng ${updated.contractNo} đã đủ hai chữ ký.',
         _ => 'Đã ký hợp đồng ${updated.contractNo}.',
       };
       showAppToast(context, toastMsg);
+      // Việc tiếp theo là chuyển khoản nên đóng tờ này lại, trừ khi người dùng đã tự đóng.
+      if (updated.awaitingPayment &&
+          (ModalRoute.of(context)?.isCurrent ?? false)) {
+        Navigator.of(context).pop(true);
+      }
     } catch (e) {
       if (mounted) {
         setState(() => _error = apiErrorMessage(e));
+        // Chỗ có thể vừa hết hạn: lấy lại trạng thái để không mời ký nữa, và báo cho màn đã mở tờ này tải lại.
+        if (detail.signsBeforePaying) {
+          _changed = true;
+          await _load(silent: true);
+        }
       }
     } finally {
       if (mounted) setState(() => _signing = false);
@@ -264,6 +288,25 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
     final detail = _contract;
+    final isOperator = ref.watch(sessionProvider).user?.isOperator ?? false;
+    // Nhà đầu tư chưa ký mà không ký được nữa: đã hết giữ chỗ.
+    final lapsed =
+        detail != null &&
+        !isOperator &&
+        detail.signsBeforePaying &&
+        !detail.canSign;
+    // Việc tiếp theo ở Lô ký trước trả sau, nói với đúng người đang xem. Lô cũ không có dòng này.
+    final String? note = detail == null
+        ? null
+        : detail.awaitingPayment
+        ? isOperator
+              ? 'Nhà đầu tư chưa chuyển tiền. Bạn ký được khi tiền đã về.'
+              : 'Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.'
+        : lapsed
+        ? 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.'
+        : isOperator && detail.signsBeforePaying
+        ? 'Nhà đầu tư chưa ký. Bạn ký sau khi họ ký và chuyển tiền.'
+        : null;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -363,6 +406,13 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
                             'Tiến trình chữ ký (Hai bên ký số)',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          if (note != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              note,
+                              style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
                           const SizedBox(height: 10),
                           for (final party in [
                             ('Operator', 'Người nuôi', detail.operatorName),
@@ -374,7 +424,11 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
                               signed: detail.signatures
                                   .where((s) => s.role == party.$1)
                                   .firstOrNull,
-                              waiting: detail.nextSigner == party.$1,
+                              waiting:
+                                  detail.nextSigner == party.$1 &&
+                                  !detail.awaitingPayment &&
+                                  !lapsed,
+                              lapsed: lapsed && party.$1 == 'Investor',
                               isVoid: detail.status == 'Void',
                               isFullySigned: detail.status == 'FullySigned',
                               palette: palette,
@@ -493,6 +547,7 @@ class _SignatureRow extends StatelessWidget {
     required this.name,
     required this.signed,
     required this.waiting,
+    required this.lapsed,
     required this.isVoid,
     required this.isFullySigned,
     required this.palette,
@@ -502,6 +557,7 @@ class _SignatureRow extends StatelessWidget {
   final String name;
   final ContractSignature? signed;
   final bool waiting;
+  final bool lapsed;
   final bool isVoid;
   final bool isFullySigned;
   final AppPalette palette;
@@ -513,6 +569,8 @@ class _SignatureRow extends StatelessWidget {
         ? 'Đã ký ${formatDate(signed!.signedAt)} ${formatTime(signed!.signedAt)}'
         : isVoid
         ? 'Hợp đồng đã huỷ'
+        : lapsed
+        ? 'Không ký tiếp được'
         : waiting
         ? 'Đang chờ ký'
         : isFullySigned

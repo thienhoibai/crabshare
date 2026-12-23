@@ -10,7 +10,8 @@ import '../data/settlement_repository.dart';
 import '../kyc/kyc_repository.dart';
 import '../widgets/investor_ui.dart';
 
-enum TodoKind { kyc, payment, contract, vote, settlement }
+/// `hold` là khoản đang giữ chỗ có việc khác chuyển khoản: mở luồng góp vốn, ở đó máy chủ cho biết bước đang dở.
+enum TodoKind { kyc, payment, hold, contract, vote, settlement }
 
 /// Một việc nhà đầu tư cần làm tiếp, hiện ở đầu màn Trang chủ.
 class InvestorTodo {
@@ -21,7 +22,30 @@ class InvestorTodo {
   final int? settlementId;
 }
 
-/// Việc cần làm: xác minh danh tính, chuyển khoản cho khoản đang giữ chỗ, ký hợp đồng tới lượt,
+/// Bước tiếp theo của một khoản đang giữ chỗ; null khi chỉ còn chờ người nuôi, hoặc việc của tôi là hợp đồng đã có dòng riêng.
+/// [open] là hợp đồng chưa đủ chữ ký của tôi ở cùng Lô.
+InvestorTodo? _heldTodo(MyContribution c, Iterable<ContractSummary> open) {
+  final amount = formatVnd(c.amount);
+  InvestorTodo todo(TodoKind kind, String title, String sub) => InvestorTodo(kind, title, sub, batchCode: c.batchCode);
+  if (c.canWithdraw) {
+    return todo(TodoKind.hold, 'Người nuôi chưa ký, Lô ${c.batchCode}', '$amount, bạn rút lại được và được hoàn đủ 100%');
+  }
+  if (c.paid) {
+    if (c.investorSigned == true || open.isNotEmpty) return null;
+    return todo(TodoKind.hold, 'Ký hợp đồng Lô ${c.batchCode}', 'Đã nhận $amount');
+  }
+  final until = '$amount · giữ chỗ tới ${dateTimeText(c.expiresAt)}';
+  // Lô ký trước trả sau thì ký rồi mới chuyển khoản; Lô cũ và máy chủ bản cũ chuyển khoản được ngay.
+  if (c.investorSigned != false || open.any((k) => k.waitsForMe && !k.signsBeforePaying)) {
+    return todo(TodoKind.payment, 'Chuyển khoản cho Lô ${c.batchCode}', until);
+  }
+  if (open.any((k) => k.signsBeforePaying)) {
+    return todo(TodoKind.hold, 'Ký hợp đồng rồi chuyển khoản, Lô ${c.batchCode}', until);
+  }
+  return todo(TodoKind.hold, 'Tiếp tục góp vốn Lô ${c.batchCode}', until);
+}
+
+/// Việc cần làm: xác minh danh tính, bước tiếp theo của khoản đang giữ chỗ, ký hợp đồng tới lượt,
 /// biểu quyết đang mở, bảng quyết toán còn hạn góp ý. Nguồn nào lỗi thì bỏ qua nguồn đó.
 final investorTodosProvider = FutureProvider.autoDispose<List<InvestorTodo>>((ref) async {
   ref.watch(voteRevisionProvider);
@@ -37,23 +61,21 @@ final investorTodosProvider = FutureProvider.autoDispose<List<InvestorTodo>>((re
       if (p.frozen) optional(decisionRepo.list(p.batch.code)),
   ]);
   final kyc = await kycFuture;
-  final contributions = await contributionsFuture ?? const <MyContribution>[];
+  final contributions = await contributionsFuture;
   final contracts = await contractsFuture ?? const <ContractSummary>[];
   final settlements = await settlementsFuture ?? const <SettlementSummary>[];
 
   return [
     if (kyc != null && kyc.status != KycStatus.verified)
-      const InvestorTodo(TodoKind.kyc, 'Xác minh danh tính', 'Cần có trước khi góp vốn'),
-    for (final c in contributions)
-      if (c.waitingForPayment())
-        InvestorTodo(
-          TodoKind.payment,
-          'Chuyển khoản cho Lô ${c.batchCode}',
-          '${formatVnd(c.amount)} · giữ chỗ tới ${dateTimeText(c.expiresAt)}',
-          batchCode: c.batchCode,
-        ),
+      const InvestorTodo(TodoKind.kyc, 'Xác minh danh tính', 'Cần có trước khi góp vốn')
+    else if (kyc != null && kyc.needsIdNumber)
+      const InvestorTodo(TodoKind.kyc, 'Xác minh danh tính', 'Cần xác minh lại một lần để góp vốn vào Lô mới.'),
+    for (final c in contributions ?? const <MyContribution>[])
+      if (c.isHeld())
+        ?_heldTodo(c, contracts.where((k) => k.batchCode == c.batchCode && k.status != 'FullySigned' && k.status != 'Void')),
+    // Hợp đồng phải ký trước khi trả tiền đi cùng khoản đang giữ chỗ ở trên; hết giữ chỗ thì không ký được nữa.
     for (final c in contracts)
-      if (c.waitsForMe) InvestorTodo(TodoKind.contract, 'Ký hợp đồng ${c.contractNo}', 'Lô ${c.batchCode} · ${formatVnd(c.amount)}'),
+      if (c.waitsForMe && !(c.signsBeforePaying && contributions != null)) InvestorTodo(TodoKind.contract, 'Ký hợp đồng ${c.contractNo}', 'Lô ${c.batchCode} · ${formatVnd(c.amount)}'),
     for (final list in decisionLists)
       for (final d in list ?? const <Decision>[])
         if (d.canVote)

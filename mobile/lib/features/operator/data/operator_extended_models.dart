@@ -1238,6 +1238,8 @@ class OperatorContractSummary {
     required this.investorName,
     required this.amount,
     required this.status,
+    this.nextSigner,
+    this.awaitingPayment = false,
   });
 
   final int contractId;
@@ -1246,6 +1248,16 @@ class OperatorContractSummary {
   final String investorName;
   final int amount;
   final String status;
+  final String? nextSigner;
+
+  /// Lô ký trước trả sau: nhà đầu tư đã ký, tiền chưa về nên người nuôi chưa ký được.
+  final bool awaitingPayment;
+
+  /// Lô ký trước trả sau và nhà đầu tư chưa ký. Ở Lô cũ, bản chưa ai ký không ghi người ký tiếp theo.
+  bool get awaitingInvestor => status == 'Draft' && nextSigner == 'Investor';
+
+  /// Người nuôi ký được ngay.
+  bool get waitsForMe => (status == 'Draft' || status == 'InvestorSigned') && !awaitingPayment && !awaitingInvestor;
 
   factory OperatorContractSummary.fromJson(Json j) => OperatorContractSummary(
     contractId: intOf(j, 'contractId'),
@@ -1254,6 +1266,8 @@ class OperatorContractSummary {
     investorName: str(j, 'investorName'),
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
+    nextSigner: strOrNull(j, 'nextSigner'),
+    awaitingPayment: boolOf(j, 'awaitingPayment'),
   );
 }
 
