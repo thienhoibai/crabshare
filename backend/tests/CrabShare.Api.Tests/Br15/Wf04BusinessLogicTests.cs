@@ -421,6 +421,19 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     private async Task<JsonElement> SubmitSiteVisitAsync(string code, string boxCodes, int crabsSeen, long? targetAssignmentId = null)
         => await Br15Fixture.Body(await PostSiteVisitReportAsync(code, boxCodes, crabsSeen, targetAssignmentId));
 
+    /// <summary>QC thăm trại giữa vụ, kiểm đúng các hộp hệ thống giao; mặc định hộp nào cũng có cua.</summary>
+    private async Task<JsonElement> SubmitSampledSiteVisitAsync(string code, int? crabsSeen = null)
+    {
+        using var admin = f.Admin();
+        var assignmentId = (await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{code}/site-visits", null))).GetProperty("assignmentId").GetInt64();
+        await using var db = f.OpenDb();
+        var qcId = await db.QcAssignments.Where(a => a.QcRecordId == assignmentId).Select(a => a.QcUserId).SingleAsync();
+        using var qc = f.Client(qcId, Roles.QcInspector);
+        var task = (await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"))).EnumerateArray().Single(t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
+        var boxes = task.GetProperty("requiredBoxCodes").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        return await SubmitSiteVisitAsync(code, string.Join(',', boxes), crabsSeen ?? boxes.Length, assignmentId);
+    }
+
     private async Task<long> ReleaseTranche1Async(BatchCtx ctx)
     {
         using var client = ctx.Farmer.Client(f);
@@ -501,7 +514,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked1));
 
         // Bây giờ kiểm đúng hộp nhưng thấy 0 con
-        var zeroCrabReport = await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 0);
+        var zeroCrabReport = await SubmitSampledSiteVisitAsync(ctx.Code, crabsSeen: 0);
         Assert.Equal("Anomaly", zeroCrabReport.GetProperty("visitOutcome").GetString());
         var blocked2 = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(blocked2));
@@ -1332,7 +1345,9 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         await StockOnSiteAsync(ctx, 10);
 
         using var client = ctx.Farmer.Client(f);
+        // Chính sách công nợ mới: Admin lập giảm trừ, một Admin khác duyệt.
         using var admin = f.Admin();
+        using var reviewer = f.Client(await f.CreateUserAsync("Admin duyệt Case12", Roles.PlatformAdmin), Roles.PlatformAdmin);
         var payables = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
         var payableId = payables.GetProperty("suppliers")[0].GetProperty("payables")[0].GetProperty("payableId").GetInt64();
 
@@ -1344,7 +1359,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
                 { new StringContent("Giảm trừ kiểm tra giới hạn"), "reason" },
                 { new StringContent(amount.ToString()), "amountVnd" },
             };
-            return await client.PostAsync($"/api/supplier-payables/{payableId}/adjustments", form);
+            return await admin.PostAsync($"/api/supplier-payables/{payableId}/adjustments", form);
         }
 
         Assert.Equal("payable.reduction_exceeds_principal", await Br15Fixture.ErrorCode(await CreateCreditNoteAsync(1_200_000L)));
@@ -1353,7 +1368,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         Assert.Equal(1, createdConcurrent.Count(r => r.IsSuccessStatusCode));
         var okAdj = await Br15Fixture.Body(createdConcurrent.Single(r => r.IsSuccessStatusCode));
         var id1 = okAdj.GetProperty("adjustmentId").GetInt64();
-        (await Br15Fixture.PostJson(admin, $"/api/admin/supplier-adjustments/{id1}/review", new { decision = "Approve", note = "Duyệt 1" })).EnsureSuccessStatusCode();
+        (await Br15Fixture.PostJson(reviewer, $"/api/admin/supplier-adjustments/{id1}/review", new { decision = "Approve", note = "Duyệt 1" })).EnsureSuccessStatusCode();
 
         var after = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
         Assert.Equal(400_000L, after.GetProperty("netPayableVnd").GetInt64());
@@ -1402,7 +1417,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
     }
 
     [Fact]
-    public async Task CaseD2_RemoteReplacementSubmittedOnTimeApprovedAfter25h_StillOnTime_AndSeparateDueDates()
+    public async Task CaseD2_RemoteReplacementSubmittedOnTimeApprovedAfter25h_StillOnTime_AndSharesCommonDueDate()
     {
         ResetClock();
         var ctx = await OpenV2BatchAsync(planned: 40, funded: 40, slots: 50);
@@ -1437,6 +1452,11 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         }
         var submitted = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/goods-receipts/{remNo}/submit-remote", new { }));
 
+        // Còn 4 con chờ duyệt thì chưa chốt hạn trả cho phiếu 36 con đã nhận trước.
+        var whilePending = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
+        Assert.Equal("Provisional", whilePending.GetProperty("dueDateStatus").GetString());
+        Assert.Equal(JsonValueKind.Null, whilePending.GetProperty("suppliers")[0].GetProperty("payables")[0].GetProperty("effectiveDueDate").ValueKind);
+
         f.Clock.Advance(TimeSpan.FromHours(25));
         using var qc = f.Client(submitted.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/goods-receipts/{remNo}/remote-review", new { decision = "Approve", note = "Duyệt sau 25h" }));
@@ -1446,7 +1466,11 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         var items = payables.GetProperty("suppliers")[0].GetProperty("payables").EnumerateArray().ToList();
         Assert.Equal(2, items.Count);
         Assert.Equal(4_000_000L, payables.GetProperty("netPayableVnd").GetInt64());
-        Assert.NotEqual(items[0].GetProperty("effectiveDueDate").GetString(), items[1].GetProperty("effectiveDueDate").GetString());
+        // Hai phiếu dùng chung một hạn: 7 ngày kể từ ngày duyệt đủ 40 con, không phải ngày nộp ảnh.
+        var commonDue = TodayVn().AddDays(7).ToString("yyyy-MM-dd");
+        Assert.Equal("Locked", payables.GetProperty("dueDateStatus").GetString());
+        Assert.Equal(commonDue, payables.GetProperty("commonEffectiveDueDate").GetString());
+        Assert.All(items, i => Assert.Equal(commonDue, i.GetProperty("effectiveDueDate").GetString()));
     }
 
     // ==================== 12 CA BỔ SUNG PHƯƠNG ÁN A (A1..A12) ====================
@@ -1516,7 +1540,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
 
             f.Clock.SetUtcNow(eligibleAt);
             await SeedRecentBoxEvidenceAsync(ctx.BatchId, ctx.Farmer.OperatorId, 10, eligibleAt.AddMinutes(-30));
-            await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 2);
+            await SubmitSampledSiteVisitAsync(ctx.Code);
             var okAtBoundary = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
             okAtBoundary.EnsureSuccessStatusCode();
         }
@@ -1637,7 +1661,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             if (d < 10) f.Clock.Advance(TimeSpan.FromDays(1));
         }
         await SeedRecentBoxEvidenceAsync(ctxMiss.BatchId, ctxMiss.Farmer.OperatorId, 10, f.Clock.GetUtcNow().AddMinutes(-30));
-        await SubmitSiteVisitAsync(ctxMiss.Code, "0001,0002", 2);
+        await SubmitSampledSiteVisitAsync(ctxMiss.Code);
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await cMiss.PostAsync($"/api/batches/{ctxMiss.Code}/tranches/2/request", null)));
 
         // Phần 2: Đủ nhật ký + bằng chứng + thăm trại -> xin được mốc 2; gắn cờ sau khi xin phải chặn tại duyệt
@@ -1656,7 +1680,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             if (d < 10) f.Clock.Advance(TimeSpan.FromDays(1));
         }
         await SeedRecentBoxEvidenceAsync(ctx.BatchId, ctx.Farmer.OperatorId, 10, f.Clock.GetUtcNow().AddMinutes(-30));
-        await SubmitSiteVisitAsync(ctx.Code, "0001,0002", 2);
+        await SubmitSampledSiteVisitAsync(ctx.Code);
         var req2 = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null));
         var t2Id = req2.GetProperty("trancheId").GetInt64();
 
@@ -1914,6 +1938,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
 
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
+        using var reviewer = f.Client(await f.CreateUserAsync("Admin duyệt A12", Roles.PlatformAdmin), Roles.PlatformAdmin);
         var payableId = (await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables")))
             .GetProperty("suppliers")[0].GetProperty("payables")[0].GetProperty("payableId").GetInt64();
 
@@ -1938,8 +1963,9 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
             { new StringContent("Giảm 300k sau khi đã trả 800k"), "reason" },
             { new StringContent("300000"), "amountVnd" },
         };
-        var adj = await Br15Fixture.Body(await client.PostAsync($"/api/supplier-payables/{payableId}/adjustments", aForm));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/supplier-adjustments/{adj.GetProperty("adjustmentId").GetInt64()}/review", new { decision = "Approve", note = "Duyệt" }));
+        // Chính sách công nợ mới: Admin lập giảm trừ, một Admin khác duyệt.
+        var adj = await Br15Fixture.Body(await admin.PostAsync($"/api/supplier-payables/{payableId}/adjustments", aForm));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"/api/admin/supplier-adjustments/{adj.GetProperty("adjustmentId").GetInt64()}/review", new { decision = "Approve", note = "Duyệt" }));
 
         var after = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
         var p = after.GetProperty("suppliers")[0].GetProperty("payables")[0];

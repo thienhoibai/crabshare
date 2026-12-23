@@ -18,6 +18,8 @@ export interface AcceptanceResponse {
   deliveryFee?: number | null
   autoConfirmAt?: string | null
   autoConfirmed?: boolean
+  debtPayable?: boolean | null
+  debtOffset?: number | null
 }
 
 export interface AccountProfileResponse {
@@ -347,6 +349,8 @@ export interface AllocationResponse {
   allocatedAt: string
   releasedAt: string | null
   releaseReason: string | null
+  weightG: number | null
+  slotCode: string | null
 }
 
 export interface AnswerFeedbackRequest {
@@ -585,6 +589,12 @@ export interface BatchResponse {
   seedPayoutMode?: string | null
   capitalPlanSummary?: CapitalPlanSummaryResponse | null
   grade2DiscountPct?: number | null
+  reviewIssues?: BatchReviewIssue[] | null
+}
+
+export interface BatchReviewIssue {
+  section: string
+  note: string
 }
 
 export interface BatchSupplierPayablesResponse {
@@ -775,6 +785,7 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummaryResponse | null
+  supplierCreditDays?: number | null
 }
 
 export interface CapitalPlanWarningResponse {
@@ -1123,6 +1134,22 @@ export interface DashboardLog {
   feedKg: number | null
 }
 
+export interface DecisionBatchFacts {
+  title: string
+  status: string
+  crabType: string
+  investorCount: number
+  totalCapital: number
+  myCapital: number | null
+  totalCrabs: number
+  soldCrabs: number
+  deadCrabs: number
+  unsold: UnsoldCrabGroup[]
+  sellingStartedAt: string | null
+  salesCloseAt: string | null
+  adminReviewHours: number
+}
+
 export interface DecisionResponse {
   decisionNo: string
   batchCode: string
@@ -1146,6 +1173,9 @@ export interface DecisionResponse {
   triggerThresholdPct?: number | null
   closeReason?: string | null
   survival?: SurvivalVoteView | null
+  yesVoters?: number
+  noVoters?: number
+  facts?: DecisionBatchFacts | null
 }
 
 export interface DeliveryAreaResponse {
@@ -1306,6 +1336,20 @@ export interface EnvironmentDay {
   waterTempC: number | null
 }
 
+export interface EscalatedReturnResponse {
+  shipmentNo: string
+  orderNo: string
+  batchCode: string
+  farmName: string
+  customerName: string
+  customerPhone: string
+  reason: string | null
+  crabs: number
+  kg: number
+  depositAmount: number
+  submittedAt: string
+}
+
 export interface EvidenceDetectionResponse {
   crabDetected: boolean | null
   confidence: number | null
@@ -1314,6 +1358,15 @@ export interface EvidenceDetectionResponse {
 
 export interface EvidenceExplanationRequest {
   text: string
+}
+
+export interface EvidenceReplacement {
+  id: number
+  reviewStatus: string
+  riskScore: number | null
+  capturedAt: string | null
+  receivedAt: string
+  crabDetected: boolean | null
 }
 
 export interface EvidenceResponse {
@@ -1780,6 +1833,32 @@ export interface HoldingResponse {
 
 export type IFormFile = File
 
+export interface InboxItem {
+  id: number
+  category: string | null
+  title: string
+  body: string
+  link: string | null
+  tone: string
+  at: string
+  read: boolean
+}
+
+export interface InboxPage {
+  items: InboxItem[]
+  hasMore: boolean
+}
+
+export interface InboxPulse {
+  latestId: number
+  unread: number
+}
+
+export interface InboxReadRequest {
+  id: number | null
+  upTo: number | null
+}
+
 export interface IncomingAssessmentResponse {
   sessionNo: string
   crabTag: string
@@ -2148,6 +2227,9 @@ export interface OperatorEvidenceItem {
   explainedAt: string | null
   latestReview: OperatorEvidenceReview | null
   canExplain: boolean
+  canReplace: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface OperatorEvidenceReview {
@@ -2257,6 +2339,72 @@ export interface OrderTraceResponse {
   lines: TraceLine[]
   deliveries: string[]
   standardNote: string
+}
+
+export interface OverviewCost {
+  category: string
+  planned: number
+  actual: number
+}
+
+export interface OverviewFunding {
+  openedAt: string | null
+  closedAt: string | null
+  target: number
+  raised: number
+  shares: OverviewShare[]
+}
+
+export interface OverviewGrade {
+  name: string
+  below: boolean
+  crabs: number
+  kg: number
+}
+
+export interface OverviewRaising {
+  stockedAt: string | null
+  harvestedAt: string | null
+  crabs: number
+  alive: number
+  dead: number
+  logDays: number
+  feedKg: number
+  avgInG: number | null
+  avgOutG: number | null
+}
+
+export interface OverviewRevenue {
+  source: string
+  amount: number
+}
+
+export interface OverviewSale {
+  kind: string
+  mine: boolean
+  orderNo: string | null
+  status: string
+  crabs: number
+  kg: number
+  amount: number
+  delivered: boolean
+  placedAt: string
+  deliveredAt: string | null
+}
+
+export interface OverviewShare {
+  ratio: number
+  mine: boolean
+}
+
+export interface OverviewSourcing {
+  orderedOn: string
+  receivedAt: string | null
+  origin: string | null
+  orderedCrabs: number
+  acceptedCrabs: number
+  rejectedCrabs: number
+  acceptedKg: number
 }
 
 export interface PagedResultOfAdminBatchResponse {
@@ -2646,6 +2794,23 @@ export interface PortfolioItem {
   capitalBasis: string
   lastConfirmedAt: string | null
   settlement: PortfolioSettlement | null
+  offtake?: PortfolioOfftake | null
+}
+
+export interface PortfolioOfftake {
+  crabs: number
+  myCrabs: number
+}
+
+export interface PortfolioOverview {
+  funding: OverviewFunding
+  sourcing: OverviewSourcing | null
+  raising: OverviewRaising
+  grades: OverviewGrade[]
+  ungraded: number
+  sales: OverviewSale[]
+  costs: OverviewCost[]
+  revenue: OverviewRevenue[]
 }
 
 export interface PortfolioPage {
@@ -2775,6 +2940,7 @@ export interface PreorderResponse {
   resalePaymentStatus?: string | null
   wrongDepositReceived?: number | null
   isWholesale?: boolean
+  unpaidDebt?: number | null
 }
 
 export interface ProcurementCaseDetailDto {
@@ -3231,6 +3397,8 @@ export interface QcTaskResponse {
   maxAutoAttempts?: number | null
   checkInAvailableFrom?: string | null
   scheduleExpiresAt?: string | null
+  requiredBoxCodes?: string[] | null
+  recheckBoxCodes?: string[] | null
 }
 
 export interface RailCameraLayoutDto {
@@ -3318,7 +3486,8 @@ export interface RegisterRequest {
 }
 
 export interface RejectBatchRequest {
-  reason: string
+  reason?: string | null
+  issues?: BatchReviewIssue[] | null
 }
 
 export interface RelatedPartyRequest {
@@ -3517,6 +3686,11 @@ export interface RespondQcScheduleRequest {
   reason?: string | null
 }
 
+export interface ReturnDecisionRequest {
+  accept?: boolean
+  decision: string
+}
+
 export interface ReviewDecision {
   id: number
   reviewerId: number
@@ -3556,6 +3730,8 @@ export interface ReviewEvidenceDetail {
   detections: ReviewDetection[]
   reviews: ReviewDecision[]
   canReview: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface ReviewEvidenceSummary {
@@ -3790,6 +3966,7 @@ export interface SettlementLineResponse {
   netPayout: number
   isMine: boolean
   payoutStatus: string | null
+  debtOffset?: number
 }
 
 export interface SettlementPlannedCost {
@@ -3810,6 +3987,7 @@ export interface SettlementReadinessResponse {
   batchStatus: string
   ready: boolean
   conditions: ReadinessCondition[]
+  unpaidDebts?: UnpaidDebtSummary | null
 }
 
 export interface SettlementResponse {
@@ -3853,6 +4031,8 @@ export interface SettlementRevenueSource {
   orderNo: string
   amount: number
   recordedAt: string
+  debtCollected?: boolean
+  debtOffset?: boolean
 }
 
 export interface SettlementSourcesResponse {
@@ -3898,6 +4078,7 @@ export interface ShipmentLineResponse {
 
 export interface ShipmentReplyRequest {
   agree?: boolean
+  cancel?: boolean
   note?: string | null
   submittedAt: string | null
 }
@@ -3919,6 +4100,8 @@ export interface ShipmentResponse {
   reviews?: ShipmentReviewDto[] | null
   unresolvedCrabCodes?: string[] | null
   transportLossAlertPct?: number
+  arrivedAt?: string | null
+  depositShare?: number | null
 }
 
 export interface ShipmentReviewDto {
@@ -3932,6 +4115,9 @@ export interface ShipmentReviewDto {
   refundDeposit: number
   receipt: BuyerReceiptRequest | null
   dispatch: DispatchRequest | null
+  replyDueAt?: string | null
+  autoReplied?: boolean
+  repliedByAdmin?: boolean
 }
 
 export interface ShipmentWeightReport {
@@ -4017,6 +4203,7 @@ export interface SiteVisitReportResponse {
   visitPurpose?: string
   visitOutcome?: string
   goodsReceiptId?: number | null
+  missingBoxCodes?: string[] | null
 }
 
 export interface SourcingConfirmPreviewResponse {
@@ -4457,6 +4644,17 @@ export interface SurvivalVoteView {
   myWeightPct: number | null
 }
 
+export interface TaxCheckResponse {
+  status: string
+  simulated?: boolean
+  registeredName?: string | null
+  address?: string | null
+  taxDepartment?: string | null
+  registryStatus?: string | null
+  active?: boolean | null
+  nameMatches?: boolean | null
+}
+
 export interface TimelineAlert {
   type: string
   severity: string
@@ -4620,6 +4818,11 @@ export interface TrancheStatusResponse {
   scheduleVersion?: string | null
   backupRecipientPhone?: string | null
   deliveryBasis?: DeliveryBasis | null
+  receiveOpenHour?: number | null
+  receiveCloseHour?: number | null
+  receiveMinuteStep?: number | null
+  shipmentArrivedAt?: string | null
+  earliestDispatchAt?: string | null
 }
 
 export interface UnmatchedTransactionResponse {
@@ -4636,9 +4839,24 @@ export interface UnmatchedTransactionResponse {
   paymentRequestAmount: number | null
 }
 
+export interface UnpaidDebtSummary {
+  orders: number
+  amount: number
+  payable: boolean
+  investorAmount?: number
+}
+
 export interface UnpairRailCameraRequest {
   hardwareTiers?: number | null
   hardwareColumns?: number | null
+}
+
+export interface UnsoldCrabGroup {
+  sizeCode: string
+  below: boolean
+  crabs: number
+  kg: number
+  listPricePerKg: number | null
 }
 
 export interface UpdateAccountProfileRequest {
@@ -4744,6 +4962,11 @@ export interface WeighedCrab {
   source: string
 }
 
+export interface WholesaleDelivery {
+  receiveAt?: string
+  lines: WholesaleOrderLine[]
+}
+
 export interface WholesaleItem {
   specCode: string
   specName: string
@@ -4769,6 +4992,7 @@ export interface WholesaleLot {
   receiveMinuteStep: number
   salesCloseAt?: string | null
   maxReceiveAt?: string | null
+  maxDeliveries?: number
 }
 
 export interface WholesaleOrderLine {
@@ -4782,6 +5006,7 @@ export interface WholesaleOrderRequest {
   deliverySiteId?: number
   receiveAt?: string
   acceptFreshnessRisk?: boolean
+  deliveries?: WholesaleDelivery[] | null
 }
 
 export interface WifiOutcome {

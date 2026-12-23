@@ -1,5 +1,5 @@
 /* Khung chuẩn hoá trang Hồ sơ & Bảo mật theo mô hình SaaS/Fintech/B2B:
-   - mode="stacked" (Customer, Operator, Admin, QC): banner định danh + thẻ sẵn sàng + điều hướng neo dính bên trái
+   - mode="stacked" (Customer, Admin, QC): banner định danh + thẻ sẵn sàng + điều hướng neo dính bên trái
      và toàn bộ trụ cột hiển thị đồng thời bên phải (không ẩn nút/tiêu đề khi mở trang).
    - mode="tabs" (Investor): banner định danh + thẻ sẵn sàng + 4 tab OpTabs giữ nguyên ?tab= và truy vấn lười. */
 import { useEffect, useState, type ReactNode } from 'react'

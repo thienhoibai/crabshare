@@ -34,7 +34,7 @@ export function settlementAmounts(s: SettlementResponse) {
       ? `Lấy ${s.operatorSharePct}% phần còn lại sau phí và chi phí theo bậc tỷ lệ sống của lô.` : 'Thù lao bằng 0 khi phần còn lại sau khi trừ chi phí bằng 0 hoặc âm.', [['Còn lại sau phí và chi phí', s.revenuePool]]),
     share: amount('Phần chia cho nhà đầu tư', s.distributable, 'Phần còn lại sau khi trừ thù lao người nuôi, phân bổ theo vốn góp.',
       [['Còn lại sau phí và chi phí', s.revenuePool], ['Thù lao người nuôi', -s.operatorRemuneration]]),
-    investor: amount('Nhà đầu tư thực nhận', s.totalNetPayout, 'Mỗi nhà đầu tư nhận vốn hoàn cộng phần lãi hoặc trừ phần lỗ được phân bổ.'),
+    investor: amount('Nhà đầu tư thực nhận', s.totalNetPayout, 'Mỗi nhà đầu tư nhận vốn hoàn cộng phần lãi hoặc trừ phần lỗ được phân bổ.' + (s.lines.some((l) => l.debtOffset) ? ' Người còn nợ tiền cua của Lô thì bị trừ khoản đó.' : '')),
     operator: amount('Người nuôi nhận', operatorPayout(s), `Đơn vị nhận: ${s.operatorName}.`, [
       ['Thù lao', s.operatorRemuneration], ['Chi phí chưa giải ngân', b.undisbursedCost],
       ...(s.uncoveredLoss > 0 ? [['Bù lỗ từ phần chưa giải ngân', -Math.min(b.undisbursedCost, s.uncoveredLoss)] as [string, number]] : []),

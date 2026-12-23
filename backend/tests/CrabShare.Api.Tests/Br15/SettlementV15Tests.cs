@@ -408,8 +408,22 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         Assert.Equal(160 * Br15Scenario.CostPerCrab, decision.GetProperty("eligibleCapital").GetInt64()); // vốn của bên liên quan không biểu quyết
         using (var relatedClient = f.Client(relatedInvestor, Roles.Investor))
             Assert.Equal("decision.not_eligible", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(relatedClient, $"/api/decisions/{no}/votes", new { choice = "Yes" })));
+        await using (var notices = f.OpenDb())
+        {
+            var title = $"Lô {batch.Code} mở biểu quyết";
+            notices.UserNotifications.AddRange(new[] { a, bInvestor }.Select(u => new UserNotification { UserId = u, Category = "Biểu quyết", Title = title, Body = "Mời bỏ phiếu", Link = "/investor/decisions", CreatedAt = DateTimeOffset.UtcNow }));
+            await notices.SaveChangesAsync();
+        }
+        async Task<bool> UnreadAsync(long user)
+        {
+            await using var notices = f.OpenDb();
+            return await notices.UserNotifications.AnyAsync(n => n.UserId == user && n.ReadAt == null && n.Link == "/investor/decisions");
+        }
         using (var b = f.Client(bInvestor, Roles.Investor))
             Assert.Equal("Open", (await Br15Fixture.Body(await Br15Fixture.PostJson(b, $"/api/decisions/{no}/votes", new { choice = "No" }))).GetProperty("status").GetString());
+        // Người đã bỏ phiếu không bị nhắc lại; người chưa bỏ phiếu thì vẫn còn tin mời.
+        Assert.False(await UnreadAsync(bInvestor));
+        Assert.True(await UnreadAsync(a));
         using (var investorA = f.Client(a, Roles.Investor))
         {
             var passed = await Br15Fixture.Body(await Br15Fixture.PostJson(investorA, $"/api/decisions/{no}/votes", new { choice = "Yes" }));

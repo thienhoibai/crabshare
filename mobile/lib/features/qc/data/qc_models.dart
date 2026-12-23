@@ -46,6 +46,8 @@ class QcTask {
     this.maxAutoAttempts,
     this.checkInAvailableFrom,
     this.scheduleExpiresAt,
+    this.requiredBoxCodes = const [],
+    this.recheckBoxCodes = const [],
   });
   final int assignmentId;
   final String kind;
@@ -74,6 +76,12 @@ class QcTask {
   final int? maxAutoAttempts;
   final DateTime? checkInAvailableFrom;
   final DateTime? scheduleExpiresAt;
+
+  /// Hộp hệ thống giao kiểm khi thăm trại giữa vụ; trống với việc tự chọn hộp.
+  final List<String> requiredBoxCodes;
+
+  /// Phần của [requiredBoxCodes] phải kiểm lại vì lần trước không thấy cua.
+  final List<String> recheckBoxCodes;
 
   bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
   bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
@@ -106,6 +114,8 @@ class QcTask {
     maxAutoAttempts: intOrNull(j, 'maxAutoAttempts'),
     checkInAvailableFrom: dateOrNull(j, 'checkInAvailableFrom'),
     scheduleExpiresAt: dateOrNull(j, 'scheduleExpiresAt'),
+    requiredBoxCodes: [for (final c in (j['requiredBoxCodes'] as List?) ?? const []) c.toString()],
+    recheckBoxCodes: [for (final c in (j['recheckBoxCodes'] as List?) ?? const []) c.toString()],
   );
 }
 

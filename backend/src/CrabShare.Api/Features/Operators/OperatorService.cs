@@ -38,7 +38,8 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         }
         var taxCode = req.TaxCode.Trim();
         ValidateLegalInfo(party.PartyType, taxCode, req.BusinessRegNo);
-        var businessRegNo = party.PartyType == "Company" ? taxCode : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
+        var businessRegNo = party.PartyType == "Company" ? taxCode : VnTaxRules.NormalizeHouseholdRegNo(req.BusinessRegNo);
+        await EnsureBusinessRegFreeAsync(businessRegNo, null, ct);
         var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
         var op = new Operator
         {
@@ -102,10 +103,14 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             var party = await db.Parties.SingleAsync(p => p.PartyId == partyId, ct);
             var effectivePartyType = requestedPartyType ?? party.PartyType;
             var taxCode = req.TaxCode.Trim();
-            ValidateLegalInfo(effectivePartyType, taxCode, req.BusinessRegNo);
-            var businessRegNo = effectivePartyType == "Company" ? taxCode : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
-            var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
             var current = member.Operator;
+            var legalOpen = await LegalSectionOpenAsync(current, ct);
+            ValidateLegalInfo(effectivePartyType, taxCode, req.BusinessRegNo, legalOpen);
+            // Phần pháp lý đang khoá thì giữ nguyên số cũ, không chuẩn hoá để khỏi bị coi là đã sửa.
+            var businessRegNo = effectivePartyType == "Company" ? taxCode
+                : legalOpen ? VnTaxRules.NormalizeHouseholdRegNo(req.BusinessRegNo) : VnTaxRules.NormalizeBlankToNull(req.BusinessRegNo);
+            if (legalOpen) await EnsureBusinessRegFreeAsync(businessRegNo, current.OperatorId, ct);
+            var (farmLat, farmLng) = NormalizeCoordinates(req.FarmLatitude, req.FarmLongitude);
             if (effectivePartyType != party.PartyType || req.LegalName.Trim() != current.LegalName || taxCode != current.TaxCode || businessRegNo != current.BusinessRegNo)
                 await OperatorReviewService.EnsureSectionEditableAsync(db, current.OperatorId, current.Status, OperatorSections.Legal, ct);
             if (req.FarmAddress.Trim() != current.FarmAddress || farmLat != current.FarmLatitude || farmLng != current.FarmLongitude)
@@ -149,7 +154,9 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
 
         var partyId = await parties.PartyIdOfOperatorAsync(member.OperatorId, ct);
         var partyType = await db.Parties.Where(p => p.PartyId == partyId).Select(p => p.PartyType).SingleAsync(ct);
-        ValidateLegalInfo(partyType, member.Operator.TaxCode, member.Operator.BusinessRegNo);
+        var legalOpen = await LegalSectionOpenAsync(member.Operator, ct);
+        ValidateLegalInfo(partyType, member.Operator.TaxCode, member.Operator.BusinessRegNo, legalOpen);
+        if (legalOpen) await EnsureBusinessRegFreeAsync(member.Operator.BusinessRegNo, member.OperatorId, ct);
         if (partyType != "Individual" && !await db.PartyDocuments.AnyAsync(d => d.PartyId == partyId &&
                 d.DocType == "BusinessRegistration" && d.RemovedAt == null, ct))
             throw new BusinessRuleException("operator.certificate_required", "Vui lòng tải giấy chứng nhận đăng ký trong Hồ sơ đối tác.");
@@ -234,7 +241,22 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
             .ToListAsync(ct);
     }
 
-    internal static void ValidateLegalInfo(string partyType, string taxCode, string? registration)
+    /// <summary>Hồ sơ bị từ chối mà Admin không góp ý phần pháp lý thì chủ trại không sửa được số giấy, nên không bắt lỗi dạng số cũ.</summary>
+    private async Task<bool> LegalSectionOpenAsync(Operator op, CancellationToken ct)
+    {
+        if (op.Status != "Rejected") return true;
+        var sections = await OperatorReviewService.RejectedSectionsAsync(db, op.OperatorId, ct);
+        return sections.Count == 0 || sections.Contains(OperatorSections.Legal);
+    }
+
+    // shortcut: kiểm tra trước khi ghi nên hai hồ sơ gửi cùng lúc vẫn có thể trùng; thêm unique index khi dữ liệu cũ đã hết số trùng.
+    private async Task EnsureBusinessRegFreeAsync(string? businessRegNo, long? ownOperatorId, CancellationToken ct)
+    {
+        if (businessRegNo is not null && await db.Operators.AnyAsync(o => o.BusinessRegNo == businessRegNo && o.OperatorId != ownOperatorId, ct))
+            throw new ConflictException("operator.business_reg_taken", "Số giấy chứng nhận này đã được dùng cho một trại nuôi khác.");
+    }
+
+    internal static void ValidateLegalInfo(string partyType, string taxCode, string? registration, bool checkRegFormat = true)
     {
         if (partyType is not ("Household" or "Company"))
             throw new BusinessRuleException("operator.party_type_not_allowed",
@@ -250,6 +272,11 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
                     "Mã số thuế hộ kinh doanh theo quy định 2026 là số định danh cá nhân của chủ hộ gồm đúng 12 chữ số.");
             if (normalizedReg is null)
                 throw new BusinessRuleException("operator.business_reg_required", "Vui lòng nhập số đăng ký hộ kinh doanh.");
+            var householdReg = VnTaxRules.NormalizeHouseholdRegNo(normalizedReg)!;
+            if (checkRegFormat && !VnTaxRules.IsHouseholdRegNo(householdReg, normalizedTax))
+                throw new BusinessRuleException("operator.business_reg_invalid", VnTaxRules.Is12DigitPersonalTaxId(householdReg)
+                    ? "Số giấy chứng nhận 12 chữ số phải trùng với số CCCD của chủ hộ."
+                    : "Số giấy chứng nhận chưa đúng dạng. Nhập như trên giấy, ví dụ 61A8000214, hoặc 10 chữ số, hoặc 12 chữ số.");
             return;
         }
 

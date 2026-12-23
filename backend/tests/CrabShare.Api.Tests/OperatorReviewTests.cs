@@ -47,7 +47,7 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
             partyType = "Household",
             legalName = "Hộ nuôi VI02",
             taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-            businessRegNo = $"HKD-{Random.Shared.Next(100000, 999999)}",
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
             farmAddress = "Cà Mau",
             farmLatitude = 8.758123m,
             farmLongitude = 104.996456m,
@@ -149,6 +149,58 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         }
     }
 
+    [Fact]
+    public async Task Tax_check_is_admin_only_and_compares_the_registered_name()
+    {
+        var (owner, _) = await UserAsync();
+        var id = await OperatorAsync(owner);
+        await using (var db = fixture.OpenDb())
+            await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.TaxCode, $"{id:D9}997"));
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync($"/api/admin/operators/{id}/tax-check")).StatusCode);
+
+        var (admin, _) = await UserAsync(Roles.PlatformAdmin);
+        var check = await admin.GetFromJsonAsync<JsonElement>($"/api/admin/operators/{id}/tax-check");
+        Assert.Equal("Found", check.GetProperty("status").GetString());
+        Assert.True(check.GetProperty("simulated").GetBoolean());
+        Assert.False(check.GetProperty("nameMatches").GetBoolean());
+        Assert.True(check.GetProperty("active").GetBoolean());
+    }
+
+    /// <summary>Tài khoản ngân hàng khai trong hồ sơ: chờ duyệt thì chưa nhận tiền; duyệt xong mới mở, trừ khi tên pháp lý đã đổi sau lúc khai.</summary>
+    [Theory]
+    [InlineData(false, "Matched", "Active")]
+    [InlineData(true, "Mismatched", "Locked")]
+    public async Task Payout_account_declared_in_the_dossier_opens_only_when_the_farm_is_approved(bool renamed, string match, string status)
+    {
+        var (owner, _) = await UserAsync();
+        var id = await OperatorAsync(owner);
+        await using (var db = fixture.OpenDb())
+            await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.Status, "Draft"));
+        var refreshed = (await (await owner.PostAsync("/api/auth/refresh", null)).Content.ReadFromJsonAsync<AuthResponse>())!;
+        owner.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", refreshed.AccessToken);
+
+        const string path = "/api/me/payout-account?ownerType=Operator";
+        var saved = await owner.PutAsJsonAsync(path, new { bankCode = "VCB", accountNo = Random.Shared.NextInt64(1000000000, 9999999999).ToString(), accountHolderName = "HO NUOI VI02" });
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        async Task<(string?, string?)> Account()
+        {
+            var account = (await owner.GetFromJsonAsync<JsonElement>(path)).GetProperty("account");
+            return (account.GetProperty("nameMatchStatus").GetString(), account.GetProperty("status").GetString());
+        }
+        Assert.Equal(("Matched", "Pending"), await Account());
+
+        await using (var db = fixture.OpenDb())
+            await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s
+                .SetProperty(o => o.Status, "Submitted").SetProperty(o => o.LegalName, renamed ? "Hộ nuôi tên khác" : "Hộ nuôi VI02"));
+        // Đang chờ duyệt thì hồ sơ khoá, tài khoản cũng không đổi được.
+        Assert.Equal(HttpStatusCode.UnprocessableEntity,
+            (await owner.PutAsJsonAsync(path, new { bankCode = "VCB", accountNo = "1234567890", accountHolderName = "HO NUOI VI02" })).StatusCode);
+
+        var (admin, _) = await UserAsync(Roles.PlatformAdmin);
+        (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/approve", new { approvedSlotCapacity = 10 })).EnsureSuccessStatusCode();
+        Assert.Equal((match, status), await Account());
+    }
+
     /// <summary>Admin chỉ ra phần địa chỉ sai: chủ trại sửa được phần đó, phần khác khoá, rồi gửi lại được.</summary>
     [Fact]
     public async Task Rejected_profile_only_opens_the_sections_admin_marked_and_can_be_resubmitted()
@@ -159,6 +211,9 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         var unknown = await admin.PostAsJsonAsync($"/api/admin/operators/{id}/reject", new { reason = "Sai", sections = new[] { "Khac" } });
         Assert.Equal("operator.invalid_section", (await unknown.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
         (await admin.PostAsJsonAsync($"/api/admin/operators/{id}/reject", new { reason = "Sai vị trí trại", sections = new[] { "Location" } })).EnsureSuccessStatusCode();
+        // Số giấy dạng cũ nằm trong phần đang khoá: chủ trại không sửa được nên không bị chặn.
+        await using (var seed = fixture.OpenDb())
+            await seed.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.BusinessRegNo, "HKD-cũ-01"));
 
         var me = await owner.GetFromJsonAsync<JsonElement>("/api/operators/me");
         Assert.Equal("Location", Assert.Single(me.GetProperty("rejectedSections").EnumerateArray()).GetString());

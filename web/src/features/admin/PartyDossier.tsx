@@ -90,7 +90,7 @@ export function FarmEvidenceSection({ farm, review }: { farm: AdminOperatorRespo
         <OpKv
           items={[
             { label: 'Tên cơ sở khai báo', value: farm.legalName },
-            { label: 'Địa chỉ cơ sở nuôi chính (Cơ sở 1)', value: farm.farmAddress },
+            { label: 'Địa chỉ cơ sở nuôi', value: farm.farmAddress },
             { label: 'Ngày gửi hồ sơ', value: farm.submittedAt ? formatDate(farm.submittedAt) : 'Chưa gửi' },
           ]}
         />

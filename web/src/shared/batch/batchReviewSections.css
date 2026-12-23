@@ -1,0 +1,12 @@
+.brs-picker { display: grid; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.brs-picker > legend { margin-bottom: 8px; padding: 0; }
+.brs-picker > div { display: grid; gap: 12px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.brs-picker > div.is-on { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 5%, var(--surface)); }
+.brs-picker .op-check b { display: block; font-size: 15px; font-weight: 600; }
+.brs-picker .op-check small { display: block; font-size: 13px; line-height: 1.45; color: var(--muted); }
+
+.brs-feedback ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.brs-feedback li { display: grid; grid-template-columns: minmax(110px, max-content) minmax(0, 1fr); gap: 4px 14px; align-items: baseline; }
+.brs-feedback li > span { overflow-wrap: anywhere; }
+.brs-feedback li button { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0; border: 0; background: none; font: inherit; font-weight: 700; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+@media (max-width: 560px) { .brs-feedback li { grid-template-columns: minmax(0, 1fr); } }

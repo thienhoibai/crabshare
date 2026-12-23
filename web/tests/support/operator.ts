@@ -346,7 +346,7 @@ export const tranches = [trancheToShip, trancheScheduled, trancheDone]
 
 const allocationOf = (crabCode: string, order: PreorderResponse, specCode: string, extra: Partial<AllocationResponse> = {}): AllocationResponse => ({
   crabCode, orderNo: order.orderNo, orderType: 'PreOrder', trancheSeq: 1, lineSpecCode: specCode, crabSpecCode: specCode, isSubstitution: false, status: 'Active',
-  allocatedAt: daysFromNow(-1), releasedAt: null, releaseReason: null, ...extra,
+  allocatedAt: daysFromNow(-1), releasedAt: null, releaseReason: null, weightG: 312, slotCode: '0034', ...extra,
 })
 
 export const allocations: AllocationResponse[] = [
@@ -376,7 +376,7 @@ export const shipment = shipmentOf(orderScheduled, SHIPMENT_NO, { transportCondi
 
 /** Chuyến SH-2611-0031 sau khi xuất hàng: 30 con 12,8 kg và 12 con 6,3 kg. */
 export const shipmentDispatched: ShipmentResponse = {
-  ...shipment, status: 'Dispatched', dispatchedAt: daysFromNow(-0.05),
+  ...shipment, status: 'Dispatched', dispatchedAt: daysFromNow(-0.05), arrivedAt: daysFromNow(-0.01),
   lines: shipment.lines.map((l, i) => ({ ...l, dispatchedCrabs: [30, 12][i], dispatchedKg: [12.8, 6.3][i] })),
 }
 
@@ -468,14 +468,14 @@ export const EVIDENCE_ID = 57
 
 export const evidenceOf = (extra: Partial<OperatorEvidenceItem> = {}): OperatorEvidenceItem => ({
   id: EVIDENCE_ID, batchCode: CODE, slotCode: '0101', mediaType: 'Photo', reviewStatus: 'Flagged', riskScore: 80, capturedAt: daysFromNow(-1), receivedAt: daysFromNow(-1),
-  latitude: 8.7601, longitude: 104.9903, explanation: null, explainedAt: null, canExplain: true,
+  latitude: 8.7601, longitude: 104.9903, explanation: null, explainedAt: null, canExplain: true, canReplace: true, replacesEvidenceId: null, replacements: [],
   latestReview: { verdict: 'NeedMoreEvidence', note: 'Ảnh trùng với ảnh hộp 0102, cần giải thích.', reviewedAt: daysFromNow(-0.5) }, ...extra,
 })
 
 export const evidenceItems: OperatorEvidenceItem[] = [
   evidenceOf(),
   evidenceOf({ id: 58, slotCode: '0102', reviewStatus: 'Flagged', riskScore: 60, latestReview: null, explanation: 'Chụp lại vì ảnh đầu bị mờ.', explainedAt: daysFromNow(-0.3) }),
-  evidenceOf({ id: 44, slotCode: '0104', reviewStatus: 'Accepted', riskScore: 5, latestReview: { verdict: 'Pass', note: null, reviewedAt: daysFromNow(-3) }, canExplain: false }),
+  evidenceOf({ id: 44, slotCode: '0104', reviewStatus: 'Accepted', riskScore: 5, latestReview: { verdict: 'Pass', note: null, reviewedAt: daysFromNow(-3) }, canExplain: false, canReplace: false }),
 ]
 
 export const captureRequests: CaptureRequestResponse[] = [

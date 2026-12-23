@@ -1,4 +1,5 @@
 using System.Text.Json;
+using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -11,7 +12,8 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Operators;
 
 public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit,
-    CrabShare.Api.Features.Parties.PartyDirectory parties, IWorkflowEmailNotifier? emailNotifier = null)
+    CrabShare.Api.Features.Parties.PartyDirectory parties, ITaxRegistry taxRegistry, ILogger<OperatorReviewService> log,
+    IWorkflowEmailNotifier? emailNotifier = null)
 {
     public async Task<PagedResult<AdminOperatorResponse>> ListAsync(OperatorListQuery filter, PageQuery paging, CancellationToken ct)
     {
@@ -50,6 +52,29 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         var op = await db.Operators.AsNoTracking().SingleOrDefaultAsync(o => o.OperatorId == id, ct)
             ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
         return await LoadAdminResponseAsync(db, op, ct);
+    }
+
+    /// <summary>Tra dữ liệu Thuế để Admin tham khảo khi duyệt; dịch vụ lỗi thì Admin vẫn tự tra và duyệt được.</summary>
+    public async Task<TaxCheckResponse> CheckTaxAsync(long id, CancellationToken ct)
+    {
+        await RequireAdminAsync(ct);
+        if (taxRegistry is UnconfiguredTaxRegistry) return new("Disabled");
+        var op = await db.Operators.AsNoTracking().Where(o => o.OperatorId == id)
+            .Select(o => new { o.TaxCode, o.LegalName, o.FarmAddress }).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("operator.not_found", "Không tìm thấy hộ nuôi.");
+        if (!VnTaxRules.Is10DigitTaxId(op.TaxCode) && !VnTaxRules.Is12DigitPersonalTaxId(op.TaxCode)) return new("NotFound");
+        try
+        {
+            var found = await taxRegistry.FindAsync(new(op.TaxCode, op.LegalName, op.FarmAddress), ct);
+            return found is null ? new("NotFound") : new("Found", found.Simulated, found.Name, found.Address, found.TaxDepartment, found.Status,
+                TaxRegistryStatus.IsActive(found.Status), LegalNames.Match(found.Name, op.LegalName));
+        }
+        catch (TaxRegistryUnavailableException e)
+        {
+            // Không ghi mã số thuế vào log: 12 số là CCCD của chủ hộ.
+            log.LogWarning(e, "Không tra được dữ liệu Thuế cho hộ nuôi {OperatorId}", id);
+            return new("Unavailable");
+        }
     }
 
     internal static async Task<AdminOperatorResponse> LoadAdminResponseAsync(AppDbContext db, Operator op, CancellationToken ct)

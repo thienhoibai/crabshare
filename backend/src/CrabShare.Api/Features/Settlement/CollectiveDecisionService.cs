@@ -8,6 +8,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
@@ -41,7 +42,8 @@ public sealed class CastVoteRequest
 public sealed record DecisionResponse(string DecisionNo, string BatchCode, string Kind, string Proposal, string Status, DateTimeOffset OpenedAt,
     DateTimeOffset ClosesAt, long EligibleCapital, long YesCapital, long NoCapital, decimal YesPct, decimal NoPct, string? MyChoice, bool CanVote,
     DateTimeOffset? DecidedAt, DateTimeOffset? ExtendedAt, int? ScopeVersion = null, string? ScopeSummaryJson = null,
-    string? Source = null, int? TriggerThresholdPct = null, string? CloseReason = null, SurvivalVoteView? Survival = null);
+    string? Source = null, int? TriggerThresholdPct = null, string? CloseReason = null, SurvivalVoteView? Survival = null,
+    int YesVoters = 0, int NoVoters = 0, DecisionBatchFacts? Facts = null);
 
 /// <summary>
 /// Số liệu giúp nhà đầu tư quyết định trên phiếu thanh lý sớm (WF3). <c>DeadLatest</c> là số hiện tại khi phiếu còn mở, số lúc chốt khi
@@ -57,6 +59,14 @@ public sealed record SurvivalStatusResponse(string BatchCode, bool Applies, int?
     IReadOnlyList<int> Thresholds, IReadOnlyList<int> PassedThresholds, int? NextThreshold, string? OpenDecisionNo, bool Depleted,
     bool CanPropose, string? ProposeBlockedReason, bool NeedsNewIncident, IReadOnlyList<SurvivalIncidentOption> Incidents,
     string? DisbursementHold);
+
+/// <summary>Cua chưa có người mua của một khoảng cân: số con, số kg và giá đã niêm yết (null khi Lô không chào giá khoảng cân đó).</summary>
+public sealed record UnsoldCrabGroup(string SizeCode, bool Below, int Crabs, decimal Kg, long? ListPricePerKg);
+
+/// <summary>Tình hình Lô lúc đang biểu quyết, để nhà đầu tư biết mình đang quyết định về cái gì.</summary>
+public sealed record DecisionBatchFacts(string Title, string Status, string CrabType, int InvestorCount, long TotalCapital, long? MyCapital,
+    int TotalCrabs, int SoldCrabs, int DeadCrabs, IReadOnlyList<UnsoldCrabGroup> Unsold, DateTimeOffset? SellingStartedAt, DateTimeOffset? SalesCloseAt,
+    int AdminReviewHours);
 
 public sealed record SurplusAdminCaseResponse(
     string BatchCode,
@@ -185,7 +195,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     decision.ScopeVersion, source = decision.OpenedSource, decision.DeadAtOpen, decision.BaseCount, decision.IncidentAlertId,
                     decision.IncidentEvidenceId, actor = me.UserId,
                 }, ct);
-            notice = req.Kind == "EarlyLiquidation" ? new VoteNotice(batch.BatchCode, decision.Proposal, decision.ClosesAt, eligible.Keys) : null;
+            notice = new VoteNotice(batch.BatchCode, decision.Proposal, decision.ClosesAt, eligible.Keys);
             return decision.DecisionNo;
         }, ct);
         await NotifyAsync(notice, reminder: false, ct);
@@ -265,6 +275,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 reason = "AllVoted";
             }
             if (status is not null) (next, closed) = await CloseAsync(decision, batch, status, reason, now, ct);
+            if (decision.Status == "Open") await ReadVoteNoticesAsync(batch.BatchCode, me.UserId, now, ct);
         }, ct);
         if (reconcile is { } problem)
         {
@@ -342,6 +353,11 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             await emailNotifier.NotifyLiquidationVoteAsync(n.BatchCode, n.Proposal, n.ClosesAt, reminder, n.UserIds, ct);
     }
 
+    /// <summary>Đã bỏ phiếu hoặc biểu quyết đã đóng thì tin mời biểu quyết không hiện to lại khi đăng nhập; userId = null là mọi người.</summary>
+    private Task ReadVoteNoticesAsync(string batchCode, long? userId, DateTimeOffset now, CancellationToken ct)
+        => db.UserNotifications.Where(n => n.ReadAt == null && n.Link == "/investor/decisions" && n.Title!.Contains("Lô " + batchCode + " ") && (userId == null || n.UserId == userId))
+            .ExecuteUpdateAsync(u => u.SetProperty(n => n.ReadAt, now), ct);
+
     private async Task NotifyResultAsync(ResultNotice? notice, CancellationToken ct)
     {
         if (notice is { UserIds.Count: > 0 } n && emailNotifier is not null)
@@ -357,6 +373,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
     private async Task<(VoteNotice? Next, ResultNotice? Result)> CloseAsync(CollectiveDecision decision, Batch batch, string status, string reason,
         DateTimeOffset now, CancellationToken ct)
     {
+        await ReadVoteNoticesAsync(batch.BatchCode, null, now, ct);
         // Lô đã qua giai đoạn bán (chờ quyết toán, đã đóng) trong lúc biểu quyết: không kéo Lô quay lại thanh lý.
         if (status == "Passed" && decision.DecisionKind == "EarlyLiquidation" && !Liquidatable.Contains(batch.Status)) status = "Cancelled";
         decision.Status = status;
@@ -467,6 +484,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         foreach (var candidate in candidates)
         {
             if (!SellingPolicy.IsSalesWindowExpired(candidate, now)) continue;
+            VoteNotice? notice = null;
             var didOpen = await db.InTransactionAsync(async () =>
             {
                 await audit.LockAsync(ct);
@@ -492,7 +510,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     DecisionNo = Codes.New("QD", 10),
                     BatchId = batch.BatchId,
                     DecisionKind = "SurplusSale",
-                    Proposal = $"Biểu quyết bán phần dư ngoài sàn sau khi kết thúc kỳ bán sỉ 14 ngày của Lô {batch.BatchCode}.",
+                    Proposal = $"Lô {batch.BatchCode} đã hết hạn bán trên web mà còn cua chưa có người mua. Đề nghị cho người nuôi bán số cua này cho người mua ngoài web.",
                     OpenedSource = SurvivalPolicy.AutoSurplus,
                     EligibleSnapshotJson = JsonSerializer.Serialize(eligible),
                     OpenedAt = now,
@@ -513,9 +531,12 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 await LockEligibleScopeAsync(batch.BatchId, decision, now, ct);
                 await audit.WriteAsync("collective_decision", decision.BatchRecordId, "auto_open_surplus_vote", null,
                     new { decision.DecisionNo, batch.BatchCode, eligible = (long)decision.EligibleCapital, decision.ClosesAt, decision.ScopeVersion }, now, ct);
+                notice = new VoteNotice(batch.BatchCode, decision.Proposal, decision.ClosesAt, eligible.Keys);
                 return true;
             }, ct);
-            if (didOpen) opened++;
+            if (!didOpen) continue;
+            opened++;
+            await NotifyAsync(notice, reminder: false, ct);
         }
         return opened;
     }
@@ -644,7 +665,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 ?? throw new NotFoundException("decision.not_found", "Không tìm thấy quyết định.");
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == d.BatchId, ct);
         await RequireViewerAsync(batch, ct);
-        return await ResponseAsync(d, batch, ct);
+        return await ResponseAsync(d, batch, d.Status == "Open" ? await FactsAsync(batch, ct) : null, ct);
     }
 
     public async Task<IReadOnlyList<DecisionResponse>> ListAsync(string batchCode, CancellationToken ct)
@@ -653,8 +674,10 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await RequireViewerAsync(batch, ct);
         var list = new List<DecisionResponse>();
-        foreach (var d in await db.CollectiveDecisions.AsNoTracking().Where(x => x.BatchId == batch.BatchId).OrderBy(x => x.OpenedAt).ToListAsync(ct))
-            list.Add(await ResponseAsync(d, batch, ct));
+        var decisions = await db.CollectiveDecisions.AsNoTracking().Where(x => x.BatchId == batch.BatchId).OrderBy(x => x.OpenedAt).ToListAsync(ct);
+        var facts = decisions.Any(d => d.Status == "Open") ? await FactsAsync(batch, ct) : null;
+        foreach (var d in decisions)
+            list.Add(await ResponseAsync(d, batch, d.Status == "Open" ? facts : null, ct));
         return list;
     }
 
@@ -740,17 +763,46 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             mine is { } w && d.EligibleCapital > 0 ? decimal.Round(w * 100 / d.EligibleCapital, 2) : null);
     }
 
-    private async Task<DecisionResponse> ResponseAsync(CollectiveDecision d, Batch batch, CancellationToken ct)
+    private async Task<DecisionBatchFacts> FactsAsync(Batch batch, CancellationToken ct)
+    {
+        var shares = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId).Select(s => new { s.InvestorId, s.ConfirmedAmount }).ToListAsync(ct);
+        var stock = await db.CrabUnits.Where(c => c.BatchId == batch.BatchId && c.InventoryStatus != "PendingVerification").GroupBy(c => c.InventoryStatus)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
+        int Count(params string[] statuses) => statuses.Sum(s => stock.GetValueOrDefault(s));
+        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == batch.BatchId).Select(o => new { o.Spec.SizeCode, o.PricePerKg }).ToListAsync(ct))
+            .Select(o => (o.SizeCode, o.PricePerKg)).ToList();
+        var discount = await Grade2Pricing.DiscountOfAsync(batch, parameters, ct);
+        var crabs = await (from c in db.CrabUnits
+                           join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
+                           where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")
+                                 && d.IsCurrent && d.Status == "Approved" && d.FoodSafety == "Pass"
+                                 && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
+                           select new { d.FinalSize, d.FinalGrade, d.WeightG }).ToListAsync(ct);
+        var unsold = crabs.GroupBy(c => (Size: c.FinalSize ?? GradeLabels.Out, Below: c.FinalGrade == GradeLabels.Below))
+            .OrderBy(g => g.Key.Below).ThenByDescending(g => GradeLabels.SizeRank(g.Key.Size))
+            .Select(g => new UnsoldCrabGroup(g.Key.Size, g.Key.Below, g.Count(), decimal.Round(g.Sum(c => c.WeightG ?? 0m) / 1000m, 3),
+                Grade2Pricing.PricePerKg(g.Key.Size, g.Key.Below ? GradeLabels.Below : GradeLabels.Grade1, offers, discount))).ToList();
+        return new DecisionBatchFacts(batch.Title, batch.Status, batch.CrabType, shares.Select(s => s.InvestorId).Distinct().Count(),
+            (long)shares.Sum(s => s.ConfirmedAmount), me.IsAuthenticated && shares.Any(s => s.InvestorId == me.UserId) ? (long)shares.Where(s => s.InvestorId == me.UserId).Sum(s => s.ConfirmedAmount) : null,
+            stock.Values.Sum(), Count("Allocated", "Shipped", "Delivered", "Sold"), Count("Dead", "Destroyed"), unsold,
+            batch.SellingStartedAt, SellingPolicy.SalesCloseAt(batch),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, clock.GetUtcNow(), ct));
+    }
+
+    private async Task<DecisionResponse> ResponseAsync(CollectiveDecision d, Batch batch, DecisionBatchFacts? facts, CancellationToken ct)
     {
         var mine = me.IsAuthenticated
             ? await db.Votes.Where(v => v.DecisionId == d.BatchRecordId && v.InvestorId == me.UserId).Select(v => v.Choice).SingleOrDefaultAsync(ct) : null;
         var canVote = me.IsAuthenticated && mine is null && d.Status == "Open" && (await voters.SharesAsync(batch, ct)).ContainsKey(me.UserId)
                       && (Snapshot(d)?.ContainsKey(me.UserId) ?? true);
+        var ballots = await db.Votes.Where(v => v.DecisionId == d.BatchRecordId).GroupBy(v => v.Choice)
+            .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         decimal Pct(decimal part) => d.EligibleCapital == 0 ? 0 : decimal.Round(part * 100 / d.EligibleCapital, 2);
         return new DecisionResponse(d.DecisionNo, batch.BatchCode, d.DecisionKind, d.Proposal, d.Status, d.OpenedAt, d.ClosesAt, (long)d.EligibleCapital,
             (long)d.YesCapital, (long)d.NoCapital, Pct(d.YesCapital), Pct(d.NoCapital), mine, canVote, d.DecidedAt, d.ExtendedAt, d.ScopeVersion, d.ScopeSummaryJson,
             d.OpenedSource, d.TriggerThresholdPct, d.CloseReason,
-            d.DecisionKind == "EarlyLiquidation" ? await SurvivalViewAsync(d, batch, ct) : null);
+            d.DecisionKind == "EarlyLiquidation" ? await SurvivalViewAsync(d, batch, ct) : null,
+            ballots.GetValueOrDefault("Yes"), ballots.GetValueOrDefault("No"), facts);
     }
 
     private async Task RequireViewerAsync(Batch batch, CancellationToken ct)

@@ -1,7 +1,8 @@
 /* Ảnh bằng chứng cần giải trình của hộ nuôi: danh sách (/operator/evidence), chụp hộp theo yêu cầu và trang một ảnh với ô giải trình
    (/operator/evidence/:id). Phần thẩm định của Người thẩm định nằm ở evidence-review.spec.ts. */
+import { utimesSync, writeFileSync } from 'node:fs'
 import type { EvidenceExplanationRequest, EvidenceResponse, OperatorEvidenceItem } from '../src/shared/api/api.gen'
-import { TOKEN, daysFromNow, expect, paged, photo, reply, signIn, test, type Page, type Role } from './support/app'
+import { PNG, TOKEN, daysFromNow, expect, paged, photo, reply, signIn, test, type Page, type Role } from './support/app'
 import { CODE, EVIDENCE_ID, captureRequests, evidenceItems, evidenceOf, evidencePage, mockOperator, more, noDevReload, panel } from './support/operator'
 
 const LIST_URL = '/operator/evidence'
@@ -169,6 +170,77 @@ test.describe('một ảnh bằng chứng', () => {
     await expect(page.getByRole('button', { name: 'Gửi lại' })).toBeEnabled()
   })
 
+  /** Tệp ảnh thật trên đĩa để đặt được giờ chụp cũ (setInputFiles với bộ đệm luôn lấy giờ hiện tại). */
+  const oldPhoto = (name: string, days: number) => {
+    const path = test.info().outputPath(name)
+    writeFileSync(path, PNG)
+    const at = new Date(Date.now() - days * 86_400_000)
+    utimesSync(path, at, at)
+    return path
+  }
+  const uploaded = (extra: Partial<EvidenceResponse> = {}): EvidenceResponse => ({
+    id: 503, batchCode: CODE, slotCode: '0101', capturedAt: daysFromNow(0), receivedAt: daysFromNow(0), latitude: 8.7601, longitude: 104.9903, sha256: 'c'.repeat(64),
+    perceptualHash: 'e'.repeat(16), riskScore: 0, reviewStatus: 'Accepted', duplicateMatch: 'None', detection: { crabDetected: true, confidence: 0.95, modelVersion: 'box-0.2' },
+    captureRequestId: null, captureRequestStatus: null, ...extra,
+  })
+
+  test('gửi ảnh thay thế: ảnh cũ bị chặn, ảnh mới gửi kèm mã ảnh gốc và cờ của ảnh gốc vẫn còn', async ({ page, api, context }) => {
+    let current: OperatorEvidenceItem = evidenceOf()
+    api.get(DETAIL, () => current)
+    api.post('/api/evidence', () => {
+      current = { ...current, replacements: [{ id: 503, reviewStatus: 'Accepted', riskScore: 0, capturedAt: daysFromNow(0), receivedAt: daysFromNow(0), crabDetected: true }] }
+      return reply(201, uploaded())
+    })
+    await context.grantPermissions(['geolocation'])
+    await context.setGeolocation({ latitude: 8.7601, longitude: 104.9903 })
+    await page.goto(DETAIL_URL)
+    await expect(page.getByText(/Cờ chỉ được gỡ khi Người thẩm định kết luận/)).toBeVisible()
+    await page.getByRole('button', { name: 'Gửi ảnh chụp lại' }).click()
+
+    // Ảnh chụp trước khi ảnh bị cờ được gửi thì không thay được: báo ngay, không gọi API.
+    const input = page.getByLabel('Chụp hộp 0101')
+    await input.setInputFiles(oldPhoto('trang-dat-hang.png', 37))
+    await expect(page.getByText(/trước khi bằng chứng #57 được gửi/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Gửi ảnh', exact: true })).toBeDisabled()
+    expect(api.writes()).toEqual([])
+
+    await input.setInputFiles(photo('hop-0101-moi.png'))
+    await page.getByRole('button', { name: 'Gửi ảnh', exact: true }).click()
+    await expect(page.getByText('Bằng chứng #57 vẫn giữ trạng thái cũ tới khi Người thẩm định xem ảnh thay thế và kết luận.')).toBeVisible()
+    expect(api.sent('POST', '/api/evidence').map((c) => c.body)).toEqual([{
+      BatchCode: CODE, SlotCode: '0101', CapturedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), Latitude: '8.760100', Longitude: '104.990300', ParentEvidenceId: '57', Image: 'file:hop-0101-moi.png',
+    }])
+    await expect(page.locator('.op-heading').getByText('Gắn cờ')).toBeVisible()
+    await expect(page.getByRole('link', { name: /Ảnh #503/ })).toHaveAttribute('href', '/operator/evidence/503')
+    await page.getByRole('button', { name: 'Xong' }).click()
+    await expect(page.getByRole('button', { name: 'Gửi ảnh chụp lại' })).toBeVisible()
+  })
+
+  test('ảnh thay thế cũng bị gắn cờ hoặc máy chủ từ chối thì nói thật, không báo hợp lệ', async ({ page, api, context }) => {
+    let answer = reply(422, { status: 422, code: 'evidence.replacement_too_old', detail: 'Ảnh thay thế phải chụp mới, sau khi ảnh bị gắn cờ đã gửi.' })
+    api.post('/api/evidence', () => answer)
+    await context.grantPermissions(['geolocation'])
+    await context.setGeolocation({ latitude: 8.7601, longitude: 104.9903 })
+    await page.goto(DETAIL_URL)
+    await page.getByRole('button', { name: 'Gửi ảnh chụp lại' }).click()
+    await page.getByLabel('Chụp hộp 0101').setInputFiles(photo('trung.png'))
+    await page.getByRole('button', { name: 'Gửi ảnh', exact: true }).click()
+    await expect(page.getByText('Ảnh thay thế phải chụp mới, sau khi ảnh bị gắn cờ đã gửi.')).toBeVisible()
+
+    answer = reply(201, uploaded({ reviewStatus: 'Flagged', riskScore: 100, duplicateMatch: 'Exact' }))
+    await page.getByRole('button', { name: 'Gửi ảnh', exact: true }).click()
+    await expect(page.getByText(/Ảnh vừa gửi bị gắn cờ vì trùng hoặc gần giống ảnh đã có/)).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Mở ảnh này để xử lý' })).toHaveAttribute('href', '/operator/evidence/503')
+  })
+
+  test('hộp không còn nuôi thì không có nút gửi ảnh thay thế, vẫn giải trình được', async ({ page, api }) => {
+    api.get(DETAIL, evidenceOf({ canReplace: false }))
+    await page.goto(DETAIL_URL)
+    await expect(page.getByText(/Không chụp thay được ảnh này/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Gửi ảnh chụp lại' })).toHaveCount(0)
+    await expect(page.getByLabel('Giải trình của người nuôi')).toBeVisible()
+  })
+
   test('máy chủ từ chối giải trình: lỗi hiện cạnh ô nhập, bản nháp còn nguyên và gửi lại được', async ({ page, api }) => {
     let refuse = true
     api.post(EXPLAIN, () => (refuse ? reply(400, { status: 400, detail: 'Giải trình không hợp lệ.' }) : evidenceOf({ explanation: 'Nội dung cần giữ', explainedAt: daysFromNow(0) })))
@@ -196,7 +268,7 @@ test.describe('một ảnh bằng chứng', () => {
   })
 
   test('ảnh không cần giải trình thì không có ô nhập', async ({ page, api }) => {
-    api.get(DETAIL, evidenceOf({ reviewStatus: 'Accepted', canExplain: false, latestReview: { verdict: 'Pass', note: 'Ảnh rõ, đúng hộp.', reviewedAt: daysFromNow(-1) } }))
+    api.get(DETAIL, evidenceOf({ reviewStatus: 'Accepted', canExplain: false, canReplace: false, latestReview: { verdict: 'Pass', note: 'Ảnh rõ, đúng hộp.', reviewedAt: daysFromNow(-1) } }))
     await page.goto(DETAIL_URL)
     await expect(page.locator('.op-heading').getByText('Chấp nhận')).toBeVisible()
     await expect(page.getByText('Người thẩm định: Đạt')).toBeVisible()

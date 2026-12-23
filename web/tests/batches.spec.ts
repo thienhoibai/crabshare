@@ -162,6 +162,13 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   const capitalSummary = page.getByLabel('Dự kiến vốn gọi của lô')
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(2_938_400)))
   await expect(capitalSummary).toContainText(new RegExp(vndPattern(3_673_000)))
+  // Thẻ chi phí nuôi 1 con: ba khoản cộng lại đúng bằng tổng 3.673.000 đ / 40 con.
+  const crab = page.getByRole('region', { name: 'Chi phí nuôi 1 con cua' })
+  await expect(crab.locator('strong')).toHaveText(new RegExp(vndPattern(91_825)))
+  await expect(crab.getByText('40 con · nuôi 25 ngày')).toBeVisible()
+  await expect(crab.getByRole('row', { name: /^Cua đầu vào/ })).toContainText(new RegExp(vndPattern(72_000)))
+  await expect(crab.getByRole('row', { name: /^Thức ăn/ })).toContainText(new RegExp(vndPattern(8_625)))
+  await expect(crab.getByRole('row', { name: /^Điện, nước RAS/ })).toContainText(new RegExp(vndPattern(11_200)))
   // Nhãn khối lượng có chữ "ước tính".
   await expect(page.getByText(/Tiền mua cua · ước tính 9 kg/)).toBeVisible()
   await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 11,5 kg/)
@@ -352,7 +359,11 @@ test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so s
     contingencyAmountVnd: 0,
     targetScenario: { crabs: 600, totalCapital: 180_000_000, seedAmount: 140_000_000, feedAmount: 20_000_000, utilitiesAmount: 20_000_000, contingencyAmount: 0, costPerCrab: 300_000 },
     minViableScenario: { crabs: 480, totalCapital: 144_000_000, seedAmount: 112_000_000, feedAmount: 16_000_000, utilitiesAmount: 16_000_000, contingencyAmount: 0, costPerCrab: 300_000 },
-    disbursementRules: [],
+    disbursementRules: [
+      { code: 'M1', title: 'Đợt 1 · Nhận cua & đầu vụ', costBehavior: 'Mixed', targetAmount: 160_000_000, minViableAmount: 128_000_000, beneficiaryLabel: 'Người nuôi', drawdownMode: 'Single', drawdownModeLabel: 'Một lần', evidenceRequirements: [], protectionNote: '', unusedFundsRule: '' },
+      { code: 'M2', title: 'Đợt 2 · Giữa vụ', costBehavior: 'Variable', targetAmount: 20_000_000, minViableAmount: 16_000_000, beneficiaryLabel: 'Người nuôi', drawdownMode: 'Single', drawdownModeLabel: 'Một lần', evidenceRequirements: [], protectionNote: '', unusedFundsRule: '' },
+    ],
+    supplierCreditDays: 7,
     sourcingPlans: [],
     warnings: [],
     offtakeDepositRule: '',
@@ -369,6 +380,33 @@ test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so s
   await expect(feed).toContainText(/473\sđ\/con\/ngày/)
   await expect(feed).toContainText(/7%\/ngày × 37 ngày/)
   await expect(feed).toContainText(/trung vị 31\.000\sđ\/kg/)
+
+  // Công nợ cua đầu vào đứng trước đúng hai đợt giải ngân.
+  const steps = page.locator('.cps-timeline .cps-step')
+  await expect(steps).toHaveCount(3)
+  await expect(steps.nth(0)).toContainText('Người nuôi mua chịu của nhà cung cấp, trả trong 7 ngày từ khi nhận đủ cua')
+  await expect(steps.nth(0)).toContainText(new RegExp(vndPattern(140_000_000)))
+  await expect(steps.nth(1)).toContainText('Đợt 1')
+  await expect(steps.nth(2)).toContainText('Đợt 2')
+})
+
+test('Lô bị trả về: phần Admin chỉ ra sai tô đỏ, bấm góp ý ở bước nào cũng nhảy tới đúng phần', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${DRAFT}`, {
+    ...batchDraft, status: 'NeedsRevision', rejectionReason: 'Chi phí: Giá thức ăn cao hơn mặt bằng; Chia lời: Phần lời quá cao',
+    reviewIssues: [{ section: 'Costs', note: 'Giá thức ăn cao hơn mặt bằng' }, { section: 'Share', note: 'Phần lời quá cao' }],
+  })
+  await page.goto(`${EDIT_URL}?step=review`)
+  await expect(page.getByText('Admin yêu cầu sửa ở 2 phần')).toBeVisible({ timeout: 15_000 })
+  await page.getByRole('button', { name: 'Chia lời' }).click()
+
+  await expect(page.locator('#share')).toBeInViewport()
+  await expect(page.locator('#share').getByText('Admin góp ý: Phần lời quá cao')).toBeVisible()
+  await expect(page.locator('#costs').getByText('Admin góp ý: Giá thức ăn cao hơn mặt bằng')).toBeVisible()
+  await expect(page.locator('.bf-flag')).toHaveCount(2)
+  const jump = page.getByRole('navigation', { name: 'Nội dung lô' })
+  await expect(jump.getByLabel('Admin yêu cầu sửa')).toHaveCount(2)
+  await expect(jump.getByRole('button', { name: /Chi phí cả vụ/ })).toHaveClass(/is-flagged/)
+  await expect(jump.getByRole('button', { name: /Kế hoạch nuôi/ })).not.toHaveClass(/is-flagged/)
 })
 
 test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nhận tiền (Bên A) và dẫn tới /operator/payout-account', async ({ page, api }) => {

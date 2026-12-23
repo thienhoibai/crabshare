@@ -373,7 +373,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var now = clock.GetUtcNow();
         var hours = await parameters.GetIntAsync(ParamKeys.MassMortalityWindowHours, null, ct);
         var pct = await parameters.GetAsync(ParamKeys.MassMortalityPct, null, ct);
-        var recent = await db.InventoryEvents.CountAsync(e => e.BatchId == batchId && e.EventType == "Died" && e.OccurredAt >= now.AddHours(-hours), ct);
+        // Đếm theo lúc hệ thống nhận sự kiện (CreatedAt), không theo giờ trại tự khai: khai lùi giờ chết không né được cảnh báo.
+        var recent = await db.InventoryEvents.CountAsync(e => e.BatchId == batchId && e.EventType == "Died" && e.CreatedAt >= now.AddHours(-hours), ct);
         var boxes = await db.BoxAssignments.Where(a => a.BatchId == batchId).Select(a => a.SlotId).Distinct().CountAsync(ct);
         var deadTotal = await db.CrabUnits.CountAsync(c => c.BatchId == batchId && c.InventoryStatus == "Dead", ct);
         var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == batchId && a.Reason == "Restock", ct);
@@ -382,7 +383,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var unreplaced = deadTotal - restocked;
         if ((boxes > 0 && recent * 100m / boxes >= pct) || (maxRestock > 0 && unreplaced > restockLeft))
             await alerts.RaiseAsync(batchId, AlertType.Mortality, AlertSeverity.Critical,
-                $"Chết hàng loạt: {recent} con trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
+                $"Chết hàng loạt: ghi nhận {recent} con chết trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
                 TimeSpan.FromMinutes(30), ct);
     }
 
@@ -431,13 +432,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         }
 
         // Kiểm tra trực tiếp ngưỡng tử vong theo cửa sổ giờ hiện hành (chống lọt giữa commit sự kiện chết và raised alert).
+        // Dùng CreatedAt như CheckMassMortalityAsync để giờ chết khai lùi vẫn bị tính.
         var hours = parameters is not null ? await parameters.GetIntAsync(ParamKeys.MassMortalityWindowHours, null, ct) : 24;
         var pct = parameters is not null ? await parameters.GetAsync(ParamKeys.MassMortalityPct, null, ct) : 10m;
         var windowStart = now.AddHours(-hours);
         var recentDeaths = await db.InventoryEvents.AsNoTracking()
-            .Where(e => e.BatchId == batchId && e.EventType == "Died" && e.OccurredAt >= windowStart)
-            .OrderByDescending(e => e.OccurredAt)
-            .Select(e => e.OccurredAt)
+            .Where(e => e.BatchId == batchId && e.EventType == "Died" && e.CreatedAt >= windowStart)
+            .OrderByDescending(e => e.CreatedAt)
+            .Select(e => e.CreatedAt)
             .ToListAsync(ct);
         if (recentDeaths.Count == 0) return (false, null, null);
 
@@ -448,11 +450,11 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             .CountAsync(ct);
         if (boxes <= 0 || recentDeaths.Count * 100m / boxes < pct) return (false, null, null);
 
-        var latestDeathAt = recentDeaths[0];
-        if (incidents.Any(i => i.HandledAt >= latestDeathAt)) return (false, null, null);
+        var latestDeathRecordedAt = recentDeaths[0];
+        if (incidents.Any(i => i.HandledAt >= latestDeathRecordedAt)) return (false, null, null);
 
         return (true,
-            $"Phát hiện {recentDeaths.Count}/{boxes} con chết trong {hours} giờ gần nhất (đạt/vượt ngưỡng {pct:0.##}% chết hàng loạt); tạm dừng duyệt giải ngân chờ Admin xử lý sự cố.",
+            $"Đã ghi nhận {recentDeaths.Count}/{boxes} con chết trong {hours} giờ gần nhất (đạt/vượt ngưỡng {pct:0.##}% chết hàng loạt); tạm dừng duyệt giải ngân chờ Admin xử lý sự cố.",
             null);
     }
 

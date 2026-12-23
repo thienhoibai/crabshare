@@ -496,7 +496,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 var since = now.AddDays(-7);
                 var activeBoxes = await db.BoxAssignments.AsNoTracking()
                     .Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
-                    .Select(a => new { a.InventoryRecordId, a.SlotId, a.AssignedAt })
+                    .Join(db.PhysicalSlots, a => a.SlotId, s => s.SlotId, (a, s) => new { a.InventoryRecordId, a.SlotId, a.AssignedAt, s.SlotCode })
                     .ToListAsync(ct);
                 var activeSlotIds = activeBoxes.Select(a => a.SlotId).Distinct().ToList();
                 var recentDeviceImages = await db.DeviceImages.AsNoTracking()
@@ -508,14 +508,20 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                     .ToListAsync(ct);
                 var recentEvidences = await db.Evidences.AsNoTracking()
                     .Where(e => e.BatchId == batch.BatchId && e.SlotId != null && activeSlotIds.Contains(e.SlotId.Value))
-                    .Select(e => new { e.EvidenceRecordId, e.SlotId, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256, e.SourceDeviceImageId })
+                    .Select(e => new
+                    {
+                        e.EvidenceRecordId, e.SlotId, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256, e.SourceDeviceImageId,
+                        // Ảnh AI kết luận không có cua không chứng minh được con cua trong hộp, trừ khi người thẩm định đã xem và cho đạt.
+                        NoCrab = e.EvidenceDetections.OrderByDescending(d => d.DetectedAt).Select(d => d.CrabDetected).FirstOrDefault() == false
+                            && !e.EvidenceReviews.Any(r => r.Verdict == "Pass"),
+                    })
                     .ToListAsync(ct);
                 var badEvs = recentEvidences.Where(e => e.ReviewStatus is "Rejected" or "Flagged").ToList();
                 var badDevImgIds = badEvs.Where(e => e.SourceDeviceImageId != null).Select(e => e.SourceDeviceImageId!.Value).ToHashSet();
                 var badUris = badEvs.Where(e => !string.IsNullOrEmpty(e.FileUri)).Select(e => (e.SlotId, e.FileUri)).ToHashSet();
                 var badHashes = badEvs.Where(e => !string.IsNullOrEmpty(e.Sha256)).Select(e => (e.SlotId, e.Sha256)).ToHashSet();
 
-                var bare = activeBoxes.Count(a =>
+                var bare = activeBoxes.Where(a =>
                     !recentDeviceImages.Any(i => i.SlotId == a.SlotId
                         && i.CapturedAt >= a.AssignedAt
                         && !badDevImgIds.Contains(i.DeviceRecordId)
@@ -523,18 +529,31 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                         && !badHashes.Contains((i.SlotId, i.Sha256))) &&
                     !recentEvidences.Any(e => e.SlotId == a.SlotId
                         && (e.ReviewStatus == "Accepted" || e.ReviewStatus == "Watch")
+                        && !e.NoCrab
                         && e.EvidenceKind != "ScaleTicket"
                         && e.EvidenceKind != "Mortality"
                         && (e.BoxAssignmentId == null || e.BoxAssignmentId == a.InventoryRecordId)
                         && (e.CapturedAt == null || e.CapturedAt >= a.AssignedAt)
-                        && e.CapturedAt >= since));
-                if (bare > 0)
+                        && e.CapturedAt >= since)).Select(a => a.SlotCode).Order().ToList();
+                if (bare.Count > 0)
+                {
+                    var noCrabHint = recentEvidences.Any(e => e.NoCrab && e.CapturedAt >= since)
+                        ? " Ảnh mà AI không thấy cua không được tính; hãy kiểm tra hộp và chụp lại."
+                        : "";
                     return new GateResult("tranche.missing_box_photos",
-                        $"Còn {bare} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145).", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                        $"Còn {bare.Count} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145): {FirstFew(bare)}.{noCrabHint}", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                }
 
-                if (await db.Evidences.AnyAsync(e => e.BatchId == batch.BatchId && e.ReviewStatus == "Flagged", ct))
+                var flagged = await db.Evidences.AsNoTracking()
+                    .Where(e => e.BatchId == batch.BatchId && e.ReviewStatus == "Flagged")
+                    .OrderBy(e => e.EvidenceRecordId)
+                    .Select(e => new { e.EvidenceRecordId, SlotCode = e.Slot == null ? null : e.Slot.SlotCode })
+                    .ToListAsync(ct);
+                if (flagged.Count > 0)
                     return new GateResult("tranche.evidence_flagged",
-                        "Lô đang có bằng chứng bị gắn cờ chờ Kiểm định viên xử lý trước khi giải ngân giữa vụ.", "Admin", Payables: payables, M1InstructionStatus: m1Status);
+                        $"Lô đang có {flagged.Count} bằng chứng bị gắn cờ chờ Kiểm định viên xử lý trước khi giải ngân giữa vụ: "
+                        + $"{FirstFew([.. flagged.Select(e => e.SlotCode is null ? $"#{e.EvidenceRecordId}" : $"#{e.EvidenceRecordId} hộp {e.SlotCode}")])}.",
+                        "Admin", Payables: payables, M1InstructionStatus: m1Status);
 
                 var visitedAfter = previous?.ReleasedAt ?? t0;
                 if (eligibleAt is { } ea && ea > visitedAfter)
@@ -594,6 +613,10 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     }
 
     // ---------- Dùng chung ----------
+
+    /// <summary>Liệt kê vài mục đầu để người dùng biết phải xử lý ở đâu mà câu báo không quá dài.</summary>
+    private static string FirstFew(IReadOnlyList<string> items, int max = 10) =>
+        string.Join(", ", items.Take(max)) + (items.Count > max ? $" và {items.Count - max} mục khác" : "");
 
     private static Task<List<Batch>> LoadAsync(IQueryable<Batch> batches, CancellationToken ct) => batches
         .Include(b => b.Operator)

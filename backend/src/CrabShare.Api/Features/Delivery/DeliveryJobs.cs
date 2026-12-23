@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Delivery;
 
 /// <summary>
-/// Việc định kỳ sau giao hàng: nhà hàng quá hạn xác nhận biên bản thì hệ thống tự xác nhận; quá hạn trả phần còn lại thì mất cọc (BR-168, BR-169); khiếu nại quá hạn phản hồi chuyển Admin (BR-172);
+/// Việc định kỳ sau giao hàng: nhà hàng quá hạn xác nhận biên bản thì hệ thống tự xác nhận; trại quá hạn trả lời số cân khách nhập thì tính là đồng ý, quá hạn trả lời yêu cầu trả cả chuyến thì chuyển Admin; quá hạn trả phần còn lại thì mất cọc (BR-168, BR-169); khiếu nại quá hạn phản hồi chuyển Admin (BR-172);
 /// hết hạn đổi trả không còn khiếu nại mở thì đơn hoàn tất và ghi dòng doanh thu (BR-175, BR-184).
 /// </summary>
 public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAuditLog audit, SalesLedger ledger, ClaimService claims, DeliveryService delivery, CrabShare.Api.Infrastructure.Email.IWorkflowEmailNotifier? mail = null)
@@ -15,6 +15,7 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
     {
         await RemindSchedulesAsync(ct);
         await delivery.AutoConfirmOverdueAcceptancesAsync(ct);
+        await delivery.SettleOverdueReceiptsAsync(ct);
         var forfeited = await ForfeitOverdueBalancesAsync(ct);
         var escalated = await claims.EscalateOverdueAsync(ct);
         var completed = await CompleteOrdersAsync(ct);
@@ -52,7 +53,7 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
                 await audit.LockAsync(ct);
                 var order = await db.SalesOrders.SingleAsync(o => o.OrderId == id, ct);
                 if (order.Status is not (OrderStatus.Delivering or Sales.PreorderStatus.Confirmed)) return false;
-                await ledger.ForfeitAsync(order, "Quá hạn trả phần còn lại (BR-168)", clock.GetUtcNow(), ct);
+                await ledger.ForfeitAsync(order, "Quá hạn trả phần còn lại", clock.GetUtcNow(), ct);
                 return true;
             }, ct);
             if (done) count++;

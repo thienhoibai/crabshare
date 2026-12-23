@@ -45,7 +45,7 @@ function Revenue({ amountKey, s, sources }: { amountKey: AmountKey; s: Settlemen
   return <>
     <h4>Các đơn và khoản hoàn trong sổ doanh thu</h4>
     <ul className="settlement-source-list">{rows.map((r, i) =>
-      <li key={i}><span>{r.amount < 0 ? 'Hoàn tiền' : 'Đơn'} {r.orderNo}<small>{formatDateTime(r.recordedAt)}</small></span><b>{formatVnd(r.amount)}</b></li>
+      <li key={i}><span>{r.amount < 0 ? 'Hoàn tiền' : r.debtCollected ? 'Trả nợ đơn' : r.debtOffset ? 'Trừ nợ vào tiền chia, đơn' : 'Đơn'} {r.orderNo}<small>{formatDateTime(r.recordedAt)}</small></span><b>{formatVnd(r.amount)}</b></li>
     )}</ul>
     {!rows.length && <p>Chưa có dòng doanh thu thuộc mục này.</p>}
     {total !== settlementAmounts(s)[amountKey].amount && <p role="note">Tổng theo sổ hiện tại là {formatVnd(total)}. Số trên đầu là số của bảng quyết toán đang xem.</p>}
@@ -67,6 +67,7 @@ export function SettlementAmountDetail({ s, amountKey, onClose }: { s: Settlemen
         { key: 'investor', header: 'Nhà đầu tư', cell: l => l.investorName },
         { key: 'capital', header: 'Vốn góp', num: true, cell: l => <Money value={l.capitalReturn} /> },
         { key: 'share', header: 'Lãi / lỗ', num: true, cell: l => <Money value={l.profitShare} /> },
+        ...(s.lines.some(l => l.debtOffset) ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
         { key: 'net', header: 'Thực nhận', num: true, cell: l => <><b><Money value={l.netPayout} /></b>{l.payoutStatus && <small className="os-sub">{label('instruction', l.payoutStatus)}</small>}</> },
       ]} /></div>}
     </div>

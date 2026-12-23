@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Portfolio;
 
-public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvider clock)
+public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvider clock)
 {
     private sealed record Position(long BatchId, string Code, string Status, decimal Amount, decimal? Ratio,
         string Basis, PortfolioSettlement? Settlement);
@@ -31,7 +31,9 @@ public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvi
         var positions = await PositionsAsync(null, ct);
         var ids = positions.Keys.ToList();
         var query = db.Batches.AsNoTracking().Where(b => ids.Contains(b.BatchId));
-        if (filter.Status is not null) query = query.Where(b => b.Status == filter.Status);
+        // Một mục "Đang quyết toán" trên màn hình gồm cả Lô chờ quyết toán và Lô đang quyết toán.
+        if (filter.Status == "Settlement") query = query.Where(b => b.Status == "AwaitingSettlement" || b.Status == "Settling");
+        else if (filter.Status is not null) query = query.Where(b => b.Status == filter.Status);
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var text = filter.Q.Trim();
@@ -42,7 +44,8 @@ public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvi
         var active = positions.Values.Where(p => p.Status is not ("Closed" or "Cancelled")).ToList();
         var summary = new PortfolioSummary(Money(positions.Values.Sum(p => p.Amount)), Money(active.Sum(p => p.Amount)), positions.Count,
             active.Count, positions.Values.Sum(p => p.Settlement?.NetPayout ?? 0));
-        return new PortfolioPage(page.Items.Select(b => Item(b, positions[b.Id], now)).ToList(), page.Page, page.PageSize, page.Total, summary);
+        var offtakes = await OfftakesAsync(page.Items.Select(b => b.Id).ToList(), ct);
+        return new PortfolioPage(page.Items.Select(b => Item(b, positions[b.Id], now, offtakes)).ToList(), page.Page, page.PageSize, page.Total, summary);
     }, ct);
 
     public Task<PortfolioDetail> GetAsync(string code, CancellationToken ct) => ReadAsync(async () =>
@@ -73,7 +76,7 @@ public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvi
         foreach (var e in evidence) Add("Evidence", e.Slot == null ? "Nhận bằng chứng đã chấp nhận" : $"Nhận bằng chứng hộp {e.Slot} đã chấp nhận", e.ReceivedAt);
         var latest = logs.FirstOrDefault();
         var proc = await BuildProcurementSummaryAsync(row.Id, now, ct);
-        return new PortfolioDetail(Item(row, position, now), contributions,
+        return new PortfolioDetail(Item(row, position, now, await OfftakesAsync([row.Id], ct)), contributions,
             timeline.OrderByDescending(e => e.At).ThenBy(e => e.Type).Take(30).ToList(),
             latest == null ? null : new PortfolioProduction(latest.LogDate, latest.Ph, latest.WaterTempC, latest.SalinityPpt,
                 latest.FeedKg, latest.Source, latest.PlausibilityFlag, latest.VerifiedAt),
@@ -184,14 +187,14 @@ public sealed class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvi
         b.CrabItems.Any() ? b.CrabItems.Count(c => c.Status == "Growing") : null,
         b.Alerts.Count(a => a.Status == "Open" || a.Status == "Escalated"),
         b.Contributions.Where(c => c.InvestorId == me.UserId && c.Status == "Confirmed" && c.ConfirmedAt != null).Max(c => c.ConfirmedAt)));
-    private static PortfolioItem Item(BatchRow b, Position p, DateTimeOffset now)
+    private static PortfolioItem Item(BatchRow b, Position p, DateTimeOffset now, IReadOnlyDictionary<long, PortfolioOfftake> offtakes)
     {
         int? day = null;
         var end = b.ClosedAt is { } closed && closed < now ? closed : now;
         if (b.StockedAt is { } stocked && stocked <= end)
             day = (end.ToOffset(TimeSpan.FromHours(7)).Date - stocked.ToOffset(TimeSpan.FromHours(7)).Date).Days + 1;
         return new(new(b.Code, b.Title, b.Farm, b.CrabType, b.Status, Money(b.Target), Money(b.Raised), Money(b.Minimum),
-            b.Cycle, b.Seed, b.Deadline, b.StockedAt, b.HarvestDate, day, b.Alive, b.Alerts), Money(p.Amount), p.Ratio, p.Basis, b.ConfirmedAt, p.Settlement);
+            b.Cycle, b.Seed, b.Deadline, b.StockedAt, b.HarvestDate, day, b.Alive, b.Alerts), Money(p.Amount), p.Ratio, p.Basis, b.ConfirmedAt, p.Settlement, offtakes.GetValueOrDefault(b.Id));
     }
     private async Task RequireInvestorAsync(CancellationToken ct)
     {

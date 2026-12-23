@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -27,10 +28,12 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     { await delivery.ProposeScheduleAsync(id, req, ct); return NoContent(); }
 
     [HttpPost("api/delivery-tranches/{id:long}/schedule/reply")]
+    [Notifies(Notice.ScheduleReplied, "id")]
     public async Task<IActionResult> ReplySchedule(long id, ScheduleReplyRequest req, CancellationToken ct)
     { await delivery.ReplyScheduleAsync(id, req, ct); return NoContent(); }
 
     [HttpPost("api/delivery-tranches/{id:long}/cancel")]
+    [Notifies(Notice.TrancheCancelled, "id")]
     [EndpointSummary("Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160)")]
     public async Task<ActionResult<OrderDeliveriesResponse>> CancelTranche(long id, CancelTrancheRequest req, CancellationToken ct)
         => Ok(await delivery.CancelTrancheAsync(id, req, ct));
@@ -40,9 +43,15 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     public async Task<ActionResult<ShipmentResponse>> Shipment(string shipmentNo, CancellationToken ct) => Ok(await delivery.ShipmentAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/dispatch")]
+    [Notifies(Notice.DispatchShortage, "shipmentNo")]
     [EndpointSummary("Xuất hàng, cân lần một theo từng dòng (BR-164)")]
     public async Task<ActionResult<ShipmentResponse>> Dispatch(string shipmentNo, DispatchRequest req, CancellationToken ct)
         => Ok(await delivery.DispatchAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/arrive")]
+    [Notifies(Notice.ShipmentArrived, "shipmentNo")]
+    [EndpointSummary("Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai")]
+    public async Task<ActionResult<ShipmentResponse>> Arrive(string shipmentNo, CancellationToken ct) => Ok(await delivery.ArriveAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/receipt")]
     [EndpointSummary("Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165)")]
@@ -50,6 +59,7 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
         => Ok(await delivery.RecordReceiptAsync(shipmentNo, req, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/acceptance/confirm")]
+    [Notifies(Notice.AcceptanceConfirmed, "shipmentNo")]
     [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171)")]
     public async Task<ActionResult<ShipmentResponse>> Confirm(string shipmentNo, CancellationToken ct) => Ok(await delivery.ConfirmAcceptanceAsync(shipmentNo, ct));
 
@@ -59,21 +69,39 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
         => Ok(await delivery.ResolveExcludedCrabsAsync(shipmentNo, req, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/acceptance/refuse")]
+    [Notifies(Notice.AcceptanceRefused, "shipmentNo")]
     [EndpointSummary("Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169)")]
     public async Task<ActionResult<ShipmentResponse>> Refuse(string shipmentNo, RefuseDeliveryRequest req, CancellationToken ct)
         => Ok(await delivery.RefuseAsync(shipmentNo, req, ct));
 
+    [HttpPost("api/shipments/{shipmentNo}/debt-payment")]
+    [EndpointSummary("Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán")]
+    public async Task<ActionResult<ShipmentResponse>> DebtPayment(string shipmentNo, CancellationToken ct) => Ok(await delivery.RequestDebtPaymentAsync(shipmentNo, ct));
+
     [HttpPost("api/shipments/{shipmentNo}/shortage/reply")]
+    [Notifies(Notice.ShortageReplied, "shipmentNo")]
     public async Task<ActionResult<ShipmentResponse>> ReplyShortage(string shipmentNo, ShipmentReplyRequest req, CancellationToken ct)
         => Ok(await delivery.ReplyShortageAsync(shipmentNo, req, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/buyer-receipt")]
+    [Notifies(Notice.BuyerReceipt, "shipmentNo")]
     public async Task<ActionResult<ShipmentResponse>> BuyerReceipt(string shipmentNo, BuyerReceiptRequest req, CancellationToken ct)
         => Ok(await delivery.SubmitBuyerReceiptAsync(shipmentNo, req, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/buyer-receipt/reply")]
+    [Notifies(Notice.BuyerReceiptReplied, "shipmentNo")]
     public async Task<ActionResult<ShipmentResponse>> ReplyReceipt(string shipmentNo, ShipmentReplyRequest req, CancellationToken ct)
         => Ok(await delivery.ReplyReceiptAsync(shipmentNo, req, ct));
+
+    [HttpGet("api/admin/shipment-returns"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Yêu cầu trả cả chuyến mà trại quá hạn trả lời, chờ quản trị viên quyết")]
+    public async Task<ActionResult<IReadOnlyList<EscalatedReturnResponse>>> EscalatedReturns(CancellationToken ct) => Ok(await delivery.EscalatedReturnsAsync(ct));
+
+    [HttpPost("api/admin/shipments/{shipmentNo}/return-decision"), Authorize(Policy = Policies.Admin)]
+    [Notifies(Notice.ReturnDecided, "shipmentNo")]
+    [EndpointSummary("Quản trị viên quyết yêu cầu trả cả chuyến: lỗi của trại thì hoàn cọc, không thì khách nhận hàng")]
+    public async Task<ActionResult<ShipmentResponse>> DecideReturn(string shipmentNo, ReturnDecisionRequest req, CancellationToken ct)
+        => Ok(await delivery.DecideReturnAsync(shipmentNo, req, ct));
 
     [HttpGet("api/shipments/{shipmentNo}/weight-report")]
     [EndpointSummary("Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến")]
@@ -109,6 +137,7 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
     private const long PhotoLimit = 12 * 1024 * 1024;
 
     [HttpPost("api/preorders/{orderNo}/claims"), Consumes("multipart/form-data"), RequestSizeLimit(PhotoLimit)]
+    [Notifies(Notice.ClaimCreated, "orderNo")]
     [EndpointSummary("Khách gửi khiếu nại hoặc trả hàng trong hạn đổi trả, kèm ảnh chụp trong app (BR-172)")]
     public async Task<ActionResult<ClaimResponse>> Create(string orderNo, [FromForm] CreateClaimRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await claims.CreateAsync(orderNo, req, ct));
@@ -135,6 +164,7 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
         => Ok(await claims.RespondAsync(claimNo, req, ct));
 
     [HttpPost("api/claims/{claimNo}/customer-reply")]
+    [Notifies(Notice.ClaimCustomerReplied, "claimNo")]
     [EndpointSummary("Khách đồng ý thì chốt; không đồng ý thì chuyển Admin")]
     public async Task<ActionResult<ClaimResponse>> Reply(string claimNo, CustomerReplyRequest req, CancellationToken ct)
         => Ok(await claims.CustomerReplyAsync(claimNo, req, ct));

@@ -9,6 +9,7 @@ public partial class AppDbContext
     private static void ConfigureBatchReview(ModelBuilder model)
     {
         model.Entity<Batch>().Property(b => b.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(300);
+        model.Entity<Batch>().Property(b => b.ReviewIssuesJson).HasColumnName("review_issues");
         model.Entity<DisbursementTranche>().Property(t=>t.AnchorCode).HasColumnName("anchor_code").HasMaxLength(20).IsUnicode(false);
         model.Entity<DisbursementTranche>().Property(t=>t.OffsetDays).HasColumnName("offset_days");
         model.Entity<StandardCostTranchePlan>(p =>

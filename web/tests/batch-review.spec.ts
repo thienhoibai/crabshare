@@ -363,11 +363,11 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(main(page).getByText('Đang mua nguồn', { exact: true })).toBeVisible()
   })
 
-  test('từ chối Lô: bắt buộc có lý do, gửi lý do đã bỏ khoảng trắng thừa', async ({ page, api }) => {
+  test('từ chối Lô: phải chỉ ra phần sai kèm góp ý, gửi góp ý đã bỏ khoảng trắng thừa', async ({ page, api }) => {
     const batch = serveBatch(api, pendingDetail)
     api.post(`${detailApi}/reject`, ({ body }) => {
-      const { reason } = body as RejectBatchRequest
-      batch.current = { ...pendingDetail, batch: { ...pendingBatch, status: 'Rejected', rejectionReason: reason } }
+      const { issues } = body as RejectBatchRequest
+      batch.current = { ...pendingDetail, batch: { ...pendingBatch, status: 'Rejected', rejectionReason: 'Vấn đề khác: Thiếu hồ sơ nguồn cua', reviewIssues: issues } }
       return batch.current
     })
     await page.goto(`/admin/batches/${code}`)
@@ -383,14 +383,15 @@ test.describe('trang xét duyệt một Lô', () => {
     await page.getByRole('button', { name: 'Từ chối' }).click()
     const submit = dialog.getByRole('button', { name: 'Từ chối' })
     await expect(submit).toBeDisabled()
-    await dialog.getByLabel('Lý do từ chối').fill('   ')
+    await dialog.getByRole('checkbox', { name: /^Vấn đề khác/ }).check()
+    await dialog.getByLabel('Góp ý phần vấn đề khác').fill('   ')
     await expect(submit).toBeDisabled()
-    await dialog.getByLabel('Lý do từ chối').fill('  Thiếu hồ sơ nguồn cua  ')
+    await dialog.getByLabel('Góp ý phần vấn đề khác').fill('  Thiếu hồ sơ nguồn cua  ')
     await submit.click()
 
     await expect(page.getByRole('status').filter({ hasText: 'Đã từ chối Lô.' })).toBeVisible()
     await expect(dialog).toHaveCount(0)
-    const body: RejectBatchRequest = { reason: 'Thiếu hồ sơ nguồn cua' }
+    const body: RejectBatchRequest = { issues: [{ section: 'Other', note: 'Thiếu hồ sơ nguồn cua' }] }
     expect(api.sent('POST', `${detailApi}/reject`).map((c) => c.body)).toEqual([body])
     expect(api.writes()).toEqual([`POST ${detailApi}/reject`])
 
@@ -401,11 +402,11 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(page.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
   })
 
-  test('yêu cầu sửa lại: gửi nội dung cần sửa, Lô về trạng thái cần sửa chứ không bị từ chối', async ({ page, api }) => {
+  test('yêu cầu sửa lại: chọn nhiều phần sai, mỗi phần một góp ý, Lô về trạng thái cần sửa chứ không bị từ chối', async ({ page, api }) => {
     const batch = serveBatch(api, pendingDetail)
     api.post(`${detailApi}/request-revision`, ({ body }) => {
-      const { reason } = body as RejectBatchRequest
-      batch.current = { ...pendingDetail, batch: { ...pendingBatch, status: 'NeedsRevision', rejectionReason: reason } }
+      const { issues } = body as RejectBatchRequest
+      batch.current = { ...pendingDetail, batch: { ...pendingBatch, status: 'NeedsRevision', rejectionReason: 'Chi phí: …', reviewIssues: issues } }
       return batch.current
     })
     await page.goto(`/admin/batches/${code}`)
@@ -413,16 +414,25 @@ test.describe('trang xét duyệt một Lô', () => {
     const dialog = page.getByRole('dialog', { name: 'Yêu cầu sửa lại Lô' })
     const submit = dialog.getByRole('button', { name: 'Gửi yêu cầu sửa' })
     await expect(submit).toBeDisabled()
-    await dialog.getByLabel('Nội dung cần sửa').fill('Bổ sung điều kiện mở mốc 2')
-    await expect(dialog.getByText('26 / 300 ký tự')).toBeVisible()
+    await dialog.getByRole('checkbox', { name: /^Chi phí/ }).check()
+    await dialog.getByLabel('Góp ý phần chi phí').fill('Giá thức ăn cao hơn mặt bằng')
+    await expect(dialog.getByText('28 / 300 ký tự')).toBeVisible()
+    await expect(submit).toBeEnabled()
+    // Đã chọn thêm phần mà chưa ghi góp ý thì chưa gửi được; bỏ chọn là gửi được.
+    await dialog.getByRole('checkbox', { name: /^Kế hoạch nuôi/ }).check()
+    await expect(submit).toBeDisabled()
+    await dialog.getByRole('checkbox', { name: /^Kế hoạch nuôi/ }).uncheck()
+    await dialog.getByRole('checkbox', { name: /^Giá bán/ }).check()
+    await dialog.getByLabel('Góp ý phần giá bán').fill('Thiếu giá cua loại 2')
     await submit.click()
 
     await expect(page.getByRole('status').filter({ hasText: 'Đã yêu cầu sửa lại Lô.' })).toBeVisible()
-    const body: RejectBatchRequest = { reason: 'Bổ sung điều kiện mở mốc 2' }
+    const body: RejectBatchRequest = { issues: [{ section: 'Costs', note: 'Giá thức ăn cao hơn mặt bằng' }, { section: 'Prices', note: 'Thiếu giá cua loại 2' }] }
     expect(api.sent('POST', `${detailApi}/request-revision`).map((c) => c.body)).toEqual([body])
     expect(api.writes()).toEqual([`POST ${detailApi}/request-revision`])
     await expect(main(page).getByText('Cần sửa lại', { exact: true })).toBeVisible()
-    await expect(main(page).getByText('Bổ sung điều kiện mở mốc 2', { exact: true })).toBeVisible()
+    await expect(main(page).getByText('Giá thức ăn cao hơn mặt bằng', { exact: true })).toBeVisible()
+    await expect(main(page).getByText('Thiếu giá cua loại 2', { exact: true })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Yêu cầu sửa lại' })).toHaveCount(0)
   })
 
@@ -432,11 +442,12 @@ test.describe('trang xét duyệt một Lô', () => {
     await page.goto(`/admin/batches/${code}`)
     await page.getByRole('button', { name: 'Từ chối' }).click()
     const dialog = page.getByRole('dialog', { name: 'Từ chối Lô' })
-    await dialog.getByLabel('Lý do từ chối').fill('Thiếu hồ sơ')
+    await dialog.getByRole('checkbox', { name: /^Kế hoạch nuôi/ }).check()
+    await dialog.getByLabel('Góp ý phần kế hoạch nuôi').fill('Thiếu hồ sơ')
     await dialog.getByRole('button', { name: 'Từ chối' }).click()
 
     await expect(dialog.getByText('Lô đã được người khác xử lý.', { exact: true })).toBeVisible()
-    await expect(dialog.getByLabel('Lý do từ chối')).toHaveValue('Thiếu hồ sơ')
+    await expect(dialog.getByLabel('Góp ý phần kế hoạch nuôi')).toHaveValue('Thiếu hồ sơ')
     await expect(dialog.getByRole('button', { name: 'Từ chối' })).toBeEnabled()
     await expect(page.getByRole('status')).toHaveCount(0)
     expect(api.writes()).toEqual([`POST ${detailApi}/reject`])

@@ -113,6 +113,9 @@ public static class FeatureRegistry
         services.AddScoped<AlertJob>();              // CS-40
         services.AddScoped<PortfolioService>();     // CS-61
         services.AddScoped<NotificationService>();  // CS-65
+        services.AddSingleton<Features.Notifications.InboxWriter>();   // thông báo trên web của từng người dùng
+        services.AddScoped<Features.Notifications.WorkflowNotices>();
+        services.AddHostedService<Features.Notifications.NoticeSweepJob>();
         services.AddScoped<AuditLogQueryService>(); // CS-76
         services.AddScoped<DashboardService>();     // CS-73
 
@@ -190,6 +193,21 @@ public static class FeatureRegistry
                 "Http" => sp.GetRequiredService<CrabShare.Api.Features.Grading.HttpCarapaceAi>(),
                 "Simulated" => new CrabShare.Api.Features.Grading.SimulatedCarapaceAi(),
                 _ => new CrabShare.Api.Features.Grading.UnconfiguredCarapaceAi(),
+            });
+        // UC05 đối chiếu mã số thuế khi duyệt hộ nuôi
+        services.AddOptions<TaxRegistryOptions>().BindConfiguration(TaxRegistryOptions.Section)
+            .Validate(o => o.Mode is "None" or "Simulated" || (o.Mode == "Casso" && !string.IsNullOrWhiteSpace(o.AppId) && !string.IsNullOrWhiteSpace(o.AppSecret) &&
+                    Uri.TryCreate(o.BaseUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps),
+                "TaxRegistry:Mode phải là None, Simulated hoặc Casso (Casso cần BaseUrl https, AppId và AppSecret).").ValidateOnStart();
+        services.AddSingleton<CassoTaxCache>();
+        // Địa chỉ gọi có mã số thuế (12 số là CCCD chủ hộ) nên tắt log mặc định của HttpClient.
+        services.AddHttpClient<CassoTaxRegistry>(c => c.Timeout = TimeSpan.FromSeconds(10)).RemoveAllLoggers();
+        services.AddScoped<ITaxRegistry>(sp =>
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<TaxRegistryOptions>>().Value.Mode switch
+            {
+                "Casso" => sp.GetRequiredService<CassoTaxRegistry>(),
+                "Simulated" => new SimulatedTaxRegistry(),
+                _ => new UnconfiguredTaxRegistry(),
             });
 
         return services;

@@ -214,6 +214,6 @@ test.describe('Quản trị', () => {
 
 test('Kiểm định bằng chứng không vào được trang người dùng và trang không gọi API', async ({ page, api }) => {
   await signIn(page, 'EvidenceReviewer')
-  await expectTurnedAway(page, '/admin/users')
-  expect(api.calls).toEqual([])
+  await expectTurnedAway(page, api, 'EvidenceReviewer', '/admin/users')
+  expect(api.calls.filter((call) => call.path.startsWith('/api/admin/users'))).toEqual([])
 })

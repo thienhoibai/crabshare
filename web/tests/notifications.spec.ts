@@ -16,6 +16,7 @@ test.beforeEach(async ({ page, api }) => {
 
 test('chuông dẫn tới trang thông báo; mỗi thông báo có nội dung, số tiền, thời điểm và lối mở Lô', async ({ page, api }) => {
   await page.goto('/investor')
+  await page.getByRole('main').getByRole('button', { name: 'Thông báo' }).click()
   await page.getByRole('main').getByRole('link', { name: 'Cảnh báo và thông báo' }).click()
   await expect(page).toHaveURL(/\/investor\/notifications$/)
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
@@ -105,5 +106,6 @@ test('trang thông báo vừa màn hình điện thoại, không phải cuộn n
   await expect(page.getByRole('article').first()).toContainText(viDateTime(notifications.items[0].at))
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
   // Trên điện thoại chuông nằm ở thanh đầu trang và vẫn dẫn tới trang này.
+  await page.getByRole('button', { name: 'Thông báo' }).and(page.locator(':visible')).click()
   await expect(page.getByRole('link', { name: 'Cảnh báo và thông báo' }).and(page.locator(':visible'))).toHaveAttribute('href', '/investor/notifications')
 })

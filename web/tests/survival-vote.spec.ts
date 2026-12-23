@@ -65,6 +65,48 @@ test.describe('nhà đầu tư', () => {
     expect(api.sent('POST', path).map((c) => c.body)).toEqual([{ decisionNo: autoVote.decisionNo, choice: 'No' }])
   })
 
+  test('phiếu có cả tình hình Lô và số liệu tỷ lệ sống: mỗi số chỉ hiện một lần, hai hệ quả gọi đúng tên lựa chọn', async ({ page, api }) => {
+    // Máy chủ gửi facts cho mọi phiếu đang mở, kể cả phiếu thanh lý sớm đã có số liệu tỷ lệ sống.
+    api.get(`/api/batches/${RUN}/decisions`, [{
+      ...autoVote,
+      facts: {
+        title: 'Lô thử', status: 'InProduction', crabType: 'FatteningMudCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 30_000_000,
+        totalCrabs: 40, soldCrabs: 0, deadCrabs: 13, unsold: [], sellingStartedAt: null, salesCloseAt: null, adminReviewHours: 24,
+      },
+    }])
+    api.get(`/api/batches/${RUN}/survival-status`, status({ dead: 13, alive: 27, survivalPct: 67.5 }))
+    api.get('/api/specs', [])
+    await page.goto(lot(RUN, 'decisions'))
+
+    const card = panel(page, 'Thanh lý sớm')
+    await expect(value(card, 'Vốn của bạn')).toHaveText(vnd(30_000_000))
+    await expect(value(card, 'Hiện tại')).toHaveText('27/40 con còn sống (67,5%)')
+    await expect(card.getByText('Cua còn sống ở trại', { exact: true })).toHaveCount(0)
+    await expect(card.getByText('Cua chết', { exact: true })).toHaveCount(0)
+    await expect(value(card, 'Vốn của Lô')).toContainText('3 nhà đầu tư')
+    await expect(card.getByRole('heading', { name: 'Nếu đồng ý thanh lý sớm', exact: true })).toBeVisible()
+    await expect(card.getByRole('heading', { name: 'Nếu tiếp tục nuôi', exact: true })).toBeVisible()
+  })
+
+  test('số liệu tỷ lệ sống chưa tính được thì vẫn giữ số cua và vốn của bạn ở tình hình Lô', async ({ page, api }) => {
+    api.get(`/api/batches/${RUN}/decisions`, [{
+      ...autoVote,
+      survival: { ...autoVote.survival!, baseCount: null, deadAtOpen: null, deadLatest: null, myCapital: null, myWeightPct: null },
+      facts: {
+        title: 'Lô thử', status: 'InProduction', crabType: 'FatteningMudCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 30_000_000,
+        totalCrabs: 40, soldCrabs: 0, deadCrabs: 13, unsold: [], sellingStartedAt: null, salesCloseAt: null, adminReviewHours: 24,
+      },
+    }])
+    api.get(`/api/batches/${RUN}/survival-status`, status({ baseCount: null, dead: null, alive: null, survivalPct: null }))
+    api.get('/api/specs', [])
+    await page.goto(lot(RUN, 'decisions'))
+
+    const card = panel(page, 'Thanh lý sớm')
+    await expect(value(card, 'Cua còn sống ở trại')).toHaveText('27/40 con')
+    await expect(value(card, 'Cua chết')).toHaveText('13 con')
+    await expect(value(card, 'Vốn của bạn')).toContainText(vnd(30_000_000))
+  })
+
   test('chưa chốt số cua nhận thì ghi "Đang nhận cua", không hiện tỷ lệ sống 0%', async ({ page, api }) => {
     api.get(`/api/batches/${RUN}/decisions`, [])
     api.get(`/api/batches/${RUN}/survival-status`, status({ baseCount: null, dead: null, alive: null, survivalPct: null, passedThresholds: [], nextThreshold: 70, openDecisionNo: null }))

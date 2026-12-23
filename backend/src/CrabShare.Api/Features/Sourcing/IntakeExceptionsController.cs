@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,7 @@ public sealed class IntakeExceptionsController(IntakeExceptionService exceptions
         => Ok(await exceptions.ListAdminAsync(status, ct));
 
     [HttpPost("api/admin/intake-exceptions/{id:long:min(1)}/review")]
+    [Notifies(Notice.IntakeExceptionReviewed, "id")]
     [Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin độc lập duyệt hoặc từ chối hồ sơ ngoại lệ thiếu ảnh thả")]
     public async Task<ActionResult<IntakeExceptionResponse>> Review(long id, ReviewIntakeExceptionRequest req, CancellationToken ct)

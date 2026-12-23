@@ -73,7 +73,6 @@ export default function OperatorPartners() {
   return (
     <>
       <OpHeading
-        eyebrow="Hồ sơ"
         title="Nhà cung cấp, bên thu mua"
         description="Thêm nhà cung cấp cua và bên cam kết thu mua để chọn khi tạo Lô."
         action={<OpBtn onClick={() => setRecording(true)}><Plus size={16} /> Thêm đối tác</OpBtn>}

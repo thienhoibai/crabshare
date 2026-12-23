@@ -12,6 +12,7 @@ import '../../../shared/widgets/app_ui.dart';
 import '../measure/work_common.dart';
 import 'delivery_models.dart';
 import 'delivery_repository.dart';
+import 'arrive_card.dart';
 import 'dispatch_form.dart';
 import 'receipt_form.dart';
 import 'shipment_flow.dart';
@@ -80,6 +81,8 @@ class ShipmentPage extends ConsumerWidget {
         const AppCard(child: Text('Không tìm thấy đợt giao của chuyến này. Kéo xuống để tải lại.'))
       else if (s.needsDispatch)
         DispatchForm(view: v, onDone: reload)
+      else if (s.needsArrival)
+        ArriveCard(shipmentNo: s.shipmentNo, onDone: reload)
       else if (s.canRecordReceipt && acc == null)
         ReceiptCard(view: v, onDone: reload)
       else if (acc != null)
@@ -97,6 +100,7 @@ class ShipmentPage extends ConsumerWidget {
                 ('Đơn', s.orderNo),
                 ('Dự kiến xuất', _time(s.scheduledAt)),
                 ('Đã xuất lúc', _time(s.dispatchedAt)),
+                ('Tới điểm hẹn lúc', _time(s.arrivedAt)),
                 ('Vận chuyển', s.transportCondition),
                 ('Hạn đổi trả', _time(s.returnWindowEndsAt)),
               ],

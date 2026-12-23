@@ -52,11 +52,13 @@ export function SettlementStatement({ s }: { s: SettlementResponse }) {
 
   const showPayout = s.lines.some((l) => l.payoutStatus)
   const showTax = s.taxTotal > 0
+  const debtTotal = s.lines.reduce((sum, l) => sum + (l.debtOffset ?? 0), 0)
   const columns: Column<SettlementLineResponse>[] = [
     { key: 'name', header: 'Nhà đầu tư', cell: (l) => <b>{l.investorName}{l.isMine ? ' (bạn)' : ''}</b> },
     { key: 'capital', header: 'Vốn hoàn', num: true, cell: (l) => <Money value={l.capitalReturn} /> },
     { key: 'share', header: 'Phần chia', num: true, cell: (l) => <span className={l.profitShare < 0 ? 'op-danger' : ''}><Money value={l.profitShare} /></span> },
     ...(showTax ? [{ key: 'tax', header: 'Khấu trừ thuế', num: true, cell: (l: SettlementLineResponse) => <Money value={l.taxWithheld} /> }] : []),
+    ...(debtTotal > 0 ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementLineResponse) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
     { key: 'net', header: 'Phần theo bảng', num: true, cell: (l) => <b><Money value={l.netPayout} /></b> },
     ...(showPayout ? [{ key: 'payout', header: 'Chi trả', cell: (l: SettlementLineResponse) => (l.payoutStatus ? <StatusBadge kind="instruction" value={l.payoutStatus} /> : '—') }] : []),
   ]
@@ -91,6 +93,7 @@ export function SettlementStatement({ s }: { s: SettlementResponse }) {
               <td className="is-num"><Money value={s.totalCapital} /></td>
               <td className="is-num"><Money value={s.lines.reduce((sum, l) => sum + l.profitShare, 0)} /></td>
               {showTax && <td className="is-num"><Money value={s.taxTotal} /></td>}
+              {debtTotal > 0 && <td className="is-num"><Money value={-debtTotal} /></td>}
               <td className="is-num"><b><Money value={s.totalNetPayout} /></b></td>
               {showPayout && <td />}
             </tr>

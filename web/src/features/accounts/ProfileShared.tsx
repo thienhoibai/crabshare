@@ -32,12 +32,6 @@ export function initialsOf(name: string) {
   return name.split(/\s+/).filter(Boolean).slice(-2).map((w) => w[0]).join('').toUpperCase() || 'CS'
 }
 
-export function maskAccountNo(accountNo: string) {
-  const digits = accountNo.trim()
-  if (digits.length <= 4) return digits
-  return `${'•'.repeat(Math.min(6, digits.length - 4))}${digits.slice(-4)}`
-}
-
 function applyAuthUpdate(res: AuthResponse) {
   useAuthStore.getState().setSession(res.accessToken, res.expiresAt, res.user as Me)
 }
@@ -201,12 +195,10 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
 
 export function AccountInfoPanel({
   profile,
-  fallbackPhone,
   editLabel = 'Chỉnh sửa',
   note,
 }: {
   profile?: AccountProfileResponse
-  fallbackPhone?: string | null
   editLabel?: string
   note?: ReactNode
 }) {
@@ -215,7 +207,7 @@ export function AccountInfoPanel({
 
   const fullName = profile?.fullName ?? user?.fullName ?? ''
   const email = profile?.email ?? user?.email ?? ''
-  const phone = profile?.phone ?? user?.phone ?? fallbackPhone ?? null
+  const phone = profile?.phone ?? user?.phone ?? null
   const status = profile?.status ?? user?.status ?? 'Active'
 
   return (

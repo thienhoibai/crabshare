@@ -3,14 +3,16 @@
    Hậu quả của việc thông qua chỉ hiện trong hộp xác nhận khi bấm biểu quyết. */
 import { useState } from 'react'
 import { ThumbsDown, ThumbsUp } from '../../shared/ui/icons'
-import type { CastVoteRequest, DecisionResponse } from '../../shared/api/api.gen'
+import type { CastVoteRequest, DecisionBatchFacts, DecisionResponse } from '../../shared/api/api.gen'
 import { CLOSE_NOTE, NO_DATA, aliveText, choiceLabels, percent } from '../../shared/batch/survival'
 import { OpBadge, OpBtn, OpConfirm, OpFacts, OpMeter, OpNote, OpPanel, StatusBadge, formatDateTime, formatVnd, label, useSend } from '../../shared/ui/console'
+import { useSizeName } from '../../shared/api/useSizeName'
+import { fmtKg as formatKg } from '../operator/sales/common'
 import { enc, portfolioHref } from './investorShared'
 
 const EFFECT: Record<string, string> = {
   EarlyLiquidation: 'Nếu thông qua: Lô thanh lý sớm, các mốc chưa giải ngân dừng lại, cua còn lại được bán rồi quyết toán.',
-  SurplusSale: 'Nếu thông qua: người nuôi được bán cua còn dư của Lô, kể cả thấp hơn giá sàn.',
+  SurplusSale: 'Nếu thông qua: người nuôi được bán số cua chưa có người mua cho khách ngoài web và tự đặt giá, có thể thấp hơn giá niêm yết.',
 }
 
 /** Cách chốt phiếu thanh lý sớm, giống điều khoản trong hợp đồng. */
@@ -41,6 +43,68 @@ function SurvivalVoteFacts({ d }: { d: DecisionResponse }) {
   )
 }
 
+const unsoldCount = (f: DecisionBatchFacts) => f.unsold.reduce((n, g) => n + g.crabs, 0)
+
+const titleOf = (d: DecisionResponse) =>
+  d.kind === 'SurplusSale' && d.facts && unsoldCount(d.facts) > 0 ? `Bán ${unsoldCount(d.facts)} con cua chưa có người mua` : label('decisionKind', d.kind)
+
+/** Tình hình Lô và hệ quả của từng lựa chọn, để nhà đầu tư biết mình đang quyết định về cái gì. */
+function DecisionContext({ kind, facts, stockBelow, mineBelow }: { kind: string; facts: DecisionBatchFacts; stockBelow: boolean; mineBelow: boolean }) {
+  const sizeName = useSizeName(facts.crabType)
+  const left = unsoldCount(facts)
+  const kg = facts.unsold.reduce((n, g) => n + g.kg, 0)
+  const priced = facts.unsold.filter((g) => g.listPricePerKg != null)
+  const listValue = priced.reduce((n, g) => n + g.kg * g.listPricePerKg!, 0)
+  const surplus = kind === 'SurplusSale'
+  const alive = facts.totalCrabs - facts.soldCrabs - facts.deadCrabs
+  const choice = choiceLabels(kind)
+  return (
+    <>
+      <div className="inv-decision-facts"><OpFacts
+        items={[
+          { label: 'Tình trạng Lô', value: surplus ? 'Đã hết hạn bán trên web' : label('batch', facts.status) },
+          // Cua còn sống, cua chết và vốn của bạn đã hiện ở khối tỷ lệ sống bên dưới thì không nhắc lại bằng một cách tính khác.
+          ...(stockBelow ? [] : [{ label: surplus ? 'Cua chưa có người mua' : 'Cua còn sống ở trại', value: surplus ? `${left}/${facts.totalCrabs} con, ${formatKg(kg)}` : `${alive}/${facts.totalCrabs} con` }]),
+          { label: 'Đã bán', value: `${facts.soldCrabs} con` },
+          ...(stockBelow ? [] : [{ label: 'Cua chết', value: `${facts.deadCrabs} con` }]),
+          { label: 'Vốn của Lô', value: `${formatVnd(facts.totalCapital)}, ${facts.investorCount} nhà đầu tư` },
+          ...(facts.myCapital != null && !mineBelow ? [{ label: 'Vốn của bạn', value: `${formatVnd(facts.myCapital)}, ${Math.round((facts.myCapital * 1000) / facts.totalCapital) / 10}%` }] : []),
+        ]}
+      /></div>
+      {surplus && left > 0 && (
+        <div className="op-stack">
+          <ul className="op-votelist">
+            {facts.unsold.map((g) => (
+              <li key={`${g.sizeCode}-${g.below}`}>
+                {g.crabs} con {sizeName(g.sizeCode)}{g.below ? ', loại 2' : ''}, {formatKg(g.kg)}
+                {g.listPricePerKg != null && `, giá niêm yết ${formatVnd(g.listPricePerKg)}/kg`}
+              </li>
+            ))}
+          </ul>
+          <p className="rd-muted">
+            {facts.salesCloseAt && `Hạn bán trên web đã hết lúc ${formatDateTime(facts.salesCloseAt)}, khách không đặt mua được nữa. `}
+            {listValue > 0 && `Nếu bán đúng giá niêm yết, số cua này được khoảng ${formatVnd(Math.round(listValue))}.`}
+          </p>
+        </div>
+      )}
+      <div className="op-votes">
+        <div>
+          <h3>Nếu {choice.Yes.toLowerCase()}</h3>
+          <p>{surplus
+            ? 'Người nuôi được bán số cua này cho khách ngoài web và tự đặt giá, có thể thấp hơn giá niêm yết. Mỗi lần bán đều lập hoá đơn, tiền tính vào doanh thu của Lô.'
+            : 'Lô dừng nuôi. Các đợt giải ngân còn lại dừng, cua còn sống được bán rồi quyết toán.'}</p>
+        </div>
+        <div>
+          <h3>Nếu {choice.No.toLowerCase()}</h3>
+          <p>{surplus
+            ? `Người nuôi chưa được bán ra ngoài, cua vẫn ở trại. Quản trị viên xem xét trong ${facts.adminReviewHours} giờ và ghi hướng xử lý.`
+            : 'Lô tiếp tục nuôi như kế hoạch.'}</p>
+        </div>
+      </div>
+    </>
+  )
+}
+
 type Pending = { decision: DecisionResponse; choice: 'Yes' | 'No' }
 
 export function DecisionList({ decisions, showBatch = false }: { decisions: DecisionResponse[]; showBatch?: boolean }) {
@@ -61,14 +125,23 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
         const open = d.status === 'Open'
         const liquidation = d.kind === 'EarlyLiquidation'
         const choice = choiceLabels(d.kind)
+        const survival = liquidation ? d.survival : null
         return (
           <OpPanel
             key={d.decisionNo}
             accent={d.canVote}
-            title={`${label('decisionKind', d.kind)}${showBatch ? `, Lô ${d.batchCode}` : ''}`}
+            title={`${titleOf(d)}${showBatch ? `, Lô ${d.batchCode}` : ''}`}
             action={<StatusBadge kind="decision" value={d.status} />}
           >
             <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.proposal}</p>
+            {d.facts && (
+              <DecisionContext
+                kind={d.kind}
+                facts={d.facts}
+                stockBelow={survival?.baseCount != null && survival.deadLatest != null}
+                mineBelow={open && survival?.myCapital != null && survival.myWeightPct != null}
+              />
+            )}
             <div className="op-inline">
               {d.source === 'AutoSurvival' && <OpBadge tone="info">Hệ thống mở khi tỷ lệ sống xuống mốc {d.triggerThresholdPct}%</OpBadge>}
               {d.source === 'Operator' && liquidation && <OpBadge>Người nuôi đề nghị</OpBadge>}
@@ -81,10 +154,14 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
             {liquidation && <p><a className="op-link" href={portfolioHref(d.batchCode, 'timeline')}>Xem ảnh cua chết trong nhật trình</a></p>}
             {d.closeReason && CLOSE_NOTE[d.closeReason] && <OpNote tone="info">{CLOSE_NOTE[d.closeReason]}</OpNote>}
             <div className="op-stack">
-              <OpMeter label={choice.Yes} value={d.yesCapital} max={d.eligibleCapital} display={`${formatVnd(d.yesCapital)}, ${d.yesPct}%`} tone={liquidation ? 'var(--danger)' : 'var(--ok)'} />
-              <OpMeter label={choice.No} value={d.noCapital} max={d.eligibleCapital} display={`${formatVnd(d.noCapital)}, ${d.noPct}%`} tone={liquidation ? 'var(--ok)' : 'var(--danger)'} />
+              <OpMeter label={choice.Yes} value={d.yesCapital} max={d.eligibleCapital} display={`${formatVnd(d.yesCapital)}, ${d.yesPct}%${d.yesVoters ? `, ${d.yesVoters} người` : ''}`} tone={liquidation ? 'var(--danger)' : 'var(--ok)'} />
+              <OpMeter label={choice.No} value={d.noCapital} max={d.eligibleCapital} display={`${formatVnd(d.noCapital)}, ${d.noPct}%${d.noVoters ? `, ${d.noVoters} người` : ''}`} tone={liquidation ? 'var(--ok)' : 'var(--danger)'} />
             </div>
-            {d.canVote && liquidation && <p className="rd-muted">{RULES}</p>}
+            {d.canVote && (
+              <p className="rd-muted">
+                {liquidation ? RULES : `Bên nhiều vốn hơn thắng. Không bỏ phiếu là chấp nhận kết quả của người đã bỏ phiếu.${d.kind === 'SurplusSale' ? ' Không ai bỏ phiếu thì tính là không đồng ý.' : ''}`}
+              </p>
+            )}
             {d.canVote && (
               <div className="op-formfoot">
                 <OpBtn variant="ghost" onClick={() => ask(d, 'No')}>{!liquidation && <ThumbsDown size={16} />} {choice.No}</OpBtn>
@@ -98,7 +175,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
       {pending && (
         <OpConfirm
           title={`Biểu quyết: ${choiceLabels(pending.decision.kind)[pending.choice]}`}
-          sub={`${label('decisionKind', pending.decision.kind)}, Lô ${pending.decision.batchCode}, ${pending.decision.decisionNo}`}
+          sub={`${titleOf(pending.decision)}, Lô ${pending.decision.batchCode}, ${pending.decision.decisionNo}`}
           confirmLabel={`Gửi phiếu ${choiceLabels(pending.decision.kind)[pending.choice].toLowerCase()}`}
           // Nút đỏ cho lựa chọn làm Lô dừng: phiếu thanh lý là "Đồng ý", phiếu khác là "Không đồng ý".
           variant={(pending.choice === 'Yes') === (pending.decision.kind === 'EarlyLiquidation') ? 'danger' : 'primary'}

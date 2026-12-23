@@ -13,7 +13,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các khoản góp và phần gấp lại', async ({ page, api }) => {
-  await page.goto(lot(RUN))
+  await page.goto(lot(RUN, 'contributions'))
   await expect(page.getByRole('heading', { name: running.batch.title, level: 1 })).toBeVisible()
   await expect(page.getByText(`${RUN}, Cua gạch, HTX Năm Căn`)).toBeVisible()
   await expect(page.getByRole('main').getByText('1 cảnh báo', { exact: true })).toBeVisible()
@@ -28,11 +28,11 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
 
   const progress = panel(page, 'Tiến độ')
   await expect(fact(progress, 'Cua đang nuôi')).toContainText('571 con')
-  await expect(fact(progress, 'Ngày nuôi')).toContainText('12')
+  await expect(fact(progress, 'Số ngày nuôi')).toContainText('12')
   await expect(fact(progress, 'Đã chết')).toContainText('9')
   await expect(fact(progress, 'Đã giao hoặc bán')).toContainText('0')
 
-  await expect(page.getByRole('tab')).toHaveText(['Khoản góp', 'Bao tiêu', 'Nhật trình', 'Thiết bị', 'Biểu quyết', 'Quyết toán'])
+  await expect(page.getByRole('tab')).toHaveText(['Toàn cảnh', 'Khoản góp', 'Bao tiêu', 'Nhật trình', 'Thiết bị', 'Biểu quyết', 'Quyết toán'])
   await expect(page.getByRole('tab', { name: 'Khoản góp' })).toHaveAttribute('aria-selected', 'true')
 
   const mine = panel(page, 'Khoản góp của tôi')
@@ -83,7 +83,7 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
 test('Lô còn gọi vốn: chưa có ba số tiền, khoản chưa có hợp đồng dẫn về bước hợp đồng của luồng góp vốn', async ({ page, api }) => {
   const noContract: PortfolioDetail = { ...detailOpen, contributions: [{ ...detailOpen.contributions[0], contractNo: null, contractStatus: null }] }
   api.get(`/api/investor/portfolio/${OPEN}`, noContract)
-  await page.goto(lot(OPEN))
+  await page.goto(lot(OPEN, 'contributions'))
   await expect(page.getByRole('heading', { name: open.batch.title, level: 1 })).toBeVisible()
   await expect(page.getByText('10.000.000đ')).toBeVisible()
   await expect(page.getByText('16,67% vốn của Lô, Lô chưa chốt vốn nên chưa giải ngân')).toBeVisible()
@@ -102,7 +102,7 @@ test('Lô còn gọi vốn: chưa có ba số tiền, khoản chưa có hợp đ
 
 test('Lô đã qua gọi vốn mà khoản góp chưa có hợp đồng thì chỉ ghi chưa lập', async ({ page, api }) => {
   api.get(`/api/investor/portfolio/${RUN}`, { ...detailRunning, contributions: [{ ...detailRunning.contributions[0], contractNo: null, contractStatus: null }] })
-  await page.goto(lot(RUN))
+  await page.goto(lot(RUN, 'contributions'))
   const mine = panel(page, 'Khoản góp của tôi')
   await expect(mine.getByRole('table').getByText('Chưa lập')).toBeVisible()
   await expect(mine.getByRole('link', { name: 'Lập hợp đồng' })).toHaveCount(0)
@@ -110,11 +110,50 @@ test('Lô đã qua gọi vốn mà khoản góp chưa có hợp đồng thì ch�
 
 test('không lấy được ba số tiền thì chỉ hiện số đã góp và nói rõ thiếu số giải ngân', async ({ page, api }) => {
   api.get(`/api/batches/${RUN}/money-summary`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
-  await page.goto(lot(RUN))
+  await page.goto(lot(RUN, 'contributions'))
   await expect(page.getByText('30.000.000đ')).toBeVisible()
   await expect(page.getByText('15% vốn của Lô, chưa lấy được số giải ngân')).toBeVisible()
   await expect(page.getByText('Còn giữ')).toHaveCount(0)
   await expect(panel(page, 'Khoản góp của tôi').getByRole('row')).toHaveCount(3)
+})
+
+test('mục Toàn cảnh mở sẵn: năm chặng, phần vốn của tôi, ai mua cua, chi phí và tiền bán', { tag: '@smoke' }, async ({ page, api }) => {
+  api.get(`/api/investor/portfolio/${RUN}`, { ...detailRunning, position: { ...running, offtake: { crabs: 50, myCrabs: 50 } } })
+  await page.goto(lot(RUN))
+  await expect(page.getByRole('tab', { name: 'Toàn cảnh' })).toHaveAttribute('aria-selected', 'true')
+  const steps = panel(page, 'Lô này đã đi tới đâu').locator('.inv-story__stages > li')
+  await expect(steps).toHaveText([/Gọi vốn.*3 nhà đầu tư/, /Mua cua nguồn.*590 con, 156,4 kg.*Năm Căn/, /Nuôi.*590 con.*20 con.*265 g lên 322 g.*42 ngày/, /Phân hạng.*300–350 g, loại 1.*500 con.*loại 2.*70 con/, /Bán.*Đang diễn ra.*50 con, 16,1 kg.*30 con/])
+  await expect(page.getByRole('img', { name: 'Bạn góp 15%, 2 người khác góp 85%' })).toBeVisible()
+  const sales = panel(page, 'Ai mua cua của Lô').getByRole('row')
+  await expect(sales.nth(1)).toContainText('Bạn bao tiêu')
+  await expect(sales.nth(1).getByRole('link', { name: 'OD-2611-0044' })).toHaveAttribute('href', '/investor/offtake/orders/OD-2611-0044')
+  await expect(sales.nth(2)).toContainText('Khách mua sỉ')
+  await expect(sales.nth(2)).toContainText('khoảng 9,6 kg')
+  await expect(sales.nth(2).getByRole('link')).toHaveCount(0)
+  await expect(panel(page, 'Chi phí nuôi').getByRole('row').last()).toContainText(vnd(159_500_000))
+  await expect(panel(page, 'Tiền bán đã ghi nhận')).toContainText(vnd(7_245_000))
+  // Nút tắt sang đơn bao tiêu của đúng Lô này.
+  await expect(page.getByRole('link', { name: 'Đơn bao tiêu' })).toHaveAttribute('href', lot(RUN, 'offtake'))
+})
+
+test('mục Toàn cảnh của Lô còn gọi vốn: chỉ chặng đầu đang diễn ra, chưa có số thì nói rõ', async ({ page }) => {
+  await page.goto(lot(OPEN))
+  const steps = panel(page, 'Lô này đã đi tới đâu').locator('.inv-story__stages > li')
+  await expect(steps.nth(0)).toContainText('Đang diễn ra')
+  await expect(steps.nth(1)).toContainText('Chưa có đơn mua cua nguồn.')
+  await expect(steps.nth(2)).toContainText('Chưa thả cua.')
+  await expect(page.getByText('Chưa có ai đặt mua')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Đặt bao tiêu' })).toHaveAttribute('href', lot(OPEN, 'offtake'))
+})
+
+test('Lô đã quyết toán: đầu trang ghi số nhận về, không còn số giải ngân', async ({ page, api }) => {
+  const settlement = { status: 'Approved', capitalReturn: 30_000_000, profitShare: 2_500_000, taxWithheld: 0, netPayout: 32_500_000, inKindQtyKg: 0 }
+  api.get(`/api/investor/portfolio/${RUN}`, { ...detailRunning, position: { ...running, batch: { ...running.batch, status: 'Closed' }, settlement } })
+  await page.goto(lot(RUN))
+  await expect(page.getByText('Tôi nhận về từ Lô này')).toBeVisible()
+  await expect(page.getByText('32.500.000đ')).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: 'Phần chia' })).toContainText(vnd(2_500_000))
+  await expect(page.getByText('Còn giữ')).toHaveCount(0)
 })
 
 test('Lô không thuộc danh mục của tôi: báo lỗi của máy chủ, không gọi thêm gì', async ({ page, api }) => {
@@ -129,7 +168,7 @@ test('Lô không thuộc danh mục của tôi: báo lỗi của máy chủ, kh�
 })
 
 test('mục đang mở nằm trên đường dẫn: bấm tab đổi ?tab=, mở lại đường dẫn vào đúng mục', async ({ page }) => {
-  await page.goto(lot(RUN))
+  await page.goto(lot(RUN, 'contributions'))
   await page.getByRole('tab', { name: 'Quyết toán' }).click()
   await expect(page).toHaveURL(/\?tab=settlement$/)
   await expect(page.getByRole('heading', { name: 'Điều kiện quyết toán' })).toBeVisible()
@@ -140,9 +179,9 @@ test('mục đang mở nằm trên đường dẫn: bấm tab đổi ?tab=, mở
   await expect(page.getByRole('tab', { name: 'Thiết bị' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('heading', { name: 'Chỉ số nước' })).toBeVisible()
 
-  await page.getByRole('tab', { name: 'Khoản góp' }).click()
+  await page.getByRole('tab', { name: 'Toàn cảnh' }).click()
   await expect(page).toHaveURL(new RegExp(`/investor/portfolio/${RUN}$`))
-  await expect(page.getByRole('heading', { name: 'Khoản góp của tôi' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Lô này đã đi tới đâu' })).toBeVisible()
 })
 
 test('mục Thiết bị: biểu đồ chỉ số nước theo 7 hoặc 30 ngày và ảnh hộp mới nhất, xem lại ảnh của một hộp', async ({ page, api }) => {

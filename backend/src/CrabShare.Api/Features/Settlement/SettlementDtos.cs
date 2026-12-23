@@ -12,11 +12,12 @@ public sealed class CalculateSettlementRequest
     public decimal TaxWithholdingPct { get; set; }
 }
 
+/// <param name="DebtOffset">Tiền cua người này còn nợ ở chính Lô, đã trừ khỏi NetPayout.</param>
 /// <param name="IsMine">Dòng của người đang xem (nhà đầu tư chỉ thấy dòng của mình).</param>
 /// <param name="PayoutStatus">Trạng thái lệnh chi trả của dòng này sau khi duyệt (TH-14).</param>
 public sealed record SettlementLineResponse(
     long SettlementLineId, long InvestorId, string InvestorName, long CapitalReturn, long ProfitShare, long TaxWithheld, long NetPayout,
-    bool IsMine, string? PayoutStatus);
+    bool IsMine, string? PayoutStatus, long DebtOffset = 0);
 
 /// <param name="Status">Open, Answered, Withdrawn, Unresolved.</param>
 public sealed record SettlementFeedbackResponse(
@@ -70,7 +71,9 @@ public sealed record AdminSettlementSummary(
     string BatchCode, string BatchTitle, string OperatorName, string BatchStatus, long? SettlementId, string? Status, short? RevisionNo,
     long? ActualRevenue, long? RevenuePool, DateTimeOffset? FeedbackDeadline, int OpenFeedback, DateTimeOffset? UpdatedAt);
 
-public sealed record SettlementRevenueSource(string SourceType, string OrderNo, long Amount, DateTimeOffset RecordedAt);
+/// <param name="DebtCollected">Khoản nợ người mua trả sau khi đơn đã mất cọc.</param>
+/// <param name="DebtOffset">Khoản nợ trừ vào tiền chia của người mua, không có tiền chuyển vào.</param>
+public sealed record SettlementRevenueSource(string SourceType, string OrderNo, long Amount, DateTimeOffset RecordedAt, bool DebtCollected = false, bool DebtOffset = false);
 public sealed record SettlementPlannedCost(string Description, string Category, long Amount);
 public sealed record SettlementCostDocument(string Description, string Category, string Reference, DateOnly IncurredOn, long Amount);
 public sealed record SettlementPurchaseSource(string PoNo, long AcceptedWeightG, decimal UnitPrice)

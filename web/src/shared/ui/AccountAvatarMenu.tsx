@@ -102,11 +102,11 @@ export function AccountAvatarMenu({
   }
 
   const permittedAreas = areasFor(user.roles)
-  const portalItems = showPortalSwitch
-    ? area
-      ? permittedAreas.filter((a) => a !== area)
-      : permittedAreas
-    : []
+  // Ngoài các cổng: cổng của vai trò đang hiện là "Trang của tôi", chỉ những cổng còn lại mới là chuyển cổng.
+  const home = homePathFor(user)
+  const currentArea = area ?? permittedAreas.find((a) => home === AREAS[a].home || home.startsWith(`${AREAS[a].home}/`))
+  const portalItems = showPortalSwitch ? permittedAreas.filter((a) => a !== currentArea) : []
+  const showHome = !area && pathname !== home && (!!currentArea || permittedAreas.length === 0)
   const profileHref = area ? PROFILE_PATHS[area] : profilePathFor(user)
   const roleLabel = activeRoleLabel(user, area)
 
@@ -209,7 +209,7 @@ export function AccountAvatarMenu({
                     aria-current={pathname === '/operator/register' ? 'page' : undefined}
                   >
                     <Building size={16} aria-hidden="true" />
-                    <span>Hồ sơ cơ sở nuôi</span>
+                    <span>Hồ sơ hộ nuôi</span>
                   </a>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item asChild>
@@ -225,12 +225,12 @@ export function AccountAvatarMenu({
               </>
             )}
 
-            {(portalItems.length > 0 || (!area && permittedAreas.length === 0) || canRegisterOperator) && (
+            {(portalItems.length > 0 || showHome || canRegisterOperator) && (
               <>
                 <DropdownMenu.Separator className="cs-acct__sep" />
-                {!area && permittedAreas.length === 0 && (
+                {showHome && (
                   <DropdownMenu.Item asChild>
-                    <a className="cs-acct__item" href={homePathFor(user)}>
+                    <a className="cs-acct__item" href={home}>
                       <Home size={16} aria-hidden="true" />
                       <span>Trang của tôi</span>
                     </a>

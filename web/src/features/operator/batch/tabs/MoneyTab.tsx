@@ -8,6 +8,7 @@ import type {
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
 import { CLOSE_NOTE, NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, percent } from '../../../../shared/batch/survival'
+import { UnpaidDebtNote } from '../../../../shared/batch/UnpaidDebtNote'
 import {
   Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
   formatDateTime, formatVnd, label, useGet, useSend,
@@ -76,7 +77,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
 
       {batch.sourcingPolicy === 'CreditA1' && (
         <OpNote tone="info">
-          Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
+          <b>Cua đầu vào mua chịu của nhà cung cấp</b>, trả trong {batch.supplierTerms?.creditDays ?? 7} ngày từ khi nhận đủ cua. Tiền giải ngân chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
           <a className="op-link" href={`/operator/batches/${enc(code)}/sourcing`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.
         </OpNote>
       )}
@@ -96,6 +97,8 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
           {openVotes.map((d) => <DecisionCard key={d.decisionNo} d={d} />)}
         </OpPanel>
       )}
+
+      <UnpaidDebtNote debt={readiness.data?.unpaidDebts} />
 
       {closing && conditions.length > 0 && (
         <OpPanel title="Chờ quyết toán" subtitle="Đủ cả sáu điều kiện thì Lô chuyển sang chờ quyết toán.">
@@ -165,7 +168,7 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
       {d.closeReason && CLOSE_NOTE[d.closeReason] && <small className="rd-muted">{CLOSE_NOTE[d.closeReason]}</small>}
       {scope && (
         <small className="rd-muted">
-          Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} dưới chuẩn` : ''})
+          Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} con loại 2 và ngoài cỡ` : ''})
         </small>
       )}
       <OpMeter label={choiceLabels(d.kind).Yes} value={d.yesCapital} max={d.eligibleCapital} display={`${fmtNum(d.yesPct)}%`} tone={d.kind === 'EarlyLiquidation' ? 'var(--danger)' : undefined} />

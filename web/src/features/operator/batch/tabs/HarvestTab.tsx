@@ -59,8 +59,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             ))}
 
-            {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage ?? 'Unassigned'] && (
-              <OpNote tone={(g.qcStage ?? 'Unassigned') === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage ?? 'Unassigned']}</OpNote>
+            {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage ?? ''] && (
+              <OpNote tone={g.qcStage === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage ?? '']}</OpNote>
             )}
 
             {sessionNo && <SessionView readOnly key={sessionNo} sessionNo={sessionNo} roe={roe} crabType={batch.crabType} onClose={() => openSession(null)} />}
@@ -120,7 +120,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                       rows={g.bySpec}
                       rowKey={(s) => `${s.specCode}-${s.size}-${s.grade}`}
                       columns={[
-                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : specName(s.specCode)) },
+                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">{s.grade === 'BELOW' ? 'Loại 2' : 'Ngoài cỡ'}</OpBadge> : specName(s.specCode)) },
                         { key: 'size', header: 'Khoảng cân', cell: (s) => sizeName(s.size) || '—' },
                         { key: 'grade', header: 'Chất lượng', cell: (s) => (s.grade ? label('gradeCode', s.grade) : '—') },
                         { key: 'count', header: 'Số con', num: true, cell: (s) => <b>{s.count}</b> },

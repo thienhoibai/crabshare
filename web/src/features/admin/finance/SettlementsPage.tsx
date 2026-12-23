@@ -9,6 +9,7 @@ import {
   Money, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpModal, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
   formatDateTime, useGet, useSend,
 } from '../../../shared/ui/console'
+import { UnpaidDebtNote } from '../../../shared/batch/UnpaidDebtNote'
 import { Cell } from '../quality/shared'
 
 type Tab = 'all' | 'settling' | 'selling' | 'closed'
@@ -58,11 +59,14 @@ function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: (
     <OpModal title="Điều kiện chờ quyết toán" sub={`Lô ${batchCode}`} onClose={onClose}>
       <QueryView query={readiness}>
         {(r) => (
-          <OpFlow steps={r.conditions.map((c) => ({
-            title: c.description,
-            sub: c.met ? undefined : `Còn ${c.pending} mục`,
-            state: c.met ? 'done' as const : 'bad' as const,
-          }))} />
+          <>
+            <OpFlow steps={r.conditions.map((c) => ({
+              title: c.description,
+              sub: c.met ? undefined : `Còn ${c.pending} mục`,
+              state: c.met ? 'done' as const : 'bad' as const,
+            }))} />
+            <UnpaidDebtNote debt={r.unpaidDebts} />
+          </>
         )}
       </QueryView>
     </OpModal>

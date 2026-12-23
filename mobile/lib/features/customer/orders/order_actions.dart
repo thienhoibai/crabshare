@@ -117,7 +117,8 @@ class _AcceptanceCardState extends ConsumerState<AcceptanceCard> {
   Future<void> _confirm() async {
     final s = widget.shipment;
     final goods = s.goodsValue;
-    final applied = widget.depositCredit < goods ? widget.depositCredit : goods;
+    final share = s.depositShare ?? widget.depositCredit;
+    final applied = share < goods ? share : goods;
     final ok = await showConfirmSheet(
       context,
       title: 'Xác nhận nghiệm thu đợt ${s.trancheSeq}',

@@ -1,8 +1,9 @@
 /* Chi tiết một con cua (GET /api/crab-units/{crabCode}, BR-102, BR-142): trạng thái, các nút thao tác, sự kiện tồn.
+   Ảnh hộp hằng ngày do người nuôi tự nộp (POST /api/evidence, WF-03) để hộp không có camera vẫn đủ ảnh 7 ngày cho mốc giữa vụ.
    Ghi sự kiện (POST /api/crab-units/{crabCode}/events; chết phải kèm ảnh hộp, BR-127) và chuyển hộp (POST …/move, BR-128).
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
 import { useMemo, useState } from 'react'
-import { ArrowRightLeft, AlertTriangle, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
+import { ArrowRightLeft, AlertTriangle, Camera, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
 import type {
   BoxStateResponse, CrabEventRequest, CrabUnitResponse, CreateIntakeExceptionRequest, DeviceImageResponse, IntakeExceptionResponse, MoveRequest,
 } from '../../../../shared/api/api.gen'
@@ -15,6 +16,7 @@ import {
   RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
   usePhotoUpload, type RecordableEvent,
 } from '../../opA'
+import BoxPhotoForm from '../../BoxPhotoForm'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
@@ -164,12 +166,24 @@ function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: (
   )
 }
 
-export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock, onRestock, onClose }: {
+function DailyPhotoForm({ crab, slotCode, onBack }: { crab: CrabUnitResponse; slotCode: string; onBack: () => void }) {
+  const current = crab.boxes.find((b) => !b.leftAt)
+  return (
+    <div className="op-stack">
+      <OpNote tone="info">Chụp con {crab.crabCode} tại hộp {slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.</OpNote>
+      <BoxPhotoForm batchCode={crab.batchCode} slotCode={slotCode} notBefore={current && { at: current.assignedAt, why: 'cua vào hộp' }} onClose={onBack} />
+    </div>
+  )
+}
+
+export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock, canAddPhoto = false, onRestock, onClose }: {
   crabCode: string
   boxes: BoxStateResponse[]
   /** Con này đã chết và đã có con khác thả bù thay. */
   replaced: boolean
   canRestock: boolean
+  /** Lô đang nuôi hoặc đang thu hoạch: nhận ảnh hộp hằng ngày. */
+  canAddPhoto?: boolean
   onRestock: (deadCrabCode: string) => void
   onClose: () => void
 }) {
@@ -183,11 +197,12 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   )
   const shots = images.data?.items ?? []
   const totalShots = images.data?.total ?? shots.length
-  const [mode, setMode] = useState<'view' | 'event' | 'move' | 'exception' | 'stocking-photo'>('view')
+  const [mode, setMode] = useState<'view' | 'event' | 'move' | 'exception' | 'stocking-photo' | 'daily-photo'>('view')
   const title = mode === 'event' ? 'Ghi sự kiện'
     : mode === 'move' ? 'Chuyển hộp'
       : mode === 'exception' ? 'Hồ sơ chết trước khi có ảnh thả'
         : mode === 'stocking-photo' ? 'Bổ sung ảnh thả cua'
+          : mode === 'daily-photo' ? 'Thêm ảnh hộp hôm nay'
           : `Con cua ${crabCode}`
 
   return (
@@ -196,7 +211,8 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
         {(c) => mode === 'event' ? <EventForm crab={c} onBack={() => setMode('view')} />
           : mode === 'move' ? <MoveForm crab={c} boxes={boxes} onBack={() => setMode('view')} />
             : mode === 'exception' ? <IntakeExceptionForm crab={c} onBack={() => setMode('view')} />
-              : mode === 'stocking-photo' ? <StockingPhotoForm crab={c} onBack={() => setMode('view')} /> : (
+              : mode === 'stocking-photo' ? <StockingPhotoForm crab={c} onBack={() => setMode('view')} />
+              : mode === 'daily-photo' && c.currentSlotCode ? <DailyPhotoForm crab={c} slotCode={c.currentSlotCode} onBack={() => setMode('view')} /> : (
           <div className="op-stack">
             <span className="op-inline">
               <StatusBadge kind="crabInventory" value={c.inventoryStatus} />
@@ -207,6 +223,9 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             </span>
             <div className="op-actions">
               {!CLOSED.includes(c.inventoryStatus) && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
+              {canAddPhoto && c.inventoryStatus === 'Holding' && c.currentSlotCode && (
+                <OpBtn variant="outline" sm onClick={() => setMode('daily-photo')}><Camera size={14} /> Thêm ảnh hộp hôm nay</OpBtn>
+              )}
               {c.inventoryStatus === 'Holding' && <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> Chuyển hộp</OpBtn>}
               {c.inventoryStatus === 'Holding' && c.currentSlotCode && c.boxes.some((b) => !b.leftAt && !b.evidenceId) && (
                 <OpBtn variant="outline" sm onClick={() => setMode('stocking-photo')}>Bổ sung ảnh thả cua</OpBtn>

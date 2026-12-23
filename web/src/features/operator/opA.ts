@@ -77,7 +77,6 @@ export const calibrationKinds = [
   { value: 'position', label: 'Vị trí camera chạy dàn' },
 ] as const
 
-export const memberRoleLabel = text({ Owner: 'Chủ hộ', Staff: 'Nhân viên' })
 export const logSourceLabel = text({ Manual: 'Ghi tay', FarmApi: 'Phần mềm của trại', Device: 'Thiết bị' })
 export const plausibilityLabel = text({ Ok: 'Bình thường', OutOfRange: 'Ngoài khoảng đã đặt', Inconsistent: 'Không nhất quán' })
 export const verdictLabel = text({ Pass: 'Đạt', Fail: 'Không đạt', NeedMoreEvidence: 'Cần bổ sung' })

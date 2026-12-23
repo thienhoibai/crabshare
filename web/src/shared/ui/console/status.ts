@@ -74,6 +74,8 @@ const MAPS = {
   shipment: {
     Scheduled: ['Chờ xuất', 'mute'],
     Dispatched: ['Đang giao', 'gold'],
+    /** Máy chủ vẫn để Dispatched; đã có giờ tới điểm hẹn thì hiện nhãn này. */
+    Arrived: ['Đã tới điểm hẹn', 'info'],
     Accepted: ['Đã nghiệm thu', 'ok'],
     Refused: ['Khách từ chối nhận', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
@@ -507,7 +509,7 @@ const MAPS = {
     Other: ['Khác', 'mute'],
   },
   saleReason: {
-    LowGrade: ['Cua dưới chuẩn', 'warn'],
+    LowGrade: ['Cua loại 2 và ngoài cỡ', 'warn'],
     ForfeitResale: ['Bán lại do mất cọc', 'info'],
     Surplus: ['Phần dư', 'ok'],
   },

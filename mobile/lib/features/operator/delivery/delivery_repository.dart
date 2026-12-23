@@ -23,6 +23,9 @@ abstract interface class DeliveryRepository {
   /// Mã cua đã xuất theo một đợt của đơn: (mã cua, mã quy cách).
   Future<List<(String, String)>> shippedCrabs(String batchCode, {required String orderNo, required int trancheSeq});
   Future<Shipment> dispatch(String shipmentNo, List<DispatchLine> lines, {String? transportCondition});
+
+  /// Báo xe đã tới điểm hẹn; sau bước này mới ghi được cân lần hai.
+  Future<Shipment> arrive(String shipmentNo);
   Future<Shipment> recordReceipt(
     String shipmentNo,
     List<ReceiptLine> lines, {
@@ -86,6 +89,9 @@ class ApiDeliveryRepository implements DeliveryRepository {
       data: {'lines': [for (final l in lines) l.toJson()], 'transportCondition': _textOrNull(transportCondition)},
     ),
   );
+
+  @override
+  Future<Shipment> arrive(String shipmentNo) async => Shipment.fromJson(await dio.postJson('${_shipment(shipmentNo)}/arrive'));
 
   @override
   Future<Shipment> recordReceipt(

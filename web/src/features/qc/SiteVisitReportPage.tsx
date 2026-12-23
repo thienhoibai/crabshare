@@ -1,7 +1,8 @@
 /* /qc/site-visits/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
-   POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, Findings, Photo).
+   POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, MissingBoxCodes, Findings, Photo).
    Vị trí lấy từ navigator.geolocation ngay khi mở trang; máy chủ chỉ nhận biên bản lập trong vòng 2 km quanh trại đã khai.
-   Trang chỉ có một việc: bấm các hộp đã xem, ghi số cua, nhận xét, chụp ảnh, gửi. Biên bản trước của Lô
+   Trang chỉ có một việc: ghi các hộp đã xem và số cua, nhận xét, chụp ảnh, gửi. Buổi thăm giữa vụ có sẵn các hộp hệ thống giao
+   (requiredBoxCodes): ghi có cua hay không cho từng hộp, số cua tự tính. Việc khác thì tự bấm chọn hộp. Biên bản trước của Lô
    (GET /api/batches/{code}/site-visits) nằm trong phần gấp lại. */
 import { useCallback, useEffect, useState } from 'react'
 import { useParams } from 'react-router'
@@ -43,14 +44,58 @@ function useGeo() {
   return { geo, ask }
 }
 
-interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; Findings: string; Photo: File }
+interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; MissingBoxCodes?: string; Findings: string; Photo: File }
 
-function VisitForm({ task, onDone }: { task: QcTaskResponse; onDone: (report: SiteVisitReportResponse) => void }) {
-  const boxes = useGet<BoxStateResponse[]>(`/api/batches/${encodeURIComponent(task.batchCode)}/boxes`, undefined, { retry: false })
+/** Các hộp hệ thống giao: mỗi hộp một dòng, ghi có cua hay không. */
+function RequiredBoxes({ codes, recheck, marks, onMark }: {
+  codes: string[]
+  recheck: string[]
+  marks: Record<string, boolean>
+  onMark: (code: string, hasCrab: boolean) => void
+}) {
+  return (
+    <OpPanel
+      title={`Hộp phải kiểm · ${codes.filter((code) => code in marks).length}/${codes.length}`}
+      subtitle="Hệ thống chọn sẵn các hộp này. Mở từng hộp rồi ghi có cua hay không."
+    >
+      <div className="op-stack">
+        {codes.map((code) => (
+          <div key={code} className="op-between" role="group" aria-label={`Hộp ${code}`}>
+            <span className="op-inline">
+              <b className="op-mono">{code}</b>
+              {recheck.includes(code) && <OpBadge tone="warn">Kiểm lại</OpBadge>}
+            </span>
+            <span className="op-inline">
+              {([[true, 'Có cua'], [false, 'Không có']] as const).map(([hasCrab, text]) => (
+                <OpBtn
+                  key={text}
+                  type="button"
+                  sm
+                  variant={marks[code] !== hasCrab ? 'ghost' : hasCrab ? 'selected' : 'danger'}
+                  aria-pressed={marks[code] === hasCrab}
+                  onClick={() => onMark(code, hasCrab)}
+                >
+                  {text}
+                </OpBtn>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    </OpPanel>
+  )
+}
+
+/** onRefused: máy chủ không nhận biên bản. Có thể một hộp vừa trống nên danh sách hộp đã đổi; tải lại việc để thấy hộp thay thế. */
+function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: (report: SiteVisitReportResponse) => void; onRefused: () => void }) {
+  const required = task.requiredBoxCodes ?? []
+  const assigned = required.length > 0
+  const boxes = useGet<BoxStateResponse[]>(assigned ? null : `/api/batches/${encodeURIComponent(task.batchCode)}/boxes`, undefined, { retry: false })
   const { geo, ask } = useGeo()
   const [picked, setPicked] = useState<string[]>([])
   const [typed, setTyped] = useState('')
-  const [crabsSeen, setCrabsSeen] = useState<number | null>(null)
+  const [counted, setCounted] = useState<number | null>(null)
+  const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [findings, setFindings] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const [confirming, setConfirming] = useState(false)
@@ -62,13 +107,17 @@ function VisitForm({ task, onDone }: { task: QcTaskResponse; onDone: (report: Si
   })
 
   const hasGrid = (boxes.data?.length ?? 0) > 0
-  const codes = hasGrid ? picked : [...new Set(typed.split(',').map((c) => c.trim()).filter(Boolean))]
+  const codes = assigned ? required : hasGrid ? picked : [...new Set(typed.split(',').map((c) => c.trim()).filter(Boolean))]
   const boxCodes = codes.join(',')
-  // DTO nhận chuỗi mã hộp dài 4 đến 400 ký tự.
-  const boxesOk = boxCodes.length >= 4 && boxCodes.length <= 400
+  const unmarked = required.filter((code) => !(code in marks)).length
+  const noCrab = required.filter((code) => marks[code] === false)
+  const crabsSeen = assigned ? required.length - unmarked - noCrab.length : counted
+  // DTO nhận chuỗi mã hộp dài 4 đến 4000 ký tự.
+  const boxesOk = boxCodes.length >= 4 && boxCodes.length <= 4000
   const missing = [
     geo.state !== 'ok' && 'vị trí',
-    !boxesOk && (boxCodes.length > 400 ? 'bớt hộp' : 'hộp đã xem'),
+    !boxesOk && (boxCodes.length > 4000 ? 'bớt hộp' : 'hộp đã xem'),
+    unmarked > 0 && `${unmarked} hộp chưa ghi`,
     crabsSeen === null && 'số cua',
     findings.trim().length < 3 && 'nhận xét',
     !photo && 'ảnh',
@@ -77,7 +126,9 @@ function VisitForm({ task, onDone }: { task: QcTaskResponse; onDone: (report: Si
 
   return (
     <>
-      <OpPanel title={hasGrid ? `Hộp đã xem · ${picked.length}` : 'Hộp đã xem'}>
+      {assigned ? (
+        <RequiredBoxes codes={required} recheck={task.recheckBoxCodes ?? []} marks={marks} onMark={(code, hasCrab) => setMarks((old) => ({ ...old, [code]: hasCrab }))} />
+      ) : <OpPanel title={hasGrid ? `Hộp đã xem · ${picked.length}` : 'Hộp đã xem'}>
         {boxes.isPending ? <OpLoading /> : hasGrid ? (
           <div className="op-boxes">
             {boxes.data?.map((b) => (
@@ -94,16 +145,18 @@ function VisitForm({ task, onDone }: { task: QcTaskResponse; onDone: (report: Si
           </div>
         ) : (
           <Field label="Mã hộp" hint="Cách nhau bằng dấu phẩy">
-            <Input value={typed} maxLength={400} onChange={(e) => setTyped(e.target.value)} />
+            <Input value={typed} maxLength={4000} onChange={(e) => setTyped(e.target.value)} />
           </Field>
         )}
-      </OpPanel>
+      </OpPanel>}
 
       <OpPanel title="Ghi nhận" subtitle="Biên bản phải lập ngay tại trại, cách trại không quá 2 km.">
         <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (missing.length === 0) setConfirming(true) }} noValidate>
-          <Field label="Số cua đã thấy" required>
-            <NumberInput value={crabsSeen} onChange={setCrabsSeen} unit="con" max={100000} />
-          </Field>
+          {!assigned && (
+            <Field label="Số cua đã thấy" required>
+              <NumberInput value={counted} onChange={setCounted} unit="con" max={100000} />
+            </Field>
+          )}
           <Field label="Nhận xét" required>
             <TextArea rows={3} maxLength={1000} value={findings} onChange={(e) => setFindings(e.target.value)} />
           </Field>
@@ -131,11 +184,16 @@ function VisitForm({ task, onDone }: { task: QcTaskResponse; onDone: (report: Si
           pending={send.isPending}
           error={send.error}
           onConfirm={() => send.mutate({
-            Latitude: geo.lat.toFixed(6), Longitude: geo.lng.toFixed(6), BoxCodes: boxCodes, CrabsSeen: crabsSeen, Findings: findings.trim(), Photo: photo,
-          })}
+            Latitude: geo.lat.toFixed(6), Longitude: geo.lng.toFixed(6), BoxCodes: boxCodes, CrabsSeen: crabsSeen,
+            MissingBoxCodes: noCrab.length > 0 ? noCrab.join(',') : undefined, Findings: findings.trim(), Photo: photo,
+          }, { onError: onRefused })}
           onClose={() => { send.reset(); setConfirming(false) }}
         >
-          <OpFacts items={[{ label: 'Hộp đã xem', value: codes.length }, { label: 'Cua đã thấy', value: `${crabsSeen} con` }]} />
+          <OpFacts items={[
+            { label: 'Hộp đã xem', value: codes.length },
+            { label: 'Cua đã thấy', value: `${crabsSeen} con` },
+            ...(noCrab.length > 0 ? [{ label: 'Không thấy cua', value: noCrab.join(', '), tone: 'danger' as const }] : []),
+          ]} />
         </OpConfirm>
       )}
     </>
@@ -206,7 +264,7 @@ export default function SiteVisitReportPage() {
           <OpHeading crumb={back} eyebrow={`Thăm trại · Lô ${task.batchCode}`} title={head.data?.title ?? task.batchCode} />
           <div className="op-split">
             <div>
-              <VisitForm task={task} onDone={setDone} />
+              <VisitForm task={task} onDone={setDone} onRefused={() => void tasks.refetch()} />
             </div>
             <OpAside>
               <QcLocationCard location={task.location} kind="SiteVisit" />

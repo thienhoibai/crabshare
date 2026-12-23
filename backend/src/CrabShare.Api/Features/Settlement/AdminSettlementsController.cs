@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -12,6 +13,7 @@ namespace CrabShare.Api.Features.Settlement;
 public sealed class AdminSettlementsController(SettlementService settlements, SettlementPayoutService payouts) : ControllerBase
 {
     [HttpPost("settlements/{id:long}/approve")]
+    [Notifies(Notice.SettlementApproved, "id")]
     [EndpointSummary("UC39 — Duyệt (hết hạn góp ý, không còn góp ý mở) → khoá số liệu, lập lệnh chi: thuế khai thay, người nuôi, từng nhà đầu tư")]
     public async Task<ActionResult<SettlementResponse>> Approve(long id, CancellationToken ct) => Ok(await payouts.ApproveAsync(id, ct));
 

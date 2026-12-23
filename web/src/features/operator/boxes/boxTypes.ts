@@ -73,6 +73,10 @@ export interface RenameRackRequest {
   expectedLayoutVersion?: string | null
 }
 
+/** Khung lớn nhất của một kệ, khớp BoxLimits ở máy chủ. */
+export const MAX_RACK_TIERS = 6
+export const MAX_RACK_COLUMNS = 10
+
 export interface ResizeRackRequest {
   rowCode: string
   rackNo: number

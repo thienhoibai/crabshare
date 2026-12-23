@@ -3,12 +3,14 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Outlet, useLocation } from 'react-router'
-import { Bell, Menu, X } from '../icons'
+import { Menu, X } from '../icons'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
 import { AccountAvatarMenu } from '../AccountAvatarMenu'
 import { PageTransition } from '../PageTransition'
 import { Logo, Shell } from '../kit/kit'
+import { InboxBell, useInboxPulse } from './inbox'
+import { InboxSpotlight } from './InboxSpotlight'
 import { AREAS, PROFILE_PATHS, type Area, type NavItem } from './nav'
 import './console.css'
 import './console-v15.css'
@@ -66,13 +68,13 @@ function NavLinks({ area, active, roles, badges, onPick }: {
 function useNavBadges(area: Area, roles: readonly string[], pathname: string, home: string, bellHref?: string): Record<string, number> | undefined {
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
-  const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 30_000, retry: false })
+  const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 60_000, retry: false })
 
   const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
-  const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
-  const open = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Open' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
-  const submittedFarms = useGet<{ total: number }>(isAdmin ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 }, { refetchInterval: 30_000, retry: false })
-  const pendingParties = useGet<{ total: number }>(isAdmin ? '/api/admin/parties' : null, { verificationStatus: 'Pending', pageSize: 1 }, { refetchInterval: 30_000, retry: false })
+  const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 60_000, retry: false })
+  const open = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Open' : null, { PageSize: 1 }, { refetchInterval: 60_000, retry: false })
+  const submittedFarms = useGet<{ total: number }>(isAdmin ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
+  const pendingParties = useGet<{ total: number }>(isAdmin ? '/api/admin/parties' : null, { verificationStatus: 'Pending', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
 
   if (area === 'operator') {
     const operatorDashboard = pathname.replace(/\/+$/, '') === home
@@ -90,17 +92,20 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   return undefined
 }
 
-/** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi. */
-function OperatorCard() {
+/** Trang tài khoản của người nuôi mở từ menu avatar, không thuộc mục nào của menu trái. */
+const OPERATOR_ACCOUNT_PATHS = ['/operator/profile', '/operator/register', '/operator/payout-account']
+
+/** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi; bấm vào thì mở hồ sơ hộ nuôi. */
+function OperatorCard({ current }: { current: boolean }) {
   const me = useGet<{ legalName?: string | null; memberRole?: string | null; status?: string | null }>('/api/operators/me', undefined, { retry: false })
   const name = me.isPending ? 'Đang tải hồ sơ…' : me.data?.legalName ?? 'Chưa có hồ sơ hộ nuôi'
   const role = me.data ? (me.data.memberRole === 'Owner' ? 'Chủ hộ nuôi' : 'Nhân viên hộ nuôi') : 'Người nuôi'
   return (
-    <div className="o2-farm">
+    <a className="o2-farm" href="/operator/register" aria-current={current ? 'page' : undefined}>
       <small>Hồ sơ hộ nuôi</small>
       <b>{name}</b>
       <span>{role}</span>
-    </div>
+    </a>
   )
 }
 
@@ -121,16 +126,15 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const onStandaloneAccount =
     (customer && (navPath === profileHref || navPath === config.bell))
     || ((area === 'qc' || area === 'admin') && navPath === profileHref)
+    || (area === 'operator' && OPERATOR_ACCOUNT_PATHS.includes(navPath))
   const active = onStandaloneAccount ? null : activeHref(allItems, navPath)
   const tabs = allItems.filter((i) => i.tab).slice(0, 4)
 
   const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
-  const bell = (area === 'customer' || area === 'investor') && config.bell ? (
-    <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
-      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
-  ) : null
-  const card = area === 'operator' ? <OperatorCard /> : (
+  const { unread, spotlight, closeSpotlight } = useInboxPulse(user?.userId)
+  const bell = <InboxBell unread={unread} allHref={config.bell} onAllPage={location.pathname === config.bell} />
+  const card = area === 'operator' ? <OperatorCard current={navPath === '/operator/register'} /> : (
     <div className="o2-farm">
       <small>Cổng</small>
       <b>{config.title}</b>
@@ -176,6 +180,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
         </nav>
       </div>
 
+      {spotlight.length > 0 && <InboxSpotlight items={spotlight} onClose={closeSpotlight} />}
       <div ref={setDrawerHost} />
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal container={drawerHost ?? undefined}>

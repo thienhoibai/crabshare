@@ -4,7 +4,7 @@
 import type {
   BatchProgressResponse, ContractResponse, ContractSummary, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
   FundingBatchResponse, FundingBatchSummary, KycStatusResponse, MoneySummaryResponse, NotificationPage, PartyResponse, PaymentRequestResponse,
-  PayoutProfileResponse, PortfolioDetail, PortfolioItem, PortfolioPage, RiskDisclosureResponse, SettlementReadinessResponse, SettlementResponse,
+  PayoutProfileResponse, PortfolioDetail, PortfolioItem, PortfolioOverview, PortfolioPage, RiskDisclosureResponse, SettlementReadinessResponse, SettlementResponse,
   SettlementSummary, SurvivalStatusResponse, TimelineItem, TimelinePage, WaterReadingResponse,
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
@@ -129,6 +129,28 @@ export const detailRunning: PortfolioDetail = {
     { type: 'CapitalClosed', label: 'Chốt vốn lô', at: daysFromNow(-20) },
   ],
   latestProduction: { logDate: dateFromNow(-1), ph: 7.8, waterTempC: 28.5, salinityPpt: 22, feedKg: 14.25, source: 'Manual', plausibilityFlag: 'Ok', verifiedAt: null },
+}
+
+/** Toàn cảnh Lô đang bán: đã giao một phần bao tiêu của tôi, một khách sỉ đang chờ nhận. */
+export const overviewSelling: PortfolioOverview = {
+  funding: { openedAt: daysFromNow(-60), closedAt: daysFromNow(-52), target: 200_000_000, raised: 200_000_000, shares: [{ ratio: 0.15, mine: true }, { ratio: 0.5, mine: false }, { ratio: 0.35, mine: false }] },
+  sourcing: { orderedOn: dateFromNow(-51), receivedAt: daysFromNow(-48), origin: 'Năm Căn, Cà Mau', orderedCrabs: 600, acceptedCrabs: 590, rejectedCrabs: 10, acceptedKg: 156.4 },
+  raising: { stockedAt: daysFromNow(-48), harvestedAt: daysFromNow(-6), crabs: 590, alive: 520, dead: 20, logDays: 42, feedKg: 310.5, avgInG: 265, avgOutG: 322 },
+  grades: [{ name: '300–350 g', below: false, crabs: 500, kg: 161 }, { name: '300–350 g', below: true, crabs: 70, kg: 21.7 }],
+  ungraded: 0,
+  sales: [
+    { kind: 'Offtake', mine: true, orderNo: 'OD-2611-0044', status: 'Completed', crabs: 50, kg: 16.1, amount: 7_245_000, delivered: true, placedAt: daysFromNow(-55), deliveredAt: daysFromNow(-2) },
+    { kind: 'Wholesale', mine: false, orderNo: null, status: 'Confirmed', crabs: 30, kg: 9.6, amount: 4_320_000, delivered: false, placedAt: daysFromNow(-1), deliveredAt: null },
+  ],
+  costs: [{ category: 'Seed', planned: 120_000_000, actual: 118_000_000 }, { category: 'Feed', planned: 50_000_000, actual: 41_500_000 }],
+  revenue: [{ source: 'PreOrderDelivered', amount: 7_245_000 }],
+}
+
+/** Toàn cảnh Lô còn gọi vốn: chỉ có chặng đầu. */
+export const overviewFunding: PortfolioOverview = {
+  funding: { openedAt: daysFromNow(-5), closedAt: null, target: 120_000_000, raised: 60_000_000, shares: [{ ratio: 0.1667, mine: true }, { ratio: 0.8333, mine: false }] },
+  sourcing: null, raising: { stockedAt: null, harvestedAt: null, crabs: 0, alive: 0, dead: 0, logDays: 0, feedKg: 0, avgInG: null, avgOutG: null },
+  grades: [], ungraded: 0, sales: [], costs: [], revenue: [],
 }
 
 export const detailOpen: PortfolioDetail = {
@@ -434,7 +456,10 @@ const perBatch = (api: Api, tail: string, data: Record<string, unknown>) => {
 export function mockInvestor(api: Api): void {
   // Lô tôi đã góp
   api.get('/api/investor/portfolio', portfolioFor)
-  for (const d of [detailRunning, detailOpen, detailClosed]) api.get(`/api/investor/portfolio/${d.position.batch.code}`, d)
+  for (const d of [detailRunning, detailOpen, detailClosed]) {
+    api.get(`/api/investor/portfolio/${d.position.batch.code}`, d)
+    api.get(`/api/investor/portfolio/${d.position.batch.code}/overview`, d === detailOpen ? overviewFunding : overviewSelling)
+  }
   perBatch(api, 'money-summary', { [RUN]: moneyRunning, [DONE]: moneyClosed })
   perBatch(api, 'progress', { [RUN]: progressRunning, [OPEN]: progressOpen, [DONE]: progressClosed })
   perBatch(api, 'decisions', { [RUN]: decisionsRunning, [DONE]: [] })
@@ -479,12 +504,14 @@ export const INVESTOR_PAGES: PageUnderTest[] = [
   { role: 'Investor', path: `/investor/batches/${NEW}`, ready: 'Mua cua nguồn' },
   { role: 'Investor', path: `/investor/contribute/${NEW}`, ready: 'Giữ chỗ 15 phút' },
   { role: 'Investor', path: '/investor/portfolio', ready: /^Vốn đã xác nhận$/ },
-  { role: 'Investor', path: lot(RUN), ready: 'Khoản góp của tôi' },
+  { role: 'Investor', path: lot(RUN), ready: 'Lô này đã đi tới đâu' },
+  { role: 'Investor', path: `${lot(RUN)}?tab=contributions`, ready: 'Khoản góp của tôi' },
   { role: 'Investor', path: lot(RUN, 'timeline'), ready: 'Kiểm tra nước buổi sáng' },
   { role: 'Investor', path: lot(RUN, 'devices'), ready: /6 lượt đo/ },
   { role: 'Investor', path: lot(RUN, 'decisions'), ready: decisionOpen.proposal },
   { role: 'Investor', path: lot(RUN, 'settlement'), ready: /^Chưa tới kỳ quyết toán$/ },
-  { role: 'Investor', path: lot(OPEN), ready: 'Khoản góp của tôi' },
+  { role: 'Investor', path: lot(OPEN), ready: 'Lô này đã đi tới đâu' },
+  { role: 'Investor', path: `${lot(OPEN)}?tab=contributions`, ready: 'Khoản góp của tôi' },
   { role: 'Investor', path: lot(DONE, 'settlement'), ready: 'Mở bảng quyết toán' },
   { role: 'Investor', path: '/investor/decisions', ready: decisionOpen.proposal },
   { role: 'Investor', path: '/investor/contracts', ready: LEGAL_NOTICE },

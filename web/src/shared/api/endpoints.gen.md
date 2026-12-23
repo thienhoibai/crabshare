@@ -59,6 +59,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/operators/{id}/farm-photo` |  |  |  |  |
 | GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
+| GET | `/api/admin/operators/{id}/tax-check` |  |  | TaxCheckResponse | Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế |
 | GET | `/api/admin/operators/{id}` |  |  | AdminOperatorResponse | Chi tiết hồ sơ hộ nuôi để xét duyệt |
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
@@ -248,20 +249,24 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/shipment-returns` |  |  | EscalatedReturnResponse[] | Yêu cầu trả cả chuyến mà trại quá hạn trả lời, chờ quản trị viên quyết |
 | GET | `/api/batches/{code}/allocations` |  |  | AllocationResponse[] | Phân bổ hàng của Lô (BR-160) |
 | GET | `/api/batches/{code}/delivery-tranches` |  |  | TrancheStatusResponse[] | Các đợt giao của Lô kèm số con đã phân bổ theo từng dòng |
 | GET | `/api/preorders/{orderNo}/deliveries` |  |  | OrderDeliveriesResponse | Chuyến giao, nghiệm thu, hoá đơn và phần còn lại của một đơn |
 | GET | `/api/shipments/{shipmentNo}/weight-report/excel` |  |  |  | Tải phiếu đối chiếu cân của chuyến dưới dạng Excel |
 | GET | `/api/shipments/{shipmentNo}/weight-report` |  |  | ShipmentWeightReport | Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến |
 | GET | `/api/shipments/{shipmentNo}` |  |  | ShipmentResponse | Xem chuyến giao hàng theo mã |
+| POST | `/api/admin/shipments/{shipmentNo}/return-decision` |  | ReturnDecisionRequest | ShipmentResponse | Quản trị viên quyết yêu cầu trả cả chuyến: lỗi của trại thì hoàn cọc, không thì khách nhận hàng |
 | POST | `/api/delivery-tranches/{id}/cancel` |  | CancelTrancheRequest | OrderDeliveriesResponse | Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160) |
 | POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
 | POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
+| POST | `/api/shipments/{shipmentNo}/arrive` |  |  | ShipmentResponse | Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt` |  | BuyerReceiptRequest | ShipmentResponse |  |
+| POST | `/api/shipments/{shipmentNo}/debt-payment` |  |  | ShipmentResponse | Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
 | POST | `/api/shipments/{shipmentNo}/excluded-crabs/resolve` |  | ResolveExcludedCrabsRequest | ShipmentResponse | Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost) |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
@@ -444,6 +449,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/crab-units/{crabCode}/move` |  | MoveRequest | CrabUnitResponse | Chuyển cua sang vị trí lưu giữ khác |
 | POST | `/api/crab-units/{crabCode}/stocking-photo` |  | ConfirmStockingPhotoRequest | CrabUnitResponse | Xác nhận ảnh thả hộp cho con cua đã xếp hộp chưa có ảnh (ví dụ ảnh camera chưa nhận diện được AI) |
 
+## Inbox
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/me/inbox/pulse` |  |  | InboxPulse | Thông báo mới nhất và số chưa đọc; màn hình gọi mỗi 10 giây |
+| GET | `/api/me/inbox` | before, take |  | InboxPage | Danh sách thông báo của tôi, mới nhất trước; before = id nhỏ nhất đang có để tải tiếp |
+| POST | `/api/me/inbox/read` |  | InboxReadRequest |  | Đánh dấu đã đọc một thông báo hoặc mọi thông báo tới một mốc |
+
 ## IncomingGradeAi
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -588,6 +601,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/investor/portfolio/{batchCode}` |  |  | PortfolioDetail | Xem chi tiết khoản đầu tư trong danh mục |
 | GET | `/api/investor/portfolio` | Status, Q, Page, PageSize |  | PortfolioPage | Xem danh mục đầu tư của tôi |
 
+## PortfolioOverview
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/investor/portfolio/{batchCode}/overview` |  |  | PortfolioOverview | Toàn cảnh một Lô tôi đã góp: gọi vốn, mua cua, nuôi, phân hạng, bán, thu và chi |
+
 ## PreorderQueries
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -660,7 +679,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/site-visits` |  |  | SiteVisitReportResponse[] | Xem các lần kiểm tra thực địa của lô |
 | POST | `/api/admin/batches/{code}/site-visits` |  |  | QcTaskResponse | Phân ngẫu nhiên Nhân viên kiểm phẩm thăm trại giữa vụ (BR-233) |
-| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
 
 ## Sourcing
 

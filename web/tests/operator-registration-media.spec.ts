@@ -5,13 +5,14 @@
 import type { Locator } from '@playwright/test'
 import type { OperatorResponse } from '../src/shared/api/api.gen'
 import { expect, file, PNG, reply, signIn, test, userOf, type Api, type Page } from './support/app'
+import { mockFarmBank } from './support/farmBank'
 import { party } from './support/investor'
 
 const draft: OperatorResponse = {
   operatorId: 21,
   legalName: 'Hộ kinh doanh Trại Cua Năm Căn Mới',
   taxCode: '096182000103',
-  businessRegNo: 'HKD-CDV-0214',
+  businessRegNo: '61A8000214',
   farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
   farmLatitude: 8.758123,
   farmLongitude: 104.996456,
@@ -36,6 +37,7 @@ async function openDraft(page: Page, api: Api) {
   api.get('/api/me/party', () => currentParty)
   api.put('/api/me/party', (call) => (currentParty = { ...currentParty, ...(call.body as Partial<typeof household>) }))
   api.get('/api/me/party/documents', [])
+  mockFarmBank(api, draft.legalName)
   api.get('/api/me/sites', [])
   api.get('/api/me/related-parties', [])
   api.post('/api/me/party/documents', { documentId: 9, docType: 'BusinessRegistration', contentType: 'image/jpeg', note: null, uploadedAt: '2026-12-20T06:00:00Z' })
@@ -99,7 +101,7 @@ test('không còn ô chọn loại hình: mã số thuế 12 số là hộ kinh 
   const tax = page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ')
   const reg = page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh')
   await expect(page.getByText('Loại hình: Hộ kinh doanh')).toBeVisible()
-  await expect(reg).toHaveValue('HKD-CDV-0214')
+  await expect(reg).toHaveValue('61A8000214')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Công ty TNHH Thủy sản Năm Căn')
   await tax.fill('2008889991')
@@ -129,6 +131,33 @@ test('ảnh mẫu giấy chứng nhận hiện trọn tờ, chỉ một mẫu v�
   await expectWholeImage(guide.getByRole('img'))
   await guide.getByRole('button', { name: /^Xem lớn/ }).click()
   await expectWholeImage(page.getByRole('dialog').getByRole('img'))
+})
+
+test('các ô nhập và ba khung giấy tờ thẳng hàng theo cùng một lưới, trang chỉ có một tiêu đề', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1520, height: 1000 })
+  await openDraft(page, api)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+
+  // Đo mọi ô trong cùng một lượt: bản đồ tải xong giữa hai lần đo sẽ đẩy các khung bên dưới xuống.
+  const measure = () => page.evaluate(() => {
+    const box = (element: Element) => {
+      const { left, right, top, height } = element.getBoundingClientRect()
+      return { left: Math.round(left), right: Math.round(right), top: Math.round(top), height: Math.round(height) }
+    }
+    const field = (label: string) => box([...document.querySelectorAll<HTMLLabelElement>('.op-reg label')]
+      .find((item) => item.textContent?.startsWith(label))!.control!)
+    const zone = (id: string) => box(document.getElementById(id)!.closest('.op-upload')!)
+    return {
+      cards: [box(document.querySelector('.op-doc-guide__card')!), zone('op-reg-business-cert'), zone('op-reg-farm-photo')],
+      name: field('Tên hộ kinh doanh'),
+      row: [field('Số giấy chứng nhận'), field('Chủ hộ'), field('Số điện thoại')],
+    }
+  })
+  const { cards, name, row } = await measure()
+  expect(new Set(cards.map((card) => card.top)).size).toBe(1)
+  expect(new Set(cards.map((card) => card.height)).size).toBe(1)
+  expect(cards.map((card) => [card.left, card.right])).toEqual(row.map((input) => [input.left, input.right]))
+  expect([name.left, name.right]).toEqual([row[0].left, row[1].right])
 })
 
 test('ảnh giấy chứng nhận và ảnh dàn nuôi vừa chọn hiện trọn ảnh, bỏ chọn được', async ({ page, api }) => {

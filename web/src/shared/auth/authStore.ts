@@ -137,6 +137,10 @@ export const useAuthStore = create<AuthState>()(
       logout: () => {
         markPeerSyncReady()
         try { window.localStorage.removeItem(STORAGE_KEY) } catch { /* ignore */ }
+        // Quên mốc tin đã thấy của tab này để lần đăng nhập sau lại hiện tin chưa đọc.
+        try {
+          Object.keys(window.sessionStorage).filter((k) => k.startsWith('crabshare-inbox-')).forEach((k) => window.sessionStorage.removeItem(k))
+        } catch { /* ignore */ }
         writeLogoutAt(Date.now())
         set({ token: null, expiresAt: null, user: null, updatedAt: null })
       },
