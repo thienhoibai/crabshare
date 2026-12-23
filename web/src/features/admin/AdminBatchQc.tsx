@@ -164,7 +164,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
       {dialog === 'visit' && (
         <OpConfirm
           title="Phân công thăm trại giữa vụ"
-          sub={`${batch.batchCode} · chọn ngẫu nhiên một Nhân viên kiểm phẩm`}
+          sub={`${batch.batchCode} · chọn ngẫu nhiên một Nhân viên kiểm phẩm và 20% số hộp đang nuôi, tối thiểu 5 hộp`}
           confirmLabel="Phân công ngẫu nhiên"
           pending={assignVisit.isPending}
           error={assignVisit.error}

@@ -256,11 +256,14 @@ public sealed class MockBankEndToEndTests(MockBankFixture f) : IClassFixture<Moc
             (assignmentId, qcUserId) = (assignment.QcRecordId, assignment.QcUserId);
         }
         using var qc = f.Client(qcUserId, Roles.QcInspector);
+        var visitTask = (await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"))).EnumerateArray().Single(t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
+        var boxes = visitTask.GetProperty("requiredBoxCodes").EnumerateArray().Select(x => x.GetString()!).ToArray();
+        Assert.Equal(40, boxes.Length); // 20% của 200 hộp đang nuôi
         var form = new MultipartFormDataContent
         {
             { new StringContent("8.7601"), "Latitude" }, { new StringContent("105.0502"), "Longitude" },
-            { new StringContent("0001,0002"), "BoxCodes" }, { new StringContent("2"), "CrabsSeen" },
-            { new StringContent("Hai hộp đủ nước, cua khoẻ, nhật ký khớp"), "Findings" },
+            { new StringContent(string.Join(',', boxes)), "BoxCodes" }, { new StringContent(boxes.Length.ToString()), "CrabsSeen" },
+            { new StringContent("Các hộp đủ nước, cua khoẻ, nhật ký khớp"), "Findings" },
         };
         var photo = new ByteArrayContent(Br15Scenario.Jpeg("visit"));
         photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");

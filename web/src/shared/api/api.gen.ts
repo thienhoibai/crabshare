@@ -2985,6 +2985,8 @@ export interface QcTaskResponse {
   maxAutoAttempts?: number | null
   checkInAvailableFrom?: string | null
   scheduleExpiresAt?: string | null
+  requiredBoxCodes?: string[] | null
+  recheckBoxCodes?: string[] | null
 }
 
 export interface RailCameraLayoutDto {
@@ -3716,6 +3718,7 @@ export interface SiteVisitReportResponse {
   visitPurpose?: string
   visitOutcome?: string
   goodsReceiptId?: number | null
+  missingBoxCodes?: string[] | null
 }
 
 export interface SourcingConfirmPreviewResponse {
