@@ -65,6 +65,8 @@ public sealed class Shipment : DeliveryRecord
     [Column("batch_id")] public long BatchId { get; set; }
     [Column("scheduled_at"), Precision(3)] public DateTimeOffset ScheduledAt { get; set; }
     [Column("dispatched_at"), Precision(3)] public DateTimeOffset? DispatchedAt { get; set; }
+    /// <summary>Xe của trại tới điểm hẹn; có mốc này trại mới được cân lần hai và lập biên bản.</summary>
+    [Column("arrived_at"), Precision(3)] public DateTimeOffset? ArrivedAt { get; set; }
     [Column("delivered_at"), Precision(3)] public DateTimeOffset? DeliveredAt { get; set; }
     [Column("return_window_ends_at"), Precision(3)] public DateTimeOffset? ReturnWindowEndsAt { get; set; }
     [Column("transport_condition"), MaxLength(300)] public string? TransportCondition { get; set; }
@@ -115,6 +117,8 @@ public sealed class DeliveryAcceptance : DeliveryRecord
     [Column("balance_paid_at"), Precision(3)] public DateTimeOffset? BalancePaidAt { get; set; }
     /// <summary>Phụ phí giao xa nằm trong khoản nợ lúc đơn mất cọc (chưa thu), không trả cho đơn vị thực hiện khi quyết toán.</summary>
     [Column("uncollected_delivery_fee"), Precision(18, 0)] public decimal? UncollectedDeliveryFee { get; set; }
+    /// <summary>Phần nợ đã trừ vào tiền chia quyết toán của người mua (cũng là nhà đầu tư của Lô), ghi lúc duyệt.</summary>
+    [Column("settlement_offset"), Precision(18, 0)] public decimal? SettlementOffset { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
 }

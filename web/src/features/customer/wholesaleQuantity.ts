@@ -15,6 +15,16 @@ export function quantityProblem(crabs: number, available: number, minimum: numbe
 
 export interface WholesaleChoice { specCode: string; crabs: number }
 
+/** Gợi ý chia đôi đơn: số con từng loại của đợt 1, tổng đợt 1 bằng nửa đơn (làm tròn xuống). Phần còn lại là đợt 2. */
+export function halfSplit(lines: WholesaleChoice[]): Record<string, number> {
+  let seen = 0
+  return Object.fromEntries(lines.map(l => {
+    const before = Math.floor(seen / 2)
+    seen += l.crabs
+    return [l.specCode, Math.floor(seen / 2) - before]
+  }))
+}
+
 /** Đường dẫn sang bước chốt đơn: số con từng loại đi theo địa chỉ để tải lại trang vẫn giữ nguyên lựa chọn. */
 export const wholesaleHref = (batchCode: string, lines: WholesaleChoice[]) =>
   `/customer/direct-sales/wholesale/${encodeURIComponent(batchCode)}?lines=${lines.map(l => `${encodeURIComponent(l.specCode)}:${l.crabs}`).join(',')}`

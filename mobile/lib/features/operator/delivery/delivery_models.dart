@@ -36,6 +36,7 @@ class DeliveryTranche {
     required this.orderNo,
     required this.seq,
     required this.dueDate,
+    this.promisedAt,
     required this.status,
     required this.recipientName,
     required this.recipientPhone,
@@ -50,6 +51,9 @@ class DeliveryTranche {
   final String orderNo;
   final int seq;
   final DateTime? dueDate;
+
+  /// Giờ khách hẹn nhận, nếu đã chốt.
+  final DateTime? promisedAt;
   final String status;
   final String recipientName;
   final String recipientPhone;
@@ -67,6 +71,15 @@ class DeliveryTranche {
 
   int get orderedCrabs => lines.fold(0, (n, l) => n + l.orderedCrabs);
   int get allocatedCrabs => lines.fold(0, (n, l) => n + l.allocatedCrabs);
+
+  /// Giờ xuất gợi ý: 3 giờ trước giờ khách hẹn; hẹn đã gần thì một giờ nữa. Máy chủ chặn xuất quá sớm so với giờ hẹn.
+  DateTime suggestedDispatch(DateTime now) {
+    final due = dueDate;
+    final appointment = promisedAt?.toLocal() ?? (due == null ? null : DateTime(due.year, due.month, due.day, 10));
+    final soonest = now.add(const Duration(hours: 1));
+    final planned = appointment?.subtract(const Duration(hours: 3));
+    return planned != null && planned.isAfter(soonest) ? planned : soonest;
+  }
 
   /// Đến hạn trong [days] ngày tới hoặc đã quá hạn.
   bool dueWithin(int days, DateTime now) {
@@ -87,6 +100,7 @@ class DeliveryTranche {
     orderNo: str(j, 'orderNo'),
     seq: intOf(j, 'seq'),
     dueDate: dateOrNull(j, 'dueDate'),
+    promisedAt: dateOrNull(j, 'promisedAt'),
     status: str(j, 'status'),
     recipientName: str(j, 'recipientName'),
     recipientPhone: str(j, 'recipientPhone'),
@@ -192,6 +206,7 @@ class Shipment {
     required this.status,
     required this.scheduledAt,
     required this.dispatchedAt,
+    this.arrivedAt,
     required this.returnWindowEndsAt,
     required this.transportCondition,
     required this.lines,
@@ -206,6 +221,9 @@ class Shipment {
   final String status;
   final DateTime? scheduledAt;
   final DateTime? dispatchedAt;
+
+  /// Giờ xe của trại tới điểm hẹn; null khi còn trên đường.
+  final DateTime? arrivedAt;
   final DateTime? returnWindowEndsAt;
   final String? transportCondition;
   final List<ShipmentLine> lines;
@@ -222,8 +240,11 @@ class Shipment {
   /// Việc của người nuôi lúc này: xuất hàng (cân lần một).
   bool get needsDispatch => status == 'Scheduled';
 
-  /// Việc của người nuôi lúc này: ghi cân lần hai khi giao tới khách. Biên bản còn chờ khách thì vẫn ghi lại được.
-  bool get canRecordReceipt => status == 'Dispatched' && (acceptance == null || acceptance!.isPending);
+  /// Việc của người nuôi lúc này: báo đã tới điểm hẹn.
+  bool get needsArrival => status == 'Dispatched' && arrivedAt == null && acceptance == null;
+
+  /// Việc của người nuôi lúc này: ghi cân lần hai khi đã tới điểm hẹn. Biên bản còn chờ khách thì vẫn ghi lại được.
+  bool get canRecordReceipt => status == 'Dispatched' && !needsArrival && (acceptance == null || acceptance!.isPending);
 
   /// Đã ghi biên bản, đang chờ khách xác nhận.
   bool get awaitingCustomer => status == 'Dispatched' && (acceptance?.isPending ?? false);
@@ -235,6 +256,7 @@ class Shipment {
     status: str(j, 'status'),
     scheduledAt: dateOrNull(j, 'scheduledAt'),
     dispatchedAt: dateOrNull(j, 'dispatchedAt'),
+    arrivedAt: dateOrNull(j, 'arrivedAt'),
     returnWindowEndsAt: dateOrNull(j, 'returnWindowEndsAt'),
     transportCondition: strOrNull(j, 'transportCondition'),
     lines: [for (final l in asJsonList(j['lines'])) ShipmentLine.fromJson(l)],

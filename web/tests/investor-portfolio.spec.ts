@@ -130,3 +130,13 @@ test('chưa góp Lô nào thì các số là 0 và có nút sang Lô đang gọi
   await page.getByRole('link', { name: 'Xem Lô đang gọi vốn' }).click()
   await expect(page).toHaveURL(/\/investor\/batches$/)
 })
+
+test('danh sách cho biết ngay Lô nào đang bao tiêu, phần của tôi hay của người khác', async ({ page, api }) => {
+  api.get('/api/investor/portfolio', portfolioPage([{ ...open, offtake: { crabs: 60, myCrabs: 40 } }, { ...open, batch: { ...open.batch, code: 'P-2611-10' }, offtake: { crabs: 25, myCrabs: 0 } }, closed]))
+  await page.goto('/investor/portfolio')
+  const rows = page.locator('.op-list a')
+  await expect(rows.nth(0)).toContainText('Bạn bao tiêu 40 con')
+  await expect(rows.nth(1)).toContainText('Người khác bao tiêu 25 con')
+  await expect(rows.nth(2)).not.toContainText('bao tiêu')
+  await expect(page.getByLabel('Trạng thái Lô').getByText('Đang quyết toán')).toHaveCount(1)
+})

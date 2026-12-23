@@ -21,12 +21,19 @@ namespace CrabShare.Api.Features.Delivery;
 public sealed record WholesaleItem(string SpecCode, string SpecName, string Size, bool IsGrade2, int Available, int AverageWeightG, long PricePerKg);
 public sealed record WholesaleLot(string BatchCode, string Title, string CrabType, int Available, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes,
     DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items, int ReceiveOpenHour, int ReceiveCloseHour, int ReceiveMinuteStep,
-    DateTimeOffset? SalesCloseAt = null, DateTimeOffset? MaxReceiveAt = null);
+    DateTimeOffset? SalesCloseAt = null, DateTimeOffset? MaxReceiveAt = null, int MaxDeliveries = 1);
 
 public sealed record WholesaleOrderLine
 {
     [Required, MaxLength(40)] public string SpecCode { get; init; } = "";
     [Range(1, 100_000)] public int Crabs { get; init; }
+}
+
+/// <summary>Một đợt giao của đơn sỉ: giờ nhận và số con từng loại giao trong đợt đó.</summary>
+public sealed record WholesaleDelivery
+{
+    public DateTimeOffset ReceiveAt { get; init; }
+    [Required, MinLength(1), MaxLength(20)] public List<WholesaleOrderLine> Lines { get; init; } = [];
 }
 
 public sealed record WholesaleOrderRequest
@@ -36,6 +43,8 @@ public sealed record WholesaleOrderRequest
     public long DeliverySiteId { get; init; }
     public DateTimeOffset ReceiveAt { get; init; }
     public bool AcceptFreshnessRisk { get; init; }
+    /// <summary>Chia đợt giao ngay lúc đặt. Bỏ trống thì cả đơn giao một đợt lúc <see cref="ReceiveAt"/>.</summary>
+    [MaxLength(10)] public List<WholesaleDelivery>? Deliveries { get; init; }
 }
 
 /// <summary>Quy ước chung của đơn khách sỉ mua cua dư: đơn đặt cọc như bao tiêu, phân biệt bằng lý do bán.</summary>
@@ -46,6 +55,7 @@ public static class Wholesale
     public const int FallbackReceiveOpenHour = 7;
     public const int FallbackReceiveCloseHour = 20;
     public const int FallbackReceiveMinuteStep = 30;
+    public const int FallbackMaxDeliveries = 2;
 
     /// <summary>
     /// Giờ nhận hàng (giờ Việt Nam) phải nằm trong khung giờ nhận, rơi đúng bước phút; mốc cuối khung chỉ nhận đúng giờ tròn.
@@ -59,6 +69,25 @@ public static class Wholesale
         if (!inWindow || local.Second != 0 || local.Minute % minuteStep != 0)
             return $"Giờ nhận hàng chỉ từ {openHour:00}:00 đến {closeHour:00}:00, mỗi {minuteStep} phút một mốc.";
         return null;
+    }
+
+    /// <summary>
+    /// Chia đợt giao: không quá số đợt cho phép, mỗi đợt đủ số con tối thiểu của một đơn, hai đợt khác giờ nhận
+    /// và cộng lại đúng số con đã đặt của từng loại. Trả câu giải thích khi chia chưa đúng, null khi được.
+    /// </summary>
+    public static string? DeliveriesProblem(IReadOnlyDictionary<string, int> ordered, IReadOnlyList<WholesaleDelivery> deliveries, int maxDeliveries, int minimum)
+    {
+        if (deliveries.Count > maxDeliveries)
+            return maxDeliveries == 1 ? "Đơn mua sỉ chỉ giao một đợt." : $"Mỗi đơn chỉ chia tối đa {maxDeliveries} đợt giao.";
+        if (deliveries.Count > 1)
+            for (var i = 0; i < deliveries.Count; i++)
+                if (deliveries[i].Lines.Sum(l => l.Crabs) is var crabs && crabs < minimum)
+                    return $"Đợt {i + 1} có {crabs} con. Mỗi đợt cần ít nhất {minimum} con.";
+        if (deliveries.Select(d => d.ReceiveAt.UtcDateTime).Distinct().Count() != deliveries.Count)
+            return "Mỗi đợt cần một giờ nhận khác nhau.";
+        var split = deliveries.SelectMany(d => d.Lines).GroupBy(l => l.SpecCode.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Sum(l => l.Crabs));
+        return split.Count == ordered.Count && ordered.All(o => split.GetValueOrDefault(o.Key) == o.Value)
+            ? null : "Tổng số con của các đợt phải bằng đúng số con đã đặt của từng loại.";
     }
 
     /// <summary>Mã dòng đơn: cua loại 2 dùng chung quy cách với cua Đạt cùng khoảng cân nên cần mã riêng.</summary>
@@ -140,6 +169,9 @@ public sealed partial class DirectSaleService
             (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleHoldMinutes, Wholesale.FallbackHoldMinutes, now, ct));
     }
 
+    private async Task<int> MaxDeliveriesAsync(DateTimeOffset now, CancellationToken ct)
+        => (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxDeliveries, Wholesale.FallbackMaxDeliveries, now, ct);
+
     /// <summary>Giờ nhận sớm nhất: hết thời gian chờ cọc rồi trại vẫn đủ thời gian báo trước để lập chuyến.</summary>
     private static DateTimeOffset EarliestReceiveAt(DateTimeOffset now, int holdMinutes)
         => now.AddMinutes(holdMinutes).AddHours(DeliveryService.MinimumNoticeHours);
@@ -152,6 +184,7 @@ public sealed partial class DirectSaleService
         var now = clock.GetUtcNow();
         var window = await ReceiveWindowAsync(now, ct);
         var maxReceiveHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, now, ct);
+        var maxDeliveries = await MaxDeliveriesAsync(now, ct);
         var lots = new List<WholesaleLot>();
         foreach (var batch in batches)
         {
@@ -160,7 +193,7 @@ public sealed partial class DirectSaleService
             if (items.Count == 0) continue;
             var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct);
             lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items,
-                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.SalesCloseAt(batch), SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours)));
+                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.SalesCloseAt(batch), SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours), maxDeliveries));
         }
         return lots;
     }
@@ -172,6 +205,11 @@ public sealed partial class DirectSaleService
     {
         BatchService.Validate(req);
         foreach (var l in req.Lines) BatchService.Validate(l);
+        foreach (var d in req.Deliveries ?? [])
+        {
+            BatchService.Validate(d);
+            foreach (var l in d.Lines) BatchService.Validate(l);
+        }
         if (req.Lines.Select(l => l.SpecCode).Distinct().Count() != req.Lines.Count)
             throw new BusinessRuleException("wholesale.duplicate_line", "Mỗi loại cua chỉ chọn một lần.");
         var orderNo = await db.InTransactionAsync(async () =>
@@ -209,17 +247,22 @@ public sealed partial class DirectSaleService
             var count = picks.Sum(p => p.Crabs.Count);
             if (Wholesale.QuantityProblem(count, groups.Sum(g => g.Crabs.Count), minCrabs) is { } problem)
                 throw new BusinessRuleException("wholesale.quantity", problem);
-            if (req.ReceiveAt < EarliestReceiveAt(now, holdMinutes))
+            var deliveries = req.Deliveries is { Count: > 0 } wanted ? wanted.OrderBy(d => d.ReceiveAt).ToList()
+                : [new WholesaleDelivery { ReceiveAt = req.ReceiveAt, Lines = req.Lines }];
+            if (Wholesale.DeliveriesProblem(picks.ToDictionary(p => p.Group.Item.SpecCode, p => p.Crabs.Count), deliveries, await MaxDeliveriesAsync(now, ct), minCrabs) is { } splitProblem)
+                throw new BusinessRuleException("wholesale.deliveries", splitProblem);
+            if (deliveries[0].ReceiveAt < EarliestReceiveAt(now, holdMinutes))
                 throw new BusinessRuleException("wholesale.receive_time",
                     $"Giờ nhận phải từ {EarliestReceiveAt(now, holdMinutes).ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} trở đi để trại kịp chuẩn bị.");
             var maxReceiveHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, now, ct);
             var maxReceiveAt = SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours);
-            if (req.ReceiveAt > maxReceiveAt)
+            if (deliveries[^1].ReceiveAt > maxReceiveAt)
                 throw new BusinessRuleException("wholesale.receive_too_late",
                     $"Giờ nhận hàng sỉ tối đa trong {maxReceiveHours} giờ kể từ lúc đặt (trước hoặc đúng {maxReceiveAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}).");
             var (openHour, closeHour, minuteStep) = await ReceiveWindowAsync(now, ct);
-            if (Wholesale.ReceiveTimeProblem(req.ReceiveAt, openHour, closeHour, minuteStep) is { } timeProblem)
-                throw new BusinessRuleException("wholesale.receive_window", timeProblem);
+            foreach (var d in deliveries)
+                if (Wholesale.ReceiveTimeProblem(d.ReceiveAt, openHour, closeHour, minuteStep) is { } timeProblem)
+                    throw new BusinessRuleException("wholesale.receive_window", timeProblem);
             var (site, area) = await preorders.DestinationAsync(batch, req.DeliverySiteId, partyId, req.AcceptFreshnessRisk, ct);
 
             var lines = picks.Select(p =>
@@ -256,17 +299,29 @@ public sealed partial class DirectSaleService
             foreach (var line in lines) line.OrderId = order.OrderId;
             db.SalesOrderLines.AddRange(lines);
             await db.SaveChangesAsync(ct);
-            var tranche = new DeliveryTranche
+            var held = new int[lines.Count];
+            for (var seq = 1; seq <= deliveries.Count; seq++)
             {
-                OrderId = order.OrderId, Seq = 1, DueDate = DateOnly.FromDateTime(req.ReceiveAt.ToOffset(TimeSpan.FromHours(7)).DateTime),
-                PromisedAt = req.ReceiveAt, Status = "Allocated", CreatedAt = now, UpdatedAt = now,
-            };
-            foreach (var line in lines)
-                tranche.Lines.Add(new DeliveryTrancheLine { LineId = line.SalesRecordId, QtyCrabs = line.QtyCrabs, ConvertedCrabs = line.ConvertedCrabs });
-            db.DeliveryTranches.Add(tranche);
-            await db.SaveChangesAsync(ct);
-            for (var i = 0; i < lines.Count; i++)
-                await allocations.HoldAsync(picks[i].Crabs.Select(c => (c.Crab, c.Decision)), order.OrderId, lines[i].SalesRecordId, tranche.DeliveryRecordId, ct);
+                var delivery = deliveries[seq - 1];
+                var portion = delivery.Lines.GroupBy(l => l.SpecCode.Trim().ToUpperInvariant()).ToDictionary(g => g.Key, g => g.Sum(l => l.Crabs));
+                var counts = picks.Select(p => portion.GetValueOrDefault(p.Group.Item.SpecCode)).ToArray();
+                var tranche = new DeliveryTranche
+                {
+                    OrderId = order.OrderId, Seq = (byte)seq, DueDate = DateOnly.FromDateTime(delivery.ReceiveAt.ToOffset(TimeSpan.FromHours(7)).DateTime),
+                    PromisedAt = delivery.ReceiveAt, Status = "Allocated", CreatedAt = now, UpdatedAt = now,
+                };
+                for (var i = 0; i < lines.Count; i++)
+                    if (counts[i] > 0)
+                        tranche.Lines.Add(new DeliveryTrancheLine { LineId = lines[i].SalesRecordId, QtyCrabs = counts[i], ConvertedCrabs = counts[i] });
+                db.DeliveryTranches.Add(tranche);
+                await db.SaveChangesAsync(ct);
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    await allocations.HoldAsync(picks[i].Crabs.Skip(held[i]).Take(counts[i]).Select(c => (c.Crab, c.Decision)), order.OrderId,
+                        lines[i].SalesRecordId, tranche.DeliveryRecordId, ct);
+                    held[i] += counts[i];
+                }
+            }
 
             var account = await db.BatchAccounts.SingleOrDefaultAsync(a => a.BatchId == batch.BatchId && a.Status == "Open", ct)
                           ?? throw new BusinessRuleException("preorder.batch_account_unavailable", "Lô chưa có tài khoản để nhận cọc.");
@@ -275,7 +330,8 @@ public sealed partial class DirectSaleService
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("sales_order", order.OrderId, "wholesale_order", null, new
             {
-                order.OrderNo, batch.BatchCode, estimatedValue = (long)estimated, deposit = (long)deposit, rate, crabs = count, hold, req.ReceiveAt,
+                order.OrderNo, batch.BatchCode, estimatedValue = (long)estimated, deposit = (long)deposit, rate, crabs = count, hold,
+                deliveries = deliveries.Select(d => new { d.ReceiveAt, crabs = d.Lines.Sum(l => l.Crabs) }),
                 lines = lines.Select(l => new { l.SpecId, l.MinGradeCode, l.QtyCrabs, price = (long)l.PricePerKg }),
             }, ct);
             return order.OrderNo;

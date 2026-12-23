@@ -3,17 +3,16 @@
    GET /api/batches/{code}/sellable-crabs, /direct-sales; POST /invoiced-sales, /final-order; POST /api/direct-sales/{orderNo}/cancel (BR-177…182). */
 import { useState } from 'react'
 import { Ban, HandCoins, QrCode, Receipt } from '../../../../shared/ui/icons'
-import type { DecisionResponse, DirectSaleResponse, PagedResultOfPreorderResponse, SellableCrab, SellingPermissionSummary } from '../../../../shared/api/api.gen'
+import type { DirectSaleResponse } from '../../../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpBtn, OpEmpty, OpFacts, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDate, formatVnd, useGet,
+  Money, OpBadge, OpBtn, OpEmpty, OpFacts, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDate, formatVnd,
 } from '../../../../shared/ui/console'
 import { CancelSaleDialog, DirectSaleDetail, FinalOrderDialog, InvoicedSaleDialog } from '../../sales/DirectSaleDialogs'
-import { batchHref, enc, fmtKg } from '../../sales/common'
+import { batchHref, fmtKg } from '../../sales/common'
+import { useDirectSale } from '../../sales/useDirectSale'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
-
-const SELLING = ['Selling', 'Liquidating']
 
 function reconcileBadge(status: string | null | undefined) {
   if (!status) return null
@@ -25,48 +24,24 @@ function reconcileBadge(status: string | null | undefined) {
 }
 
 export default function SalesTab({ code, batch }: BatchTabProps) {
-  const base = `/api/batches/${enc(code)}`
   const sizeName = useSizeName(batch.crabType)
   const { specName } = useSpecName()
-  const isP = batch.batchMode === 'P'
-  const permissions = useGet<SellingPermissionSummary>(`${base}/selling-permissions`, undefined, { retry: false })
-  const sellable = useGet<SellableCrab[]>(`${base}/sellable-crabs`)
-  const sales = useGet<DirectSaleResponse[]>(`${base}/direct-sales`)
-  const decisions = useGet<DecisionResponse[]>(isP ? `${base}/decisions` : null)
-  const preorders = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { batchCode: code, pageSize: 100 })
+  const { permissions, sellable, sales, crabs, forfeited, substandard, surplusBlocked, needVote, canInvoice, canFinal } = useDirectSale(code, batch)
   const [dialog, setDialog] = useState<'invoiced' | 'final' | null>(null)
   const [view, setView] = useState<string | null>(null)
   const [cancel, setCancel] = useState<DirectSaleResponse | null>(null)
 
-  const crabs = sellable.data ?? []
-  const canSell = SELLING.includes(batch.status) || Boolean(permissions.data?.canDirectOffPlatformSale)
-  const forfeited = (preorders.data?.items ?? []).filter((o) => o.status === 'Forfeited').map((o) => o.orderNo)
-  const substandard = crabs.filter((c) => c.isSubstandard).length
-  const votePassed = (decisions.data ?? []).some((d) => d.kind === 'SurplusSale' && d.status === 'Passed')
-
   return (
     <QueryView query={sales}>
       {(orders) => {
-        const finalOrder = orders.find((o) => o.orderType === 'FinalOrder' && o.status !== 'Cancelled')
-        const finalDeclined = orders.some((o) => o.orderType === 'FinalOrder' && o.status === 'Cancelled')
-        // BR-182, BR-210, BR-211: phần dư chỉ bán khi bên cam kết không mua; lô P cần biểu quyết thông qua; thanh lý sớm thì bán được.
-        // Lô không có bên cam kết thu mua thì cua dư tự lên trang mua sỉ theo giá đã khoá; chỉ lập đơn tay khi biểu quyết đã cho bán giá khác.
         const listed = batch.status === 'Selling' && !batch.offtakeBuyer
-        const surplusBlocked = batch.status === 'Liquidating' ? null
-          : !batch.offtakeBuyer ? votePassed ? null : 'Khách tự đặt trên trang mua sỉ'
-            : !finalDeclined ? 'Bên cam kết chưa từ chối'
-              : isP && !votePassed ? 'Cần biểu quyết thông qua'
-                : null
-        const needVote = isP && !!batch.offtakeBuyer && finalDeclined && !votePassed && batch.status !== 'Liquidating'
-        const canInvoice = canSell && crabs.length > 0 && (substandard > 0 || forfeited.length > 0 || !surplusBlocked)
-        const canFinal = batch.status === 'Selling' && !!batch.offtakeBuyer && !finalOrder && !finalDeclined && crabs.length > 0
         if (sellable.isPending) return <OpLoading />
         if (orders.length === 0 && crabs.length === 0) return <OpEmpty title="Chưa có cua đã duyệt hạng để bán" />
         return (
           <>
             <OpFacts items={[
               { label: 'Cua còn bán được', value: `${crabs.length} con`, tone: 'info' },
-              { label: 'Dưới chuẩn', value: `${substandard} con`, tone: substandard ? 'warn' : undefined },
+              { label: 'Loại 2 và ngoài cỡ', value: `${substandard} con`, tone: substandard ? 'warn' : undefined },
               { label: 'Đơn chờ thu tiền', value: orders.filter((o) => o.status === 'PendingPayment').length },
               { label: 'Đã thu', value: formatVnd(orders.filter((o) => o.status === 'Completed').reduce((n, o) => n + o.totalAmount, 0)), tone: 'ok' },
             ]} />
@@ -124,8 +99,8 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                   rowKey={(c) => c.crabCode}
                   columns={[
                     { key: 'code', header: 'Mã cua', cell: (c) => <b className="op-mono">{c.crabCode}</b> },
-                    { key: 'grade', header: 'Khoảng cân và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}<StatusBadge kind="gradeCode" value={c.finalGrade} /></span> },
-                    { key: 'spec', header: 'Quy cách', cell: (c) => (c.isSubstandard ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : specName(c.specCode) || '—') },
+                    { key: 'grade', header: 'Khoảng cân và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}{c.finalGrade === 'BELOW' ? <OpBadge tone="warn">Loại 2</OpBadge> : <StatusBadge kind="gradeCode" value={c.finalGrade} />}</span> },
+                    { key: 'spec', header: 'Quy cách', cell: (c) => (!c.isSubstandard && specName(c.specCode)) || '—' },
                     { key: 'weight', header: 'Khối lượng', num: true, cell: (c) => (c.weightG === null ? '—' : `${c.weightG} g`) },
                     { key: 'stock', header: 'Tồn', cell: (c) => <StatusBadge kind="crabInventory" value={c.inventoryStatus} /> },
                   ]}

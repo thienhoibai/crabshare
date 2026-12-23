@@ -1,12 +1,12 @@
 /* Giao hàng của một Lô: mục "Đặt trước và giao hàng" (/operator/batches/:code/deliveries) với lập chuyến và huỷ đợt giao,
-   rồi trang một chuyến giao (/operator/deliveries/:shipmentNo) với xuất hàng (cân lần một) và nhận hàng (cân lần hai, lập biên bản nghiệm thu). */
+   rồi trang một chuyến giao (/operator/deliveries/:shipmentNo) với xuất hàng (cân lần một) và đồng ý số cân khách nhập. */
 import type {
-  AcceptanceResponse, CreateShipmentRequest, DispatchRequest, ReceiptRequest, ShipmentResponse, TrancheStatusResponse,
+  AcceptanceResponse, CreateShipmentRequest, DispatchRequest, ShipmentResponse, TrancheStatusResponse,
 } from '../src/shared/api/api.gen'
 import { formatDateTime } from '../src/shared/lib/format'
 import { daysFromNow, expect, paged, reply, signIn, test, vnd, type Page } from './support/app'
 import {
-  CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, shippedAllocations,
+  CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, 
   trancheDone, trancheScheduled, trancheToShip, tranches, vnDay,
 } from './support/operator'
 
@@ -59,7 +59,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await expect(fact(page, 'Đơn đặt trước')).toHaveText('3')
 
     const todo = panel(page, 'Cần lập chuyến giao').getByRole('row').filter({ hasText: orderToShip.orderNo })
-    await expect(todo).toContainText(`Hẹn giao đến nhà hàng: ${vnDay(trancheToShip.dueDate)}`)
+    await expect(todo).toContainText(`Hẹn giao đến người mua: ${vnDay(trancheToShip.dueDate)}`)
     await expect(todo).toContainText(`${orderToShip.orderNo}Đợt 1`)
     await expect(todo).toContainText('Nhà hàng Biển Đông')
     await expect(todo).toContainText('Cua gạch · 250–<350 g · Cấp 1: 40 / 40 con')
@@ -94,12 +94,18 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
 
   test('giờ xuất phải trước hẹn và phải báo trước ba giờ', async ({ page, api }) => {
     const due = new Date(Date.now() + 24 * 3_600_000)
-    let row = { ...trancheToShip, promisedAt: due.toISOString() }
+    let row = { ...trancheToShip, promisedAt: due.toISOString(), earliestDispatchAt: new Date(due.getTime() - 12 * 3_600_000).toISOString() }
     api.get(`/api/batches/${CODE}/delivery-tranches`, () => [row])
     await page.goto(TAB)
     await page.getByRole('button', { name: 'Lập chuyến', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Lập chuyến giao' })
     const field = dialog.getByLabel('Dự kiến xuất hàng lúc')
+    // Điền sẵn 3 giờ trước giờ hẹn; sớm hơn 12 giờ trước giờ hẹn thì không lập được.
+    await expect(field).toHaveValue(localInput(new Date(due.getTime() - 3 * 3600_000)))
+    await expect(dialog.getByRole('button', { name: 'Lập chuyến' })).toBeEnabled()
+    await field.fill(localInput(new Date(due.getTime() - 13 * 3600_000)))
+    await expect(dialog.getByText(/Quá sớm so với giờ hẹn/)).toBeVisible()
+    await expect(dialog.getByRole('button', { name: 'Lập chuyến' })).toBeDisabled()
     await field.fill(localInput(new Date(due.getTime() + 3600_000)))
     await expect(dialog.getByRole('button', { name: 'Lập chuyến' })).toBeDisabled()
     await field.fill(localInput(new Date(due.getTime() - 3600_000)))
@@ -124,7 +130,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
 
     const dialog = page.getByRole('dialog', { name: 'Lập chuyến giao' })
     await expect(dialog.getByText(`Nhà hàng Biển Đông · Hẹn nhận ${formatDateTime(`${trancheToShip.dueDate}T10:00:00+07:00`)}`)).toBeVisible()
-    // Giờ xuất mặc định là một giờ nữa; điều kiện vận chuyển và thay hạng nằm trong "Tuỳ chọn thêm".
+    // Giờ xuất điền sẵn 3 giờ trước giờ khách hẹn; điều kiện vận chuyển và thay hạng nằm trong "Tuỳ chọn thêm".
     await expect(dialog.getByLabel('Dự kiến xuất hàng lúc')).toHaveValue(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/)
     await dialog.getByRole('button', { name: 'Lập chuyến' }).click()
 
@@ -139,7 +145,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     expect(sent).toHaveLength(1)
     const body = sent[0].body as CreateShipmentRequest
     expect(body).toEqual({ scheduledAt: expect.any(String), transportCondition: null, allowSubstitution: true })
-    expect(Math.abs(Date.parse(body.scheduledAt!) - (Date.now() + 3_600_000))).toBeLessThan(5 * 60_000)
+    const planned = Math.max(Date.now() + 3_600_000, Date.parse(`${trancheToShip.dueDate}T10:00:00+07:00`) - 3 * 3_600_000)
+    expect(Math.abs(Date.parse(body.scheduledAt!) - planned)).toBeLessThan(5 * 60_000)
   })
 
   test('chọn giờ xuất, điều kiện vận chuyển, không thay hạng; máy chủ từ chối thì lỗi hiện trong hộp thoại', async ({ page, api }) => {
@@ -212,7 +219,7 @@ test.describe('trang một chuyến giao', () => {
     await expect(heading.getByRole('link', { name: 'Giao hàng' })).toHaveAttribute('href', '/operator/deliveries')
     await expect(heading.getByRole('button', { name: 'In phiếu' })).toBeVisible()
 
-    await expect(side(page).getByRole('listitem')).toHaveText([/Xuất hàng.*Dự kiến/, /Nhận hàng, cân lần hai/, /Khách xác nhận nghiệm thu/, /Thu phần còn lại/])
+    await expect(side(page).getByRole('listitem')).toHaveText([/Xuất hàng.*Dự kiến/, /Tới điểm hẹn/, /Khách nhập số cân/, /Trại đồng ý số cân/, /Thu phần còn lại/])
     await expect(side(page)).toContainText(trancheScheduled.recipientPhone)
     await expect(side(page)).toContainText(orderScheduled.deliveryAddress)
     await expect(side(page)).toContainText('Thùng xốp, đá khô')
@@ -221,6 +228,11 @@ test.describe('trang một chuyến giao', () => {
     await expect(side(page).getByRole('img', { name: `Mã QR của đơn ${orderScheduled.orderNo}` })).toBeVisible()
     await expect(side(page).getByRole('link', { name: 'Mở trang truy xuất' })).toHaveAttribute('href', `/trace/${shipment.traceCode}`)
     await expect(side(page).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', TAB)
+
+    // Trước khi xuất, người nuôi thấy từng con nằm ở hộp nào để đi lấy.
+    await expect(more(page, 'Cua đã phân bổ')).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: 'C-000201' }).getByRole('cell')).toHaveText(['0034', 'C-000201', L, '312 g'])
+    await expect(page.getByText('C-000150')).toHaveCount(0)
 
     const goods = panel(page, 'Hàng trong chuyến')
     await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([`${L}${vnd(520_000)} / kg`, '30 con', '—', '—', '—'])
@@ -233,7 +245,7 @@ test.describe('trang một chuyến giao', () => {
   test('xuất hàng: cân lần một cho từng dòng, xác nhận rồi mới gửi', async ({ page, api }) => {
     let current = shipment
     api.get(SHIP_API, () => current)
-    api.post(`${SHIP_API}/dispatch`, () => (current = shipmentDispatched))
+    api.post(`${SHIP_API}/dispatch`, () => (current = { ...shipmentDispatched, arrivedAt: null }))
     await page.goto(SHIP_URL)
     const form = panel(page, 'Cân xuất giao')
     await expect(form.getByRole('heading')).toHaveText('Cân xuất giaoKhách đặt 42 con')
@@ -256,9 +268,9 @@ test.describe('trang một chuyến giao', () => {
       transportCondition: 'Thùng xốp, đá khô',
     }
     expect(api.sent('POST', `${SHIP_API}/dispatch`).map((c) => c.body)).toEqual([body])
-    // Chuyến sang đang giao: form xuất hàng nhường chỗ cho form nhận hàng.
+    // Chuyến sang đang giao: form xuất hàng nhường chỗ cho nút báo đã tới điểm hẹn.
     await expect(page.locator('.op-heading').getByText('Đang giao')).toBeVisible()
-    await expect(page.getByRole('heading', { name: 'Nhận hàng Khách đặt 42 con', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Đã tới điểm hẹn' })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Xuất hàng' })).toHaveCount(0)
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('30 con12,8 kg')
   })
@@ -281,31 +293,23 @@ test.describe('trang một chuyến giao', () => {
     await expect(form.getByLabel(`${L} · 30 con`)).toHaveValue('12,8')
   })
 
+  test('chưa tới 12 giờ trước giờ hẹn thì không xuất hàng được', async ({ page, api }) => {
+    api.get(`/api/batches/${CODE}/delivery-tranches`, tranches.map((t) => (t.trancheId === trancheScheduled.trancheId
+      ? { ...t, promisedAt: daysFromNow(6), earliestDispatchAt: daysFromNow(5.5) } : t)))
+    await page.goto(SHIP_URL)
+    await expect(page.getByText(/Chưa tới giờ xuất hàng/)).toBeVisible()
+    const form = panel(page, 'Cân xuất giao')
+    await form.getByLabel(`${L} · 30 con`).fill('12,8')
+    await form.getByLabel(`${XL} · 12 con`).fill('6,3')
+    await expect(form.getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
+  })
+
   test('đợt chưa được phân bổ con nào thì chưa xuất được', async ({ page, api }) => {
     api.get(`/api/batches/${CODE}/delivery-tranches`, tranches.map((t) => (t.trancheId === trancheScheduled.trancheId ? { ...t, lines: t.lines.map((l) => ({ ...l, allocatedCrabs: 0 })) } : t)))
     await page.goto(SHIP_URL)
     await expect(page.getByText('Chưa có cua nào được phân bổ cho đợt này nên chưa xuất được.')).toBeVisible()
     await expect(panel(page, 'Cân xuất giao').getByRole('button', { name: 'Xuất hàng' })).toBeDisabled()
     await expect(panel(page, 'Hàng trong chuyến').getByRole('row').filter({ hasText: L }).getByRole('cell').nth(1)).toHaveText('0 con')
-  })
-
-  test('chặn nhận vượt 3,12 kg đã xuất, kể cả khi cân cả rổ', async ({ page, api }) => {
-    const line = { ...shipmentDispatched.lines[0], dispatchedCrabs: 12, dispatchedKg: 3.12 }
-    api.get(SHIP_API, { ...shipmentDispatched, lines: [line] })
-    await page.goto(SHIP_URL)
-    const form = panel(page, 'Nhận hàng')
-    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
-    await form.getByLabel(/Khối lượng cua thực nhận/).fill('12')
-    await expect(form.getByText(/thực nhận 12 kg vượt mức đã xuất 3,12 kg/)).toBeVisible()
-    await expect(submit).toBeDisabled()
-    await form.getByLabel('Cân cả cua và rổ').check()
-    await form.getByLabel(/Khối lượng rổ rỗng/).fill('3')
-    const gross = form.getByLabel(/Tổng cân cua và rổ/)
-    await gross.fill('12')
-    await expect(form.getByText(/thực nhận 9 kg vượt mức đã xuất 3,12 kg/)).toBeVisible()
-    await expect(submit).toBeDisabled()
-    await gross.fill('6,12')
-    await expect(submit).toBeEnabled()
   })
 
   test('xuất hàng: điền sẵn kg theo cân lúc phân hạng, chặn khi lệch quá mức cho phép', async ({ page, api }) => {
@@ -325,123 +329,86 @@ test.describe('trang một chuyến giao', () => {
     await expect(submit).toBeEnabled()
   })
 
-  test('nhận hàng: hụt quá ngưỡng 5% thì cảnh báo và bắt ghi lý do hao hụt, không chặn ghi nhận', async ({ page, api }) => {
-    let current = shipmentDispatched
+  test('xe chưa tới thì chỉ có nút Đã tới điểm hẹn, bấm xong thì chờ khách nhập số cân', async ({ page, api }) => {
+    let current: ShipmentResponse = { ...shipmentDispatched, arrivedAt: null }
     api.get(SHIP_API, () => current)
-    api.post(`${SHIP_API}/receipt`, () => (current = shipmentReceived))
+    api.post(`${SHIP_API}/arrive`, () => (current = shipmentDispatched))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Nhận hàng')
-    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
-    // 12,8 kg xuất → 12 kg nhận: hụt 6,3% (> 5%).
-    await form.getByLabel(`${L} · 30 con`).fill('12')
-    await expect(form.getByText(`${L}: cân lần hai hụt 6,3% so với cân lần một, vượt ngưỡng 5%.`)).toBeVisible()
-    await expect(submit).toBeDisabled()
-    await form.getByLabel('Lý do hao hụt').fill('Xe kẹt, cua mất nước')
-    await submit.click()
-    await page.getByRole('dialog', { name: 'Lập biên bản nghiệm thu' }).getByRole('button', { name: 'Lập biên bản' }).click()
-    await expect(page.getByRole('status').filter({ hasText: 'Đã lập biên bản. Chờ khách xác nhận.' })).toBeVisible()
-    expect((api.sent('POST', `${SHIP_API}/receipt`)[0].body as ReceiptRequest).discrepancyReason).toBe('Xe kẹt, cua mất nước')
+    await expect(page.locator('.op-heading').getByText('Đang giao')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Chờ khách nhập số cân' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Đã tới điểm hẹn' }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Đã báo khách ra nhận hàng.' })).toBeVisible()
+    await expect(page.locator('.op-heading').getByText('Đã tới điểm hẹn')).toBeVisible()
+    // Trại không nhập gì: chỉ chờ số cân của khách.
+    await expect(page.getByRole('heading', { name: 'Chờ khách nhập số cân' })).toBeVisible()
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Đã tới điểm hẹn' })).toHaveCount(0)
+    expect(api.sent('POST', `${SHIP_API}/arrive`)).toHaveLength(1)
   })
 
-  test('nhận hàng, khách nhận đủ: chỉ nhập cân lần hai rồi lập biên bản nghiệm thu', async ({ page, api }) => {
-    let current = shipmentDispatched
+  const receiptReview = (extra: object = {}, receipt: object = {}) => ({
+    stage: 'Receipt', status: 'Pending', submittedAt: '2026-12-05T15:00:00Z', replyAt: null, replyNote: null, shortagePct: null, supportAmount: 0, refundDeposit: 0, dispatch: null,
+    receipt: { refuseTranche: false, receipt: { lines: [
+      { lineId: 311, receivedCrabs: 30, receivedKg: 12.6, acceptedCrabs: 30, acceptedKg: 12.6 },
+      { lineId: 312, receivedCrabs: 12, receivedKg: 6.2, acceptedCrabs: 12, acceptedKg: 6.2 },
+    ], rejectedCrabCodes: null, missingCrabCodes: null, discrepancyReason: null }, ...receipt },
+    ...extra,
+  }) as unknown as NonNullable<ShipmentResponse['reviews']>[number]
+  const REPLY = `${SHIP_API}/buyer-receipt/reply`
+
+  test('khách nhập số cân: trại thấy tiền hàng và chỉ bấm một nút Đồng ý', async ({ page, api }) => {
+    let current: ShipmentResponse = { ...shipmentDispatched, reviews: [receiptReview()] }
     api.get(SHIP_API, () => current)
-    api.post(`${SHIP_API}/receipt`, () => (current = shipmentReceived))
+    api.post(REPLY, () => (current = { ...shipmentReceived, status: 'Accepted', acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(0), balanceDueAt: daysFromNow(1) }), reviews: [receiptReview({ status: 'Agreed' })] }))
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Nhận hàng')
-    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
-    await expect(form.getByText('Đã điền theo cân lần một 12,8 kg. Sửa nếu cân tại điểm nhận khác.')).toBeVisible()
-    await expect(form.getByText('Đã điền theo cân lần một 6,3 kg. Sửa nếu cân tại điểm nhận khác.')).toBeVisible()
-    // Cân lần hai điền sẵn bằng cân lần một, người nuôi chỉ sửa theo số cân thực tế.
-    await expect(form.getByLabel(`${L} · 30 con`)).toHaveValue('12,8')
-    await expect(submit).toBeEnabled()
-    await form.getByLabel(`${L} · 30 con`).fill('12,6')
-    await form.getByLabel(`${XL} · 12 con`).fill('')
-    // Dòng thứ hai chưa có cân lần hai thì chưa lập được biên bản.
-    await expect(submit).toBeDisabled()
-    await form.getByLabel(`${XL} · 12 con`).fill('6,2')
-    await submit.click()
-
-    const dialog = page.getByRole('dialog', { name: 'Lập biên bản nghiệm thu' })
-    await expect(dialog.getByText('Khách chấp nhận 42 con · 18,8 kg')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Lập biên bản' }).click()
-
-    await expect(page.getByRole('status').filter({ hasText: 'Đã lập biên bản. Chờ khách xác nhận.' })).toBeVisible()
-    const body: ReceiptRequest = {
-      lines: [
-        { lineId: 311, receivedCrabs: 30, receivedKg: 12.6, acceptedCrabs: 30, acceptedKg: 12.6 },
-        { lineId: 312, receivedCrabs: 12, receivedKg: 6.2, acceptedCrabs: 12, acceptedKg: 6.2 },
-      ],
-      rejectedCrabCodes: null,
-      discrepancyReason: null,
-    }
-    expect(api.sent('POST', `${SHIP_API}/receipt`).map((c) => c.body)).toEqual([body])
-
-    // Biên bản chờ khách xác nhận: bảng hàng có số nhận, số chấp nhận và tiền; người nuôi còn ghi lại được cân lần hai.
-    const goods = panel(page, 'Hàng trong chuyến')
-    await expect(goods.getByText('Chờ khách xác nhận')).toBeVisible()
-    await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([/./, '30 con12,8 kg', '30 con12,6 kg · hao 0,2 kg', '30 con12,6 kg', vnd(6_552_000)])
-    await expect(goods.locator('dl.op-dl')).toHaveText(['Tiền hàng', vnd(10_768_000), 'Trừ cọc', vnd(orderScheduled.depositAmount), 'Khách còn phải trả', vnd(10_768_000 - orderScheduled.depositAmount)].join(''))
-    await expect(page.getByRole('heading', { name: 'Ghi lại cân lần hai' })).toBeVisible()
-    await expect(panel(page, 'Ghi lại cân lần hai').getByLabel(`${L} · 30 con`)).toHaveValue('12,6')
+    await expect(page.getByRole('heading', { name: 'Số cân khách nhập' })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: '30 con · 12,8 kg' })).toContainText('30 con · 12,6 kg')
+    await expect(page.getByText(/Tiền hàng theo số cân này/)).toContainText(vnd(12.6 * shipmentDispatched.lines[0].pricePerKg + 6.2 * shipmentDispatched.lines[1].pricePerKg))
+    await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
+    await page.getByRole('button', { name: 'Đồng ý', exact: true }).click()
+    await expect(page.locator('.op-heading').getByText('Đã nghiệm thu')).toBeVisible()
+    expect(api.sent('POST', REPLY).map((c) => c.body)).toEqual([{ agree: true, note: '', submittedAt: '2026-12-05T15:00:00Z' }])
   })
 
-  test('khách từ chối một phần: ghi số con, kg chấp nhận, mã cua bị từ chối và lý do', async ({ page, api }) => {
-    let current = shipmentDispatched
+  test('trại thấy hạn trả lời; quá hạn thì hệ thống tự chốt theo số khách nhập', async ({ page, api }) => {
+    let current: ShipmentResponse = { ...shipmentDispatched, reviews: [receiptReview({ replyDueAt: '2026-12-06T03:00:00Z' })] }
     api.get(SHIP_API, () => current)
-    api.get(`/api/batches/${CODE}/allocations`, shippedAllocations)
-    api.post(`${SHIP_API}/receipt`, (call) => {
-      const sent = call.body as ReceiptRequest
-      current = {
-        ...shipmentReceived,
-        lines: shipmentReceived.lines.map((l, i) => ({ ...l, ...sent.lines[i], rejectedCrabs: [2, 0][i], goodsValue: [6_136_000, 4_216_000][i] })),
-        acceptance: acceptance({ acceptedCrabs: 40, acceptedKg: 18, rejectedCrabs: 2, discrepancyReason: sent.discrepancyReason ?? null, goodsValue: 10_352_000, balanceDue: 10_352_000 - orderScheduled.depositAmount }),
-      }
-      return current
-    })
     await page.goto(SHIP_URL)
-    const form = panel(page, 'Nhận hàng')
-    const submit = form.getByRole('button', { name: 'Lập biên bản nghiệm thu' })
-    await form.getByLabel('Thiếu cua hoặc khách từ chối một phần').check()
-    // Mỗi dòng mở bốn ô; số con điền sẵn bằng số đã xuất, còn thiếu kg.
-    await expect(form.getByText('Đã xuất 30 con · 12,8 kg')).toBeVisible()
-    await expect(form.getByLabel('Số con nhận').first()).toHaveValue('30')
-    await expect(form.getByText(`${L}: thiếu kg chấp nhận.`)).toBeVisible()
-    await expect(submit).toBeDisabled()
+    await expect(page.getByText(/Trả lời trước 10:00.*Quá hạn thì tính là bạn đồng ý với số cân này/)).toBeVisible()
+    current = { ...shipmentReceived, status: 'Accepted', acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(0), balanceDueAt: daysFromNow(1) }), reviews: [receiptReview({ status: 'Agreed', autoReplied: true })] }
+    await page.reload()
+    await expect(page.getByText('Hệ thống tự chốt số cân')).toBeVisible()
+    await expect(page.getByText(/Tự chốt vì trại quá hạn trả lời/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Đồng ý', exact: true })).toHaveCount(0)
+  })
 
-    await form.getByLabel('Cân lần hai').nth(0).fill('12,6')
-    await form.getByLabel('Số con chấp nhận').nth(0).fill('28')
-    await form.getByLabel('Kg chấp nhận').nth(0).fill('13')
-    await expect(form.getByText(`${L}: kg chấp nhận vượt kg nhận.`)).toBeVisible()
-    await form.getByLabel('Kg chấp nhận').nth(0).fill('11,8')
-    await form.getByLabel('Cân lần hai').nth(1).fill('6,2')
-    await form.getByLabel('Kg chấp nhận').nth(1).fill('6,2')
-    await form.getByRole('checkbox', { name: /C-000201/ }).check()
-    await form.getByRole('checkbox', { name: /C-000202/ }).check()
-    // Có chênh lệch thì bắt buộc ghi lý do.
-    await expect(submit).toBeDisabled()
-    await form.getByLabel('Lý do chênh lệch').fill('Hai con yếu, khách không nhận')
-    await submit.click()
+  test('trại không đồng ý: phải ghi lý do, chọn cân lại hoặc huỷ chuyến hoàn cọc', async ({ page, api }) => {
+    api.get(SHIP_API, { ...shipmentDispatched, reviews: [receiptReview()] })
+    api.post(REPLY, { ...shipmentDispatched, reviews: [receiptReview({ status: 'Disputed' })] })
+    await page.goto(SHIP_URL)
+    await page.getByRole('button', { name: 'Không đồng ý' }).click()
+    const again = page.getByRole('button', { name: 'Yêu cầu cân lại' })
+    const cancel = page.getByRole('button', { name: 'Huỷ chuyến, hoàn cọc' })
+    await expect(again).toBeDisabled()
+    await expect(cancel).toBeDisabled()
+    await page.getByLabel('Vì sao bạn không đồng ý').fill('Hai bên không thống nhất')
+    await expect(again).toBeEnabled()
+    await cancel.click()
+    await expect.poll(() => api.sent('POST', REPLY).map((c) => c.body)).toEqual([{ agree: false, cancel: true, note: 'Hai bên không thống nhất', submittedAt: '2026-12-05T15:00:00Z' }])
+  })
 
-    const dialog = page.getByRole('dialog', { name: 'Lập biên bản nghiệm thu' })
-    await expect(dialog.getByText('Khách chấp nhận 40 con · 18 kg · từ chối 2 con')).toBeVisible()
-    await dialog.getByRole('button', { name: 'Lập biên bản' }).click()
-
-    await expect(page.getByRole('status').filter({ hasText: 'Đã lập biên bản. Chờ khách xác nhận.' })).toBeVisible()
-    const body: ReceiptRequest = {
-      lines: [
-        { lineId: 311, receivedCrabs: 30, receivedKg: 12.6, acceptedCrabs: 28, acceptedKg: 11.8 },
-        { lineId: 312, receivedCrabs: 12, receivedKg: 6.2, acceptedCrabs: 12, acceptedKg: 6.2 },
-      ],
-      rejectedCrabCodes: ['C-000201', 'C-000202'],
-      discrepancyReason: 'Hai con yếu, khách không nhận',
-    }
-    expect(api.sent('POST', `${SHIP_API}/receipt`).map((c) => c.body)).toEqual([body])
-    const goods = panel(page, 'Hàng trong chuyến')
-    await expect(goods.getByText('Chênh lệch: Hai con yếu, khách không nhận')).toBeVisible()
-    await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell').nth(3)).toHaveText('28 con11,8 kg · từ chối 2')
-    // Biên bản có chênh lệch thì form ghi lại mở sẵn phần chi tiết.
-    await expect(panel(page, 'Ghi lại cân lần hai').getByLabel('Thiếu cua hoặc khách từ chối một phần')).toBeChecked()
+  test('khách trả cả chuyến vì lỗi của trại: trại thấy lý do và biết sẽ hoàn cọc', async ({ page, api }) => {
+    const base = receiptReview().receipt!
+    api.get(SHIP_API, { ...shipmentDispatched, reviews: [receiptReview({ shortagePct: 100 }, { refuseTranche: true, receipt: { ...base.receipt, discrepancyReason: 'Cua chết: 9 trong 12 con đã chết' } })] })
+    await page.goto(SHIP_URL)
+    await expect(page.getByRole('heading', { name: 'Khách trả cả chuyến' })).toBeVisible()
+    await expect(page.getByText('Lý do của khách: Cua chết: 9 trong 12 con đã chết')).toBeVisible()
+    await expect(page.getByText(/lượng cam kết/)).toHaveCount(0)
+    await expect(page.getByText(/tiền cọc của đợt được hoàn cho khách/)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Đồng ý, nhận cua về' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Không đồng ý' }).click()
+    await expect(page.getByRole('button', { name: 'Yêu cầu kiểm lại' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Huỷ chuyến, hoàn cọc' })).toHaveCount(0)
   })
 
   test('khách đã xác nhận nghiệm thu: không còn form, hiện tiền còn phải thu và hạn đổi trả', async ({ page, api }) => {
@@ -464,12 +431,36 @@ test.describe('trang một chuyến giao', () => {
     expect(api.writes()).toEqual([])
   })
 
+  test('người mua quá hạn trả: trại thấy còn nợ bao nhiêu và họ còn trả được không', async ({ page, api }) => {
+    const debt = 10_768_000 - orderScheduled.depositAmount
+    const trip = (debtPayable: boolean): ShipmentResponse => ({
+      ...shipmentReceived, status: 'Accepted',
+      acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(-2), balanceDueAt: daysFromNow(-1), debtPayable }),
+    })
+    const order = { ...orderScheduled, status: 'Forfeited', cancelReason: 'Quá hạn trả phần còn lại', unpaidDebt: debt }
+    api.get('/api/operators/me/preorders', paged([order]))
+    api.get(`/api/preorders/${order.orderNo}`, order)
+    api.get(SHIP_API, trip(true))
+    await page.goto(SHIP_URL)
+    const note = page.locator('.op-note').filter({ hasText: 'là nợ của người mua' })
+    await expect(note).toContainText(vnd(debt))
+    await expect(note).toContainText('Họ trả được trên trang đơn của mình tới khi Lô công bố quyết toán.')
+    api.get(SHIP_API, trip(false))
+    await page.reload()
+    await expect(note).toContainText('Lô đã công bố quyết toán nên web không thu khoản này nữa.')
+    // Người mua trả xong: hết ghi nợ, số tiền là khoản đã trả.
+    api.get(SHIP_API, { ...trip(true), acceptance: { ...trip(true).acceptance!, balancePaidAt: daysFromNow(0), debtPayable: null } })
+    await page.reload()
+    await expect(page.locator('dl.op-dl').filter({ hasText: 'Khách đã trả thêm' })).toContainText(vnd(debt))
+    await expect(note).toHaveCount(0)
+  })
+
   test('khách từ chối nhận: báo mất cọc và cua quay về tồn', async ({ page, api }) => {
     api.get(SHIP_API, { ...shipmentReceived, status: 'Refused', acceptance: acceptance({ status: 'Refused', acceptedCrabs: 0, acceptedKg: 0, goodsValue: null, depositApplied: null, balanceDue: null }) })
     await page.goto(SHIP_URL)
     await expect(page.getByText('Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.')).toBeVisible()
     await expect(page.locator('.op-heading').getByText('Khách từ chối nhận')).toBeVisible()
-    await expect(side(page).getByRole('listitem').nth(2)).toHaveText(/Khách từ chối nhận/)
+    await expect(side(page).getByRole('listitem').nth(3)).toHaveText(/Khách từ chối nhận/)
     await expect(page.getByRole('heading', { name: /Nhận hàng|Ghi lại cân lần hai/ })).toHaveCount(0)
   })
 

@@ -57,6 +57,8 @@
 .inv-money__ledger b { font-size: 16px; font-variant-numeric: tabular-nums; }
 .o2--investor .inv-position { gap: var(--inv-space-lg); }
 .o2--investor .inv-position .op-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.o2--investor .inv-decision-facts .op-facts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 640px) { .o2--investor .inv-decision-facts .op-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .inv-alert-link { display: inline-flex; }
 .inv-alert-link:hover { text-decoration: underline; }
 .o2--investor .op-card__media { aspect-ratio: 2 / 1; }
@@ -159,3 +161,30 @@
 .inv-buy-actions { display: flex; flex-wrap: wrap; gap: 10px; }
 
 .inv-offtake-tab { display: grid; gap: 16px; }
+
+/* Toàn cảnh một Lô: năm chặng nối nhau theo thời gian, bên trái là chặng và ngày, bên phải là số đã ghi nhận */
+.inv-story { display: grid; gap: 16px; }
+.o2--investor .inv-story__stages { list-style: none; margin: 0; padding: 0; }
+.inv-story__stages > li { position: relative; display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 6px 24px; padding: 0 0 22px 26px; }
+.inv-story__stages > li::before { content: ''; position: absolute; left: 4px; top: 6px; width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--cs-line-strong, var(--line)); background: var(--surface); z-index: 1; }
+.inv-story__stages > li:not(:last-child)::after { content: ''; position: absolute; left: 9px; top: 17px; bottom: -6px; width: 1px; background: var(--cs-line-strong, var(--line)); }
+.inv-story__stages > li:last-child { padding-bottom: 0; }
+.inv-story__stages > li.is-done::before { background: var(--accent); border-color: var(--accent); }
+.inv-story__stages > li.is-now::before { border-color: var(--accent); border-width: 3px; }
+.inv-story__stages > li.is-todo { color: var(--muted); }
+.inv-story__when { display: grid; gap: 4px; align-content: start; justify-items: start; }
+.inv-story__when h3 { font-size: 15.5px; font-weight: 700; line-height: 1.4; }
+.inv-story__when small { color: var(--muted); font-size: 13px; }
+.inv-story__body { display: grid; gap: 10px; justify-items: start; min-width: 0; }
+.inv-story__facts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 20px; width: 100%; }
+.inv-story__facts dt { font-size: 13px; color: var(--muted); }
+.inv-story__facts dd { font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.inv-story__shares { display: flex; gap: 2px; width: 100%; max-width: 460px; border-radius: 6px; overflow: hidden; }
+.inv-story__shares span { flex-basis: 0; min-width: 0; padding: 5px 8px; font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; background: var(--cs-paper-2, var(--input)); color: var(--fg); }
+.inv-story__shares span.is-mine { flex-shrink: 0; background: var(--accent); color: var(--cs-on-accent, #fff); }
+.inv-story__buyer { display: grid; gap: 2px; }
+@media (max-width: 640px) {
+  .inv-story__stages > li { grid-template-columns: minmax(0, 1fr); }
+  .inv-story__when { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+  .inv-story__facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

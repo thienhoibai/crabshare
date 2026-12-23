@@ -171,6 +171,14 @@ void main() {
     expect((found.batchCode, found.tranche!.trancheId), ('CS-2611-T1', 1));
   });
 
+  test('the suggested dispatch time is three hours before the appointment, never in the past', () {
+    DeliveryTranche tranche(String? at) => DeliveryTranche.fromJson({...trancheJson(), 'dueDate': '2026-12-28', 'promisedAt': at}, 'CS-2611-T1');
+    final now = DateTime(2026, 12, 22, 9);
+    expect(tranche(null).suggestedDispatch(now), DateTime(2026, 12, 28, 7));
+    expect(tranche(DateTime(2026, 12, 25, 15).toUtc().toIso8601String()).suggestedDispatch(now), DateTime(2026, 12, 25, 12));
+    expect(tranche(DateTime(2026, 12, 22, 11).toUtc().toIso8601String()).suggestedDispatch(now), DateTime(2026, 12, 22, 10));
+  });
+
   test('the status flow follows the shipment', () {
     List<FlowState> states(Map<String, dynamic> json) => [for (final s in shipmentSteps(Shipment.fromJson(json))) s.state];
     expect(states(shipmentJson()), [FlowState.now, FlowState.todo, FlowState.todo, FlowState.todo]);
@@ -299,6 +307,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(repo.dispatched!.map((l) => (l.lineId, l.crabs, l.kg)), [(1, 20, 8.2), (2, 10, 4.3)]);
+    // Xe chưa tới thì chưa có phần cân lần hai.
+    expect(find.text('Cân lần hai'), findsNothing);
+    await tester.tap(find.widgetWithText(FilledButton, 'Đã tới điểm hẹn'));
+    await tester.pumpAndSettle();
+    expect(repo.calls, contains('arrive:CG1'));
     expect(find.text('Cân lần hai'), findsOneWidget);
     expect(find.text('Cân lần một'), findsNothing);
     expect(tester.takeException(), isNull);

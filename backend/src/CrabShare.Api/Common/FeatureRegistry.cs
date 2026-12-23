@@ -113,6 +113,9 @@ public static class FeatureRegistry
         services.AddScoped<AlertJob>();              // CS-40
         services.AddScoped<PortfolioService>();     // CS-61
         services.AddScoped<NotificationService>();  // CS-65
+        services.AddSingleton<Features.Notifications.InboxWriter>();   // thông báo trên web của từng người dùng
+        services.AddScoped<Features.Notifications.WorkflowNotices>();
+        services.AddHostedService<Features.Notifications.NoticeSweepJob>();
         services.AddScoped<AuditLogQueryService>(); // CS-76
         services.AddScoped<DashboardService>();     // CS-73
 

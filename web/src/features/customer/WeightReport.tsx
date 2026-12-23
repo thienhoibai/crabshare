@@ -78,7 +78,7 @@ export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmen
         <form className="op-form" onSubmit={e => { e.preventDefault(); if (netG) reweigh.mutate({ crabCode: crabCode.trim(), netG, source, requestId }) }}>
           <Field label="Mã trên con cua"><Input required value={crabCode} maxLength={30} onChange={e => { setCrabCode(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
           <Field label="Khối lượng tịnh"><DecimalInput value={netG} unit="g" onChange={v => { setNetG(v); setRequestId(crypto.randomUUID()) }} /></Field>
-          <Field label="Nguồn cân"><Input value={source} maxLength={100} placeholder="Ví dụ: cân tại nhà hàng" onChange={e => { setSource(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
+          <Field label="Nguồn cân"><Input value={source} maxLength={100} placeholder="Ví dụ: cân tại nơi nhận" onChange={e => { setSource(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
           {reweigh.isError && <OpNote tone="danger">{errorMessage(reweigh.error)}</OpNote>}
           <div><OpBtn sm type="submit" disabled={!crabCode.trim() || !netG || !source.trim() || reweigh.isPending}>Lưu lần cân</OpBtn></div>
         </form>

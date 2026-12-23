@@ -6,7 +6,7 @@ import type { PortfolioItem, PortfolioPage as PortfolioPageDto } from '../../sha
 import {
   Input, OpBadge, OpEmpty, OpFacts, OpHeading, OpPanel, OpRow, QueryView, Select, StatusBadge, crabImg, formatDate, formatVnd, label, useGet,
 } from '../../shared/ui/console'
-import { isFrozen, portfolioHref, ratioText } from './investorShared'
+import { OfftakeBadge, isFrozen, portfolioHref, ratioText } from './investorShared'
 
 /** Các trạng thái mà bộ lọc của API nhận. */
 const STATUSES = ['Funding', 'Stocked', 'InProduction', 'Harvesting', 'Settlement', 'Closed', 'Cancelled']
@@ -15,7 +15,8 @@ const PAGE_SIZE = 20
 const stage = (p: PortfolioItem) => {
   const b = p.batch
   if (b.status === 'Funding') return b.fundingDeadline ? `Hạn góp vốn ${formatDate(b.fundingDeadline)}` : 'Đang gọi vốn'
-  if (b.dayOfCycle !== null) return `Ngày nuôi ${b.dayOfCycle} / ${b.cycleDays}`
+  // Lô đã sang phân hạng hoặc bán thì không đếm ngày nuôi nữa (tránh "ngày 38 / 35").
+  if (b.dayOfCycle !== null && ['Stocked', 'InProduction'].includes(b.status)) return `Ngày nuôi ${b.dayOfCycle} / ${b.cycleDays}`
   return b.stockedAt ? `Thả cua ${formatDate(b.stockedAt)}` : 'Chưa thả cua'
 }
 
@@ -34,7 +35,7 @@ export default function PortfolioPage() {
           onChange={(e) => { setQ(e.target.value); setPage(1) }} />
         <Select value={status} aria-label="Trạng thái Lô" onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
           <option value="">Mọi trạng thái</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{label('batch', s)}</option>)}
+          {STATUSES.map((s) => <option key={s} value={s}>{s === 'Settlement' ? 'Đang quyết toán' : label('batch', s)}</option>)}
         </Select>
       </div>
 
@@ -67,6 +68,7 @@ export default function PortfolioPage() {
                         <>
                           <span className="op-inline">
                             <StatusBadge kind="batch" value={p.batch.status} />
+                            <OfftakeBadge of={p} />
                             {p.batch.openAlerts > 0 && <OpBadge tone="danger">{p.batch.openAlerts} cảnh báo</OpBadge>}
                           </span>
                           <small>{stage(p)}</small>

@@ -502,7 +502,7 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
                     // A delayed bank callback must not silently move an agreed appointment.
                     tranche.ProposedAt = earliest;
                     tranche.ScheduleVersion = Guid.NewGuid();
-                    tranche.ScheduleReason = "Ngân hàng xác nhận muộn. Nhà hàng vui lòng xác nhận giờ nhận mới.";
+                    tranche.ScheduleReason = "Ngân hàng xác nhận muộn. Người mua vui lòng xác nhận giờ nhận mới.";
                 }
                 tranche.UpdatedAt = paidAt;
             }
@@ -564,7 +564,10 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
     }
 }
 
-/// <summary>Tiền phần còn lại của một đợt giao về (BR-168): đợt Completed; mọi đợt xong thì chốt đơn.</summary>
+/// <summary>
+/// Tiền phần còn lại của một đợt giao về (BR-168): đợt Completed; mọi đợt xong thì chốt đơn.
+/// Đơn đã mất cọc vì quá hạn vẫn nhận tiền trả nợ của chuyến đã giao, tới khi Lô công bố quyết toán. Đơn giữ trạng thái mất cọc.
+/// </summary>
 public sealed class PreorderBalanceHandler(AppDbContext db, IAuditLog audit, SalesLedger ledger, RefundService refunds) : IPaymentPurposeHandler
 {
     public string Purpose => PaymentPurposes.PreOrderBalance;
@@ -573,7 +576,10 @@ public sealed class PreorderBalanceHandler(AppDbContext db, IAuditLog audit, Sal
     {
         var order = request.OrderId is { } id ? await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderId == id, ct) : null;
         var acceptance = request.TrancheId is { } t ? await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.TrancheId == t && a.Status == "Confirmed", ct) : null;
-        if (order is null || acceptance is null || acceptance.BalancePaidAt is not null || order.Status is not (OrderStatus.Delivering or PreorderStatus.Confirmed))
+        var debt = order is { Status: PreorderStatus.Forfeited } && acceptance is { BalancePaidAt: null, BalanceDue: > 0 }
+            && await SalesLedger.AcceptsDebtAsync(db, order.BatchId, ct);
+        if (order is null || acceptance is null || acceptance.BalancePaidAt is not null
+            || !(debt || order.Status is OrderStatus.Delivering or PreorderStatus.Confirmed))
         {
             if (order is not null)
                 await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId,
@@ -581,11 +587,13 @@ public sealed class PreorderBalanceHandler(AppDbContext db, IAuditLog audit, Sal
             return;
         }
         acceptance.BalancePaidAt = acceptance.UpdatedAt = paidAt;
+        // Phụ phí giao xa nằm trong khoản nợ nay đã thu: trả cho đơn vị thực hiện lúc quyết toán.
+        if (debt) acceptance.UncollectedDeliveryFee = null;
         var tranche = await db.DeliveryTranches.SingleAsync(x => x.DeliveryRecordId == acceptance.TrancheId, ct);
         tranche.Status = "Completed";
         tranche.UpdatedAt = paidAt;
         await db.SaveChangesAsync(ct);
-        await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "balance_paid", null, new { request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
+        await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, debt ? "debt_paid" : "balance_paid", null, new { request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
         await ledger.FinalizeIfDoneAsync(order, paidAt, ct);
     }
 }

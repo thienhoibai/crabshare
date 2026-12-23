@@ -27,7 +27,7 @@ class _CreateShipmentSheet extends ConsumerStatefulWidget {
 
 class _CreateShipmentSheetState extends ConsumerState<_CreateShipmentSheet> {
   final _transport = TextEditingController();
-  late DateTime _scheduledAt = _roundUp(DateTime.now().add(const Duration(hours: 1)));
+  late DateTime _scheduledAt = _roundUp(widget.tranche.suggestedDispatch(DateTime.now()));
   bool _substitute = true;
   bool _busy = false;
   String? _error;
@@ -50,7 +50,7 @@ class _CreateShipmentSheetState extends ConsumerState<_CreateShipmentSheet> {
       context: context,
       initialDate: _scheduledAt,
       firstDate: DateTime(now.year, now.month, now.day),
-      lastDate: now.add(const Duration(days: 90)),
+      lastDate: (_scheduledAt.isAfter(now) ? _scheduledAt : now).add(const Duration(days: 90)),
     );
     if (date == null || !mounted) return;
     final time = await showTimePicker(context: context, initialTime: TimeOfDay.fromDateTime(_scheduledAt));

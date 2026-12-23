@@ -298,7 +298,7 @@ export default function OfftakeOrderPage() {
                   <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
                     target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
                 )}
-                <p>{deliveryPolicy} Khoảng cách tính theo đường chim bay.</p>
+                <p>{deliveryPolicy} Khoảng cách tính theo bán kính từ trại tới nơi nhận.</p>
               </div>
             </details>
             {chosen && <div className="customer-delivery-area" aria-live="polite" aria-atomic="true">

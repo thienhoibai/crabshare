@@ -126,6 +126,33 @@ public sealed class OfftakeShortageTests(Br15Fixture f) : IClassFixture<Br15Fixt
     }
 
     [Fact]
+    public async Task Shortage_in_one_of_two_deliveries_refunds_only_the_missing_share()
+    {
+        var fx = await CreateConfirmedOfftakeAsync(orderedCrabs: 10, allocatedCrabs: 8);
+        long deposit;
+        await using (var db = f.OpenDb())
+        {
+            // Chia 5 và 5 con: đợt 1 chỉ có 3 con, đợt 2 đủ 5 con.
+            var first = await db.DeliveryTranches.Include(t => t.Lines).SingleAsync(t => t.DeliveryRecordId == fx.TrancheId);
+            first.Lines.Single().ConvertedCrabs = 5;
+            first.Lines.Single().QtyCrabs = 5;
+            var second = new DeliveryTranche { OrderId = fx.OrderId, Seq = 2, DueDate = first.DueDate.AddDays(1), Status = "Allocated", CreatedAt = first.CreatedAt, UpdatedAt = first.UpdatedAt };
+            second.Lines.Add(new DeliveryTrancheLine { LineId = fx.LineId, QtyCrabs = 5, ConvertedCrabs = 5 });
+            db.DeliveryTranches.Add(second);
+            await db.SaveChangesAsync();
+            foreach (var a in await db.InventoryAllocations.Where(a => a.OrderId == fx.OrderId).Take(5).ToListAsync()) a.TrancheId = second.DeliveryRecordId;
+            await db.SaveChangesAsync();
+            deposit = (long)(await db.SalesOrders.SingleAsync(o => o.OrderId == fx.OrderId)).DepositAmount!.Value;
+        }
+        using (var scope = f.Factory.Services.CreateScope())
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<OfftakeShortageService>().EvaluateBatchAsync(fx.Batch.BatchId, default));
+        var s = (await Br15Fixture.Body(await fx.Buyer.GetAsync($"/api/preorders/{fx.OrderNo}/shortages")))[0];
+        var accepted = await Br15Fixture.Body(await Br15Fixture.PostJson(fx.Buyer, $"/api/preorders/{fx.OrderNo}/shortages/{s.GetProperty("shortageId").GetInt64()}/respond",
+            new { action = "AcceptPartial", version = s.GetProperty("version").GetInt32(), idempotencyKey = "idem-split-3" }));
+        Assert.Equal(SalesLedger.Money(deposit * 2 / 10m), accepted.GetProperty("refundAmount").GetInt64()); // thiếu 2 trên 10 con của cả đơn
+    }
+
+    [Fact]
     public async Task ID11_ID12_Expired_shortage_releases_held_crabs_once_and_no_double_refund()
     {
         var fx = await CreateConfirmedOfftakeAsync(orderedCrabs: 10, allocatedCrabs: 5);

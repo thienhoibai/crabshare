@@ -26,7 +26,9 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
             var s = await db.Settlements.Include(x => x.Batch).SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct) ?? throw NotFound();
             if (s.Status != "Draft")
                 throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
+            await SettlementService.RequireCurrentRevenueAsync(db, s, ct);
             var now = Now();
+            await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);
             s.Status = "Proposed";
             s.ProposedAt = now;
             s.FeedbackDeadline = now.AddDays(req.FeedbackDays);
@@ -35,12 +37,12 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
             await audit.WriteAsync("settlement", s.SettlementRecordId, "propose", new { status = "Draft" },
                 new { s.Status, s.RevisionNo, proposedAt = now, s.FeedbackDeadline, req.FeedbackDays }, now, ct);
             var response = await settlements.DescribeAsync(s.SettlementRecordId, SettlementService.Viewer.Admin, ct);
-            return (Response: response, s.BatchId, s.Batch.BatchCode, s.Batch.OperatorId, s.RevenuePool, s.FeedbackDeadline);
+            return (Response: response, s.BatchId, s.Batch.BatchCode, s.Batch.OperatorId, s.ActualRevenue, s.RevenuePool, s.FeedbackDeadline);
         }, ct);
 
         if (emailNotifier is not null)
             await emailNotifier.NotifySettlementProposedAsync(settlementId, result.BatchId, result.BatchCode, result.OperatorId,
-                result.RevenuePool, result.FeedbackDeadline, ct);
+                result.ActualRevenue, result.RevenuePool, result.FeedbackDeadline, ct);
         return result.Response;
     }
 

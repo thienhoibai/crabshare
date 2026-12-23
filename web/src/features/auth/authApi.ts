@@ -64,7 +64,11 @@ export function useLogin() {
   const setSession = useAuthStore((s) => s.setSession)
   return useMutation({
     mutationFn: authApi.login,
-    onSuccess: (res) => setSession(res.accessToken, res.expiresAt, res.user),
+    onSuccess: (res) => {
+      // Mỗi lần đăng nhập đều hiện lại việc chưa đọc, kể cả khi vừa đổi tài khoản trong cùng tab (mốc của useInboxPulse).
+      sessionStorage.removeItem(`crabshare-inbox-${res.user.userId}`)
+      setSession(res.accessToken, res.expiresAt, res.user)
+    },
   })
 }
 

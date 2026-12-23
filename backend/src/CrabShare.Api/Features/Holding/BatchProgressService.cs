@@ -35,7 +35,7 @@ public sealed class BatchProgressService(AppDbContext db, ICurrentUser me, TimeP
             .Where(c => c.BatchId == batch.BatchId && c.InventoryStatus != "Returned" && c.InventoryStatus != "PendingVerification")
             .MinAsync(c => (DateTimeOffset?)c.ReceivedAt, ct)));
         var midCycleEligibleAt = HoldingStartPolicy.ComputeMidCycleEligibleAt(authoritativeT0 ?? batch.StockedAt, batch.CycleDays);
-        int? days = since is { } s ? Math.Max(0, (int)(clock.GetUtcNow() - s).TotalDays) : null;
+        int? days = since is { } s ? Math.Max(0, (int)((batch.HarvestStartedAt ?? clock.GetUtcNow()) - s).TotalDays) : null;
         if (!await ParticipantAsync(batch.BatchId, batch.OperatorId, ct))
             return new BatchProgressResponse(batch.BatchCode, batch.Status, alive, days, false, null, null, null, null, since, midCycleEligibleAt);
         var counts = await db.CrabUnits.Where(c => c.BatchId == batch.BatchId).GroupBy(c => c.InventoryStatus)

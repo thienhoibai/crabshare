@@ -345,7 +345,7 @@ export const tranches = [trancheToShip, trancheScheduled, trancheDone]
 
 const allocationOf = (crabCode: string, order: PreorderResponse, specCode: string, extra: Partial<AllocationResponse> = {}): AllocationResponse => ({
   crabCode, orderNo: order.orderNo, orderType: 'PreOrder', trancheSeq: 1, lineSpecCode: specCode, crabSpecCode: specCode, isSubstitution: false, status: 'Active',
-  allocatedAt: daysFromNow(-1), releasedAt: null, releaseReason: null, ...extra,
+  allocatedAt: daysFromNow(-1), releasedAt: null, releaseReason: null, weightG: 312, slotCode: '0034', ...extra,
 })
 
 export const allocations: AllocationResponse[] = [
@@ -375,7 +375,7 @@ export const shipment = shipmentOf(orderScheduled, SHIPMENT_NO, { transportCondi
 
 /** Chuyến SH-2611-0031 sau khi xuất hàng: 30 con 12,8 kg và 12 con 6,3 kg. */
 export const shipmentDispatched: ShipmentResponse = {
-  ...shipment, status: 'Dispatched', dispatchedAt: daysFromNow(-0.05),
+  ...shipment, status: 'Dispatched', dispatchedAt: daysFromNow(-0.05), arrivedAt: daysFromNow(-0.01),
   lines: shipment.lines.map((l, i) => ({ ...l, dispatchedCrabs: [30, 12][i], dispatchedKg: [12.8, 6.3][i] })),
 }
 

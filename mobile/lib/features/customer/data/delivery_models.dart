@@ -101,6 +101,7 @@ class Shipment {
     required this.lines,
     required this.acceptance,
     required this.balance,
+    this.depositShare,
   });
   final String shipmentNo;
   final String orderNo;
@@ -113,6 +114,9 @@ class Shipment {
   final List<ShipmentLine> lines;
   final Acceptance? acceptance;
   final PaymentStart? balance;
+
+  /// Tiền cọc sẽ trừ vào chuyến này khi xác nhận; null khi máy chủ không gửi.
+  final int? depositShare;
 
   ShipmentStage get stage {
     final a = acceptance;
@@ -148,6 +152,7 @@ class Shipment {
     lines: [for (final l in asJsonList(j['lines'])) ShipmentLine.fromJson(l)],
     acceptance: asJsonOrNull(j['acceptance']) == null ? null : Acceptance.fromJson(asJson(j['acceptance'])),
     balance: asJsonOrNull(j['balance']) == null ? null : PaymentStart.fromJson(asJson(j['balance'])),
+    depositShare: intOrNull(j, 'depositShare'),
   );
 }
 
