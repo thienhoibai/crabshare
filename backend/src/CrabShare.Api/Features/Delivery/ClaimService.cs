@@ -177,7 +177,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         {
             // Doanh thu của đơn đã ghi (bán lại trả trước, hoặc đơn đã mất cọc) thì tiền hoàn trừ vào doanh thu Lô; đơn còn đang giao
             // thì tiền khiếu nại được trừ lúc chốt doanh thu của đơn (BR-175).
-            var recognized = order.IsPrepaidResale || await db.RevenueLines.AnyAsync(r => r.OrderId == order.OrderId, ct);
+            var recognized = order.IsPrepaidResale || order.Status == PreorderStatus.Forfeited || await db.RevenueLines.AnyAsync(r => r.OrderId == order.OrderId, ct);
             var instruction = await refunds.CreateRefundAsync(account.BatchRecordId, cash, null, order.OrderId,
                 $"Hoàn tiền khiếu nại {claim.ClaimNo}: {note}", now, ct, refundsResaleGoods: recognized);
             claim.RefundInstructionId = instruction.PaymentRecordId;

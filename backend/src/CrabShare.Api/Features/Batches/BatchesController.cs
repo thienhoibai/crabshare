@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Funding;
@@ -47,6 +48,7 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
 
     [EndpointSummary("Gửi lô để thẩm định")]
     [HttpPost("{code}/submit")]
+    [Notifies(Notice.BatchSubmitted, "code")]
     public async Task<ActionResult<BatchResponse>> Submit(string code, [FromBody] SubmitBatchRequest? req, CancellationToken ct)
         => Ok(await batches.SubmitAsync(code, req, ct));
 

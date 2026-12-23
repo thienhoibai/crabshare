@@ -9,7 +9,11 @@ public sealed record TrancheLineStatus(long LineId, string SpecCode, int Ordered
 public sealed record TrancheStatusResponse(long TrancheId, string OrderNo, string OrderStatus, int Seq, DateOnly DueDate, string Status,
     string RecipientName, string RecipientPhone, string DeliveryAddress, IReadOnlyList<TrancheLineStatus> Lines, string? ShipmentNo, string? ShipmentStatus,
     DateTimeOffset PlacedAt, decimal? DeliveryDistanceKm, decimal? CurrentDeliveryRadiusKm, bool OutsideRadius, string? DeliveryTerms,
-    long? DeliveryFee, long? OrderDeliveryFeeTotal, long OrderEstimatedValue, long? OrderDepositAmount, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, string? BackupRecipientPhone = null, CrabShare.Api.Features.Sales.DeliveryBasis? DeliveryBasis = null);
+    long? DeliveryFee, long? OrderDeliveryFeeTotal, long OrderEstimatedValue, long? OrderDepositAmount, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, string? BackupRecipientPhone = null, CrabShare.Api.Features.Sales.DeliveryBasis? DeliveryBasis = null,
+    // Khung giờ nhận của đơn khách sỉ; đơn khác để null.
+    int? ReceiveOpenHour = null, int? ReceiveCloseHour = null, int? ReceiveMinuteStep = null, DateTimeOffset? ShipmentArrivedAt = null,
+    /// <summary>Trước mốc này trại chưa được xuất hàng (giờ hẹn trừ số giờ tối đa cho phép).</summary>
+    DateTimeOffset? EarliestDispatchAt = null);
 
 public sealed class CreateShipmentRequest
 {
@@ -73,7 +77,9 @@ public sealed record AcceptanceResponse(string Status, int AcceptedCrabs, decima
     /// <summary>Biên bản chờ nhà hàng xác nhận: quá mốc này hệ thống tự xác nhận theo biên bản.</summary>
     DateTimeOffset? AutoConfirmAt = null,
     /// <summary>Biên bản đã chốt do nhà hàng quá hạn xác nhận, không phải nhà hàng bấm.</summary>
-    bool AutoConfirmed = false);
+    bool AutoConfirmed = false,
+    /// <summary>Đơn đã mất cọc mà chuyến này còn nợ: true là còn trả được, false là Lô đã công bố quyết toán. Null khi không có nợ.</summary>
+    bool? DebtPayable = null, long? DebtOffset = null);
 
 public sealed record BalancePaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string AccountNo, string Status);
@@ -86,7 +92,11 @@ public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int Tra
     AcceptanceResponse? Acceptance, BalancePaymentResponse? Balance, string? TraceCode, IReadOnlyList<ShipmentReviewDto>? Reviews = null,
     IReadOnlyList<string>? UnresolvedCrabCodes = null,
     /// <summary>Ngưỡng hao hụt vận chuyển (%): cân lần hai hụt quá mức này thì phải ghi lý do và hệ thống báo Quản trị.</summary>
-    decimal TransportLossAlertPct = 5m);
+    decimal TransportLossAlertPct = 5m,
+    /// <summary>Giờ xe của trại tới điểm hẹn; null khi còn trên đường.</summary>
+    DateTimeOffset? ArrivedAt = null,
+    /// <summary>Tiền cọc sẽ trừ vào chuyến này khi chốt số cân; null khi đã chốt hoặc đơn trả trước.</summary>
+    long? DepositShare = null);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,
@@ -94,7 +104,8 @@ public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long
     bool BatchHasNoStock = false, long RefundPending = 0, long RefundPaid = 0, long WrongDepositReceived = 0);
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
-    bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason);
+    bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason,
+    decimal? WeightG, string? SlotCode);
 
 // ---------- Khiếu nại, đánh giá (BR-172 – BR-176) ----------
 

@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,7 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
         => StatusCode(StatusCodes.Status201Created, await payables.UploadDocumentAsync(id, req, ct));
 
     [HttpPost("api/supplier-payables/{id:long:min(1)}/payments")]
+    [Notifies(Notice.SupplierPaymentReported, "id")]
     [Consumes("multipart/form-data")]
     [EndpointSummary("Chủ trại báo đã thanh toán ngoài hệ thống cho nhà cung cấp (kèm chứng từ, Idempotency-Key)")]
     public async Task<ActionResult<SupplierPaymentResponse>> ReportPayment(long id, [FromForm] ReportSupplierPaymentRequest req, CancellationToken ct)
@@ -42,12 +44,14 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
         => Ok(await payables.ListAdminPaymentsAsync(status, ct));
 
     [HttpPost("api/admin/supplier-payments/{id:long:min(1)}/review")]
+    [Notifies(Notice.SupplierPaymentReviewed, "id")]
     [Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin độc lập xác minh (Verify) hoặc từ chối (Reject) chứng từ trả nhà cung cấp")]
     public async Task<ActionResult<SupplierPaymentResponse>> ReviewPayment(long id, ReviewSupplierPaymentRequest req, CancellationToken ct)
         => Ok(await payables.ReviewPaymentAsync(id, req, ct));
 
     [HttpPost("api/supplier-payables/{id:long:min(1)}/adjustments")]
+    [Notifies(Notice.SupplierPayableRequested, "id")]
     [Consumes("multipart/form-data")]
     [EndpointSummary("Gửi đề nghị gia hạn, giảm trừ, đảo ghi nhận hoặc đánh dấu tranh chấp công nợ")]
     public async Task<ActionResult<PayableAdjustmentResponse>> CreateAdjustment(long id, [FromForm] CreatePayableAdjustmentRequest req, CancellationToken ct)
@@ -60,6 +64,7 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
         => Ok(await payables.ListAdminAdjustmentsAsync(status, ct));
 
     [HttpPost("api/admin/supplier-adjustments/{id:long:min(1)}/review")]
+    [Notifies(Notice.SupplierAdjustmentReviewed, "id")]
     [Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin độc lập duyệt hoặc từ chối đề nghị gia hạn / điều chỉnh công nợ")]
     public async Task<ActionResult<PayableAdjustmentResponse>> ReviewAdjustment(long id, ReviewPayableAdjustmentRequest req, CancellationToken ct)
@@ -74,6 +79,7 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
     }
 
     [HttpPost("api/batches/{code}/supplier-payment-reports")]
+    [Notifies(Notice.SupplierPaymentReported, "code")]
     [Consumes("multipart/form-data")]
     [EndpointSummary("Chủ hộ báo đã trả vựa một lần cho toàn nhóm công nợ V2 (một tệp chứng từ, tự động phân bổ theo GR)")]
     public async Task<ActionResult<SupplierPaymentReportResponse>> ReportGroupPayment(string code, [FromForm] ReportGroupSupplierPaymentRequest req, CancellationToken ct)
@@ -84,12 +90,14 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
     }
 
     [HttpPost("api/admin/supplier-payment-reports/{id:long:min(1)}/review")]
+    [Notifies(Notice.SupplierReportReviewed, "id")]
     [Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin độc lập duyệt hoặc từ chối toàn bộ một báo trả tổng (một lần cho nhiều GR)")]
     public async Task<ActionResult<SupplierPaymentReportResponse>> ReviewPaymentReport(long id, ReviewSupplierPaymentRequest req, CancellationToken ct)
         => Ok(await payables.ReviewPaymentReportAsync(id, req, ct));
 
     [HttpPost("api/batches/{code}/supplier-payable-requests")]
+    [Notifies(Notice.SupplierPayableRequested, "code")]
     [Consumes("multipart/form-data")]
     [EndpointSummary("Chủ hộ gửi yêu cầu xin gia hạn nhóm hoặc báo cáo vấn đề công nợ V2")]
     public async Task<ActionResult<PayableAdjustmentResponse>> CreateGroupRequest(string code, [FromForm] GroupPayableRequestDto req, CancellationToken ct)

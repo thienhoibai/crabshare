@@ -1,7 +1,10 @@
+using System.Globalization;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -61,15 +64,22 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 throw new BusinessRuleException("settlement.no_capital_shares", "Lô chưa chốt vốn nên chưa có tỷ lệ để chia.");
 
             SettlementResult? result = null;
+            var debts = batch.BatchMode == "P" ? await InvestorDebtsAsync(db, batch.BatchId, ct) : [];
+            var offsets = new Dictionary<long, long>();
+            var revenue = figures.Revenue;
             long fee = 0, deductible, pool, remuneration = 0, commission = 0, supplier = 0;
             decimal? commissionPct = null;
             switch (batch.BatchMode)
             {
                 case "P":
-                    fee = Money(figures.Revenue * figures.FeeRatePct / 100m);
                     deductible = figures.Deductible;
-                    result = SettlementCalculator.Calculate(new SettlementInput(figures.Revenue, deductible, figures.RemunerationPct, 0m,
-                        shares.Select(s => (s.InvestorId, (long)s.ConfirmedAmount)).ToList(), fee));
+                    var capital = shares.Select(s => (s.InvestorId, (long)s.ConfirmedAmount)).ToList();
+                    SettlementResult Split(long total) => SettlementCalculator.Calculate(new SettlementInput(total, figures.Deductible, figures.RemunerationPct, 0m,
+                        capital, Money(total * figures.FeeRatePct / 100m)));
+                    offsets = OffsetDebts(figures.Revenue, debts, Split);
+                    revenue += OffsetSources(debts, offsets).Sum(o => o.Goods);
+                    fee = Money(revenue * figures.FeeRatePct / 100m);
+                    result = Split(revenue);
                     pool = result.RevenuePool;
                     remuneration = result.OperatorRemuneration;
                     break;
@@ -100,7 +110,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             settlement.RevisionNo++;
             settlement.SettlementMode = batch.BatchMode;
             settlement.SettlementBasis = batch.SettlementBasis;
-            settlement.ActualRevenue = figures.Revenue;
+            settlement.ActualRevenue = revenue;
             settlement.PlatformFeeRatePct = batch.BatchMode == "P" ? figures.FeeRatePct : 0;
             settlement.PlatformFee = fee;
             settlement.LockedStandardCost = deductible;
@@ -153,7 +163,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 settlement.SettlementLines.Add(new SettlementLine
                 {
                     BatchId = batch.BatchId, InvestorId = line.InvestorId, CapitalReturn = line.Capital, ProfitShare = line.ProfitShare,
-                    TaxWithheld = 0, NetPayout = line.NetPayout, CreatedAt = now,
+                    TaxWithheld = 0, NetPayout = line.NetPayout - offsets.GetValueOrDefault(line.InvestorId), CreatedAt = now,
+                    DebtOffset = offsets.TryGetValue(line.InvestorId, out var offset) && offset > 0 ? offset : null,
                 });
             if (existing is null) db.Settlements.Add(settlement);
 
@@ -169,7 +180,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             await audit.WriteAsync("settlement", settlement.SettlementRecordId, existing is null ? "calculate" : "recalculate", before, new
             {
                 Snapshot = Snapshot(settlement), batch.BatchCode, figures.RevenueByType,
-                lines = (result?.Lines ?? []).Select(l => new { l.InvestorId, l.Capital, l.ProfitShare, l.NetPayout }),
+                lines = (result?.Lines ?? []).Select(l => new { l.InvestorId, l.Capital, l.ProfitShare, NetPayout = l.NetPayout - offsets.GetValueOrDefault(l.InvestorId), debtOffset = offsets.GetValueOrDefault(l.InvestorId) }),
             }, now, ct);
             return (await DescribeAsync(settlement.SettlementRecordId, Viewer.Admin, ct), existing is null);
         }, ct);
@@ -183,7 +194,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     // Giữ dòng thu gốc để kiểm toán. Mỗi lệnh hoàn tiền cho hàng đã ghi doanh thu (bán lại trả trước, khiếu nại sau khi đơn mất cọc)
     // thành công chỉ góp một dòng âm, cộng vào đúng loại doanh thu của đơn.
-    private Task<Dictionary<string, long>> RevenueByTypeAsync(long batchId, CancellationToken ct)
+    internal static async Task<Dictionary<string, long>> RevenueByTypeAsync(AppDbContext db, long batchId, CancellationToken ct)
     {
         var sales = db.RevenueLines.Where(r => r.BatchId == batchId).Select(r => new { r.SourceType, r.Amount });
         var refunds = db.PaymentInstructions.Where(i => i.BatchAccount.BatchId == batchId && i.RefundsResaleGoods
@@ -193,14 +204,120 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 SourceType = i.Order != null && i.Order.OrderType == "PreOrder" ? "PreOrderDelivered" : "InvoicedSale",
                 Amount = -i.Amount,
             });
-        return sales.Concat(refunds).GroupBy(r => r.SourceType).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) })
+        var byType = await sales.Concat(refunds).GroupBy(r => r.SourceType).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) })
             .ToDictionaryAsync(r => r.Key, r => (long)r.Amount, ct);
+        var debts = await CollectedDebtsAsync(db, batchId, ct);
+        if (debts.Count > 0) byType[DeliveredRevenue] = byType.GetValueOrDefault(DeliveredRevenue) + debts.Sum(d => d.Amount);
+        return byType;
     }
+
+    private const string DeliveredRevenue = "PreOrderDelivered";
+
+    /// <summary>
+    /// Khoản nợ người mua trả sau khi đơn đã mất cọc. Dòng doanh thu ghi lúc mất cọc chưa có phần này và sổ doanh thu không sửa dòng cũ,
+    /// nên cộng thêm khi đọc. Phụ phí giao xa nằm trong khoản nợ không phải doanh thu Lô, trả cho đơn vị thực hiện lúc quyết toán.
+    /// </summary>
+    private static async Task<List<SettlementRevenueSource>> CollectedDebtsAsync(AppDbContext db, long batchId, CancellationToken ct)
+    {
+        var paid = await (from a in db.DeliveryAcceptances
+            join o in db.SalesOrders on a.OrderId equals o.OrderId
+            where o.BatchId == batchId && o.Status == "Forfeited" && a.Status == "Confirmed" && a.BalancePaidAt > o.ForfeitedAt
+                && a.BalanceDue > (a.DeliveryFee ?? 0)
+            select new SettlementRevenueSource(DeliveredRevenue, o.OrderNo, (long)(a.BalanceDue!.Value - (a.DeliveryFee ?? 0)), a.BalancePaidAt!.Value, true, false))
+            .ToListAsync(ct);
+        // Nợ đã trừ vào tiền chia lúc duyệt: tiền hàng được bù trước, phần phí giao xa đã bù không phải doanh thu.
+        var offset = await (from a in db.DeliveryAcceptances
+            join o in db.SalesOrders on a.OrderId equals o.OrderId
+            where o.BatchId == batchId && a.SettlementOffset > 0
+            select new { o.OrderNo, Offset = a.SettlementOffset!.Value, Balance = a.BalanceDue ?? 0, Fee = a.DeliveryFee ?? 0, Uncollected = a.UncollectedDeliveryFee ?? 0, a.UpdatedAt })
+            .ToListAsync(ct);
+        paid.AddRange(offset.Select(a => new SettlementRevenueSource(DeliveredRevenue, a.OrderNo,
+            (long)(a.Offset - (Math.Min(a.Offset + a.Balance, a.Fee) - a.Uncollected)), a.UpdatedAt, false, true)));
+        return paid;
+    }
+
+    /// <summary>Tiền cua một nhà đầu tư của Lô còn nợ ở chính Lô đó.</summary>
+    internal sealed record InvestorDebt(DeliveryAcceptance Acceptance, long InvestorId, string OrderNo)
+    {
+        public long Amount => (long)(Acceptance.BalanceDue ?? 0);
+        public long Fee => (long)(Acceptance.UncollectedDeliveryFee ?? 0);
+    }
+
+    /// <param name="Goods">Phần tiền hàng của số được trừ; là doanh thu Lô. Phần còn lại là phụ phí giao xa.</param>
+    internal sealed record DebtOffset(InvestorDebt Debt, long Amount, long Goods);
+
+    internal static async Task<List<InvestorDebt>> InvestorDebtsAsync(AppDbContext db, long batchId, CancellationToken ct)
+        => (await (from a in SalesLedger.UnpaidDebts(db)
+                   join o in db.SalesOrders on a.OrderId equals o.OrderId
+                   where o.BatchId == batchId && db.CapitalShares.Any(c => c.BatchId == batchId && c.InvestorId == o.CustomerId)
+                   orderby a.CustomerConfirmedAt, a.DeliveryRecordId
+                   select new { a, o.CustomerId, o.OrderNo }).ToListAsync(ct))
+            .Select(x => new InvestorDebt(x.a, x.CustomerId, x.OrderNo)).ToList();
+
+    /// <summary>Rải số trừ của từng người vào các khoản nợ của họ, khoản cũ trước; trong một khoản bù tiền hàng trước, phụ phí giao xa sau.</summary>
+    internal static List<DebtOffset> OffsetSources(IEnumerable<InvestorDebt> debts, IReadOnlyDictionary<long, long> offsets)
+    {
+        var left = offsets.ToDictionary(o => o.Key, o => o.Value);
+        var result = new List<DebtOffset>();
+        foreach (var d in debts)
+        {
+            var amount = Math.Min(left.GetValueOrDefault(d.InvestorId), d.Amount);
+            if (amount <= 0) continue;
+            left[d.InvestorId] -= amount;
+            result.Add(new DebtOffset(d, amount, Math.Min(amount, d.Amount - d.Fee)));
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Trừ nợ vào tiền chia, không quá phần người đó được chia. Khoản trừ cũng là tiền hàng thu được nên doanh thu và phần chia tăng theo:
+    /// lặp từ 0 lên, số trừ chỉ tăng và luôn không vượt phần chia của vòng trước, tới khi không đổi nữa.
+    /// </summary>
+    internal static Dictionary<long, long> OffsetDebts(long baseRevenue, IReadOnlyList<InvestorDebt> debts, Func<long, SettlementResult> split)
+    {
+        var owed = debts.GroupBy(d => d.InvestorId).ToDictionary(g => g.Key, g => g.Sum(d => d.Amount));
+        var offsets = owed.Keys.ToDictionary(k => k, _ => 0L);
+        if (owed.Count == 0) return offsets;
+        for (var i = 0; i < 5000; i++)
+        {
+            var lines = split(baseRevenue + OffsetSources(debts, offsets).Sum(o => o.Goods)).Lines;
+            var next = lines.Where(l => owed.ContainsKey(l.InvestorId)).ToDictionary(l => l.InvestorId, l => Math.Min(owed[l.InvestorId], l.NetPayout));
+            if (next.All(n => n.Value == offsets[n.Key])) return offsets;
+            // Làm tròn tới đồng có thể làm số trừ lên xuống 1 đồng mãi: quá nhiều vòng thì chỉ hạ, để không ai bị trừ quá phần chia.
+            offsets = i < 4000 ? next : next.ToDictionary(n => n.Key, n => Math.Min(n.Value, offsets[n.Key]));
+        }
+        return offsets;
+    }
+
+    /// <summary>Người mua trả nợ sau lần tính thì doanh thu đã đổi: phải tính lại, nếu không số dư sẽ lệch tổng cần chi lúc duyệt.</summary>
+    internal static async Task RequireCurrentRevenueAsync(AppDbContext db, SettlementEntity s, CancellationToken ct)
+    {
+        var debts = s.SettlementMode == "P" ? await InvestorDebtsAsync(db, s.BatchId, ct) : [];
+        var lines = await db.SettlementLines.AsNoTracking().Where(l => l.SettlementId == s.SettlementRecordId)
+            .Select(l => new { l.InvestorId, l.NetPayout, Offset = l.DebtOffset ?? 0 }).ToListAsync(ct);
+        var sources = OffsetSources(debts, lines.ToDictionary(l => l.InvestorId, l => (long)l.Offset));
+        // Nợ đã trả (hoặc đổi số) sau lần tính, hoặc bảng nháp tính trước khi có nợ mà người nợ vẫn còn tiền để trừ.
+        if (sources.Sum(o => o.Amount) != (long)lines.Sum(l => l.Offset)
+            || lines.Any(l => l.NetPayout > 10 && debts.Where(d => d.InvestorId == l.InvestorId).Sum(d => d.Amount) > l.Offset))
+            throw new BusinessRuleException("settlement.revenue_changed",
+                "Tiền cua nhà đầu tư còn nợ đã đổi sau lần tính này. Mở Thao tác khác, bấm Tính lại rồi làm tiếp.");
+        var revenue = (await RevenueByTypeAsync(db, s.BatchId, ct)).Values.Sum() + sources.Sum(o => o.Goods);
+        if (revenue != (long)s.ActualRevenue)
+            throw new BusinessRuleException("settlement.revenue_changed",
+                $"Doanh thu của Lô đã đổi thành {revenue.ToString("N0", Vi)} đ sau lần tính này. Mở Thao tác khác, bấm Tính lại rồi làm tiếp.");
+    }
+
+    /// <summary>Số liệu đã chốt: huỷ mã trả nợ đang chờ của Lô. Tiền tới sau đó được hoàn lại cho người chuyển.</summary>
+    internal static Task CancelDebtCodesAsync(AppDbContext db, long batchId, DateTimeOffset now, CancellationToken ct)
+        => db.PaymentRequests.Where(r => r.BatchAccount.BatchId == batchId && r.Purpose == PaymentPurposes.PreOrderBalance && r.Status == "Pending")
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, "Cancelled").SetProperty(r => r.UpdatedAt, now), ct);
+
+    private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
 
     /// <summary>Các số đầu vào của quyết toán, đều dẫn xuất từ dữ liệu đã ghi (BR-232: không nhập tay).</summary>
     internal async Task<Figures> FiguresAsync(Batch batch, CancellationToken ct)
     {
-        var byType = await RevenueByTypeAsync(batch.BatchId, ct);
+        var byType = await RevenueByTypeAsync(db, batch.BatchId, ct);
         var revenue = byType.Values.Sum();
         var account = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct);
         var refunds = account is { } accountId
@@ -363,10 +480,63 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             orderby c.IncurredOn, c.CostRecordId
             select new SettlementCostDocument(i.Description, i.Category, c.DocumentRef ?? ("Chứng từ " + c.DocumentEvidenceId),
                 c.IncurredOn, (long)c.Amount)).ToListAsync(ct);
+        sales.AddRange((await PendingOffsetsAsync(settlementId, ct))
+            .Select(o => new SettlementRevenueSource(DeliveredRevenue, o.Debt.OrderNo, o.Goods, Now(), false, true)));
         return new(batch.SeedQuantity, batch.FundedQuantity ?? batch.SeedQuantity, (long?)batch.StandardCostPerCrab,
             costs.Select(i => new SettlementPlannedCost(i.Description, i.Category, Batches.BatchService.Amount(i.Quantity, i.UnitPrice))).ToList(),
-            documents, sales.Concat(refunds).OrderBy(r => r.RecordedAt).ThenBy(r => r.OrderNo).ToList(),
+            documents, sales.Concat(refunds).Concat(await CollectedDebtsAsync(db, batch.BatchId, ct)).OrderBy(r => r.RecordedAt).ThenBy(r => r.OrderNo).ToList(),
             batch.SettlementMode == "T" ? await PurchaseSourcesAsync(batch.BatchId, ct) : []);
+    }
+
+    /// <summary>Khoản trừ nợ của bảng chưa duyệt. Duyệt rồi thì số trừ đã ghi trên biên bản nghiệm thu, đọc cùng sổ doanh thu.</summary>
+    private async Task<List<DebtOffset>> PendingOffsetsAsync(long settlementId, CancellationToken ct)
+    {
+        var lines = await db.SettlementLines.AsNoTracking().Where(l => l.SettlementId == settlementId && l.DebtOffset > 0
+                && !LockedStatuses.Contains(l.Settlement.Status))
+            .Select(l => new { l.BatchId, l.InvestorId, l.DebtOffset }).ToListAsync(ct);
+        return lines.Count == 0 ? []
+            : OffsetSources(await InvestorDebtsAsync(db, lines[0].BatchId, ct), lines.ToDictionary(l => l.InvestorId, l => (long)l.DebtOffset!.Value));
+    }
+
+    /// <summary>Số nợ của một chuyến được (hoặc sẽ được) trừ vào tiền chia của người mua; null khi chưa công bố bảng hoặc không trừ.</summary>
+    internal static async Task<long?> OffsetOfAsync(AppDbContext db, DeliveryAcceptance a, SalesOrder order, CancellationToken ct)
+    {
+        if (a.SettlementOffset is { } done) return (long)done;
+        if (order.Status != "Forfeited" || a is not { Status: "Confirmed", BalanceDue: > 0, BalancePaidAt: null }) return null;
+        var line = await db.SettlementLines.AsNoTracking().Where(l => l.BatchId == order.BatchId && l.InvestorId == order.CustomerId && l.DebtOffset > 0
+            && (l.Settlement.Status == "Proposed" || l.Settlement.Status == "Disputed")).Select(l => l.DebtOffset).SingleOrDefaultAsync(ct);
+        if (line is not { } total) return null;
+        var mine = OffsetSources(await InvestorDebtsAsync(db, order.BatchId, ct), new Dictionary<long, long> { [order.CustomerId] = (long)total });
+        return mine.SingleOrDefault(o => o.Debt.Acceptance.DeliveryRecordId == a.DeliveryRecordId)?.Amount;
+    }
+
+    /// <summary>Duyệt bảng: ghi số nợ đã trừ vào từng biên bản. Trừ hết thì chuyến coi như đã trả xong.</summary>
+    internal static async Task ApplyDebtOffsetsAsync(AppDbContext db, IAuditLog audit, SettlementEntity s, DateTimeOffset now, CancellationToken ct)
+    {
+        var offsets = s.SettlementLines.Where(l => l.DebtOffset > 0).ToDictionary(l => l.InvestorId, l => (long)l.DebtOffset!.Value);
+        if (offsets.Count == 0) return;
+        var sources = OffsetSources(await InvestorDebtsAsync(db, s.BatchId, ct), offsets);
+        if (sources.Sum(o => o.Amount) != offsets.Values.Sum())
+            throw new BusinessRuleException("settlement.revenue_changed", "Tiền cua nhà đầu tư còn nợ đã đổi sau khi công bố bảng. Mở Thao tác khác, bấm Tính lại rồi công bố lại.");
+        foreach (var o in sources)
+        {
+            var a = o.Debt.Acceptance;
+            a.UncollectedDeliveryFee = o.Debt.Fee - (o.Amount - o.Goods) is > 0 and var fee ? fee : null;
+            a.SettlementOffset = o.Amount;
+            a.BalanceDue -= o.Amount;
+            a.UpdatedAt = now;
+            if (a.BalanceDue == 0)
+            {
+                a.BalancePaidAt = now;
+                var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == a.TrancheId, ct);
+                tranche.Status = "Completed";
+                tranche.UpdatedAt = now;
+            }
+        }
+        await db.SaveChangesAsync(ct);
+        foreach (var o in sources)
+            await audit.WriteAsync("delivery_acceptance", o.Debt.Acceptance.DeliveryRecordId, "debt_settle_offset", null,
+                new { settlementId = s.SettlementRecordId, o.Debt.InvestorId, offset = o.Amount, remaining = (long)o.Debt.Acceptance.BalanceDue!.Value }, now, ct);
     }
 
     /// <summary>Ai đang xem bảng: admin và người nuôi thấy mọi dòng; nhà đầu tư chỉ thấy tổng và dòng của mình (BR-204).</summary>
@@ -381,7 +551,12 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .AsSplitQuery()
             .SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct)
             ?? throw new NotFoundException("settlement.not_found", "Không tìm thấy bảng quyết toán.");
-        var byType = await RevenueByTypeAsync(s.BatchId, ct);
+        var byType = await RevenueByTypeAsync(db, s.BatchId, ct);
+        var pendingOffsets = await PendingOffsetsAsync(settlementId, ct);
+        if (pendingOffsets.Count > 0) byType[DeliveredRevenue] = byType.GetValueOrDefault(DeliveredRevenue) + pendingOffsets.Sum(o => o.Goods);
+        var uncollectedFees = await db.DeliveryAcceptances.Where(a => a.UncollectedDeliveryFee != null && db.SalesOrders.Any(o => o.OrderId == a.OrderId && o.BatchId == s.BatchId))
+            .SumAsync(a => a.UncollectedDeliveryFee, ct) ?? 0;
+        uncollectedFees -= pendingOffsets.Sum(o => o.Amount - o.Goods);
         var lineIds = s.SettlementLines.Select(l => l.SettlementRecordId).ToList();
         var payouts = await db.PaymentInstructions.AsNoTracking()
             .Where(i => i.SettlementLineId != null && lineIds.Contains(i.SettlementLineId.Value))
@@ -404,7 +579,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .Select(l => new SettlementLineResponse(
                 l.SettlementRecordId, l.InvestorId, InvestorName(l.Investor), (long)l.CapitalReturn, (long)l.ProfitShare, 0,
                 (long)l.NetPayout, l.InvestorId == userId,
-                payouts.Where(p => p.SettlementLineId == l.SettlementRecordId).MaxBy(p => p.InstructionId)?.Status))
+                payouts.Where(p => p.SettlementLineId == l.SettlementRecordId).MaxBy(p => p.InstructionId)?.Status, (long)(l.DebtOffset ?? 0)))
             .ToList();
         var feedback = s.SettlementFeedbacks
             .Where(f => viewer != Viewer.Investor || f.UserId == userId)
@@ -416,8 +591,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             s.PlatformFeeRatePct, (long)s.PlatformFee, (long)s.StandardCostDeductible, (long)s.ActualCostTotal, (long)s.ExcludedFaultCost,
             (long)s.DisbursedTotal, (long)s.UndisbursedCost, (long)s.CustomerRefunds, s.ReceivedCount, s.DeadCount, s.SurvivalRatePct,
             s.CommissionPct, (long)s.CommissionAmount, (long)s.SupplierPayout, s.IsLiquidation,
-            (long)(await db.Invoices.AsNoTracking().Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
-                .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0),
+            (long)((await db.Invoices.AsNoTracking().Where(i => i.BatchId == s.BatchId && i.Status == "Active" && i.DeliveryFee != null)
+                .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0) - uncollectedFees),
             (long?)s.SeedBudgetVnd, (long?)s.ActualSeedObligationVnd, (long)s.SeedSavingsVnd, (long)s.SeedOverageVnd,
             (long?)s.BaseStandardCostDeductible, (long)s.SeedRecoveryRequiredVnd, (long)s.SeedRecoveryOffsetVnd,
             (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus);

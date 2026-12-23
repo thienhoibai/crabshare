@@ -290,3 +290,11 @@
 .shipment-receipt-actions > :is(:has(form, .op-form, .op-field, .op-table), section:has(> :nth-child(2))) { flex: 1 1 100%; }
 .shipment-receipt-actions:empty { display: none; }
 .shipment-receipt-buttons { display: flex; justify-content: flex-start; flex-wrap: wrap; gap: 6px; }
+
+/* Nhận hàng: đánh dấu từng con thiếu hoặc trả lại. */
+.receipt-form { width: 100%; }
+.receipt-crabs .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.receipt-crabs { display: grid; max-height: 300px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }
+.receipt-crabs > div { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 8px 18px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+.receipt-crabs > div:last-child { border-bottom: 0; }
+.receipt-crabs small { margin-left: 8px; color: var(--muted); }

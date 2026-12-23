@@ -17,18 +17,31 @@ public sealed class BuyerReceiptRequest
 public sealed class ShipmentReplyRequest
 {
     public bool Agree { get; set; }
+    /// <summary>Không đồng ý và huỷ luôn đợt giao: khách được hoàn cọc của đợt. Chỉ dùng khi trại trả lời số cân nhận hàng.</summary>
+    public bool Cancel { get; set; }
     [StringLength(300)] public string? Note { get; set; }
     [Required] public DateTimeOffset? SubmittedAt { get; set; }
 }
 public sealed record ShipmentReviewDto(string Stage, string Status, DateTimeOffset SubmittedAt, DateTimeOffset? ReplyAt,
-    string? ReplyNote, decimal? ShortagePct, decimal SupportAmount, decimal RefundDeposit, BuyerReceiptRequest? Receipt, DispatchRequest? Dispatch);
+    string? ReplyNote, decimal? ShortagePct, decimal SupportAmount, decimal RefundDeposit, BuyerReceiptRequest? Receipt, DispatchRequest? Dispatch,
+    DateTimeOffset? ReplyDueAt = null, bool AutoReplied = false, bool RepliedByAdmin = false);
+/// <summary>Yêu cầu trả cả chuyến vì lỗi của trại mà trại quá hạn trả lời, chờ Quản trị viên quyết.</summary>
+public sealed record EscalatedReturnResponse(string ShipmentNo, string OrderNo, string BatchCode, string FarmName, string CustomerName, string CustomerPhone,
+    string? Reason, int Crabs, decimal Kg, long DepositAmount, DateTimeOffset SubmittedAt);
+public sealed class ReturnDecisionRequest
+{
+    /// <summary>Đúng là lỗi của trại: huỷ chuyến và hoàn cọc của đợt. Không: khách phải nhận hàng, hoặc bỏ và mất cọc.</summary>
+    public bool Accept { get; set; }
+    [Required, StringLength(300, MinimumLength = 3)] public string Decision { get; set; } = "";
+}
 
 public sealed partial class DeliveryService
 {
     private static ShipmentReviewDto Describe(ShipmentAgreement a) => new(a.Stage, a.Status, a.SubmittedAt, a.ReplyAt,
         a.ReplyNote, a.ShortagePct, a.SupportAmount, a.RefundDeposit,
         a.Stage == "Receipt" ? JsonSerializer.Deserialize<BuyerReceiptRequest>(a.RequestJson) : null,
-        a.Stage == "Dispatch" ? JsonSerializer.Deserialize<DispatchRequest>(a.RequestJson) : null);
+        a.Stage == "Dispatch" ? JsonSerializer.Deserialize<DispatchRequest>(a.RequestJson) : null,
+        AutoReplied: a.Stage == "Receipt" && a.Status == "Agreed" && a.ReplyBy == null);
 
     private async Task<List<OrderedPortion>> PortionsAsync(long trancheId, CancellationToken ct) =>
         await (from t in db.DeliveryTrancheLines
@@ -78,8 +91,10 @@ public sealed partial class DeliveryService
             if (order.CustomerId != me.UserId) throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn ghi nhận hàng.");
             if (s.Status != "Dispatched") throw new ConflictException("delivery.closed", "Chuyến chưa xuất hoặc đã kết thúc.");
             var existing = await db.ShipmentAgreements.FindAsync([s.DeliveryRecordId, "Receipt"], ct);
-            if (existing != null && existing.Status != "Disputed")
+            if (existing != null && existing.Status is not ("Disputed" or "ReturnDenied"))
                 throw new ConflictException("delivery.review_exists", "Biên bản đã được gửi. Vui lòng tải lại.");
+            if (existing?.Status == "ReturnDenied" && req.RefuseTranche)
+                throw new BusinessRuleException("delivery.return_denied", "Quản trị viên đã kết luận trại không có lỗi. Hãy nhập số cân để nhận hàng, hoặc từ chối nhận và mất cọc.");
             ValidateReceiptLines(s, req.Receipt);
             var portions = await PortionsAsync(s.TrancheId, ct);
             var dispatch = await db.ShipmentAgreements.FindAsync([s.DeliveryRecordId, "Dispatch"], ct);
@@ -90,10 +105,15 @@ public sealed partial class DeliveryService
                     ? p with { Kg = Math.Min(p.Kg.Value, baseline[p.LineId].DispatchedKg) }
                     : p with { Crabs = Math.Min(p.Crabs!.Value, baseline[p.LineId].DispatchedCrabs) }).ToList();
             }
+            // Từ chối cả đợt được hoàn cọc nên phải nói rõ trại sai chỗ nào; trại đồng ý thì hệ thống mới hoàn.
+            if (req.RefuseTranche && string.IsNullOrWhiteSpace(req.Receipt.DiscrepancyReason))
+                throw new BusinessRuleException("delivery.reason_required", "Ghi rõ lý do trả hàng để trại đối chiếu.");
             var shortage = Compare(portions, req.Receipt.Lines.ToDictionary(l => l.LineId, l => (l.AcceptedCrabs,l.AcceptedKg)));
             if (req.RefuseTranche && !shortage.CanRefuse)
                 throw new BusinessRuleException("delivery.shortage_threshold", "Chỉ từ chối cả đợt do giao thiếu khi thiếu từ 25% lượng cam kết.");
             var row = existing ?? db.ShipmentAgreements.Add(new ShipmentAgreement { ShipmentId = s.DeliveryRecordId, Stage = "Receipt" }).Entity;
+            // Khách đã cân được cua thì xe đã tới, dù trại quên bấm nút.
+            s.ArrivedAt ??= clock.GetUtcNow();
             row.SubmittedBy = me.UserId;
             row.SubmittedAt = clock.GetUtcNow();
             row.Status = "Pending";
@@ -144,7 +164,7 @@ public sealed partial class DeliveryService
         {
             await audit.LockAsync(ct);
             var (s, order, _) = await LoadShipmentAsync(shipmentNo, ct);
-            if (order.CustomerId != me.UserId) throw new ForbiddenException("delivery.not_customer", "Chỉ nhà hàng đặt đơn được chọn phương án.");
+            if (order.CustomerId != me.UserId) throw new ForbiddenException("delivery.not_customer", "Chỉ người đặt đơn được chọn phương án.");
             if (s.Status != "Scheduled") throw new ConflictException("delivery.closed", "Chuyến đã xuất hoặc đã huỷ.");
             var review = await PendingReviewAsync(s, "Dispatch", req, ct);
             SetReply(review, req, req.Agree ? "Agreed" : "Cancelled");
@@ -188,13 +208,58 @@ public sealed partial class DeliveryService
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
-            var (s, _, batch) = await LoadShipmentAsync(shipmentNo, ct);
+            var (s, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             await access.RequireOperatorAsync(batch, ct);
             var review = await PendingReviewAsync(s, "Receipt", req, ct);
-            if (string.IsNullOrWhiteSpace(req.Note)) throw new BusinessRuleException("delivery.reply_note", "Ghi rõ số liệu cần kiểm tra.");
-            SetReply(review, req, "Disputed");
+            if (string.IsNullOrWhiteSpace(req.Note)) throw new BusinessRuleException("delivery.reply_note", req.Cancel ? "Ghi lý do huỷ đợt giao." : "Ghi rõ số liệu cần kiểm tra.");
+            SetReply(review, req, req.Cancel ? "Cancelled" : "Disputed");
+            // Trại không chấp nhận số cân và mang cua về: không phải lỗi khách nên hoàn cọc của đợt.
+            if (req.Cancel) await CancelShortShipmentAsync(s, order, review, ct);
+            else await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("shipment", s.DeliveryRecordId, req.Cancel ? "farm_cancel_receipt" : "dispute_receipt", null, req, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await ShipmentAsync(shipmentNo, ct);
+    }
+
+    private Task EscalateReturnAsync(string shipmentNo, DateTimeOffset submittedAt, CancellationToken ct) =>
+        db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var (s, _, _) = await LoadShipmentAsync(shipmentNo, ct);
+            var review = await PendingReviewAsync(s, "Receipt", new ShipmentReplyRequest { SubmittedAt = submittedAt }, ct);
+            review.Status = "Escalated";
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("shipment", s.DeliveryRecordId, "dispute_receipt", null, req, ct);
+            await audit.WriteAsync("shipment", s.DeliveryRecordId, "escalate_return", new { status = "Pending" }, new { review.Status }, ct);
+        }, ct, IsolationLevel.Serializable);
+
+    public async Task<IReadOnlyList<EscalatedReturnResponse>> EscalatedReturnsAsync(CancellationToken ct)
+    {
+        var rows = await (from r in db.ShipmentAgreements.AsNoTracking()
+                          join s in db.Shipments on r.ShipmentId equals s.DeliveryRecordId
+                          join o in db.SalesOrders on s.OrderId equals o.OrderId
+                          where r.Stage == "Receipt" && r.Status == "Escalated"
+                          orderby r.SubmittedAt
+                          select new { s.ShipmentNo, o.OrderNo, o.Batch.BatchCode, o.Batch.Operator.LegalName, o.RecipientName, o.RecipientPhone, r.RequestJson, r.SubmittedAt, o.DepositAmount,
+                              Crabs = s.Lines.Sum(l => l.DispatchedCrabs ?? 0), Kg = s.Lines.Sum(l => l.DispatchedKg ?? 0) }).ToListAsync(ct);
+        return rows.Select(x => new EscalatedReturnResponse(x.ShipmentNo, x.OrderNo, x.BatchCode, x.LegalName, x.RecipientName ?? "", x.RecipientPhone ?? "",
+            JsonSerializer.Deserialize<BuyerReceiptRequest>(x.RequestJson)!.Receipt.DiscrepancyReason, x.Crabs, x.Kg, (long)x.DepositAmount, x.SubmittedAt)).ToList();
+    }
+
+    /// <summary>Quản trị viên quyết thay trại (chốt 23/12/2026): chấp nhận thì hoàn cọc như khi trại đồng ý; không thì khách nhập số cân để nhận hàng.</summary>
+    public async Task<ShipmentResponse> DecideReturnAsync(string shipmentNo, ReturnDecisionRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var (s, order, _) = await LoadShipmentAsync(shipmentNo, ct);
+            var review = await db.ShipmentAgreements.FindAsync([s.DeliveryRecordId, "Receipt"], ct);
+            if (review is not { Status: "Escalated" })
+                throw new ConflictException("delivery.return_not_escalated", "Yêu cầu trả hàng này không còn chờ quyết định. Vui lòng tải lại.");
+            SetReply(review, new ShipmentReplyRequest { Agree = req.Accept, Note = req.Decision }, req.Accept ? "Cancelled" : "ReturnDenied");
+            if (req.Accept) await CancelShortShipmentAsync(s, order, review, ct);
+            else await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("shipment", s.DeliveryRecordId, "admin_decide_return", new { status = "Escalated" }, new { review.Status, review.ReplyNote, review.RefundDeposit }, ct);
         }, ct, IsolationLevel.Serializable);
         return await ShipmentAsync(shipmentNo, ct);
     }
@@ -206,11 +271,11 @@ public sealed partial class DeliveryService
             throw new ConflictException("delivery.stale_review", "Biên bản đã thay đổi. Vui lòng tải lại trước khi phản hồi.");
         return item;
     }
-    private void SetReply(ShipmentAgreement review, ShipmentReplyRequest req, string status)
+    private void SetReply(ShipmentAgreement review, ShipmentReplyRequest req, string status, bool auto = false)
     {
         review.Status = status;
         review.ReplyAt = clock.GetUtcNow();
-        review.ReplyBy = me.UserId;
+        review.ReplyBy = auto ? null : me.UserId;
         review.ReplyNote = req.Note?.Trim();
     }
 }

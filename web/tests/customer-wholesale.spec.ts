@@ -127,6 +127,42 @@ test('chốt đơn: xem lại số con, chọn nơi và giờ nhận rồi đặ
   await expect(page).toHaveURL(/\/customer\/orders\/WS26120001#deposit$/)
 })
 
+test('chốt đơn: chia 2 đợt giao, mỗi đợt một giờ nhận và đủ số con tối thiểu', async ({ page, api }) => {
+  const order: PreorderResponse = { ...orderPending, orderNo: 'WS26120002', batchCode: secondLot.batchCode, isWholesale: true }
+  api.get('/api/wholesale', [{ ...secondLot, maxDeliveries: 2, earliestReceiveAt: '2026-12-22T09:20:00+07:00', maxReceiveAt: '2026-12-24T04:20:00+07:00' }])
+  api.post('/api/wholesale/orders', order)
+  api.get('/api/preorders/WS26120002', order)
+  api.get('/api/preorders/WS26120002/deliveries', noDeliveries(order))
+  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF6?lines=RC-L-G1:30')
+  await expect(page.getByRole('group', { name: 'Giờ nhận đợt 2' })).toHaveCount(0)
+  await page.getByLabel('Chia 2 đợt giao').check()
+  const count = page.getByLabel('Đợt 1 Cua gạch 350–<400 g có gạch')
+  await expect(count).toHaveValue('15')
+  const submit = page.getByRole('button', { name: /Đặt mua · cọc/ })
+  await count.fill('25')
+  await expect(page.getByRole('alert')).toContainText('Đợt 2 có 5 con. Mỗi đợt cần ít nhất 10 con.')
+  await expect(submit).toBeDisabled()
+  await count.fill('20')
+  await expect(page.getByRole('heading', { name: 'Đợt 2 · 10 con' })).toBeVisible()
+  // Đợt 2 không chọn được giờ trước đợt 1.
+  const second = page.getByRole('group', { name: 'Giờ nhận đợt 2' })
+  await second.getByLabel('Ngày nhận').fill('2026-12-22')
+  await expect(second.getByLabel('Giờ', { exact: true })).toHaveValue('10')
+  await second.getByLabel('Giờ', { exact: true }).selectOption('15')
+  await submit.click()
+  await expect.poll(() => api.sent('POST', '/api/wholesale/orders').map(c => (c.body as Record<string, unknown>).deliveries)).toEqual([[
+    { receiveAt: '2026-12-22T09:30:00+07:00', lines: [{ specCode: 'RC-L-G1', crabs: 20 }] },
+    { receiveAt: '2026-12-22T15:00:00+07:00', lines: [{ specCode: 'RC-L-G1', crabs: 10 }] },
+  ]])
+})
+
+test('chốt đơn: đơn chưa đủ 20 con thì không chia được đợt', async ({ page, api }) => {
+  api.get('/api/wholesale', [{ ...wholesaleLot, maxDeliveries: 2 }])
+  await page.goto(CHECKOUT)
+  await expect(page.getByText('Đơn từ 20 con mới chia được 2 đợt giao')).toBeVisible()
+  await expect(page.getByLabel('Chia 2 đợt giao')).toHaveCount(0)
+})
+
 test('chốt đơn: số con không hợp lệ thì báo và không cho chọn nơi nhận', async ({ page }) => {
   await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15')
   await expect(page.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')

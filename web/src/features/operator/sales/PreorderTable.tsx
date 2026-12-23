@@ -45,7 +45,7 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
               </div>
             ),
           },
-          { key: 'status', header: 'Trạng thái', cell: (o) => <><StatusBadge kind="order" value={o.status} />{o.cancelReason && <span className="os-sub">{o.cancelReason}</span>}</> },
+          { key: 'status', header: 'Trạng thái', cell: (o) => <><StatusBadge kind="order" value={o.status} />{o.cancelReason && <span className="os-sub">{o.cancelReason}</span>}{!!o.unpaidDebt && <span className="os-sub op-danger">Còn nợ <Money value={o.unpaidDebt} /></span>}</> },
         ]}
       />
       {selected && <PreorderDetails order={selected} showBatchLink={showBatch} onClose={() => setOrderNo(null)} />}
@@ -61,13 +61,14 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
       <div className="op-stack">
         <OpKv items={[
           { label: 'Địa chỉ nhận đã chốt', value: o.deliveryAddress || 'Chưa ghi nhận' },
-          { label: 'Khoảng cách ước tính khi đặt', value: o.deliveryDistanceKm == null ? 'Chưa ghi nhận' : `${fmtNum(o.deliveryDistanceKm, 'km')} đường chim bay` },
+          { label: 'Bán kính từ trại tới nơi nhận', value: o.deliveryDistanceKm == null ? 'Chưa ghi nhận' : fmtNum(o.deliveryDistanceKm, 'km') },
           { label: 'Trạng thái đơn', value: <StatusBadge kind="order" value={o.status} /> },
           { label: 'Giá trị ước tính', value: <Money value={o.estimatedValue} /> },
           { label: `Tiền cọc ${o.depositRatePct}%`, value: <><Money value={o.depositAmount} /><span className="os-sub">{o.depositedAt ? `Đã cọc lúc ${formatDateTime(o.depositedAt)}` : 'Chưa cọc'}</span></> },
           ...(o.deliveryFeeTotal ? [{ label: 'Tổng phụ phí giao xa đã chốt', value: <Money value={o.deliveryFeeTotal} /> }] : []),
           ...(o.deliveryTerms ? [{ label: o.deliveryFeeTotal ? 'Điều kiện giao đã chốt' : 'Cam kết giao xa của khách', value: o.deliveryTerms }] : []),
           ...(o.cancelReason ? [{ label: 'Lý do huỷ', value: o.cancelReason }] : []),
+          ...(o.unpaidDebt ? [{ label: 'Người mua còn nợ', value: <Money value={o.unpaidDebt} /> }] : []),
         ]} />
         <section>
           <h4 className="rd-h3">Quy cách đã đặt</h4>

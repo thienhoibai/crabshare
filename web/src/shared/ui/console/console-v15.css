@@ -244,6 +244,12 @@ a.op-card:hover, button.op-card:hover { transform: translateY(-3px); box-shadow:
 .op-card__foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
 
 /* cặp nhãn và giá trị xếp dọc, không viền */
+.op-votes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px 24px; }
+.op-votes > div { display: grid; gap: 4px; align-content: start; padding-top: 10px; border-top: 1px solid var(--line); }
+.op-votes h3 { margin: 0; font-size: 15px; font-weight: 600; }
+.op-votes p { margin: 0; }
+.op-votelist { margin: 0; padding-left: 18px; }
+
 .op-kv { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 14px 18px; margin: 0; }
 .op-kv > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .op-kv dt { font-size: 12px; color: var(--muted); }

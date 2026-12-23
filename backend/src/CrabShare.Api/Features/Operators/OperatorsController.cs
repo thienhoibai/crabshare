@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -25,6 +26,7 @@ public sealed class OperatorsController(OperatorService operators) : ControllerB
         => Ok(await operators.UpdateAsync(req, ct));
 
     [HttpPost("me/submit")]
+    [Notifies(Notice.OperatorSubmitted)]
     [EndpointSummary("UC04 — Gửi hồ sơ hộ nuôi xét duyệt")]
     public async Task<ActionResult<OperatorResponse>> Submit(CancellationToken ct)
         => Ok(await operators.SubmitAsync(ct));

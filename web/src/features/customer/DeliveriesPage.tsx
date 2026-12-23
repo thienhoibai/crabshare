@@ -6,13 +6,14 @@ import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.ge
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
-import { DELIVERY_ORDER, fmtKg, inReturnWindow, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
+import { DELIVERY_ORDER, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
 
 type Tab = 'todo' | 'moving' | 'done'
 
 const STAGE: Record<ShipmentStage, { text: string; tone: Tone }> = {
+  weigh: { text: 'Xe đã tới, chờ bạn nhập số cân', tone: 'danger' },
   reweigh: { text: 'Trại yêu cầu cân lại', tone: 'warn' },
-  awaitFarm: { text: 'Đã gửi biên bản · Chờ trại phản hồi', tone: 'info' },
+  awaitFarm: { text: 'Đã gửi số cân, chờ trại đồng ý', tone: 'info' },
   accept: { text: 'Chờ bạn xác nhận nghiệm thu', tone: 'gold' },
   pay: { text: 'Chờ trả phần còn lại', tone: 'danger' },
   transit: { text: 'Hàng đang trên đường', tone: 'info' },
@@ -63,7 +64,7 @@ function Shipments({ orders }: { orders: PreorderResponse[] }) {
 
   const shipments = queries.flatMap((q) => q.data?.shipments ?? [])
   const groups: Record<Tab, ShipmentResponse[]> = {
-    todo: shipments.filter((s) => ['accept', 'pay', 'reweigh'].includes(shipmentStage(s))),
+    todo: shipments.filter(needsBuyer),
     moving: shipments.filter((s) => ['transit', 'scheduled', 'awaitFarm'].includes(shipmentStage(s))),
     done: shipments.filter((s) => shipmentStage(s) === 'done'),
   }

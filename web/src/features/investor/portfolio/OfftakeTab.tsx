@@ -5,11 +5,15 @@ import { OrdersBoard } from '../../customer/MyOrdersPage'
 import { BatchDeliveries } from '../../customer/DeliveriesPage'
 import { BuyCrabs } from '../BuyCrabs'
 
-export function OfftakeTab({ code, invested }: { code: string; invested: boolean }) {
+export function OfftakeTab({ code, invested, mine, open }: { code: string; invested: boolean; mine: number; open: boolean }) {
   return (
     <div className="inv-offtake-tab">
-      <OpNote tone="info">Bao tiêu là tuỳ chọn: bạn đã góp vốn vào Lô này thì được đặt mua trước cua của đúng Lô này, không đặt cũng không sao.</OpNote>
-      <BuyCrabs code={code} invested={invested} />
+      {mine > 0 && !open
+        ? <OpNote tone="info">Bạn đã bao tiêu {mine} con của Lô này. Lô đã chốt vốn nên không nhận thêm đơn bao tiêu.</OpNote>
+        : <>
+          <OpNote tone="info">Bao tiêu là tuỳ chọn: bạn đã góp vốn vào Lô này thì được đặt mua trước cua của đúng Lô này, không đặt cũng không sao.</OpNote>
+          <BuyCrabs code={code} invested={invested} />
+        </>}
       <OrdersBoard batchCode={code} empty={null} />
       <BatchDeliveries batchCode={code} />
     </div>

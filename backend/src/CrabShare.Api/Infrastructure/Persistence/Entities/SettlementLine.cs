@@ -25,6 +25,12 @@ public partial class SettlementLine : SettlementRecord
 
     public decimal NetPayout { get; set; }
 
+    /// <summary>
+    /// Tiền cua người này còn nợ ở chính lô, trừ thẳng vào phần được chia
+    /// </summary>
+    [System.ComponentModel.DataAnnotations.Schema.Column("debt_offset", TypeName = "decimal(18, 0)")]
+    public decimal? DebtOffset { get; set; }
+
     public decimal InKindQtyKg { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

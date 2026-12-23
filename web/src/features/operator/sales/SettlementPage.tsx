@@ -71,6 +71,7 @@ function Statement({ s }: { s: SettlementResponse }) {
   const b = s.breakdown
   const due = s.feedbackDeadline && (s.status === 'Proposed' || s.status === 'Disputed') ? dueText(s.feedbackDeadline) : null
   const showPayout = s.lines.some((l) => l.payoutStatus)
+  const debtTotal = s.lines.reduce((n, l) => n + (l.debtOffset ?? 0), 0)
   const result = b.mode === 'T' ? 'Kết quả thương vụ' : 'Còn lại sau phí và chi phí'
   const openFeedback = s.feedback.filter((f) => f.status === 'Open')
   const closedFeedback = s.feedback.filter((f) => f.status !== 'Open')
@@ -168,6 +169,7 @@ function Statement({ s }: { s: SettlementResponse }) {
               { key: 'name', header: 'Nhà đầu tư', cell: (l) => l.investorName },
               { key: 'capital', header: 'Vốn hoàn', num: true, cell: (l) => <Money value={l.capitalReturn} /> },
               { key: 'share', header: 'Phần chia', num: true, cell: (l) => <span className={l.profitShare < 0 ? 'op-danger' : ''}><Money value={l.profitShare} /></span> },
+              ...(debtTotal > 0 ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
               { key: 'net', header: 'Thực nhận', num: true, cell: (l) => <b><Money value={l.netPayout} /></b> },
               ...(showPayout ? [{ key: 'pay', header: 'Lệnh chi', cell: (l: SettlementResponse['lines'][number]) => <StatusBadge kind="instruction" value={l.payoutStatus} /> }] : []),
             ]}
@@ -176,6 +178,7 @@ function Statement({ s }: { s: SettlementResponse }) {
                 <td><b>Tổng</b></td>
                 <td className="is-num"><Money value={s.totalCapital} /></td>
                 <td className="is-num"><Money value={s.lines.reduce((n, l) => n + l.profitShare, 0)} /></td>
+                {debtTotal > 0 && <td className="is-num"><Money value={-debtTotal} /></td>}
                 <td className="is-num"><b><Money value={s.totalNetPayout} /></b></td>
                 {showPayout && <td />}
               </tr>

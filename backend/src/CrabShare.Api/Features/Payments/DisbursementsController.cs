@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -17,6 +18,7 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
         => Ok(await disbursements.ListForOperatorAsync(ct));
 
     [HttpPost("batches/{code}/tranches/{no:int}/request")]
+    [Notifies(Notice.TrancheRequested, "code")]
     [Authorize(Policy = Policies.Operator)]
     [EndpointSummary("UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible")]
     public async Task<ActionResult<TrancheResponse>> RequestTranche(string code, int no, [FromBody] TrancheRequestPayload? req, CancellationToken ct)

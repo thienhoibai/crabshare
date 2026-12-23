@@ -49,6 +49,7 @@ export default function SettlementDetailPage() {
               <OpFacts items={[
                 { label: 'Vốn hoàn', value: formatVnd(mine.capitalReturn) },
                 { label: 'Phần chia', value: formatVnd(mine.profitShare), tone: mine.profitShare < 0 ? 'danger' : undefined },
+                ...(mine.debtOffset ? [{ label: 'Trừ tiền cua bạn còn nợ', value: formatVnd(-mine.debtOffset), tone: 'danger' as const }] : []),
                 { label: paid ? 'Tôi thực nhận' : approved ? 'Số được nhận đã duyệt' : 'Phần của tôi theo bảng', value: formatVnd(mine.netPayout), tone: paid ? 'ok' : undefined },
                 { label: 'Chi trả', value: mine.payoutStatus ? label('instruction', mine.payoutStatus) : 'Chưa chi' },
               ]} />

@@ -4,7 +4,7 @@
    máy chủ chỉ duyệt khi số dư tài khoản của Lô khớp tổng cần chi (BR-205); mọi lệnh chi thành công thì Lô đóng (BR-209). */
 import { useState } from 'react'
 import { BadgeCheck, Calculator, Megaphone, MessagesSquare, Send, TimerOff } from '../../../shared/ui/icons'
-import type { CalculateSettlementRequest, PaymentInstructionResponse, ProposeSettlementRequest, SettlementResponse } from '../../../shared/api/api.gen'
+import type { CalculateSettlementRequest, PaymentInstructionResponse, ProposeSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Field, NumberInput, OpAside, OpBtn, OpConfirm, OpDl, OpFlow, OpMore, OpNote,
   formatDateTime, formatVnd, useGet, useSend, type FlowStep, type KvItem,
@@ -70,6 +70,15 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
     locked && mode !== 'T' ? '/api/admin/payment-instructions' : null, { BatchCode: s.batchCode },
     { refetchInterval: s.status === 'Approved' ? BANK_POLL_MS : false },
   )
+  // Công bố bảng (Lô T, A thì duyệt) là hết chỗ trả nợ: nhắc Admin trước khi bấm nếu người mua còn nợ.
+  const closesDebt = action === 'propose' || (action === 'approve' && !isP)
+  const readiness = useGet<SettlementReadinessResponse>(closesDebt ? `/api/batches/${encodeURIComponent(s.batchCode)}/settlement-readiness` : null)
+  const debt = readiness.data?.unpaidDebts
+  const offset = s.lines.reduce((sum, l) => sum + (l.debtOffset ?? 0), 0)
+  const uncovered = (debt?.amount ?? 0) - offset
+  const debtWarning = closesDebt && debt?.payable
+    ? <OpNote tone="warn">Người mua còn nợ {formatVnd(debt.amount)} ({debt.orders} đơn). {isP ? 'Công bố' : 'Duyệt'} rồi thì họ không trả được trên web nữa.{offset > 0 && ` Bảng này đã trừ ${formatVnd(offset)} vào tiền chia của họ.`}{uncovered > 0 && ` Còn ${formatVnd(uncovered)} không vào doanh thu Lô.`}</OpNote>
+    : null
   const payouts = (instructions.data ?? []).filter((i) =>
     SETTLEMENT_INSTRUCTION_TYPES.includes(i.type) && (!s.approvedAt || Date.parse(i.createdAt) >= Date.parse(s.approvedAt)))
   const succeeded = payouts.filter((i) => i.status === 'Succeeded').length
@@ -153,6 +162,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
           onClose={close}
           onConfirm={() => propose.mutate({ feedbackDays: days ?? 7 })}
         >
+          {debtWarning}
           <Field label="Số ngày nhận góp ý" required error={daysOk ? undefined : 'Từ 7 đến 14 ngày.'}>
             <NumberInput value={days} onChange={setDays} unit="ngày" />
           </Field>
@@ -169,6 +179,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
           onConfirm={() => approve.mutate()}
         >
           {mode !== 'T' && <OpDl items={payoutItems(s)} />}
+          {debtWarning}
           <OpNote tone="danger">
             Hệ thống kiểm tra lại 6 điều kiện trước khi khoá số liệu.{mode === 'T'
               ? ' Lô T đóng ngay sau khi duyệt.'

@@ -166,6 +166,7 @@ function mockAllProfileEndpoints(api: Api, role: Role) {
       succeededPayoutAmount: 0,
     } satisfies AdminDashboardResponse)
     api.get('/api/admin/claims', [])
+    api.get('/api/admin/shipment-returns', [])
     api.get('/api/auth/profile', accountProfileFor('PlatformAdmin', {
       adminSummary: {
         grantedAt: daysFromNow(-120),

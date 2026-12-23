@@ -5,7 +5,10 @@ import { useState } from 'react'
 import AdminProcurementCases from './AdminProcurementCases'
 import type { BatchProgressResponse, BatchResponse, DirectSaleResponse, MoneySummaryResponse, SettlementReadinessResponse, SurplusAdminCaseResponse } from '../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../shared/batch/BatchLifecycleFlow'
+import { UnpaidDebtNote } from '../../shared/batch/UnpaidDebtNote'
 import { OpBadge, OpBtn, OpFacts, OpFlow, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, formatDateTime, formatVnd, useGet, useSend, type FlowStep } from '../../shared/ui/console'
+
+const SURPLUS_CASE: Record<string, string> = { PendingReview: 'Chờ Admin xử lý', Escalated: 'Quá hạn xử lý', Resolved: 'Đã xử lý' }
 
 export default function AdminBatchOps({
   code,
@@ -33,7 +36,7 @@ export default function AdminBatchOps({
     <>
       {mySurplusCase && (
         <OpPanel accent={mySurplusCase.caseStatus !== 'Resolved'} title="Hồ sơ Admin xử lý phần dư (sau biểu quyết không thông qua)"
-          action={<OpBadge tone={mySurplusCase.caseStatus === 'Escalated' ? 'danger' : mySurplusCase.caseStatus === 'Resolved' ? 'ok' : 'warn'}>{mySurplusCase.caseStatus}</OpBadge>}>
+          action={<OpBadge tone={mySurplusCase.caseStatus === 'Escalated' ? 'danger' : mySurplusCase.caseStatus === 'Resolved' ? 'ok' : 'warn'}>{SURPLUS_CASE[mySurplusCase.caseStatus ?? ''] ?? mySurplusCase.caseStatus}</OpBadge>}>
           <p>Còn <b>{mySurplusCase.unsoldApprovedCrabs} con</b> đạt chuẩn chưa bán. {mySurplusCase.dueAt ? <>Hạn xử lý 24 giờ: <b>{formatDateTime(mySurplusCase.dueAt)}</b>.</> : null}</p>
           {mySurplusCase.note && <OpNote tone="info">Ghi chú: {mySurplusCase.note}</OpNote>}
           {mySurplusCase.caseStatus !== 'Resolved' && (
@@ -116,6 +119,7 @@ export default function AdminBatchOps({
                 <>
                   {unmet.length > 0 && <OpFlow steps={unmet.map(step)} />}
                   {met.length > 0 && <OpMore label="Điều kiện đã đạt" count={met.length}><OpFlow steps={met.map(step)} /></OpMore>}
+                  <UnpaidDebtNote debt={r.unpaidDebts} />
                 </>
               )
             }}

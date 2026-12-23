@@ -481,7 +481,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                         throw new BusinessRuleException("preorder.farm_shortage", "Lô hết cua để giao. Trại xử lý huỷ đợt và hoàn phần cọc chưa dùng.");
                     var cutoff = await CancellationClosesAtAsync(order.OrderId, ct);
                     if (cutoff.HasValue && clock.GetUtcNow() >= cutoff.Value)
-                        throw new BusinessRuleException("preorder.cancellation_closed", "Đã hết hạn huỷ đơn. Nhà hàng chỉ được huỷ khi còn hơn 12 giờ trước chuyến xuất sớm nhất.");
+                        throw new BusinessRuleException("preorder.cancellation_closed", "Đã hết hạn huỷ đơn. Bạn chỉ được huỷ khi còn hơn 12 giờ trước chuyến xuất sớm nhất.");
                     // Đã cọc mà Lô đã mở: mất cọc, cọc thành doanh thu của Lô (BR-096).
                     await salesLedger.ForfeitAsync(order, req.Reason?.Trim() ?? "Khách huỷ đơn", now, ct);
                     order.CancelRequestedAt = now;
@@ -669,20 +669,20 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             }
             else if (o.Status == PreorderStatus.Deposited)
                 cancellationClosesAt = await RatioCancellationClosesAtAsync(o, ct);
-            else if (o.Status == PreorderStatus.Forfeited)
-            {
-                cancellationDepositLoss = await db.RevenueLines
-                    .Where(r => r.OrderId == o.OrderId && r.SourceType == "ForfeitedDeposit")
-                    .Select(r => (long?)r.Amount).SingleOrDefaultAsync(ct)
-                    ?? (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
-            }
         }
+        if (o.Status == PreorderStatus.Forfeited && !directPurchase)
+            cancellationDepositLoss = await db.RevenueLines
+                .Where(r => r.OrderId == o.OrderId && r.SourceType == "ForfeitedDeposit")
+                .Select(r => (long?)r.Amount).SingleOrDefaultAsync(ct)
+                ?? (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
+        var unpaidDebt = o.Status == PreorderStatus.Forfeited
+            ? await SalesLedger.UnpaidDebts(db).Where(a => a.OrderId == o.OrderId).SumAsync(a => a.BalanceDue, ct) ?? 0 : 0;
         return new PreorderResponse(o.OrderNo, batch.BatchCode, batch.BatchMode, o.Status, (long)(o.EstimatedValue ?? o.TotalAmount), o.DepositRatePct ?? 0,
             (long)(o.DepositAmount ?? 0), crabCount, o.PlacedAt, o.HoldExpiresAt, o.DepositedAt, o.ConfirmedAt,
             o.ShippingAddress, o.DeliveryDistanceKm, lines, await TranchesAsync(o.OrderId, ct), deposit, o.CancelReason,
             o.OutsideRadius, o.DeliveryTerms, o.DeliveryFeeTotal is { } dft ? (long)dft : null, o.RecipientName, o.RecipientPhone, o.BackupRecipientPhone,
             o.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson), DefaultDueDate(batch, clock.GetUtcNow()),
             batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus, returnedDeposit > 0 ? returnedDeposit : null,
-            o.SaleReason == Wholesale.SaleReason && o.OrderType == "PreOrder");
+            o.SaleReason == Wholesale.SaleReason && o.OrderType == "PreOrder", unpaidDebt > 0 ? (long)unpaidDebt : null);
     }
 }

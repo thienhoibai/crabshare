@@ -11,7 +11,7 @@ import {
   OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, OpRow, OpSkeleton, OpTodo, QueryView, StatusBadge, crabImg, formatDateTime, formatVnd, label, useGet,
   type Todo,
 } from '../../shared/ui/console'
-import { MoneyStat, batchApi, contributeHref, isFrozen, portfolioHref, ratioText, sumFigures, useGetMany, usePortfolio } from './investorShared'
+import { MoneyStat, OfftakeBadge, batchApi, contributeHref, isFrozen, portfolioHref, ratioText, sumFigures, useGetMany, usePortfolio } from './investorShared'
 
 export default function OverviewPage() {
   const user = useAuthStore((s) => s.user)
@@ -105,6 +105,7 @@ export default function OverviewPage() {
                       mid={
                         <span className="op-inline">
                           <StatusBadge kind="batch" value={p.batch.status} />
+                          <OfftakeBadge of={p} />
                           {p.batch.openAlerts > 0 && <OpBadge tone="danger">{p.batch.openAlerts} cảnh báo</OpBadge>}
                         </span>
                       }
