@@ -5,8 +5,9 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { ContributionResponse } from '../../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpNote, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
 
-export function OperatorWait({ reservation, onWithdrawn }: {
+export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
   reservation: ContributionResponse
+  fundingDeadline: string | null
   onWithdrawn: (amount: number) => void
 }) {
   const queryClient = useQueryClient()
@@ -22,6 +23,7 @@ export function OperatorWait({ reservation, onWithdrawn }: {
         {reservation.canWithdraw
           ? `Đã nhận ${formatVnd(reservation.amount)}. Đã quá hạn ${due} mà người nuôi chưa ký. Bạn rút lại được và được hoàn đủ 100%.`
           : `Đã nhận ${formatVnd(reservation.amount)}. Chờ người nuôi ký trước ${due}.`}
+        {fundingDeadline && ` Lô đóng lúc ${formatDateTime(fundingDeadline)}. Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.`}
       </OpNote>
       {reservation.canWithdraw && (
         <div className="op-formfoot">

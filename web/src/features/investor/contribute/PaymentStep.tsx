@@ -73,7 +73,10 @@ export function PaymentStep({ signFirst, fundingDeadline, reservation, paymentId
       {payment.data ? (
         <VietQrBox payment={payment.data} status={payment.data.status} onExpire={onExpire} />
       ) : create.isError ? (
-        <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
+        <>
+          <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
+          <div className="op-formfoot"><OpBtn onClick={() => mutate()}>Thử lại</OpBtn></div>
+        </>
       ) : reservation === null ? (
         <OpNote tone="danger">Đã hết thời gian giữ chỗ.</OpNote>
       ) : (
@@ -82,7 +85,7 @@ export function PaymentStep({ signFirst, fundingDeadline, reservation, paymentId
 
       {(lapsed || status === 'Paid') && (
         <div className="op-formfoot">
-          {lapsed ? <OpBtn onClick={onReserveAgain}>Giữ chỗ lại</OpBtn> : <OpBtn onClick={onContract}>Tiếp tục: hợp đồng</OpBtn>}
+          {lapsed ? <OpBtn onClick={() => { if (signFirst) asked.current = null; onReserveAgain() }}>Giữ chỗ lại</OpBtn> : <OpBtn onClick={onContract}>Tiếp tục: hợp đồng</OpBtn>}
         </div>
       )}
       {payment.data?.status === 'Pending' && <div className="op-formfoot"><SimulatePaymentButton payment={payment.data} /></div>}

@@ -111,8 +111,8 @@ export const useCreateContract = () =>
   useContractAction(async (contributionId: number) => (await http.post<Contract>(`/api/contributions/${contributionId}/contract`)).data)
 
 /** Ký phần của tôi. Đã ký rồi thì API trả 409 contract.already_signed. */
-export const useSignContract = (done?: (c: Contract) => void) =>
-  useContractAction(async (contractId: number) => (await http.post<Contract>(`/api/contracts/${contractId}/sign`)).data, { done, failed: true })
+export const useSignContract = (done?: (c: Contract) => void, reloadOnRefusal = false) =>
+  useContractAction(async (contractId: number) => (await http.post<Contract>(`/api/contracts/${contractId}/sign`)).data, { done, failed: reloadOnRefusal })
 
 export function useOperatorContracts() {
   return useQuery({ queryKey: contractKeys.operator, queryFn: async () => (await http.get<ContractSummary[]>('/api/operator/contracts')).data })

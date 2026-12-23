@@ -12,8 +12,8 @@ import '../investorPages.css'
 export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
   f: FundingBatchResponse
   hasConfirmed: boolean
-  /** Phần đã góp và đang giữ của tôi ở Lô. */
-  mine: number
+  /** Phần đã góp và đang giữ của tôi ở Lô; null khi chưa tải được. */
+  mine: number | null
   onReserved: () => void
   onContract: () => void
 }) {
@@ -47,6 +47,7 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
     : amount < min ? `${f.signFirst ? 'Số tiền góp tối thiểu là' : 'Góp tối thiểu'} ${formatVnd(min)}.`
       : amount <= max ? null
         : !f.signFirst ? `Lô chỉ còn nhận ${formatVnd(room)}.`
+          : mine === null ? `Bạn góp tối đa ${formatVnd(max)}.`
           : f.maxPerInvestor !== null && max === f.maxPerInvestor - mine ? `${ownLimitMessage(f.maxPerInvestor, mine)}.`
             : `Lô chỉ còn nhận tối đa ${formatVnd(max)}.`
   const problem = pctProblem ?? amountProblem

@@ -57,7 +57,7 @@ export default function ContributePage() {
     )
   }
 
-  return <QueryView query={funding}>{(f) => <Flow f={f} refresh={() => void refetch()} />}</QueryView>
+  return <QueryView query={funding}>{(f) => <Flow f={f} refresh={() => refetch()} />}</QueryView>
 }
 
 /** Chưa xác minh, hoặc (Lô mới) đã xác minh trước đây nhưng phải xác minh lại một lần để ghi nhận số CCCD. */
@@ -79,7 +79,7 @@ function SignFirstKycNote() {
   return <OpNote tone="danger">{kyc.data?.needsIdNumber ? 'Cần xác minh lại một lần để góp vốn vào Lô mới.' : 'Bạn chưa xác minh danh tính.'}</OpNote>
 }
 
-function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) {
+function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<unknown> }) {
   const user = useAuthStore((s) => s.user)
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions')
   const [params] = useSearchParams()
@@ -103,23 +103,25 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
   const until = reservation ? Date.parse(reservation.expiresAt) : null
   const countdown = useCountdown(until)
   const expired = until !== null && countdown.left === 0
-  // Hết giờ giữ chỗ: tải lại để chỗ được trả về.
-  useEffect(() => {
-    if (expired) refresh()
-    // chỉ chạy khi đồng hồ vừa về 0
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expired])
 
   // Tới hạn người nuôi ký (hiện nút rút lại) hoặc tới giờ có chỗ trống (amountBlock) thì hỏi lại máy chủ.
   const due = reservation?.operatorSignDueAt && !reservation.canWithdraw ? Date.parse(reservation.operatorSignDueAt)
     : f.waitUntil ? Date.parse(f.waitUntil) : null
   const dueIn = useCountdown(due)
   const overdue = due !== null && dueIn.left === 0
+  const { refetch: refetchMine } = contributions
+  const reload = () => Promise.all([refresh(), refetchMine()])
+  // Một đồng hồ vừa về 0 (hết giờ giữ chỗ, tới hạn ký, tới giờ có chỗ): hỏi lại. Đồng hồ máy có thể nhanh hơn máy chủ,
+  // nên còn thấy trạng thái cũ thì vài giây hỏi lại một lần.
+  const timeUp = expired || overdue
   useEffect(() => {
-    if (overdue) refresh()
-    // chỉ chạy khi đồng hồ vừa về 0
+    if (!timeUp) return
+    void reload()
+    const t = window.setInterval(() => void reload(), 4000)
+    return () => window.clearInterval(t)
+    // chỉ chạy khi đồng hồ vừa về 0 hoặc hết về 0
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [overdue])
+  }, [timeUp])
 
   const blockedByOperator = Boolean(f.me.blockedByOperatorRole) || Boolean(user?.roles.includes('OperatorMember'))
   if (blockedByOperator) {
@@ -146,11 +148,24 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
 
   const inBatch = (contributions.data ?? []).filter((c) => c.batchCode === f.batchCode)
   const confirmed = inBatch.filter((c) => c.status === 'Confirmed')
-  /** Phần đã góp và đang giữ của tôi ở Lô này, để nói còn được góp bao nhiêu theo trần mỗi người. */
-  const mine = inBatch.filter((c) => c.status === 'Confirmed' || (c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())).reduce((sum, c) => sum + c.amount, 0)
+  /** Phần đã góp và đang giữ của tôi ở Lô này, để nói còn được góp bao nhiêu theo trần mỗi người; chưa tải được thì chưa biết. */
+  const mine = contributions.data
+    ? inBatch.filter((c) => c.status === 'Confirmed' || (c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())).reduce((sum, c) => sum + c.amount, 0)
+    : null
   const released = reservation || held?.contributionId === dropped ? null : held
-  const releasedConfirmed = !!released && confirmed.some((c) => c.contributionId === released.contributionId)
-  const lapsed = signFirst && !!released && !released.paid && !releasedConfirmed && !contributions.isFetching
+  const releasedRow = released ? inBatch.find((c) => c.contributionId === released.contributionId) : undefined
+  const releasedConfirmed = releasedRow?.status === 'Confirmed'
+  /** Giữ chỗ vừa mất mà danh sách khoản góp còn là bản cũ: chưa biết đã được xác nhận hay hết hạn. */
+  const releasing = !!released && !releasedConfirmed && (releasedRow ? releasedRow.status === 'Reserved' : contributions.isFetching)
+  const releasedId = released?.contributionId
+  useEffect(() => {
+    if (releasedId !== undefined) void refetchMine()
+  }, [releasedId, refetchMine])
+  const lapsed = signFirst && !!released && !released.paid && !releasedConfirmed && !releasing
+  /** Tiền đã chuyển cho khoản không còn được giữ hay xác nhận (đóng Lô mà chưa đủ chữ ký): đang chờ hoàn; hoàn xong máy chủ ghi Refunded. */
+  const refunding = !signFirst ? 0 : inBatch
+    .filter((c) => c.paid && c.contributionId !== dropped && !['Reserved', 'Confirmed', 'Refunded'].includes(c.status))
+    .reduce((sum, c) => sum + c.amount, 0)
   const steps = signFirst ? SIGN_FIRST_STEPS : STEPS
   const verified = f.me.kycVerified
   const ready = verified && f.me.riskAcknowledged
@@ -167,7 +182,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
   const auto: StepKey = reservation
     ? signFirst ? (reservation.investorSigned && !paid ? 'pay' : 'contract') : reservation.paid ? 'contract' : 'pay'
     // Người nuôi vừa ký cho đủ: ở lại bước hợp đồng để thấy kết quả.
-    : signFirst && released && (releasedConfirmed || contributions.isFetching) ? 'contract'
+    : signFirst && released && (releasedConfirmed || releasing) ? 'contract'
       : !verified ? 'kyc' : !f.me.riskAcknowledged ? 'risk' : 'amount'
   const step = !(signFirst && reservation) && picked && allowed[picked] ? picked : auto
   // Đã ở bước hợp đồng thì giữ ở đó: ký xong khoản góp được xác nhận, giữ chỗ biến mất, nhưng vẫn phải thấy kết quả ký thay vì nhảy về bước số tiền.
@@ -210,6 +225,7 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
 
       {withdrawn !== null && <OpNote tone="ok">Đã ghi nhận hoàn {formatVnd(withdrawn)}. Admin sẽ chuyển khoản hoàn cho bạn.</OpNote>}
       {lapsed && step === 'amount' && <OpNote tone="danger">Đã hết thời gian giữ chỗ.</OpNote>}
+      {refunding > 0 && <OpNote tone="info">Khoản {formatVnd(refunding)} bạn đã chuyển đang được hoàn. Quản trị viên gửi lệnh hoàn tiền.</OpNote>}
 
       {!signFirst && (step === 'pay' || step === 'contract') && (
         <div className="inv-contribution-tasks">
@@ -248,13 +264,19 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => void }) 
             onCancelled={forget}
             onPaid={() => { setPaidNow(true); if (!signFirst) setPicked('contract') }}
             onContract={() => setPicked('contract')}
-            onReserveAgain={() => { setPaymentId(null); setPicked('amount') }}
+            // Lô mới: bước đang mở suy từ dữ liệu máy chủ, nên tải lại rồi mới bỏ mã cũ.
+            onReserveAgain={() => {
+              if (signFirst) void reload().then(() => setPaymentId(null))
+              else { setPaymentId(null); setPicked('amount') }
+            }}
           />
         )}
         {step === 'contract' && (
           <ContractStep
             batchCode={f.batchCode}
             signFirst={signFirst}
+            fundingDeadline={f.fundingDeadline}
+            pending={releasing}
             reservation={reservation}
             confirmed={confirmed}
             onPay={() => setPicked('pay')}

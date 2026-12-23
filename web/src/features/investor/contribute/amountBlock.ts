@@ -10,17 +10,18 @@ function retryTime(iso: string) {
   return `${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} ngày ${part({ day: '2-digit', month: '2-digit', year: 'numeric' })}`
 }
 
-/** Trần riêng của người này: còn được góp bao nhiêu, sau khi trừ phần đã góp và đang giữ (<paramref name="mine"/>). */
-export function ownLimitMessage(maxPerInvestor: number, mine: number) {
-  return `Mỗi nhà đầu tư góp tối đa ${formatVnd(maxPerInvestor)} ở lô này. Bạn còn được góp ${formatVnd(Math.max(0, maxPerInvestor - mine))}`
+/** Trần riêng của người này: còn được góp bao nhiêu, sau khi trừ phần đã góp và đang giữ (<paramref name="mine"/>; null khi chưa tải được). */
+export function ownLimitMessage(maxPerInvestor: number, mine: number | null) {
+  const limit = `Mỗi nhà đầu tư góp tối đa ${formatVnd(maxPerInvestor)} ở lô này`
+  return mine === null ? limit : `${limit}. Bạn còn được góp ${formatVnd(Math.max(0, maxPerInvestor - mine))}`
 }
 
-export function amountBlockMessage(f: FundingBatchResponse, mine: number) {
+export function amountBlockMessage(f: FundingBatchResponse, mine: number | null) {
   if (f.amountBlock === 'WaitingForHolds') {
     return `Phần còn trống của lô đang được người khác giữ chỗ.${f.waitUntil ? ` Thử lại sau ${retryTime(f.waitUntil)}.` : ''}`
   }
   if (f.amountBlock === 'InvestorLimit' && f.maxPerInvestor !== null) {
-    return `${ownLimitMessage(f.maxPerInvestor, mine)}${f.maxPerInvestor > mine ? ', thấp hơn mức góp ít nhất của lô.' : '.'}`
+    return `${ownLimitMessage(f.maxPerInvestor, mine)}${mine !== null && f.maxPerInvestor > mine ? ', thấp hơn mức góp ít nhất của lô.' : '.'}`
   }
   return 'Lô đã nhận đủ vốn tối đa.'
 }

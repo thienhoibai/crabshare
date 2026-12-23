@@ -1,6 +1,6 @@
 /* /investor/batches và /investor/batches/:code — Các Lô đang mở gọi vốn và trang một Lô với nút góp vốn. */
 import type { FundingBatchResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, userOf, vnd } from './support/app'
+import { expect, reply, signIn, test, userOf, vnd, daysFromNow } from './support/app'
 import { NEW, OPEN, contributions, fact, fundingNew, mockInvestor, more, panel, reserved, viDate, viDateTime } from './support/investor'
 import { availabilityP } from './support/public'
 
@@ -39,7 +39,26 @@ test('đang giữ chỗ ở một Lô thì đầu danh sách nhắc chuyển kho
   api.get('/api/me/contributions', [...contributions, spot])
   await page.goto('/investor/batches')
   await expect(page.getByText(`Đang giữ chỗ ${vnd(10_000_000)} ở Lô ${NEW} tới ${viDateTime(spot.expiresAt)}.`)).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Chuyển khoản', exact: true })).toHaveAttribute('href', `/investor/contribute/${NEW}`)
+  await expect(page.getByRole('link', { name: 'Tiếp tục góp vốn', exact: true })).toHaveAttribute('href', `/investor/contribute/${NEW}`)
+})
+
+test('nhắc đúng việc tiếp theo của khoản đang giữ: chưa ký, đã ký chưa trả, đã trả chờ người nuôi, quá hạn ký', async ({ page, api }) => {
+  const due = daysFromNow(1)
+  const cases: [Partial<ContributionResponse>, string, string][] = [
+    [{}, 'Đang giữ chỗ', 'Tiếp tục góp vốn'],
+    [{ investorSigned: true }, 'Đang giữ chỗ', 'Chuyển khoản'],
+    [{ investorSigned: true, paid: true, operatorSignDueAt: due }, `Chờ người nuôi ký trước ${viDateTime(due)}.`, 'Xem khoản góp'],
+    [{ investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, 'bạn rút lại được và được hoàn đủ 100%.', 'Xem và rút lại'],
+    [{ paid: true }, 'Đã nhận', 'Ký hợp đồng'],
+  ]
+  for (const [extra, text, link] of cases) {
+    api.get('/api/me/contributions', [reserved(extra)])
+    await page.goto('/investor/batches')
+    const note = page.locator('.op-note').filter({ hasText: `ở Lô ${NEW}` })
+    await expect(note).toContainText(text)
+    await expect(note.getByRole('link')).toHaveText(link)
+    await expect(note.getByRole('link')).toHaveAttribute('href', `/investor/contribute/${NEW}`)
+  }
 })
 
 test('chưa có Lô nào mở gọi vốn', async ({ page, api }) => {

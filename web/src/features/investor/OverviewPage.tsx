@@ -44,7 +44,9 @@ export default function OverviewPage() {
       .filter((c) => !c.operatorSignDueAt || c.canWithdraw)
       .map((c) => ({
         title: c.canWithdraw ? `Người nuôi chưa ký, Lô ${c.batchCode}`
-          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, Lô ${c.batchCode}` : `Chuyển khoản cho Lô ${c.batchCode}`,
+          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, Lô ${c.batchCode}`
+            // Chưa ký mà chưa có hợp đồng (Lô mới lập lúc vào bước hợp đồng) thì chưa biết việc kế tiếp là ký hay chuyển khoản.
+            : c.investorSigned && !c.paid ? `Chuyển khoản cho Lô ${c.batchCode}` : `Tiếp tục góp vốn Lô ${c.batchCode}`,
         sub: c.canWithdraw ? `${formatVnd(c.amount)}, bạn rút lại được và được hoàn đủ 100%` : `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`,
         href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt),
       })),

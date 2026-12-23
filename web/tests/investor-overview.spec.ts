@@ -58,7 +58,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   const todo = panel(page, 'Việc cần làm').getByRole('link')
   await expect(todo).toHaveText([
     /Xác minh danh tính.*Cần có trước khi góp vốn/,
-    new RegExp(`Chuyển khoản cho Lô ${NEW}`),
+    new RegExp(`Tiếp tục góp vốn Lô ${NEW}`),
     /Biểu quyết QD-2610-04-02: Thanh lý sớm/,
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
