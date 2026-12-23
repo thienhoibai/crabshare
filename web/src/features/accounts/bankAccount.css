@@ -2,24 +2,22 @@
 .bank-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px 24px; }
 .bank-fields__inputs { display: grid; gap: 16px; align-content: start; min-width: 0; }
 
-.bank-card {
-  display: grid;
-  gap: 20px;
-  align-content: space-between;
-  align-self: start;
-  width: 100%;
-  max-width: 420px;
-  min-width: 0;
-  min-height: 210px;
-  padding: 20px;
-  border-radius: 8px;
-  background: #123a2d;
-  color: #fff;
+/* Thẻ xem trước trình bày như màn xác nhận chuyển khoản: nhãn bên trái, giá trị bên phải; thẻ hẹp thì nhãn nằm trên. */
+.bank-preview { container-type: inline-size; align-content: start; }
+.bank-card { display: grid; margin: 0; padding: 0 16px; border: 1px solid #cfd8cb; border-radius: 4px; background: #f3f6f1; color: #14241d; }
+.bank-card__row { display: grid; align-content: center; gap: 2px 16px; min-width: 0; padding: 10px 0; }
+.bank-card__row + .bank-card__row { border-top: 1px solid #dbe3d7; }
+.bank-card__row dt { font-size: 13px; line-height: 1.5; color: #52635a; }
+.bank-card__row dd { display: grid; justify-items: start; gap: 2px; min-width: 0; margin: 0; font-size: 15px; line-height: 1.4; }
+.bank-card__row dd b { font-weight: 600; overflow-wrap: anywhere; }
+.bank-card__row dd small { font-size: 13px; line-height: 1.45; color: #52635a; }
+.bank-card__row dd .bank-card__no { font-size: 20px; line-height: 1.3; letter-spacing: 0.02em; font-variant-numeric: tabular-nums; }
+.bank-card__row dd .op-badge { margin-top: 4px; }
+.bank-card__empty { color: #52635a; }
+
+@container (min-width: 380px) {
+  /* Cao bằng ba ô nhập bên cạnh, từ ô Ngân hàng tới ô Tên chủ tài khoản; hồ sơ trại có nhãn ô cao hơn. */
+  .bank-card { min-height: 227px; }
+  .op-reg .bank-card { min-height: 231px; }
+  .bank-card__row { grid-template-columns: 120px minmax(0, 1fr); align-items: baseline; }
 }
-.bank-card .bank-card__foot .op-badge { padding: 3px 8px; background: var(--surface); color: var(--fg); }
-.bank-card__bank { display: grid; gap: 2px; min-width: 0; }
-.bank-card__bank b { font-size: 18px; line-height: 1.3; }
-.bank-card__bank small { font-size: 13px; line-height: 1.45; opacity: 0.8; }
-.bank-card__no { font-size: 22px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.bank-card__foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
-.bank-card__holder { min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
