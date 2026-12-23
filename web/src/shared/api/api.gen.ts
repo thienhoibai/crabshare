@@ -1538,6 +1538,7 @@ export interface FundingBatchResponse {
   reservationMinutes: number
   me: FundingEligibility
   myActiveReservation: ContributionResponse | null
+  reserveBlockedUntil?: string | null
 }
 
 export interface FundingBatchSummary {
