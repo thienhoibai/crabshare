@@ -42,7 +42,12 @@ public sealed partial class AlertService
         {
             await RequireRoleAsync(Roles.PlatformAdmin, ct);
             var alert = await db.Alerts.Include(a => a.Batch).ThenInclude(b => b.Operator).SingleOrDefaultAsync(a => a.CareRecordId == id, ct) ?? throw Missing();
-            if (alert.Status == "Resolved") throw new ConflictException("alerts.status_changed", "Cảnh báo đã được đóng. Vui lòng tải lại.");
+            // Đã chọn Dừng mà sau đó biểu quyết của nhà đầu tư đã chốt: Admin được đánh giá lại thành nuôi tiếp (WF3).
+            var reevaluate = alert.Status == "Resolved" && alert.ResolutionDecision == "Stop" && decision == "Continue" &&
+                await db.CollectiveDecisions.AnyAsync(d => d.BatchId == alert.BatchId && d.DecisionKind == "EarlyLiquidation" &&
+                    d.Status == "Rejected" && d.DecidedAt > alert.UpdatedAt, ct);
+            if (alert.Status == "Resolved" && !reevaluate)
+                throw new ConflictException("alerts.status_changed", "Cảnh báo đã được đóng. Vui lòng tải lại.");
             if (decision is null && alert.AlertType == nameof(AlertType.Mortality) && alert.Severity == nameof(AlertSeverity.Critical))
                 throw new BusinessRuleException("alerts.decision_required", "Cua chết hàng loạt: chọn nuôi tiếp hoặc dừng trước khi đóng cảnh báo.");
             var old = Snapshot(alert);

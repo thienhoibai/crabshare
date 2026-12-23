@@ -185,6 +185,8 @@ public sealed class SettlementReadinessJob(IServiceScopeFactory scopes, ILogger<
         var decisions = services.GetRequiredService<CollectiveDecisionService>();
         await decisions.AutoOpenSurplusVotesAsync(ct);
         await decisions.CloseExpiredAsync(ct);
+        // Sau khi chốt phiếu hết hạn và trước quyết toán: bắt các mốc tỷ lệ sống chưa được xử lý.
+        await services.GetRequiredService<MortalityVoteService>().SweepAsync(ct);
         await decisions.EscalateOverdueSurplusCasesAsync(ct);
         await services.GetRequiredService<SettlementReadinessService>().AdvanceAsync(ct);
     }

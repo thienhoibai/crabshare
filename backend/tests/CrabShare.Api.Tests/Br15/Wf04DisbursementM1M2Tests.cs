@@ -717,6 +717,8 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
     {
         ResetClock();
         var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
+        // Kiểm riêng cổng BR-122 trên Lô duyệt trước WF3; Lô có chính sách mới còn bị phiếu biểu quyết giữ (MortalityVoteHoldTests).
+        await SurvivalVoteScenario.DropSurvivalPolicyAsync(f, ctx.BatchId);
         var crabs = await StockOnSiteAsync(ctx, 10);
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
