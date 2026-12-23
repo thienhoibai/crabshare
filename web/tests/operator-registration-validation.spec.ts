@@ -76,15 +76,24 @@ test('tài khoản nhận giải ngân: tên chủ tài khoản đi theo tên ph
 })
 
 test('thẻ xem trước tài khoản: có nhãn, số viết liền, thẳng hàng và rộng bằng cột', async ({ page }) => {
-  await page.getByLabel('Tên hộ kinh doanh').fill(LEGAL_NAME)
+  await page.getByLabel('Tên hộ kinh doanh').fill('')
   const card = page.locator('.bank-card')
   const row = (label: string) => card.locator('.bank-card__row').filter({ has: page.getByText(label, { exact: true }) })
   await expect(row('Ngân hàng')).toContainText('Chưa chọn')
   await expect(row('Số tài khoản')).toContainText('Chưa nhập')
+  await expect(row('Tên chủ tài khoản')).toContainText('Chưa nhập')
+  const left = async (label: string) => (await row(label).getByText('Chưa nhập').boundingBox())!.x
+  expect(await left('Tên chủ tài khoản'), 'giá trị nằm ngay dưới nhãn').toBeCloseTo(await left('Số tài khoản'), 0)
+  await page.getByLabel('Tên hộ kinh doanh').fill(LEGAL_NAME)
   await fillFarmBank(page)
-  await expect(row('Ngân hàng')).toContainText('Vietcombank')
+  const logo = row('Ngân hàng').getByRole('img', { name: 'Vietcombank' })
+  await expect(logo).toBeVisible()
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect(row('Ngân hàng')).toContainText('Ngân hàng TMCP Ngoại thương Việt Nam')
   // Viết liền như số tài khoản, không tách nhóm 4 số như số thẻ.
-  await expect(row('Số tài khoản').getByText(BANK_INPUT.accountNo, { exact: true })).toBeVisible()
+  const accountNo = row('Số tài khoản').getByText(BANK_INPUT.accountNo, { exact: true })
+  await expect(accountNo).toBeVisible()
+  await expect(accountNo).toHaveCSS('color', 'rgb(0, 80, 44)') // màu của ngân hàng đang chọn
   await expect(row('Tên chủ tài khoản')).toContainText('HO KINH DOANH CUA DAT MUI')
 
   const box = async (target: Locator) => (await target.boundingBox())!
@@ -101,6 +110,7 @@ test('thẻ xem trước tài khoản: có nhãn, số viết liền, thẳng h�
 
   await page.setViewportSize({ width: 320, height: 800 })
   const narrow = await box(card)
+  expect((await box(accountNo)).height, 'số tài khoản phải nằm trên một dòng').toBeLessThan(45)
   expect(Math.abs(narrow.width - (await box(page.getByLabel('Số tài khoản'))).width)).toBeLessThanOrEqual(1)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
