@@ -6,11 +6,16 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Tests.Br15;
 
+public sealed class IntakeExceptionFixture : Br15Fixture
+{
+    protected override bool SmallBatches => true;
+}
+
 /// <summary>
 /// Bộ ca kiểm thử Mốc 1 &amp; Ngoại lệ thiếu ảnh thả (A07, A11, A12, A13, A20).
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixture<Br15Fixture>
+public sealed class IntakeExceptionDisbursementTests(IntakeExceptionFixture f) : IClassFixture<IntakeExceptionFixture>
 {
     private async Task<(Br15Fixture.Farmer Farmer, string Code, long BatchId, long SupplierId, string PoNo)> OpenCreditA1Async(
         int count = 40,

@@ -4,6 +4,7 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authentication;
@@ -58,6 +59,9 @@ public class Br15Fixture : IAsyncLifetime
     /// <summary>Cấu hình thêm cho từng bộ test (ví dụ thay đồng hồ, tắt job).</summary>
     protected virtual void Configure(IWebHostBuilder builder) { }
 
+    /// <summary>Bộ test dựng Lô chỉ vài triệu đồng bật cờ này: với mức góp tối thiểu 1 triệu, Lô nhỏ không chia được cho nhiều nhà đầu tư nên không duyệt được.</summary>
+    protected virtual bool SmallBatches => false;
+
     public async Task InitializeAsync()
     {
         await using (var master = new SqlConnection(Master))
@@ -94,6 +98,16 @@ public class Br15Fixture : IAsyncLifetime
             Configure(b);
         });
         AdminId = await CreateUserAsync("Admin", Roles.PlatformAdmin);
+        if (SmallBatches)
+        {
+            await using var db = OpenDb();
+            db.PlatformParameters.Add(new PlatformParameter
+            {
+                ParamKey = ParamKeys.MinContributionVnd, Value = 100_000, CreatedAt = DateTimeOffset.UtcNow,
+                EffectiveFrom = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.FromHours(7)),
+            });
+            await db.SaveChangesAsync();
+        }
     }
 
     public async Task DisposeAsync()

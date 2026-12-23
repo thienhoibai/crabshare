@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Email;
@@ -111,9 +112,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 }
                 b.FundingOpenAt = open.ToUniversalTime();
                 b.FundingDeadline = deadline.ToUniversalTime();
-                // BR-188, BR-218: tỷ lệ phí và mức góp tối thiểu cố định theo Lô từ lúc Lô mở gọi vốn.
+                // BR-188, BR-218: tỷ lệ phí cố định theo Lô từ lúc Lô mở gọi vốn (mức góp chốt ở dưới, sau vốn mục tiêu).
                 b.PlatformFeeRatePct = await parameters.GetAsync(ParamKeys.PlatformFeeRatePct, b.FundingOpenAt, ct);
-                b.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct);
                 if (b.IsSingleSupplierV2())
                 {
                     var policy = await parameters.SnapshotAsync(ct: ct);
@@ -169,6 +169,20 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             var perCrab = BatchService.CostPerCrab(BatchService.CostTotal(cost.StandardCostItems), b.SeedQuantity);
             b.StandardCostPerCrab = perCrab;
             b.TargetCapital = b.MaxCapital = perCrab * b.SeedQuantity;
+            if (b.BatchMode == "P")
+            {
+                // Mức góp của mỗi người chốt theo vốn mục tiêu cuối cùng và tham số có hiệu lực lúc Lô mở gọi vốn.
+                var (min, max) = FundingPolicy.Limits((long)b.TargetCapital, (long)b.MinViableCapital,
+                    await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct),
+                    await parameters.GetIntAsync(ParamKeys.MaxInvestorsPerBatch, b.FundingOpenAt, ct),
+                    await parameters.GetAsync(ParamKeys.MaxInvestorPct, b.FundingOpenAt, ct));
+                if (max < min)
+                    throw new BusinessRuleException("batch.investor_limits_unreachable",
+                        "Lô chưa chia được cho nhiều nhà đầu tư. Tăng số con hoặc nâng vốn tối thiểu mở Lô rồi gửi lại.");
+                b.FundingPolicyVersion = FundingPolicy.Version;
+                b.MinContribution = min;
+                b.MaxInvestorContribution = max;
+            }
             b.ApprovedAt = b.UpdatedAt = now;
             b.ApprovedBy = me.UserId;
             b.RejectionReason = null;

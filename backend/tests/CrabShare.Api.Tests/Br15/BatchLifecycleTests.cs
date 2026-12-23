@@ -216,7 +216,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var batch = approved.GetProperty("batch");
         Assert.Equal("Funding", batch.GetProperty("status").GetString());
         Assert.Equal(2m, batch.GetProperty("platformFeeRatePct").GetDecimal());
-        Assert.Equal(1_000_000, batch.GetProperty("minContribution").GetInt64());
+        var (minContribution, _) = FundingPolicy.Limits(batch.GetProperty("targetCapital").GetInt64(),
+            batch.GetProperty("minViableCapital").GetInt64(), 1_000_000, 10, 40m);
+        Assert.Equal(minContribution, batch.GetProperty("minContribution").GetInt64());
         Assert.Equal("Locked", batch.GetProperty("costPlan").GetProperty("status").GetString());
         Assert.False(batch.GetProperty("canEdit").GetBoolean());
 

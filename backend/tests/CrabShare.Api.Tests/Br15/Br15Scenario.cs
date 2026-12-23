@@ -109,8 +109,9 @@ public static class Br15Scenario
 
     public sealed record BatchHandle(string Code, long BatchId, Br15Fixture.Farmer Farmer, long BuyerPartyId);
 
-    /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.</summary>
-    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250)
+    /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.
+    /// <paramref name="legacyFunding"/> đưa Lô về quy tắc góp vốn cũ (không giới hạn mỗi người, mức thấp nhất 1 triệu) mà các test nền đang dựa vào.</summary>
+    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250, bool legacyFunding = true)
     {
         var farmer = await f.CreateFarmerAsync(slots);
         var buyer = await OfftakeBuyerAsync(f);
@@ -129,6 +130,11 @@ public static class Br15Scenario
             fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1), fundingDeadline = DateTimeOffset.UtcNow.AddDays(10),
         }));
         await using var db = f.OpenDb();
+        if (legacyFunding)
+            await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.FundingPolicyVersion, (int?)null)
+                .SetProperty(b => b.MaxInvestorContribution, (decimal?)null)
+                .SetProperty(b => b.MinContribution, 1_000_000m));
         var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
         if (zeroPreorderRatio)
         {
