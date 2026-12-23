@@ -1,5 +1,5 @@
 using System.Text.RegularExpressions;
-using CrabShare.Api.Features.Parties;
+using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -69,9 +69,9 @@ public sealed class KycDatabaseFixture : IAsyncLifetime
             {
                 InvestorKind = "Individual", VerificationStatus = status,
                 VerifiedAt = status == "Verified" ? now : null, CreatedAt = now,
-                IdNumberDigest = idNumber is null ? null : PartyDirectory.RelatedIdDigest(db, idNumber), IdNumberLast4 = idNumber?[^4..],
             },
         };
+        if (idNumber is not null) InvestorIdNumbers.Assign(db, user.Investor, idNumber);
         db.AppUsers.Add(user);
         await db.SaveChangesAsync();
         return user.UserId;

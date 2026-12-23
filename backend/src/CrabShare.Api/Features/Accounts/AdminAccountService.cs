@@ -88,8 +88,14 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
             return User(user);
         }, ct);
 
-    public Task<AdminKycResponse> ApproveExceptionAsync(long id, string reason, CancellationToken ct)
-        => TransactionAsync(async previousHash =>
+    /// <summary>Duyệt ngoại lệ cũng gắn số CCCD, nếu không thì tài khoản bị từ chối vì trùng lọt qua được lối này.</summary>
+    public async Task<AdminKycResponse> ApproveExceptionAsync(long id, string idNumber, string reason, CancellationToken ct)
+    {
+        var number = InvestorIdNumbers.Normalize(idNumber)!; // DTO đã kiểm dạng
+        try { return await ApproveAsync(); }
+        catch (DbUpdateException e) when (InvestorIdNumbers.IsAlreadyUsed(e)) { throw InvestorIdNumbers.AlreadyUsed(); }
+
+        Task<AdminKycResponse> ApproveAsync() => TransactionAsync(async previousHash =>
         {
             await RequireAdminAsync(ct);
             var candidate = await db.KycChecks.AsNoTracking().SingleOrDefaultAsync(c => c.UserRecordId == id, ct)
@@ -109,8 +115,10 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
             var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == investor.User.PartyId, ct);
             if (party is not null && party.PartyType != "Individual")
                 throw new BusinessRuleException("kyc.individual_only", "Chỉ tài khoản cá nhân (Nhà đầu tư) mới thực hiện eKYC CCCD.");
-            var old = AuditChain.Snapshot(new { check.Result, check.ReviewedBy, investor.VerificationStatus, investor.VerifiedAt });
+            if (await InvestorIdNumbers.FindConflictAsync(db, investor, number, ct) is { } conflict) throw conflict;
+            var old = AuditChain.Snapshot(new { check.Result, check.ReviewedBy, investor.VerificationStatus, investor.VerifiedAt, HasIdNumber = investor.IdNumberDigest != null });
             var now = Now();
+            InvestorIdNumbers.Assign(db, investor, number);
             check.Result = "ExceptionApproved"; check.ReviewedBy = me.UserId;
             investor.VerificationStatus = "Verified"; investor.VerifiedAt = now;
             if (party is { PartyType: "Individual" })
@@ -122,9 +130,47 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
                 party.UpdatedAt = now;
             }
             AppendAudit("KycCheck", id, "ApproveKycException", old,
-                AuditChain.Snapshot(new { check.Result, check.ReviewedBy, investor.VerificationStatus, investor.VerifiedAt, Reason = reason.Trim() }), now, previousHash);
+                AuditChain.Snapshot(new { check.Result, check.ReviewedBy, investor.VerificationStatus, investor.VerifiedAt, HasIdNumber = true, Reason = reason.Trim() }), now, previousHash);
             await db.SaveChangesAsync(ct);
             return Check(check, check.UserRecordId);
+        }, ct);
+    }
+
+    /// <summary>Tìm cả tài khoản bị khoá: tài khoản đó vẫn giữ số.</summary>
+    public async Task<AdminUserResponse> FindByIdNumberAsync(string idNumber, CancellationToken ct)
+    {
+        await RequireAdminAsync(ct);
+        var owner = await InvestorIdNumbers.OwnerIdAsync(db, InvestorIdNumbers.Normalize(idNumber)!, ct)
+            ?? throw new NotFoundException("kyc.id_number_not_found", "Không tìm thấy tài khoản nhà đầu tư nào đang giữ số CCCD này.");
+        return User(await db.AppUsers.AsNoTracking().Include(u => u.AppUserRoles).Include(u => u.Investor)
+            .SingleAsync(u => u.UserId == owner, ct));
+    }
+
+    /// <summary>Gỡ số CCCD bị tranh chấp và đưa danh tính về chưa xác minh, như khi đổi tên pháp lý. Khoản đã góp giữ nguyên.</summary>
+    public Task<AdminUserResponse> ReleaseIdNumberAsync(long userId, string reason, CancellationToken ct)
+        => TransactionAsync(async previousHash =>
+        {
+            await RequireAdminAsync(ct);
+            var investor = await db.Investors.FromSqlInterpolated($"SELECT * FROM dbo.investor WITH (UPDLOCK, HOLDLOCK) WHERE user_id = {userId}")
+                .Include(i => i.User).ThenInclude(u => u.AppUserRoles).SingleOrDefaultAsync(ct) ?? throw MissingUser();
+            if (investor.IdNumberDigest is null)
+                throw new BusinessRuleException("kyc.id_number_missing", "Tài khoản này không giữ số CCCD nào.");
+            var old = AuditChain.Snapshot(new { investor.VerificationStatus, investor.VerifiedAt, HasIdNumber = true });
+            var now = Now();
+            investor.IdNumberDigest = null; investor.IdNumberLast4 = null;
+            investor.VerificationStatus = "Unverified"; investor.VerifiedAt = null;
+            var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == investor.User.PartyId, ct);
+            if (party is { PartyType: "Individual", VerificationStatus: "Verified" })
+            {
+                party.VerificationStatus = "Pending";
+                party.VerifiedAt = null;
+                party.VerifiedBy = null;
+                party.UpdatedAt = now;
+            }
+            AppendAudit("Investor", userId, "ReleaseIdNumber", old,
+                AuditChain.Snapshot(new { investor.VerificationStatus, investor.VerifiedAt, HasIdNumber = false, Reason = reason.Trim() }), now, previousHash);
+            await db.SaveChangesAsync(ct);
+            return User(investor.User);
         }, ct);
 
     private async Task RequireAdminAsync(CancellationToken ct)

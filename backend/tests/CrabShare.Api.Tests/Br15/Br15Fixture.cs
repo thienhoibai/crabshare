@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -176,8 +177,7 @@ public class Br15Fixture : IAsyncLifetime
         idNumber ??= $"001{Next():D9}";
         await using var db = OpenDb();
         var investor = await db.Investors.SingleAsync(i => i.UserId == userId);
-        investor.IdNumberDigest = PartyDirectory.RelatedIdDigest(db, idNumber);
-        investor.IdNumberLast4 = idNumber[^4..];
+        InvestorIdNumbers.Assign(db, investor, idNumber);
         await db.SaveChangesAsync();
     }
 

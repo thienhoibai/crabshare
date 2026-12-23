@@ -29,6 +29,14 @@ public sealed class AdminAccountsController(AdminAccountService accounts) : Cont
         => Ok(await accounts.ListChecksAsync(filter, paging, ct));
     [EndpointSummary("Phê duyệt ngoại lệ cho hồ sơ xác minh")]
     [HttpPost("kyc-checks/{id:long}/approve-exception")]
-    public async Task<ActionResult<AdminKycResponse>> ApproveException(long id, AdminAccountDecisionRequest req, CancellationToken ct)
-        => Ok(await accounts.ApproveExceptionAsync(id, req.Reason, ct));
+    public async Task<ActionResult<AdminKycResponse>> ApproveException(long id, ApproveKycExceptionRequest req, CancellationToken ct)
+        => Ok(await accounts.ApproveExceptionAsync(id, req.IdNumber, req.Reason, ct));
+    [EndpointSummary("Tìm tài khoản nhà đầu tư đang giữ một số CCCD")]
+    [HttpPost("investors/find-by-id-number")]
+    public async Task<ActionResult<AdminUserResponse>> FindByIdNumber(AdminIdNumberRequest req, CancellationToken ct)
+        => Ok(await accounts.FindByIdNumberAsync(req.IdNumber, ct));
+    [EndpointSummary("Gỡ số CCCD khỏi một tài khoản nhà đầu tư")]
+    [HttpPost("investors/{id:long}/release-id-number")]
+    public async Task<ActionResult<AdminUserResponse>> ReleaseIdNumber(long id, AdminAccountDecisionRequest req, CancellationToken ct)
+        => Ok(await accounts.ReleaseIdNumberAsync(id, req.Reason, ct));
 }

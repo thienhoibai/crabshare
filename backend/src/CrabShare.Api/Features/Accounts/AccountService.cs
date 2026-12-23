@@ -76,7 +76,7 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
             RequireCanVerify(current);
             if (await VerificationNameAsync(current, ct) != expectedName)
                 throw new ConflictException("kyc.profile_changed", "Tên trong hồ sơ đã thay đổi. Vui lòng xác minh lại.");
-            var oldValue = AuditChain.Snapshot(new { current.VerificationStatus, current.VerifiedAt });
+            var oldValue = AuditChain.Snapshot(new { current.VerificationStatus, current.VerifiedAt, HasIdNumber = current.IdNumberDigest != null });
 
             // Thẻ không đạt thì không xét trùng: người cầm thẻ của người khác không dò được số đó đã có tài khoản hay chưa.
             var refusal = cardFailure is not null ? null
@@ -120,6 +120,7 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
                 current.VerifiedAt,
                 check.Result,
                 check.ProviderRef,
+                HasIdNumber = current.IdNumberDigest != null,
             });
             AppendAudit(current.UserId, oldValue, newValue, checkedAt, previousHash);
             await db.SaveChangesAsync(ct);

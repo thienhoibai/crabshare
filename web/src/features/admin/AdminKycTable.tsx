@@ -1,22 +1,24 @@
 /* Bảng các lần kiểm tra danh tính, dùng ở tab "Kiểm tra eKYC" và ở trang chi tiết người dùng.
-   Duyệt ngoại lệ (UC06): POST /api/admin/kyc-checks/{id}/approve-exception, lý do bắt buộc.
+   Duyệt ngoại lệ (UC06): POST /api/admin/kyc-checks/{id}/approve-exception, số CCCD trên giấy tờ gốc và lý do bắt buộc.
    Chỉ lần eKYC giấy tờ và khuôn mặt không đạt, mới nhất, đã có đồng ý của nhà đầu tư mới duyệt ngoại lệ được (canApproveException).
    Bấm một dòng để xem mã tham chiếu, thời điểm đồng ý và người duyệt. */
 import { useState } from 'react'
 import { ShieldCheck } from '../../shared/ui/icons'
-import type { AdminAccountDecisionRequest, AdminKycResponse } from '../../shared/api/api.gen'
+import type { AdminKycResponse, ApproveKycExceptionRequest } from '../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpKv, OpModal, OpTable, StatusBadge, formatDateTime, useSend, type Column } from '../../shared/ui/console'
-import { ReasonField, kycTypeLabel } from './adminPartA'
+import { IdNumberField, ReasonField, isIdNumber, kycTypeLabel } from './adminPartA'
 
 export default function AdminKycTable({ rows, showUser = true, empty }: { rows: AdminKycResponse[]; showUser?: boolean; empty: string }) {
   const [target, setTarget] = useState<AdminKycResponse | null>(null)
   const [viewing, setViewing] = useState<AdminKycResponse | null>(null)
   const [reason, setReason] = useState('')
-  const approve = useSend<AdminKycResponse, AdminAccountDecisionRequest>(
+  const [idNumber, setIdNumber] = useState('')
+  const approve = useSend<AdminKycResponse, ApproveKycExceptionRequest>(
     'post',
     () => `/api/admin/kyc-checks/${target?.id}/approve-exception`,
-    { success: 'Đã duyệt ngoại lệ. Nhà đầu tư được xác minh.', quietError: true, onSuccess: () => setTarget(null) },
+    { success: 'Đã duyệt ngoại lệ. Nhà đầu tư được xác minh.', quietError: true, onSuccess: () => close() },
   )
+  const close = () => { setTarget(null); setIdNumber(''); approve.reset() }
 
   const columns: Column<AdminKycResponse>[] = [
     ...(showUser ? [{
@@ -29,7 +31,7 @@ export default function AdminKycTable({ rows, showUser = true, empty }: { rows: 
     {
       key: 'act', header: '',
       cell: (c) => c.canApproveException && (
-        <OpBtn sm variant="ink" onClick={(e) => { e.stopPropagation(); approve.reset(); setReason(''); setTarget(c) }}><ShieldCheck size={15} /> Duyệt ngoại lệ</OpBtn>
+        <OpBtn sm variant="ink" onClick={(e) => { e.stopPropagation(); approve.reset(); setReason(''); setIdNumber(''); setTarget(c) }}><ShieldCheck size={15} /> Duyệt ngoại lệ</OpBtn>
       ),
     },
   ]
@@ -59,11 +61,12 @@ export default function AdminKycTable({ rows, showUser = true, empty }: { rows: 
           confirmLabel="Duyệt ngoại lệ"
           pending={approve.isPending}
           error={approve.error}
-          disabled={!reason.trim()}
-          onConfirm={() => approve.mutate({ reason: reason.trim() })}
-          onClose={() => setTarget(null)}
+          disabled={!isIdNumber(idNumber) || !reason.trim()}
+          onConfirm={() => approve.mutate({ idNumber: idNumber.trim(), reason: reason.trim() })}
+          onClose={close}
         >
-          <ReasonField value={reason} onChange={setReason} label="Căn cứ duyệt ngoại lệ" />
+          <IdNumberField value={idNumber} onChange={setIdNumber} hint="12 chữ số, đọc trên giấy tờ gốc" />
+          <ReasonField value={reason} onChange={setReason} label="Căn cứ duyệt ngoại lệ" autoFocus={false} />
         </OpConfirm>
       )}
     </>

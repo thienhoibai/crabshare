@@ -20,10 +20,29 @@ public sealed class AdminKycQuery
     public string? CheckType { get; set; }
 }
 
-public sealed class AdminAccountDecisionRequest
+public class AdminAccountDecisionRequest
 {
     [Required, StringLength(300)]
     public string Reason { get; set; } = "";
+}
+
+/// <summary>Số CCCD đúng dạng theo <see cref="InvestorIdNumbers.Normalize"/>. Câu báo lỗi không chép lại số đã gửi.</summary>
+public sealed class CitizenIdNumberAttribute() : ValidationAttribute("Số CCCD phải gồm đúng 12 chữ số.")
+{
+    public override bool IsValid(object? value) => InvestorIdNumbers.Normalize(value as string) is not null;
+}
+
+public sealed class ApproveKycExceptionRequest : AdminAccountDecisionRequest
+{
+    [Required, CitizenIdNumber]
+    public string IdNumber { get; set; } = "";
+}
+
+/// <summary>Số CCCD đi trong thân yêu cầu, không nằm trên URL.</summary>
+public sealed class AdminIdNumberRequest
+{
+    [Required, CitizenIdNumber]
+    public string IdNumber { get; set; } = "";
 }
 
 public sealed record AdminUserResponse(long UserId, string FullName, string Email, string? Phone,

@@ -21,6 +21,8 @@ public class AdminAccountTests(WebApplicationFactory<Program> factory) : IClassF
     [InlineData("POST", "/api/admin/users/1/unlock")]
     [InlineData("GET", "/api/admin/kyc-checks")]
     [InlineData("POST", "/api/admin/kyc-checks/1/approve-exception")]
+    [InlineData("POST", "/api/admin/investors/find-by-id-number")]
+    [InlineData("POST", "/api/admin/investors/1/release-id-number")]
     public async Task Anonymous_is_401_and_every_non_admin_role_is_403(string method, string path)
     {
         foreach (var role in new string?[] { null, Roles.Investor, Roles.Customer, Roles.OperatorMember, Roles.EvidenceReviewer })
@@ -43,9 +45,22 @@ public class AdminAccountTests(WebApplicationFactory<Program> factory) : IClassF
     [InlineData("/api/admin/users/1/lock")]
     [InlineData("/api/admin/users/1/unlock")]
     [InlineData("/api/admin/kyc-checks/1/approve-exception")]
+    [InlineData("/api/admin/investors/1/release-id-number")]
     public async Task Decision_requires_a_nonblank_bounded_reason(string path)
     {
         foreach (var reason in new[] { "", "   ", new string('x', 301) })
-            Assert.Equal(HttpStatusCode.BadRequest, (await Client(Roles.PlatformAdmin).PostAsJsonAsync(path, new { reason })).StatusCode);
+            Assert.Equal(HttpStatusCode.BadRequest, (await Client(Roles.PlatformAdmin).PostAsJsonAsync(path, new { reason, idNumber = "001099001234" })).StatusCode);
+    }
+    [Theory]
+    [InlineData("/api/admin/kyc-checks/1/approve-exception")]
+    [InlineData("/api/admin/investors/find-by-id-number")]
+    public async Task Id_number_must_be_exactly_twelve_digits(string path)
+    {
+        foreach (var idNumber in new[] { null, "", "025123456", "00109900123x", "0010990012345", "００１０９９００１２３４" })
+        {
+            var response = await Client(Roles.PlatformAdmin).PostAsJsonAsync(path, new { reason = "Test", idNumber });
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+            if (!string.IsNullOrEmpty(idNumber)) Assert.DoesNotContain(idNumber, await response.Content.ReadAsStringAsync());
+        }
     }
 }

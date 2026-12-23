@@ -16,7 +16,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/admin/kyc-checks` | Result, CheckType, Page, PageSize |  | PagedResultOfAdminKycResponse | Liệt kê hồ sơ xác minh danh tính |
 | GET | `/api/admin/users/{id}` |  |  | AdminUserDetailResponse | Xem chi tiết tài khoản |
 | GET | `/api/admin/users` | Role, Status, Q, Page, PageSize |  | PagedResultOfAdminUserResponse | Liệt kê tài khoản người dùng |
-| POST | `/api/admin/kyc-checks/{id}/approve-exception` |  | AdminAccountDecisionRequest | AdminKycResponse | Phê duyệt ngoại lệ cho hồ sơ xác minh |
+| POST | `/api/admin/investors/find-by-id-number` |  | AdminIdNumberRequest | AdminUserResponse | Tìm tài khoản nhà đầu tư đang giữ một số CCCD |
+| POST | `/api/admin/investors/{id}/release-id-number` |  | AdminAccountDecisionRequest | AdminUserResponse | Gỡ số CCCD khỏi một tài khoản nhà đầu tư |
+| POST | `/api/admin/kyc-checks/{id}/approve-exception` |  | ApproveKycExceptionRequest | AdminKycResponse | Phê duyệt ngoại lệ cho hồ sơ xác minh |
 | POST | `/api/admin/users/{id}/lock` |  | AdminAccountDecisionRequest | AdminUserResponse | Khóa tài khoản |
 | POST | `/api/admin/users/{id}/unlock` |  | AdminAccountDecisionRequest | AdminUserResponse | Mở khóa tài khoản |
 
@@ -213,6 +215,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/decisions` |  |  | DecisionResponse[] | Xem các quyết định tập thể của lô |
 | GET | `/api/batches/{code}/money-summary` |  |  | MoneySummaryResponse | Ba số: đã góp, đã giải ngân theo mốc, còn giữ trong tài khoản của Lô (BR-232) |
 | GET | `/api/batches/{code}/settlement-readiness` |  |  | SettlementReadinessResponse | Sáu điều kiện chờ quyết toán và điều kiện nào còn thiếu (BR-183) |
+| GET | `/api/batches/{code}/survival-status` |  |  | SurvivalStatusResponse | Tỷ lệ sống của lô, mốc biểu quyết và việc đang tạm dừng (WF3) |
 | POST | `/api/admin/surplus-cases/{code}/resolve` |  | ResolveSurplusCaseRequest | SurplusAdminCaseResponse | Admin ghi nhận hướng xử lý hồ sơ phần dư (không ghi đè kết quả biểu quyết) |
 | POST | `/api/batches/{code}/decisions` |  | ProposeDecisionRequest | DecisionResponse | Mở biểu quyết tập thể: thanh lý sớm hoặc bán phần dư (BR-182, BR-210, BR-211) |
 | POST | `/api/decisions/{decisionNo}/votes` |  | CastVoteRequest | DecisionResponse | Nhà đầu tư biểu quyết, trọng số bằng vốn đã chốt |

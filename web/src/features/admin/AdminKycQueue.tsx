@@ -1,8 +1,9 @@
-/* Tab "Kiểm tra eKYC" của /admin/users: hàng các lần kiểm tra danh tính. GET /api/admin/kyc-checks.
+/* Tab "Kiểm tra eKYC" của /admin/users: hàng các lần kiểm tra danh tính (GET /api/admin/kyc-checks) và nút tìm theo số CCCD.
    Backend mặc định lọc kết quả "Không đạt"; muốn xem mọi kết quả phải gửi result rỗng (result=). */
 import type { PagedResultOfAdminKycResponse } from '../../shared/api/api.gen'
 import { OpPanel, QueryView, Select, options, useGet } from '../../shared/ui/console'
 import { KYC_TYPE_OPTIONS, Pager, useUrlFilters } from './adminPartA'
+import AdminIdNumberLookup from './AdminIdNumberLookup'
 import AdminKycTable from './AdminKycTable'
 
 export default function AdminKycQueue() {
@@ -26,6 +27,7 @@ export default function AdminKycQueue() {
           <option value="">Mọi loại kiểm tra</option>
           {KYC_TYPE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
+        <AdminIdNumberLookup />
       </div>
 
       <OpPanel>

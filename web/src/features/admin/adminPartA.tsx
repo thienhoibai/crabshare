@@ -3,7 +3,7 @@
 import { useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { AdminBatchResponse } from '../../shared/api/api.gen'
-import { Field, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
+import { Field, Input, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
 
 /** Bộ lọc và số trang giữ trên thanh địa chỉ để liên kết từ bảng điều khiển mở đúng hàng việc. Đổi bộ lọc thì về trang 1. */
 export function useUrlFilters() {
@@ -38,16 +38,30 @@ export function Pager({ page, pageSize, total, onPage }: { page: number; pageSiz
 }
 
 /** Ô lý do trong hộp xác nhận. API giới hạn 300 ký tự. */
-export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true }: {
+export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true, autoFocus = true }: {
   value: string
   onChange: (value: string) => void
   label?: string
   hint?: string
   required?: boolean
+  /** false khi trong hộp còn ô đứng trước cần gõ trước. */
+  autoFocus?: boolean
 }) {
   return (
     <Field label={label} required={required} hint={hint ?? `${value.length} / 300 ký tự`}>
-      <TextArea value={value} maxLength={300} onChange={(e) => onChange(e.target.value)} autoFocus />
+      <TextArea value={value} maxLength={300} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
+    </Field>
+  )
+}
+
+/** Cùng dạng máy chủ nhận: đúng 12 chữ số, bỏ khoảng trắng hai đầu. */
+export const isIdNumber = (value: string) => /^[0-9]{12}$/.test(value.trim())
+
+/** Ô số CCCD trong hộp của Quản trị. Số chỉ gửi trong thân yêu cầu; nơi dùng xoá ô khi đóng hộp. */
+export function IdNumberField({ value, onChange, hint }: { value: string; onChange: (value: string) => void; hint: string }) {
+  return (
+    <Field label="Số CCCD" required hint={hint}>
+      <Input value={value} inputMode="numeric" autoComplete="off" onChange={(e) => onChange(e.target.value)} autoFocus />
     </Field>
   )
 }

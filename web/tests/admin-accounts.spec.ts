@@ -1,6 +1,6 @@
 /* Quản trị tài khoản: danh sách người dùng và hàng kiểm tra eKYC (/admin/users, hai tab), hồ sơ một tài khoản (/admin/users/:id)
-   với khoá, mở khoá và duyệt ngoại lệ xác minh danh tính. */
-import type { AdminAccountDecisionRequest, AdminKycResponse, AdminUserDetailResponse } from '../src/shared/api/api.gen'
+   với khoá, mở khoá, duyệt ngoại lệ xác minh danh tính; tìm và gỡ số CCCD bị tranh chấp. */
+import type { AdminAccountDecisionRequest, AdminIdNumberRequest, AdminKycResponse, AdminUserDetailResponse, ApproveKycExceptionRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, type Api } from './support/app'
 import { bankKyc, expectTurnedAway, fact, failedKyc, investorUser, mockAdmin, operatorUser, shownDateTime, userDetail } from './support/admin'
 
@@ -8,6 +8,9 @@ const USERS = '/api/admin/users'
 const USER = `${USERS}/${investorUser.userId}`
 const KYC = '/api/admin/kyc-checks'
 const EXCEPTION = `${KYC}/${failedKyc.id}/approve-exception`
+const FIND = '/api/admin/investors/find-by-id-number'
+const RELEASE = `/api/admin/investors/${investorUser.userId}/release-id-number`
+const ID_NUMBER = '001099001234'
 
 /** Hồ sơ tài khoản có trạng thái: GET trả bản hiện tại, test đổi nó khi máy chủ nhận quyết định. */
 function serveUser(api: Api) {
@@ -145,12 +148,26 @@ test.describe('Quản trị', () => {
     await expect(view).toHaveCount(0)
     const confirm = dialog.getByRole('button', { name: 'Duyệt ngoại lệ' })
     await expect(confirm).toBeDisabled()
+    // Hộp mở ra thì gõ số CCCD trước.
+    await expect(dialog.getByRole('textbox', { name: /^Số CCCD/ })).toBeFocused()
+    await dialog.getByLabel('Căn cứ duyệt ngoại lệ').fill('Đã đối chiếu giấy tờ gốc tại văn phòng')
+    // Thiếu số hoặc số chưa đủ 12 chữ số thì chưa gửi được.
+    await expect(confirm).toBeDisabled()
+    const idNumber = dialog.getByRole('textbox', { name: /^Số CCCD/ })
+    await idNumber.fill('025123456')
+    await expect(confirm).toBeDisabled()
+    await idNumber.fill(ID_NUMBER)
+    // Đóng rồi mở lại: hộp không giữ số CCCD đã gõ.
+    await dialog.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+    await check.getByRole('button', { name: 'Duyệt ngoại lệ' }).click()
+    await expect(idNumber).toHaveValue('')
+    await idNumber.fill(` ${ID_NUMBER} `)
     await dialog.getByLabel('Căn cứ duyệt ngoại lệ').fill('Đã đối chiếu giấy tờ gốc tại văn phòng')
     await confirm.click()
 
     await expect(page.getByRole('status').filter({ hasText: 'Đã duyệt ngoại lệ. Nhà đầu tư được xác minh.' })).toBeVisible()
     await expect(dialog).toHaveCount(0)
-    const body: AdminAccountDecisionRequest = { reason: 'Đã đối chiếu giấy tờ gốc tại văn phòng' }
+    const body: ApproveKycExceptionRequest = { idNumber: ID_NUMBER, reason: 'Đã đối chiếu giấy tờ gốc tại văn phòng' }
     expect(api.sent('POST', EXCEPTION).map((c) => c.body)).toEqual([body])
     expect(api.writes()).toEqual([`POST ${EXCEPTION}`])
 
@@ -164,6 +181,7 @@ test.describe('Quản trị', () => {
     await page.goto(`/admin/users/${investorUser.userId}`)
     await page.getByRole('button', { name: 'Duyệt ngoại lệ' }).click()
     const dialog = page.getByRole('dialog', { name: 'Duyệt ngoại lệ xác minh danh tính' })
+    await dialog.getByRole('textbox', { name: /^Số CCCD/ }).fill(ID_NUMBER)
     await dialog.getByLabel('Căn cứ duyệt ngoại lệ').fill('Kiểm tra')
     await dialog.getByRole('button', { name: 'Duyệt ngoại lệ' }).click()
     await expect(dialog.getByText('Lần eKYC này không còn đủ điều kiện duyệt ngoại lệ.')).toBeVisible()
@@ -202,6 +220,71 @@ test.describe('Quản trị', () => {
     await expect(page.getByText('Không có lần kiểm tra nào khớp')).toBeVisible()
     expect(last()).toEqual({ result: 'Passed', checkType: 'EkycIdFace', page: '1', pageSize: '20' })
     expect(api.writes()).toEqual([])
+  })
+
+  test('tìm theo số CCCD rồi gỡ: thấy đúng người trước khi gỡ, bắt buộc lý do, số không lên địa chỉ', async ({ page, api }) => {
+    api.post(FIND, () => ({ ...investorUser, verificationStatus: 'Verified' }))
+    api.post(RELEASE, () => ({ ...investorUser, verificationStatus: 'Unverified' }))
+    await page.goto('/admin/users?tab=kyc')
+    const open = page.getByRole('button', { name: 'Tìm theo số CCCD' })
+    await open.click()
+    const search = page.getByRole('dialog', { name: 'Tìm theo số CCCD' })
+    const idNumber = search.getByRole('textbox', { name: /^Số CCCD/ })
+    const find = search.getByRole('button', { name: 'Tìm', exact: true })
+    await expect(find).toBeDisabled()
+    await idNumber.fill('00109900123')
+    await expect(find).toBeDisabled()
+    await idNumber.fill(ID_NUMBER)
+    await find.click()
+
+    const found = page.getByRole('dialog', { name: 'Tài khoản đang giữ số CCCD' })
+    await expect(fact(found, 'Họ tên')).toContainText(investorUser.fullName)
+    await expect(fact(found, 'Email')).toContainText(investorUser.email)
+    await expect(fact(found, 'Trạng thái tài khoản')).toContainText('Đang hoạt động')
+    await expect(fact(found, 'Xác minh nhà đầu tư')).toContainText('Đã xác minh')
+    await found.getByRole('button', { name: 'Gỡ CCCD' }).click()
+
+    const release = page.getByRole('dialog', { name: 'Gỡ CCCD', exact: true })
+    await expect(release).toContainText(investorUser.fullName)
+    await expect(release).toContainText(investorUser.email)
+    const confirm = release.getByRole('button', { name: 'Gỡ CCCD' })
+    await expect(confirm).toBeDisabled()
+    await release.getByLabel('Lý do').fill('   ')
+    await expect(confirm).toBeDisabled()
+    expect(api.sent('POST', RELEASE)).toEqual([])
+    const lists = api.sent('GET', KYC).length
+    await release.getByLabel('Lý do').fill(' Chủ thẻ xuất trình giấy tờ gốc ')
+    await confirm.click()
+
+    await expect(page.getByRole('status').filter({ hasText: 'Đã gỡ CCCD.' })).toBeVisible()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    // Danh sách tải lại sau khi gỡ.
+    await expect.poll(() => api.sent('GET', KYC).length).toBeGreaterThan(lists)
+    const searched: AdminIdNumberRequest = { idNumber: ID_NUMBER }
+    const released: AdminAccountDecisionRequest = { reason: 'Chủ thẻ xuất trình giấy tờ gốc' }
+    expect(api.sent('POST', FIND).map((c) => c.body)).toEqual([searched])
+    expect(api.sent('POST', RELEASE).map((c) => c.body)).toEqual([released])
+    expect(api.writes()).toEqual([`POST ${FIND}`, `POST ${RELEASE}`])
+    expect(page.url()).not.toContain(ID_NUMBER)
+
+    await open.click()
+    await expect(idNumber).toHaveValue('')
+  })
+
+  test('tìm số CCCD chưa ai giữ: báo lỗi của máy chủ trong hộp, đóng hộp thì xoá số đã gõ', async ({ page, api }) => {
+    api.post(FIND, () => reply(404, { status: 404, detail: 'Không tìm thấy tài khoản nhà đầu tư nào đang giữ số CCCD này.' }))
+    await page.goto('/admin/users?tab=kyc')
+    await page.getByRole('button', { name: 'Tìm theo số CCCD' }).click()
+    const search = page.getByRole('dialog', { name: 'Tìm theo số CCCD' })
+    const idNumber = search.getByRole('textbox', { name: /^Số CCCD/ })
+    await idNumber.fill(ID_NUMBER)
+    await search.getByRole('button', { name: 'Tìm', exact: true }).click()
+    await expect(search.getByText('Không tìm thấy tài khoản nhà đầu tư nào đang giữ số CCCD này.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Gỡ CCCD' })).toHaveCount(0)
+    await search.getByRole('button', { name: 'Đóng', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Tìm theo số CCCD' }).click()
+    await expect(idNumber).toHaveValue('')
+    await expect(search.getByText('Không tìm thấy')).toHaveCount(0)
   })
 
   test('tài khoản không có thì báo lỗi của máy chủ, không dựng hồ sơ mẫu', async ({ page, api }) => {

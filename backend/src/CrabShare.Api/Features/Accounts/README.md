@@ -22,7 +22,9 @@
 | GET | `/api/admin/users/{id}` | PlatformAdmin | Chi tiết + lịch sử KYC (không có ảnh giấy tờ) |
 | POST | `/api/admin/users/{id}/lock` · `/unlock` | PlatformAdmin | Khoá / mở tài khoản |
 | GET | `/api/admin/kyc-checks?result=Failed` | PlatformAdmin | Hàng đợi ngoại lệ |
-| POST | `/api/admin/kyc-checks/{id}/approve-exception` | PlatformAdmin | UC06 → `ExceptionApproved`, ghi `reviewed_by` |
+| POST | `/api/admin/kyc-checks/{id}/approve-exception` | PlatformAdmin | UC06 → `ExceptionApproved`, ghi `reviewed_by`, gắn số CCCD |
+| POST | `/api/admin/investors/find-by-id-number` | PlatformAdmin | Tìm tài khoản đang giữ một số CCCD |
+| POST | `/api/admin/investors/{id}/release-id-number` | PlatformAdmin | Gỡ số CCCD bị tranh chấp |
 
 ## Quy tắc phải giữ
 - Chỉ lưu **kết quả** eKYC và mã tham chiếu nhà cung cấp, **không lưu ảnh giấy tờ** (Phiếu mục Identity; TL-06).
@@ -73,10 +75,20 @@
 - `GET /api/admin/kyc-checks?result=Failed&checkType=EkycIdFace&page=&pageSize=`.
   Result mặc định Failed; truyền `result=` để xem mọi kết quả. CheckType mặc định
   không lọc. Response có canApproveException để UI bật đúng thao tác.
-- `POST /api/admin/kyc-checks/{id}/approve-exception` nhận reason như trên.
+- `POST /api/admin/kyc-checks/{id}/approve-exception` nhận reason như trên và
+  `idNumber` đúng 12 chữ số (đọc trên giấy tờ gốc). Số đã có tài khoản khác giữ,
+  thuộc một người nuôi, hoặc khác số tài khoản đang giữ thì từ chối (409
+  `kyc.id_already_used`, 422 `kyc.id_belongs_to_operator`, `kyc.id_number_changed`)
+  và không đổi gì.
   Chỉ EkycIdFace Failed **mới nhất** có consent, Investor chưa Verified và user Active;
   không tự duyệt. Sai quy tắc trả 422, tự duyệt 403. BankNameMatch không được dùng
   để duyệt danh tính. Đạt → ExceptionApproved + reviewed_by, Investor Verified + verified_at.
+- `POST /api/admin/investors/find-by-id-number` `{ idNumber }` trả tài khoản đang
+  giữ số (kể cả bị khoá), không có thì 404 `kyc.id_number_not_found`.
+- `POST /api/admin/investors/{id}/release-id-number` `{ reason }`: xoá mã băm và
+  4 số cuối, đưa nhà đầu tư về `Unverified` (đối tác cá nhân đã xác minh về
+  `Pending`); khoản đã góp giữ nguyên; không giữ số thì 422 `kyc.id_number_missing`.
+- Số CCCD không vào URL, log, audit hay câu lỗi; audit chỉ ghi `hasIdNumber`.
 - Tất cả endpoint yêu cầu JWT PlatformAdmin và vai admin/Active hiện tại trên DB.
   Không dùng role cũ trong JWT để vượt quyền đã bị thu hồi.
 - Giao dịch Serializable ghi user/KYC/investor + audit atomically, hash audit theo

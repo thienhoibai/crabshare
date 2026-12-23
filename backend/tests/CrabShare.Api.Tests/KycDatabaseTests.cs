@@ -106,6 +106,8 @@ public class KycDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDat
         Assert.Equal("Passed", check.Result);
         var audit = Assert.Single(await db.AuditLogs.Where(a => a.ActorUserId == userId).ToListAsync());
         Assert.DoesNotContain("KYC Test", audit.NewValue!);
+        Assert.Contains("\"hasIdNumber\":false", audit.OldValue);
+        Assert.Contains("\"hasIdNumber\":true", audit.NewValue);
         AssertAuditHash(audit);
         var read = await client.GetFromJsonAsync<KycStatusResponse>("/api/me/kyc");
         Assert.Equal(check.UserRecordId, read!.LastCheck!.Id);
@@ -317,6 +319,8 @@ public class KycDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDat
         var check = Assert.Single(await ChecksAsync(userId));
         Assert.Equal("Failed", check.Result);
         Assert.Equal(reason, check.FailureReason);
+        var audit = await Db(db => db.AuditLogs.SingleAsync(a => a.EntityType == "Investor" && a.EntityId == userId && a.ActionType == "VerifyIdentity"));
+        Assert.Contains("\"hasIdNumber\":false", audit.NewValue);
     }
 
     [Theory]
@@ -628,7 +632,7 @@ public class KycDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDat
     }
 
     /// <summary>Ngay trước khi lưu số CCCD, một tài khoản khác đã nhận đúng số đó, nên CSDL báo trùng ở chỉ mục duy nhất.</summary>
-    private sealed class RivalTakesNumber(long rivalId) : SaveChangesInterceptor
+    internal sealed class RivalTakesNumber(long rivalId) : SaveChangesInterceptor
     {
         public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken ct = default)
         {
@@ -642,7 +646,7 @@ public class KycDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<KycDat
     }
 
     /// <summary>Giữ mọi dòng log ở mọi mức để kiểm số CCCD không lọt ra.</summary>
-    private sealed class CapturedLog : ILoggerProvider, ILogger
+    internal sealed class CapturedLog : ILoggerProvider, ILogger
     {
         public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
         public ILogger CreateLogger(string categoryName) => this;
