@@ -8,11 +8,6 @@
   gap: 24px;
 }
 
-.op-reg .op-heading .rd-h2 {
-  letter-spacing: -0.01em;
-  line-height: 1.25;
-}
-
 .op-reg .op-panel {
   gap: 24px;
 }
@@ -33,24 +28,63 @@
   gap: 16px;
 }
 
-/* Ba ô ngắn một hàng; hẹp thì tự xuống hàng và ô cuối giãn cho đầy. */
-.op-reg__row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 16px;
+/* Mọi hàng của form dùng chung một lưới 1, 2 hoặc 3 cột nên mép các ô thẳng nhau từ trên xuống.
+   Đo theo bề rộng form chứ không theo màn hình, vì trong Cổng người nuôi còn có menu trái. */
+.op-reg__form {
+  container-type: inline-size;
 }
 
+.op-reg .op-reg__form {
+  gap: 20px;
+}
+
+.op-reg__row,
+.op-reg__files {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px 24px;
+}
+
+.op-reg__row {
+  align-items: start;
+}
+
+/* VnAddressPicker gói Tỉnh và Phường trong một hàng riêng: bỏ lớp gói để ba ô địa chỉ vào chung lưới. */
 .op-reg__row > .op-form__row {
   display: contents;
 }
 
-.op-reg__row .op-field {
-  flex: 1 1 280px;
+.op-reg__row > .op-note {
+  grid-column: 1 / -1;
 }
 
-.op-reg__row > .op-note {
-  flex: 1 1 100%;
+@container (min-width: 600px) {
+  .op-reg__row,
+  .op-reg__files {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .op-reg__wide,
+  .op-reg__row > .op-form__row ~ .op-field,
+  .op-reg__files > .op-doc-guide {
+    grid-column: 1 / -1;
+  }
+}
+
+@container (min-width: 900px) {
+  .op-reg__row,
+  .op-reg__files {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .op-reg__wide {
+    grid-column: span 2;
+  }
+
+  .op-reg__row > .op-form__row ~ .op-field,
+  .op-reg__files > .op-doc-guide {
+    grid-column: auto;
+  }
 }
 
 /* Thanh trên và thanh nút dính ở đáy không che ô đang nhập khi chuyển bằng phím Tab. */
@@ -129,28 +163,58 @@
   color: var(--cs-ok-ink, #1c6b3c);
 }
 
-/* Giấy chứng nhận và ảnh dàn nuôi: hai cột khi đủ rộng */
-.op-reg__files {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
-  align-items: start;
-  gap: 16px 24px;
+/* Hướng dẫn chụp, giấy chứng nhận, ảnh dàn nuôi: cùng ba tầng tiêu đề, khung, ghi chú nên các khung thẳng hàng và cao bằng nhau. */
+@container (min-width: 600px) {
+  .op-reg__files > .op-field {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
 }
 
-/* Hướng dẫn giấy tờ pháp lý nhúng ngay trong phần tải hồ sơ */
-.op-reg__dossier {
+@container (min-width: 900px) {
+  .op-reg__files > .op-doc-guide {
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+  }
+}
+
+.op-reg__files > .op-field {
+  row-gap: 8px;
+}
+
+.op-reg__files > .op-field > div {
   display: grid;
-  gap: 16px;
+  align-content: stretch;
+}
+
+/* Đã có ảnh thì mỗi cột cao theo ảnh của mình để ghi chú luôn nằm sát dưới khung. */
+.op-reg__files:has(.op-photo-grid, .op-reg__doc) > * {
+  grid-template-rows: none;
 }
 
 .op-doc-guide {
   display: grid;
+  align-content: start;
+  gap: 8px;
+  min-width: 0;
+}
+
+.op-doc-guide h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--fg);
+}
+
+.op-doc-guide__card {
+  display: grid;
   grid-template-columns: 72px minmax(0, 1fr);
-  align-items: start;
+  align-items: center;
   gap: 16px;
   padding: 12px;
-  border-radius: 8px;
   border: 1px solid var(--cs-line, rgba(21, 19, 15, 0.14));
+  border-radius: 4px;
   background: var(--cs-paper-warm, #faf9f4);
 }
 
@@ -183,17 +247,13 @@
   text-align: center;
 }
 
-.op-doc-guide__body {
-  display: grid;
-  gap: 8px;
-}
-
 .op-doc-guide .op-more {
   border-top: 0;
 }
 
 .op-doc-guide .op-more > summary {
   min-height: 44px;
+  margin-top: -12px;
   padding: 0;
   color: var(--accent);
 }
@@ -202,34 +262,30 @@
   padding: 0 0 4px;
 }
 
-.op-doc-guide__body h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0;
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--fg);
-}
-
-.op-doc-guide__body svg {
-  flex: none;
-  color: var(--accent);
-}
-
 .op-doc-guide__tips {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px 16px;
+  gap: 10px 20px;
+}
+
+@container (min-width: 900px) {
+  .op-doc-guide__tips {
+    display: grid;
+  }
 }
 
 .op-doc-guide__tips span {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   font-size: 14px;
   font-weight: 600;
   color: var(--fg);
+}
+
+.op-doc-guide__tips svg {
+  flex: none;
+  color: var(--accent);
 }
 
 .op-doc-guide__list {
@@ -436,7 +492,7 @@
 
 .op-reg__doc-name {
   display: grid;
-  flex: 1 1 180px;
+  flex: 1 1 100px;
   min-width: 0;
 }
 
@@ -542,36 +598,6 @@
   }
 }
 
-.op-reg .op-form .address-pin-picker > p {
-  font-size: 14px;
-}
-
-/* Bản đồ nằm bên phải, chữ và nút bên trái. Hàng cuối 1fr nhận phần cao dư để các dòng bên trái không bị giãn. */
-@media (min-width: 1180px) {
-  .op-reg .op-form .address-pin-picker {
-    grid-template-columns: 195px 195px minmax(0, 1fr);
-    grid-template-rows: repeat(11, auto) 1fr;
-    justify-items: start;
-    gap: 0 10px;
-  }
-
-  .op-reg .op-form .address-pin-picker > * {
-    grid-column: 1 / 3;
-    margin-bottom: 10px;
-  }
-
-  .op-reg .op-form .address-pin-picker > button {
-    grid-column: auto;
-    padding-inline: 16px;
-  }
-
-  .op-reg .op-form .address-pin-picker > :is(div[aria-label], .app-pin-map__placeholder) {
-    grid-area: 1 / 3 / -1 / 4;
-    justify-self: stretch;
-    margin: 0 0 0 10px;
-  }
-}
-
 .op-reg .rd-btn:disabled {
   opacity: 0.72;
   filter: none;
@@ -632,7 +658,7 @@ html:has(.o2) .op-reg .op-reg__doc-name small,
 html:has(.o2) .op-reg .op-doc-guide__list,
 html:has(.o2) .op-reg .op-doc-guide__figure figcaption,
 html:has(.o2) .op-reg .op-reg__party-code { color: var(--cs-muted); }
-html:has(.o2) .op-reg .op-doc-guide { border-radius: 8px; background: var(--cs-input); border-color: var(--cs-line); }
+html:has(.o2) .op-reg .op-doc-guide__card { border-radius: 8px; background: var(--cs-input); border-color: var(--cs-line); }
 html:has(.o2) .op-reg .op-photo-grid__tag { border-radius: 4px; }
 
 /* Kiểu phẳng, cùng bộ màu với trang đăng nhập: xanh rêu thay màu cam, góc 4px, không bóng. */
@@ -646,6 +672,6 @@ html:has(.o2) .op-reg .op-photo-grid__tag { border-radius: 4px; }
   --cs-accent-hover: #1c5a45;
   --cs-line: #cfd8cb;
 }
-.op-reg :is(.op-panel, .op-note, .op-alert, .rd-alert, .op-doc-guide, .op-doc-guide__img, .op-reg__subnote, .op-reg__doc, .op-photo-grid__item) { border-radius: 4px; box-shadow: none; }
+.op-reg :is(.op-panel, .pin-map, .op-note, .op-alert, .rd-alert, .op-doc-guide__card, .op-doc-guide__img, .op-reg__subnote, .op-reg__doc, .op-photo-grid__item) { border-radius: 4px; box-shadow: none; }
 .op-reg :is(.op-input, .op-select, .op-textarea, .vn-combo__trigger, .op-radio > label, .op-upload, .op-party-guide, .op-party-guide__card, .op-party-guide__img) { border-radius: 4px; box-shadow: none; }
 .op-reg .op-radio > label:has(input:checked) { border-color: #123a2d; background: #e9efe6; box-shadow: none; }

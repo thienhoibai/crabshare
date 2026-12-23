@@ -5,7 +5,7 @@ import { useAuthStore, usePeerSyncReady, type Role, PROFILE_SETUP_PATH } from '.
 
 /**
  * Bọc các trang cần đăng nhập. Chưa đăng nhập → về /login (kèm ?next= để quay lại);
- * sai vai trò → về trang chủ. Backend vẫn kiểm tra quyền lần nữa, đây chỉ để giao diện gọn.
+ * sai vai trò → về "/", nơi tự chuyển tới trang làm việc của vai trò. Backend vẫn kiểm tra quyền lần nữa, đây chỉ để giao diện gọn.
  */
 export function RequireRole({ roles, children, requireCustomerProfile = false }: { roles?: Role[]; children: ReactNode; requireCustomerProfile?: boolean }) {
   const user = useAuthStore((s) => s.user)

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { AlertTriangle, CheckCircle2, ChevronRight, Info, X } from '../icons'
 import { IMG, small } from '../kit/images'
@@ -113,6 +113,42 @@ export function OpPanel({
 }
 
 /** Phần gấp lại "Xem thêm": chi tiết phụ, lịch sử, số liệu ít khi cần. Mặc định đóng. */
+/** Nút (i) nhỏ: rê chuột, chạm hoặc chuyển phím tới thì hiện lời giải thích. */
+export function InfoTip({
+  label,
+  text,
+  align = 'center',
+}: {
+  label: string
+  text: ReactNode
+  align?: 'center' | 'start' | 'end'
+}) {
+  const [open, setOpen] = useState(false)
+  const tipId = useId()
+  return (
+    <span
+      className={`bf-info${align === 'start' ? ' bf-info--start' : align === 'end' ? ' bf-info--end' : ''}${open ? ' is-open' : ''}`}
+      onMouseLeave={() => setOpen(false)}
+    >
+      <button
+        type="button"
+        className="op-help bf-info__btn"
+        aria-label={label}
+        aria-expanded={open}
+        aria-describedby={tipId}
+        onClick={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+          setOpen((v) => !v)
+        }}
+      >
+        <Info size={14} />
+      </button>
+      <span id={tipId} role="tooltip" className="bf-info__tip">{text}</span>
+    </span>
+  )
+}
+
 export function OpMore({ label = 'Xem thêm', children, defaultOpen = false, count }: { label?: string; children: ReactNode; defaultOpen?: boolean; count?: number }) {
   return (
     <details className="op-more" open={defaultOpen}>

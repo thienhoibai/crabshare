@@ -15,7 +15,7 @@ import type { ApiProblem } from '../../shared/api/http'
 import { compressImage } from '../../shared/lib/compressImage'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBtn, OpConfirm, OpError, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  AuthImage, Field, Input, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
   errorMessage, formatDateTime, http, toFormData, toast, useGet,
 } from '../../shared/ui/console'
 import { refreshSession } from '../auth/authApi'
@@ -445,7 +445,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         next.ward = `Vui lòng chọn ${vnWardLabel(matchedProvince)}.`
       }
       if (!address.streetLine.trim()) {
-        next.street = 'Vui lòng nhập địa chỉ cơ sở nuôi chính.'
+        next.street = 'Vui lòng nhập địa chỉ cơ sở nuôi.'
       }
     }
     if (!next.street && farmAddress.length > 300) {
@@ -590,13 +590,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   return (
     <>
       <form
-        className="op-form"
+        className="op-form op-reg__form"
         onSubmit={handleSubmit}
         noValidate
         onKeyDown={searchAddressOnEnter}
       >
-        <div className="op-form__row">
+        <div className="op-reg__row">
           <Field
+            className="op-reg__wide"
             label="Tên hộ kinh doanh / doanh nghiệp"
             required
             htmlFor={FIELD_IDS.legalName}
@@ -660,9 +661,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               }}
             />
           </Field>
-        </div>
 
-        <div className="op-reg__row">
           <Field
             label="Số giấy chứng nhận đăng ký kinh doanh"
             required
@@ -754,7 +753,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                   }))
                 }}
                 provinces={provinces}
-                streetLabel="Địa chỉ cơ sở nuôi chính (Cơ sở 1)"
+                streetLabel="Địa chỉ cơ sở nuôi"
                 streetPlaceholder="Ví dụ: Số 12, Ấp Kinh Tắc"
                 errors={{ province: errors.province, ward: errors.ward, street: errors.street }}
                 ids={{ province: FIELD_IDS.province, ward: FIELD_IDS.ward, street: FIELD_IDS.street }}
@@ -780,123 +779,119 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             )}
           </>
         ) : (
-          <Field label="Địa chỉ cơ sở nuôi chính (Cơ sở 1)" htmlFor="op-reg-readonly-address">
+          <Field label="Địa chỉ cơ sở nuôi" htmlFor="op-reg-readonly-address">
             <Input id="op-reg-readonly-address" value={farmAddress} readOnly />
           </Field>
         )}
 
         <div className="op-reg__files">
-          <div className="op-reg__dossier">
-            <PartyVerificationGuide type={partyType} />
+          <PartyVerificationGuide type={partyType} />
 
-            <Field
-              label="Giấy chứng nhận đăng ký kinh doanh"
-              required
-              htmlFor={FIELD_IDS.businessCert}
-              error={errors.businessCert ? <span role="alert">{errors.businessCert}</span> : undefined}
-              hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
-              descriptionId="op-reg-business-cert-description"
-            >
-              {businessCertFile ? (
-                <div className="op-reg__doc">
-                  <LocalPreview file={businessCertFile} alt="Giấy chứng nhận đã chọn" />
-                  <div className="op-reg__doc-bar">
-                    <span className="op-reg__doc-name"><b>{businessCertFile.name}</b><small>{formatFileSize(businessCertFile.size)} · chưa tải lên</small></span>
-                    <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />
-                    <OpBtn type="button" sm variant="ghost" disabled={busy} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={() => setBusinessCertFile(null)}>
-                      <X size={16} aria-hidden="true" /> Bỏ
-                    </OpBtn>
-                  </div>
+          <Field
+            label="Giấy chứng nhận đăng ký kinh doanh"
+            required
+            htmlFor={FIELD_IDS.businessCert}
+            error={errors.businessCert ? <span role="alert">{errors.businessCert}</span> : undefined}
+            hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
+            descriptionId="op-reg-business-cert-description"
+          >
+            {businessCertFile ? (
+              <div className="op-reg__doc">
+                <LocalPreview file={businessCertFile} alt="Giấy chứng nhận đã chọn" />
+                <div className="op-reg__doc-bar">
+                  <span className="op-reg__doc-name"><b>{businessCertFile.name}</b><small>{formatFileSize(businessCertFile.size)} · chưa tải lên</small></span>
+                  <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />
+                  <OpBtn type="button" sm variant="ghost" disabled={busy} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={() => setBusinessCertFile(null)}>
+                    <X size={16} aria-hidden="true" /> Bỏ
+                  </OpBtn>
                 </div>
-              ) : existingCert ? (
-                <div className="op-reg__doc">
-                  <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
-                  <div className="op-reg__doc-bar">
-                    <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existingCert.uploadedAt)}</small></span>
-                    {canEditDocuments && <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />}
-                  </div>
+              </div>
+            ) : existingCert ? (
+              <div className="op-reg__doc">
+                <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
+                <div className="op-reg__doc-bar">
+                  <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existingCert.uploadedAt)}</small></span>
+                  {canEditDocuments && <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />}
                 </div>
-              ) : canEditDocuments ? (
-                <div>
-                  <UploadZone {...certUpload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
-                </div>
-              ) : null}
-            </Field>
-          </div>
+              </div>
+            ) : canEditDocuments ? (
+              <div>
+                <UploadZone {...certUpload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
+              </div>
+            ) : null}
+          </Field>
 
-          <div className="op-reg__dossier">
-            <Field
-              label={`Ảnh dàn nuôi và hộp có số (${totalPhotoCount}/${MAX_FARM_PHOTOS})`}
-              required
-              htmlFor={FIELD_IDS.farmPhoto}
-              error={errors.farmPhoto ? <span role="alert">{errors.farmPhoto}</span> : undefined}
-              hint="Nên có một ảnh toàn cảnh dàn nuôi và một ảnh chụp gần số trên hộp. Ảnh JPG, PNG hoặc WebP, ảnh lớn được tự thu nhỏ."
-              descriptionId="op-reg-farm-photo-description"
-            >
-              <div className={totalPhotoCount > 0 ? 'op-photo-grid' : undefined}>
-                {legacyOnlyPhoto && (
-                  <div className="op-photo-grid__item">
-                    <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
-                  </div>
-                )}
-                {existingPhotos.map((photo, index) => (
-                  <div key={photo.photoId} className="op-photo-grid__item">
-                    <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
-                    {canUploadFarmPhoto && (
-                      <button
-                        type="button"
-                        className="op-photo-grid__remove"
-                        aria-label={`Xóa ảnh ${index + 1}`}
-                        disabled={busy}
-                        onClick={() => deletePhoto.mutate(photo.photoId)}
-                      >
-                        <X size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                  </div>
-                ))}
-                {pendingPhotos.map((file, index) => (
-                  <div key={`${file.name}-${file.size}-${index}`} className="op-photo-grid__item">
-                    <LocalPreview file={file} alt={`Ảnh cơ sở nuôi chờ lưu ${index + 1}`} />
-                    <span className="op-photo-grid__tag">Chờ lưu</span>
+          <Field
+            label={`Ảnh dàn nuôi và hộp có số (${totalPhotoCount}/${MAX_FARM_PHOTOS})`}
+            required
+            htmlFor={FIELD_IDS.farmPhoto}
+            error={errors.farmPhoto ? <span role="alert">{errors.farmPhoto}</span> : undefined}
+            hint="Nên có một ảnh toàn cảnh dàn nuôi và một ảnh chụp gần số trên hộp. Ảnh JPG, PNG hoặc WebP."
+            descriptionId="op-reg-farm-photo-description"
+          >
+            <div className={totalPhotoCount > 0 ? 'op-photo-grid' : undefined}>
+              {legacyOnlyPhoto && (
+                <div className="op-photo-grid__item">
+                  <AuthImage path="/api/operators/me/farm-photo" alt="Ảnh cơ sở nuôi đã gửi" />
+                </div>
+              )}
+              {existingPhotos.map((photo, index) => (
+                <div key={photo.photoId} className="op-photo-grid__item">
+                  <AuthImage path={`/api/operators/me/farm-photos/${photo.photoId}`} alt={`Ảnh cơ sở nuôi ${index + 1}`} />
+                  {canUploadFarmPhoto && (
                     <button
                       type="button"
                       className="op-photo-grid__remove"
-                      aria-label={`Bỏ ảnh ${file.name}`}
+                      aria-label={`Xóa ảnh ${index + 1}`}
                       disabled={busy}
-                      onClick={() => setPendingPhotos((prev) => prev.filter((item) => item !== file))}
+                      onClick={() => deletePhoto.mutate(photo.photoId)}
                     >
                       <X size={16} aria-hidden="true" />
                     </button>
-                  </div>
-                ))}
-                {canUploadFarmPhoto && totalPhotoCount < MAX_FARM_PHOTOS && (
-                  <UploadZone
-                    id={FIELD_IDS.farmPhoto}
-                    variant={totalPhotoCount > 0 ? 'tile' : 'zone'}
-                    icon={<Camera size={26} aria-hidden="true" />}
-                    title={totalPhotoCount > 0 ? 'Thêm ảnh' : 'Chụp hoặc chọn ảnh'}
-                    note={totalPhotoCount > 0 ? undefined : `Từ 1 đến ${MAX_FARM_PHOTOS} ảnh, chọn nhiều ảnh cùng lúc được`}
-                    accept="image/jpeg,image/png,image/webp"
-                    multiple
+                  )}
+                </div>
+              ))}
+              {pendingPhotos.map((file, index) => (
+                <div key={`${file.name}-${file.size}-${index}`} className="op-photo-grid__item">
+                  <LocalPreview file={file} alt={`Ảnh cơ sở nuôi chờ lưu ${index + 1}`} />
+                  <span className="op-photo-grid__tag">Chờ lưu</span>
+                  <button
+                    type="button"
+                    className="op-photo-grid__remove"
+                    aria-label={`Bỏ ảnh ${file.name}`}
                     disabled={busy}
-                    processing={processing.photos}
-                    invalid={Boolean(errors.farmPhoto)}
-                    describedBy="op-reg-farm-photo-description"
-                    onFiles={(files) => void addFarmPhotos(files)}
-                  />
-                )}
-              </div>
-            </Field>
-
-            <OpNote tone="info">
-              <b>Tài khoản nhận giải ngân:</b> sau khi hồ sơ được duyệt, tên chủ tài khoản ngân hàng phải khớp đúng tên trên
-              giấy chứng nhận, không dùng tên cá nhân khác (Thông tư 25/2025/TT-NHNN).
-              <br />
-              Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
-            </OpNote>
-          </div>
+                    onClick={() => setPendingPhotos((prev) => prev.filter((item) => item !== file))}
+                  >
+                    <X size={16} aria-hidden="true" />
+                  </button>
+                </div>
+              ))}
+              {canUploadFarmPhoto && totalPhotoCount < MAX_FARM_PHOTOS && (
+                <UploadZone
+                  id={FIELD_IDS.farmPhoto}
+                  variant={totalPhotoCount > 0 ? 'tile' : 'zone'}
+                  icon={<Camera size={26} aria-hidden="true" />}
+                  title={totalPhotoCount > 0 ? 'Thêm ảnh' : 'Chụp hoặc chọn ảnh'}
+                  note={totalPhotoCount > 0 ? undefined : `Từ 1 đến ${MAX_FARM_PHOTOS} ảnh, chọn nhiều ảnh cùng lúc được`}
+                  accept="image/jpeg,image/png,image/webp"
+                  multiple
+                  disabled={busy}
+                  processing={processing.photos}
+                  invalid={Boolean(errors.farmPhoto)}
+                  describedBy="op-reg-farm-photo-description"
+                  onFiles={(files) => void addFarmPhotos(files)}
+                />
+              )}
+            </div>
+          </Field>
         </div>
+
+        <OpNote tone="info">
+          <b>Tài khoản nhận giải ngân:</b> sau khi hồ sơ được duyệt, tên chủ tài khoản ngân hàng phải khớp đúng tên trên
+          giấy chứng nhận, không dùng tên cá nhân khác (Thông tư 25/2025/TT-NHNN).
+          <br />
+          Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
+        </OpNote>
 
         {mutationError != null && (
           <div ref={errorRef}>
@@ -1008,7 +1003,7 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
           ] : []),
           { label: company ? 'Người đại diện theo pháp luật' : 'Chủ hộ / Người đại diện', value: party.representative ?? '—' },
           { label: 'Số điện thoại liên hệ', value: party.phone ?? '—' },
-          { label: 'Địa chỉ cơ sở nuôi chính (Cơ sở 1)', value: app.farmAddress },
+          { label: 'Địa chỉ cơ sở nuôi', value: app.farmAddress },
           {
             label: 'Tọa độ cơ sở nuôi',
             value: hasCoords
@@ -1086,7 +1081,7 @@ export default function OperatorRegistration() {
 
   return (
     <div className="op-reg">
-      <OpHeading title="Hồ sơ hộ nuôi" />
+      <h1 className="sr-only">Hồ sơ hộ nuôi</h1>
 
       <OpPanel
         title="Hồ sơ xét duyệt"

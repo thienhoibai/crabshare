@@ -1,6 +1,6 @@
 /* Landing uses public HTTP data. Fixtures here are test responses, never landing fallbacks. */
 import type { AvailabilityResponse, ExploreBatchResponse } from '../src/shared/api/api.gen'
-import { daysFromNow, expect, forbiddenWords, reply, signIn, test, vnd, type Api } from './support/app'
+import { daysFromNow, expect, forbiddenWords, reply, signIn, test, userOf, vnd, type Api } from './support/app'
 import { availabilityP, batchP, mockPublic, progressP, trace } from './support/public'
 
 type PublicBatch = ExploreBatchResponse & { publicFarm?: {
@@ -542,15 +542,27 @@ test('liên kết và điều hướng tài khoản trỏ tới trang có thật
   await expect(page).toHaveURL(/\/login$/)
 })
 
-test('người đã đăng nhập vào cổng của mình qua menu tài khoản', async ({ page }) => {
-  await signIn(page, 'Investor')
-  await page.goto('/')
+for (const [role, home] of [['Investor', '/investor'], ['OperatorMember', '/operator'], ['Customer', '/customer']] as const) {
+  test(`${role} đã đăng nhập mở trang chủ thì về thẳng ${home}`, async ({ page, api }) => {
+    api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
+    await signIn(page, role)
+    await page.goto('/')
+    await expect(page).toHaveURL(home)
+    await expect(page.locator('#gop-von')).toHaveCount(0)
+  })
+}
+
+test('ở trang công khai, menu của người nuôi có Trang của tôi, chỉ mời chuyển sang cổng khác', async ({ page, api }) => {
+  api.get('/api/me/sites', [])
+  await signIn(page, userOf('OperatorMember', { roles: ['Customer', 'OperatorMember'] }))
+  await page.goto('/batches')
   const header = page.getByRole('banner')
   await expect(header.getByRole('link', { name: 'Đăng nhập', exact: true })).toHaveCount(0)
-  const account = header.locator('button[aria-haspopup="menu"]')
-  await account.click()
-  await expect(account).toHaveAttribute('aria-expanded', 'true')
-  await expect(header.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/investor')
+  await expect(header.getByRole('link', { name: 'Cẩm nang' })).toHaveCount(0)
+  await header.locator('button[aria-haspopup="menu"]').click()
+  await expect(header.getByRole('menuitem', { name: 'Trang của tôi' })).toHaveAttribute('href', '/operator')
+  await expect(header.getByRole('menuitem', { name: 'Cổng khách hàng' })).toHaveAttribute('href', '/customer')
+  await expect(header.getByRole('menuitem', { name: 'Cổng người nuôi' })).toHaveCount(0)
 })
 
 test('bốn câu hỏi trong hai cẩm nang mở được bằng bàn phím', async ({ page }) => {

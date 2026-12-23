@@ -1,7 +1,7 @@
 import { lazy, Suspense, useEffect } from 'react'
 import { createBrowserRouter, Navigate, Outlet, useLocation, useNavigate, useParams, type RouteObject } from 'react-router'
 import { RequireRole } from '../shared/auth/RequireRole'
-import { profilePathFor, useAuthStore } from '../shared/auth/authStore'
+import { profilePathFor, resolveNextPathFor, useAuthStore } from '../shared/auth/authStore'
 import SiteShell from '../shared/layout/SiteShell'
 import ConsoleLayout from '../shared/ui/console/ConsoleLayout'
 import { AREAS, type Area } from '../shared/ui/console/nav'
@@ -141,6 +141,12 @@ const LEGACY_REDIRECTS: [string, string][] = [
   ['/tai-khoan/dia-chi', '/customer/sites'],
 ]
 
+/** Trang chủ giới thiệu chỉ dành cho khách chưa đăng nhập; đã đăng nhập thì về thẳng trang làm việc của vai trò. */
+function Home() {
+  const user = useAuthStore((s) => s.user)
+  return user ? <Navigate to={resolveNextPathFor(user)} replace /> : <Landing />
+}
+
 function Root() {
   useInternalLinks()
   const { pathname, hash } = useLocation()
@@ -165,7 +171,7 @@ export const router = createBrowserRouter([
     errorElement: <RouteError />,
     children: [
       // ----- Công khai -----
-      { path: '/', element: <Landing /> },
+      { path: '/', element: <Home /> },
       { path: '/login', element: <LoginPage /> },
       { path: '/register', element: <RegisterPage /> },
       { path: '/forgot-password', element: <ForgotPasswordPage /> },
