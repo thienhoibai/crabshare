@@ -98,7 +98,9 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
   await expect(main.getByRole('heading', { name: batchGrading.title, level: 1 })).toBeVisible()
   await expect(main.getByText(`Lô ${batchGrading.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(main.getByText('Đang thu hoạch')).toBeVisible()
-  for (const [label, value] of [['Chờ duyệt', '3'], ['Chưa đo', '5'], ['Đã duyệt', '3'], ['Loại bỏ', '1']]) await expect(valueOf(main, label)).toHaveText(value)
+  // Một dòng tiến độ: đã chốt gồm duyệt và loại, tổng không tính cua chết trong kỳ. Số chi tiết nằm trong Thông tin lô.
+  await expect(main.getByLabel('Tiến độ phân hạng')).toHaveText('Đã chốt 4/12Chưa cân 5Chờ duyệt 3')
+  for (const [label, value] of [['Đã duyệt', '3'], ['Loại bỏ', '1']]) await expect(valueOf(main, label)).toHaveText(value)
   await expect(main.getByRole('tab', { name: /Chờ duyệt/ })).toHaveAttribute('aria-selected', 'true')
   await expect(main.getByRole('tab', { name: /Chờ duyệt/ })).toContainText('3')
   await expect(main.getByRole('tab', { name: /Đã xử lý/ })).toContainText('4')
