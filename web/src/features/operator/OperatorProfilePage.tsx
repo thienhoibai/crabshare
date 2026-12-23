@@ -25,6 +25,8 @@ export default function OperatorProfilePage() {
   const app = operator.isError && httpStatus(operator.error) === 404 ? null : operator.data ?? null
   const farmPhotos = app?.farmPhotos?.length ?? (app?.hasFarmPhoto ? 1 : 0)
   const payoutAcc = payout.data?.account
+  // Máy chủ chỉ nhận tài khoản khi hồ sơ hộ nuôi đã được duyệt.
+  const payoutLocked = !payoutAcc && !!app && app.status !== 'Approved' && app.status !== 'Suspended'
   const isCompany = party.data?.partyType === 'Company'
   const partyTypeLabel = party.data ? (isCompany ? 'Doanh nghiệp' : 'Hộ kinh doanh') : null
 
@@ -89,7 +91,7 @@ export default function OperatorProfilePage() {
               content: (
                 <OpPanel
                   title="Tài khoản nhận giải ngân và chuỗi đối tác"
-                  action={<a className="op-link" href="/operator/payout-account">Quản lý ngân hàng</a>}
+                  action={payoutLocked ? undefined : <a className="op-link" href="/operator/payout-account">Quản lý ngân hàng</a>}
                 >
                   {payoutAcc ? (
                     <OpKv items={[
@@ -105,6 +107,8 @@ export default function OperatorProfilePage() {
                         ),
                       },
                     ]} />
+                  ) : payoutLocked ? (
+                    <OpNote tone="info">Khai tài khoản nhận giải ngân được sau khi hồ sơ hộ nuôi được duyệt.</OpNote>
                   ) : (
                     <OpNote tone="info">
                       Chưa khai báo tài khoản nhận giải ngân. <a className="op-link" href="/operator/payout-account">Khai báo tài khoản ngân hàng</a> khớp tên pháp lý theo Thông tư 25/2025/TT-NHNN.
@@ -175,24 +179,34 @@ export default function OperatorProfilePage() {
                     <span className="pf-step__cta">{app?.canEdit ? 'Chỉnh sửa hồ sơ hộ nuôi' : 'Xem hồ sơ hộ nuôi'} <ChevronRight size={15} aria-hidden="true" /></span>
                   </a>
 
-                  <a className="pf-step" href="/operator/payout-account">
-                    <span className="pf-step__head">
-                      <span>Tài khoản nhận giải ngân</span>
-                      {payoutAcc
-                        ? (
-                          <OpBadge tone={payoutAcc.nameMatchStatus === 'Matched' && payoutAcc.status === 'Active' ? 'ok' : 'warn'}>
-                            {payoutAcc.nameMatchStatus === 'Matched' ? 'Khớp tên pháp lý' : 'Cần kiểm tra'}
-                          </OpBadge>
-                        )
-                        : <OpBadge tone="warn">Chưa khai báo</OpBadge>}
-                    </span>
-                    <span className="pf-step__sub">
-                      {payoutAcc
-                        ? `${payoutAcc.bankCode} · ${maskAccountNo(payoutAcc.accountNo)} · ${payoutAcc.accountHolderName}`
-                        : 'Khai báo tài khoản ngân hàng khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (Thông tư 25/2025/TT-NHNN).'}
-                    </span>
-                    <span className="pf-step__cta">Quản lý ngân hàng <ChevronRight size={15} aria-hidden="true" /></span>
-                  </a>
+                  {payoutLocked ? (
+                    <div className="pf-step">
+                      <span className="pf-step__head">
+                        <span>Tài khoản nhận giải ngân</span>
+                        <OpBadge tone="info">Chờ duyệt hồ sơ</OpBadge>
+                      </span>
+                      <span className="pf-step__sub">Khai được sau khi hồ sơ hộ nuôi được duyệt. Tên chủ tài khoản phải khớp {app?.legalName}.</span>
+                    </div>
+                  ) : (
+                    <a className="pf-step" href="/operator/payout-account">
+                      <span className="pf-step__head">
+                        <span>Tài khoản nhận giải ngân</span>
+                        {payoutAcc
+                          ? (
+                            <OpBadge tone={payoutAcc.nameMatchStatus === 'Matched' && payoutAcc.status === 'Active' ? 'ok' : 'warn'}>
+                              {payoutAcc.nameMatchStatus === 'Matched' ? 'Khớp tên pháp lý' : 'Cần kiểm tra'}
+                            </OpBadge>
+                          )
+                          : <OpBadge tone="warn">Chưa khai báo</OpBadge>}
+                      </span>
+                      <span className="pf-step__sub">
+                        {payoutAcc
+                          ? `${payoutAcc.bankCode} · ${maskAccountNo(payoutAcc.accountNo)} · ${payoutAcc.accountHolderName}`
+                          : 'Khai báo tài khoản ngân hàng khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (Thông tư 25/2025/TT-NHNN).'}
+                      </span>
+                      <span className="pf-step__cta">Quản lý ngân hàng <ChevronRight size={15} aria-hidden="true" /></span>
+                    </a>
+                  )}
 
                   <a className="pf-step" href="/operator/partners">
                     <span className="pf-step__head">

@@ -131,6 +131,33 @@ test('ảnh mẫu giấy chứng nhận hiện trọn tờ, chỉ một mẫu v�
   await expectWholeImage(page.getByRole('dialog').getByRole('img'))
 })
 
+test('các ô nhập và ba khung giấy tờ thẳng hàng theo cùng một lưới, trang chỉ có một tiêu đề', async ({ page, api }) => {
+  await page.setViewportSize({ width: 1520, height: 1000 })
+  await openDraft(page, api)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1)
+
+  // Đo mọi ô trong cùng một lượt: bản đồ tải xong giữa hai lần đo sẽ đẩy các khung bên dưới xuống.
+  const measure = () => page.evaluate(() => {
+    const box = (element: Element) => {
+      const { left, right, top, height } = element.getBoundingClientRect()
+      return { left: Math.round(left), right: Math.round(right), top: Math.round(top), height: Math.round(height) }
+    }
+    const field = (label: string) => box([...document.querySelectorAll<HTMLLabelElement>('.op-reg label')]
+      .find((item) => item.textContent?.startsWith(label))!.control!)
+    const zone = (id: string) => box(document.getElementById(id)!.closest('.op-upload')!)
+    return {
+      cards: [box(document.querySelector('.op-doc-guide__card')!), zone('op-reg-business-cert'), zone('op-reg-farm-photo')],
+      name: field('Tên hộ kinh doanh'),
+      row: [field('Số giấy chứng nhận'), field('Chủ hộ'), field('Số điện thoại')],
+    }
+  })
+  const { cards, name, row } = await measure()
+  expect(new Set(cards.map((card) => card.top)).size).toBe(1)
+  expect(new Set(cards.map((card) => card.height)).size).toBe(1)
+  expect(cards.map((card) => [card.left, card.right])).toEqual(row.map((input) => [input.left, input.right]))
+  expect([name.left, name.right]).toEqual([row[0].left, row[1].right])
+})
+
 test('ảnh giấy chứng nhận và ảnh dàn nuôi vừa chọn hiện trọn ảnh, bỏ chọn được', async ({ page, api }) => {
   await openDraft(page, api)
   await page.locator('#op-reg-business-cert').setInputFiles(await photoFile(page, 'giay-dkkd.jpg', 900, 1200))

@@ -34,10 +34,11 @@ import {
   isoToDmy,
   toast,
   useGet,
+  InfoTip,
 } from '../../shared/ui/console'
 import { grade2Price } from '../../shared/batch/grade2Price'
 import BatchOffersEditor, { prepareOffers, type OfferDrafts } from './BatchOffersEditor'
-import CostPlanEditor, { InfoTip } from './CostPlanEditor'
+import CostPlanEditor from './CostPlanEditor'
 import {
   restoreCostDraft,
   computeCostPlanMetrics,

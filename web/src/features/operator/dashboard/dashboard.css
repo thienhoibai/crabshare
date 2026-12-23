@@ -651,10 +651,19 @@ a.farm-batch__dev:hover {
   font-weight: 600;
 }
 
-/* Bản đồ và ảnh trong Tóm tắt hồ sơ đã gửi: không tràn khung, không đẩy vỡ cột. */
+/* Hồ sơ đang chờ duyệt: tiến trình và việc làm trước cao bằng nhau, tóm tắt nằm hết chiều ngang bên dưới. */
+.op-pending { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: inherit; }
+.op-dossier .op-kv { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+.op-dossier .op-kv > div:last-child { grid-column: 1 / -1; }
+.op-dossier .op-link { white-space: nowrap; }
+.op-dossier__media { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 16px 24px; align-items: start; }
+@media (max-width: 1100px) { .op-pending { grid-template-columns: minmax(0, 1fr); } }
+@media (min-width: 900px) { .op-dossier .op-kv > div:last-child { grid-column: span 2; } }
+
+/* Bản đồ và ảnh trong khung Hồ sơ đã gửi: không tràn khung, không đẩy vỡ cột. */
 .op-farm-map { min-width: 0; max-width: 100%; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); }
-.op-farm-gallery { min-width: 0; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; }
-.op-farm-gallery .op-gallery__item { min-width: 0; }
+.op-farm-gallery { min-width: 0; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; }
+.op-farm-gallery .op-gallery__item { min-width: 0; max-width: 280px; }
 .op-farm-gallery .op-thumb { width: 100%; height: auto; aspect-ratio: 4 / 3; }
 .op-farm-gallery .op-thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 .op-split > * { min-width: 0; }

@@ -1,43 +1,7 @@
-import { useId, useState, type ReactNode } from 'react'
-import { Info } from '../../shared/ui/icons'
-import { DecimalInput, Field, MoneyInput, NumberInput, OpNote, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
+import { useState } from 'react'
+import { DecimalInput, Field, InfoTip, MoneyInput, NumberInput, OpNote, OpPanel, TextArea, formatVnd } from '../../shared/ui/console'
 import { inputWeightBracketsForCrabType } from './rasBatchModel'
 import { DISCOUNT_ROUND_DAYS, type CostPlanMetrics, type RasCostPlanDraft } from './costPlanLogic'
-
-export function InfoTip({
-  label,
-  text,
-  align = 'center',
-}: {
-  label: string
-  text: ReactNode
-  align?: 'center' | 'start' | 'end'
-}) {
-  const [open, setOpen] = useState(false)
-  const tipId = useId()
-  return (
-    <span
-      className={`bf-info${align === 'start' ? ' bf-info--start' : align === 'end' ? ' bf-info--end' : ''}${open ? ' is-open' : ''}`}
-      onMouseLeave={() => setOpen(false)}
-    >
-      <button
-        type="button"
-        className="op-help bf-info__btn"
-        aria-label={label}
-        aria-expanded={open}
-        aria-describedby={tipId}
-        onClick={(e) => {
-          e.preventDefault()
-          e.stopPropagation()
-          setOpen((v) => !v)
-        }}
-      >
-        <Info size={14} />
-      </button>
-      <span id={tipId} role="tooltip" className="bf-info__tip">{text}</span>
-    </span>
-  )
-}
 
 /** Nguồn của mức thức ăn mỗi ngày; liên kết mở đúng trang, kèm cụm từ để tìm nhanh. */
 const FEED_SOURCES = [
