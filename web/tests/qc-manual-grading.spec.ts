@@ -186,15 +186,20 @@ test('QC-07: khoảng cân theo đúng biên và phiên bản quy tắc của qu
   const server = new GradingServer(api)
   // Bộ đang áp dụng là phiên bản 5; lô này dùng phiên bản 4 nên không được lấy khoảng của bản 5.
   const v5 = { ...ruleSetV4, id: 5, versionNo: 5, rules: ruleSetV4.rules.map((r) => (r.resultLabel === 'XXL' ? { ...r, lowerBound: 450 } : r)) }
-  let published = [v5]
-  api.get('/api/grading/standards', () => [{ standardCode: 'X', revision: '1', issuer: 'X', scope: 'X', effectiveFrom: '2026-08-01', note: null, ruleSets: published }])
+  const v4 = { ...ruleSetV4, status: 'Retired' }
+  // Như backend: bộ đã ngừng áp dụng chỉ có khi hỏi kèm includeRetired. Lần đầu máy chủ lỗi nên chưa có khoảng cân.
+  let down = true
+  api.get('/api/grading/standards', ({ query }) => (down ? reply(503) : [{
+    standardCode: 'X', revision: '1', issuer: 'X', scope: 'X', effectiveFrom: '2026-08-01', note: null, ruleSets: query.includeRetired === 'true' ? [v4, v5] : [v5],
+  }]))
   await page.goto(PAGE)
   await weigh(page, '400')
   await expect(main(page).locator('.qc-measured')).toContainText('400 g')
   await expect(main(page).locator('.qc-measured')).toContainText('Chưa tải được khoảng cân')
   await expect(main(page)).not.toContainText(/XXL|Size/)
-  published = [v5, ruleSetV4]
+  // Bấm lúc máy chủ còn lỗi: trang tự thử lại, nên cho máy chủ hồi phục trước thì nút có thể biến mất ngay khi đang bấm.
   await button(page, 'Tải lại').click()
+  down = false
   await expect(main(page).locator('.qc-measured')).toContainText('Từ 400 g')
   await button(page, 'Đo lại').click()
   await weight(page).fill('249,9')

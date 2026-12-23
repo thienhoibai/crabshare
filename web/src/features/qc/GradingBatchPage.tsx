@@ -107,7 +107,8 @@ function BatchPage({ batchCode }: { batchCode: string }) {
   // Trạm xử lý ảnh xong mới có đề xuất, nên tự hỏi lại để thấy đề xuất mới.
   const summary = useGet<BatchGradingSummary>(`${path}/grading`, undefined, { refetchInterval: 20_000 })
   const decisions = useGet<GradeDecisionResponse[]>(`${path}/grade-decisions`, undefined, { refetchInterval: 20_000 })
-  const standards = useGet<GradingStandardResponse[]>('/api/grading/standards', undefined, { staleTime: 600_000 })
+  // Lô khoá bộ quy tắc từ lúc duyệt nên có thể đang cân theo bộ đã ngừng áp dụng.
+  const standards = useGet<GradingStandardResponse[]>('/api/grading/standards', { includeRetired: true }, { staleTime: 600_000 })
   const [tab, setTab] = useState<Tab | null>(null)
   const [pos, setPos] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
