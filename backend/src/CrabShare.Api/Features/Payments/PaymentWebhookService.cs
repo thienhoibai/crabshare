@@ -41,8 +41,9 @@ public sealed partial class PaymentWebhookService(
                 if (emailNotifier is not null)
                     await emailNotifier.NotifyPaymentMatchedAsync(matched.Purpose, matched.Amount, matched.ReferenceCode,
                         matched.BatchCode, matched.ContributionId, matched.OrderId, ct);
+                // Tiền đã lưu: bên gọi ngắt kết nối lúc này thì vẫn phải báo, vì lần gửi lại chỉ còn là giao dịch trùng và không báo nữa
                 if (emailNotifier is not null && matched is { Purpose: PaymentPurposes.Contribution, ContributionId: { } paidContributionId })
-                    await emailNotifier.NotifyContributionPaidToOperatorAsync(paidContributionId, matched.Amount, ct);
+                    await emailNotifier.NotifyContributionPaidToOperatorAsync(paidContributionId, matched.Amount, CancellationToken.None);
                 if (workflowEmail is not null && matched is { Purpose: PaymentPurposes.PreOrderDeposit, OrderId: { } oid })
                     await workflowEmail.NotifyPreorderDepositedToOperatorAsync(oid, matched.BatchCode, matched.Amount, matched.ReferenceCode, ct);
             }

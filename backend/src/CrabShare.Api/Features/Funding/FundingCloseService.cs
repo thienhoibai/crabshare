@@ -26,7 +26,7 @@ namespace CrabShare.Api.Features.Funding;
 public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
     CrabShare.Api.Common.Parameters.PlatformParameters parameters, CrabShare.Api.Features.Batches.IBatchLifecycleHooks hooks,
     CrabShare.Api.Features.Parties.PartyDirectory parties, CrabShare.Api.Features.Sourcing.AutoProcurementOrderService autoOrders,
-    IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
+    ILogger<FundingCloseService> log, IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
 {
     public const string OutcomeCapitalClosed = "CapitalClosed";
     public const string OutcomeCancelled = "Cancelled";
@@ -37,24 +37,52 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         var expired = await ExpireReservationsAsync(ct);
         var batches = new List<BatchCloseOutcome>();
         foreach (var batchId in await DueBatchIdsAsync(ct))
-            if (await CloseBatchAsync(batchId, ct) is { } outcome)
+            if (await TryBatchAsync(batchId, () => CloseBatchAsync(batchId, ct), ct) is { } outcome)
                 batches.Add(outcome);
         return new FundingCloseResult(expired, batches);
     }
 
-    /// <summary>Khoản giữ chỗ quá hạn → Expired. Trả về số khoản vừa đổi.</summary>
-    public Task<int> ExpireReservationsAsync(CancellationToken ct) => db.InTransactionAsync(async () =>
+    /// <summary>Việc của một Lô trong lượt chạy. Lỗi thì ghi log rồi đi tiếp, lượt sau thử lại; riêng yêu cầu dừng thì dừng cả lượt.</summary>
+    private async Task<T?> TryBatchAsync<T>(long batchId, Func<Task<T>> work, CancellationToken ct)
+    {
+        try
+        {
+            return await work();
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            db.ChangeTracker.Clear();
+            log.LogError(ex, "Hết hạn giữ chỗ hoặc chốt vốn của Lô #{BatchId} lỗi, sẽ thử lại ở lượt sau", batchId);
+            return default;
+        }
+    }
+
+    /// <summary>Khoản giữ chỗ quá hạn → Expired, mỗi Lô một transaction riêng. Trả về số khoản vừa đổi.</summary>
+    public async Task<int> ExpireReservationsAsync(CancellationToken ct)
+    {
+        var now = Now();
+        var batchIds = await LapsedHolds(now).Select(c => c.BatchId).Union(LapsedRequests(now).Select(r => r.BatchAccount.BatchId)).ToListAsync(ct);
+        var count = 0;
+        foreach (var batchId in batchIds)
+            count += await TryBatchAsync(batchId, () => ExpireBatchReservationsAsync(batchId, ct), ct);
+        return count;
+    }
+
+    private IQueryable<Contribution> LapsedHolds(DateTimeOffset now) => db.Contributions.Where(c => c.Status == "Reserved" && c.ExpiresAt <= now);
+
+    private IQueryable<PaymentRequest> LapsedRequests(DateTimeOffset now) =>
+        db.PaymentRequests.Where(r => r.Purpose == PaymentPurposes.Contribution && r.Status == "Pending" && r.ExpiresAt <= now);
+
+    private Task<int> ExpireBatchReservationsAsync(long batchId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var now = Now();
-        var due = await db.Contributions.Where(c => c.Status == "Reserved" && c.ExpiresAt <= now).ToListAsync(ct);
+        var due = await LapsedHolds(now).Where(c => c.BatchId == batchId).ToListAsync(ct);
         foreach (var contribution in due)
             await ExpireAsync(contribution, "Hết thời gian giữ chỗ", now, ct);
 
         // Mã góp vốn còn Pending mà đã quá hạn (khoản góp đã hết hạn hoặc huỷ từ trước): đổi hẳn sang Expired
-        var stale = await db.PaymentRequests
-            .Where(r => r.Purpose == PaymentPurposes.Contribution && r.Status == "Pending" && r.ExpiresAt <= now)
-            .ToListAsync(ct);
+        var stale = await LapsedRequests(now).Where(r => r.BatchAccount.BatchId == batchId).ToListAsync(ct);
         foreach (var request in stale)
         {
             request.Status = "Expired";
@@ -201,22 +229,26 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
     }
 
     /// <summary>
-    /// Nhà đầu tư đã chuyển tiền rút lại vì người nuôi chưa ký trong hạn: khoản góp hết hạn, hợp đồng huỷ, lập lệnh hoàn đủ số đã trả (Admin gửi).
+    /// Nhà đầu tư đã chuyển tiền rút lại vì tới hạn mà hợp đồng chưa đủ chữ ký (người nuôi chưa ký, hoặc bản ký tay còn chờ Admin đối chiếu):
+    /// khoản góp hết hạn, hợp đồng huỷ, lập lệnh hoàn đủ số đã trả (Admin gửi).
     /// Chữ ký của người nuôi cũng khoá chuỗi audit trước, nên ai tới trước thì việc đó có hiệu lực, việc sau bị từ chối.
     /// </summary>
     public Task WithdrawPaidAsync(long contributionId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var userId = me?.UserId ?? throw new AppException(StatusCodes.Status401Unauthorized, "auth.required", "Bạn cần đăng nhập.");
-        var contribution = await db.Contributions.Include(c => c.Batch).SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
+        var contribution = await db.Contributions.Include(c => c.Batch).Include(c => c.InvestmentContract)
+                               .SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
                            ?? throw new NotFoundException("contribution.not_found", "Không tìm thấy khoản góp.");
         if (contribution.InvestorId != userId)
             throw new ForbiddenException("contribution.not_owner", "Khoản góp này không phải của bạn.");
         var now = Now();
         if (ContributionConfirmation.OperatorSignDueAt(contribution, contribution.Batch, now) is not { } dueAt || dueAt > now)
             throw new BusinessRuleException("contribution.not_withdrawable", "Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.");
-        await ExpireAsync(contribution, "Nhà đầu tư rút lại vì người nuôi chưa ký sau 24 giờ", now, ct,
-            refundNote: "Hoàn tiền góp: nhà đầu tư rút lại vì người nuôi chưa ký sau 24 giờ");
+        var because = contribution.InvestmentContract is { } contract && ContractService.IsScanPending(contract)
+            ? "bản ký tay chưa được đối chiếu sau 24 giờ"
+            : "người nuôi chưa ký sau 24 giờ";
+        await ExpireAsync(contribution, $"Nhà đầu tư rút lại vì {because}", now, ct, refundNote: $"Hoàn tiền góp: nhà đầu tư rút lại vì {because}");
     }, ct);
 
     /// <summary>

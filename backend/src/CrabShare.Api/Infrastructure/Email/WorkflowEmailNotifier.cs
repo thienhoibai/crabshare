@@ -46,11 +46,12 @@ public interface IWorkflowEmailNotifier
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
-    /// <summary>Tiền của nhà đầu tư đã về, mời người nuôi ký trước <paramref name="dueAt"/>. <paramref name="reminder"/>: nhắc lại vì vẫn chưa ký.</summary>
-    Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, bool reminder, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Tiền của nhà đầu tư đã về từ lâu mà người nuôi vẫn chưa ký: nhắc họ ký trước <paramref name="dueAt"/>.</summary>
+    Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, CancellationToken ct) => Task.CompletedTask;
 
-    /// <summary>Người nuôi chưa ký trong 24 giờ sau khi tiền về: báo nhà đầu tư được chọn chờ tiếp hoặc rút lại.</summary>
-    Task NotifyOperatorSignatureOverdueAsync(long contractId, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>Hợp đồng chưa đủ chữ ký sau 24 giờ kể từ khi tiền về: báo nhà đầu tư được chọn chờ tiếp hoặc rút lại.
+    /// <paramref name="scanPending"/>: bản ký tay đang chờ Admin đối chiếu, không phải người nuôi chưa ký.</summary>
+    Task NotifyOperatorSignatureOverdueAsync(long contractId, bool scanPending, CancellationToken ct) => Task.CompletedTask;
 
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
@@ -473,7 +474,7 @@ public sealed class WorkflowEmailNotifier(
         }
     }
 
-    public async Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, bool reminder, CancellationToken ct)
+    public async Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, CancellationToken ct)
     {
         try
         {
@@ -486,27 +487,20 @@ public sealed class WorkflowEmailNotifier(
             var money = FormatVnd(c.Amount);
             var due = FormatVnTime(dueAt);
             // Quá hạn thì nhà đầu tư rút lại được, hoặc khoản góp tự hoàn nếu đó là hạn gọi vốn: câu này đúng cho cả hai
-            var detail = $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Ký số trước {due}. " +
-                         "Quá hạn mà bạn chưa ký, khoản góp có thể được hoàn lại cho nhà đầu tư.";
-            var link = $"{BaseUrl()}/operator/contract?id={contractId}";
-            if (reminder)
-                await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Nhắc ký",
-                    $"[CrabShare] Nhắc bạn ký hợp đồng Lô {code} trước {due}",
-                    $"Nhà đầu tư {c.InvestorName} đã chuyển {money}, hợp đồng vẫn chờ bạn ký",
-                    detail, "Ký hợp đồng", link, ct);
-            else
-                await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Brand, "Chờ bạn ký",
-                    $"[CrabShare] Nhà đầu tư {c.InvestorName} đã chuyển tiền, chờ bạn ký hợp đồng Lô {code}",
-                    $"Nhà đầu tư {c.InvestorName} đã ký và chuyển {money}, chỉ còn chữ ký của bạn",
-                    detail, "Ký hợp đồng", link, ct);
+            await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Nhắc ký",
+                $"[CrabShare] Nhắc bạn ký hợp đồng Lô {code} trước {due}",
+                $"Nhà đầu tư {c.InvestorName} đã chuyển {money}, hợp đồng vẫn chờ bạn ký",
+                $"Hợp đồng {c.ContractNo} góp {money} cho Lô {code}. Mở hợp đồng, xem lại rồi bấm Ký số trước {due}. " +
+                "Quá hạn mà bạn chưa ký, khoản góp có thể được hoàn lại cho nhà đầu tư.",
+                "Ký hợp đồng", $"{BaseUrl()}/operator/contract?id={contractId}", ct);
         }
         catch (Exception ex)
         {
-            log.LogWarning(ex, "Lỗi chuẩn bị email mời người nuôi ký hợp đồng {ContractId}", contractId);
+            log.LogWarning(ex, "Lỗi chuẩn bị email nhắc người nuôi ký hợp đồng {ContractId}", contractId);
         }
     }
 
-    public async Task NotifyOperatorSignatureOverdueAsync(long contractId, CancellationToken ct)
+    public async Task NotifyOperatorSignatureOverdueAsync(long contractId, bool scanPending, CancellationToken ct)
     {
         try
         {
@@ -516,16 +510,26 @@ public sealed class WorkflowEmailNotifier(
             if (investor is null) return;
 
             var code = Mask(c.BatchCode);
-            await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Người nuôi chưa ký",
-                $"[CrabShare] Người nuôi chưa ký hợp đồng Lô {code} sau 24 giờ",
-                "Người nuôi chưa ký hợp đồng sau 24 giờ",
-                $"Bạn đã ký hợp đồng {c.ContractNo} và chuyển {FormatVnd(c.Amount)} cho Lô {code}. " +
-                "Bạn có thể tiếp tục chờ người nuôi ký, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
-                "Xem hợp đồng", $"{BaseUrl()}/investor/contracts?id={contractId}", ct);
+            var money = FormatVnd(c.Amount);
+            var link = $"{BaseUrl()}/investor/contracts?id={contractId}";
+            if (scanPending)
+                await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Chờ Admin đối chiếu",
+                    $"[CrabShare] Bản ký tay hợp đồng Lô {code} vẫn chờ Admin đối chiếu",
+                    "Bản ký tay của hợp đồng vẫn chờ Admin đối chiếu",
+                    $"Bạn đã chuyển {money} cho Lô {code} từ hơn 24 giờ trước, bản ký tay của hợp đồng {c.ContractNo} chưa được đối chiếu xong. " +
+                    "Bạn có thể tiếp tục chờ, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
+                    "Xem hợp đồng", link, ct);
+            else
+                await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Người nuôi chưa ký",
+                    $"[CrabShare] Người nuôi chưa ký hợp đồng Lô {code} sau 24 giờ",
+                    "Người nuôi chưa ký hợp đồng sau 24 giờ",
+                    $"Bạn đã ký hợp đồng {c.ContractNo} và chuyển {money} cho Lô {code}. " +
+                    "Bạn có thể tiếp tục chờ người nuôi ký, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
+                    "Xem hợp đồng", link, ct);
         }
         catch (Exception ex)
         {
-            log.LogWarning(ex, "Lỗi chuẩn bị email báo người nuôi quá hạn ký hợp đồng {ContractId}", contractId);
+            log.LogWarning(ex, "Lỗi chuẩn bị email báo nhà đầu tư hợp đồng {ContractId} quá hạn ký", contractId);
         }
     }
 

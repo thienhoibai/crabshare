@@ -10,20 +10,20 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Funding;
 
 /// <summary>
-/// Lô ký trước trả sau: tiền của nhà đầu tư đã về thì mời người nuôi ký (mốc 1), sau 12 giờ nhắc lại (mốc 2), quá hạn ký thì cảnh báo Admin
-/// và báo nhà đầu tư được chọn chờ tiếp hoặc rút lại (mốc 3). Mỗi lượt chỉ gửi mốc mới nhất đã tới, mốc bị lỡ thì bỏ qua.
-/// Mốc 1 cũng là tin duy nhất báo tiền về cho người nuôi: webhook không báo riêng khoản còn chờ họ ký (PaymentEmailNotifier).
+/// Lô ký trước trả sau: tiền đã về 12 giờ mà người nuôi chưa ký thì nhắc họ (mốc 2), quá hạn ký thì cảnh báo Admin và báo nhà đầu tư
+/// được chọn chờ tiếp hoặc rút lại (mốc 3). Mỗi lượt chỉ gửi mốc mới nhất đã tới, mốc bị lỡ thì bỏ qua.
+/// Tin báo tiền về kèm lời mời ký do <see cref="Payments.PaymentWebhookService"/> gửi ngay lúc khớp tiền, không nằm ở đây (mốc 1 không còn dùng).
 /// Mốc được lưu trong transaction rồi mới gửi, nên chạy lại hoặc chạy trùng không gửi hai lần; thư gửi lỗi thì không gửi lại.
 /// </summary>
 public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit, TimeProvider clock, IAlertRaiser alerts,
     IWorkflowEmailNotifier emailNotifier, ILogger<OperatorSignReminderService> log)
 {
-    private const byte Invited = 1, Reminded = 2, Overdue = 3;
+    private const byte Reminded = 2, Overdue = 3;
 
     /// <summary>Số hợp đồng tối đa nêu tên trong một cảnh báo (nội dung cảnh báo dài tối đa 300 ký tự).</summary>
     private const int MaxContractsInAlert = 10;
 
-    private sealed record Notice(long ContractId, byte Stage, DateTimeOffset DueAt);
+    private sealed record Notice(long ContractId, byte Stage, DateTimeOffset DueAt, bool ScanPending);
 
     /// <summary>Một lượt của job. Trả về số khoản vừa chuyển mốc. Khoản lỗi không chặn khoản khác.</summary>
     public async Task<int> RunAsync(CancellationToken ct)
@@ -40,8 +40,8 @@ public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit
             {
                 if (await AdvanceAsync(id, ct) is not { } notice) continue;
                 count++;
-                if (notice.Stage == Overdue) await emailNotifier.NotifyOperatorSignatureOverdueAsync(notice.ContractId, ct);
-                else await emailNotifier.NotifyOperatorSignatureDueAsync(notice.ContractId, notice.DueAt, reminder: notice.Stage == Reminded, ct);
+                if (notice.Stage == Overdue) await emailNotifier.NotifyOperatorSignatureOverdueAsync(notice.ContractId, notice.ScanPending, ct);
+                else await emailNotifier.NotifyOperatorSignatureDueAsync(notice.ContractId, notice.DueAt, ct);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -72,25 +72,27 @@ public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit
     private static Notice? NextNotice(Contribution c, DateTimeOffset now)
     {
         if (c.InvestmentContract is not { } contract || ContributionConfirmation.OperatorSignDueAt(c, c.Batch, now) is not { } dueAt) return null;
-        var stage = dueAt <= now ? Overdue
-            : c.PaidAt!.Value.AddHours(FundingPolicy.OperatorRemindHours) <= now ? Reminded
-            : Invited;
+        if (dueAt > now && c.PaidAt!.Value.AddHours(FundingPolicy.OperatorRemindHours) > now) return null;
+        var stage = dueAt <= now ? Overdue : Reminded;
         if (stage <= c.SignNoticeStage) return null;
-        // Bản ký tay đang chờ Admin đối chiếu thì người nuôi không ký số được, nên không mời họ ký
-        if (stage != Overdue && ContractService.IsScanPending(contract)) return null;
-        return new Notice(contract.ContractRecordId, stage, dueAt);
+        // Bản ký tay đang chờ Admin đối chiếu thì người nuôi không ký số được, nên không nhắc họ ký
+        var scanPending = ContractService.IsScanPending(contract);
+        if (stage == Reminded && scanPending) return null;
+        return new Notice(contract.ContractRecordId, stage, dueAt, scanPending);
     }
 
     /// <summary>Mỗi Lô chỉ có một cảnh báo loại này đang mở và nội dung mới thay nội dung cũ, nên nêu mọi hợp đồng đang quá hạn ký của Lô.
+    /// Hợp đồng có bản ký tay chờ đối chiếu là việc của chính Admin nên đứng trước và ghi riêng, không tính là người nuôi chưa ký.
     /// Nhà đầu tư của Lô cũng đọc được cảnh báo, nên không ghi tên người góp.</summary>
     private async Task AlertAdminAsync(long batchId, CancellationToken ct)
     {
         var late = await db.Contributions.Where(c => c.BatchId == batchId && c.Status == "Reserved" && c.SignNoticeStage == Overdue)
-            .OrderBy(c => c.PaidAt).Select(c => c.InvestmentContract!.ContractNo).ToListAsync(ct);
-        var more = late.Count > MaxContractsInAlert ? $" và {late.Count - MaxContractsInAlert} hợp đồng khác" : "";
+            .OrderBy(c => c.PaidAt).Select(c => c.InvestmentContract!).AsNoTracking().ToListAsync(ct);
+        var groups = late.OrderByDescending(ContractService.IsScanPending).Take(MaxContractsInAlert).GroupBy(ContractService.IsScanPending)
+            .Select(g => $"{(g.Key ? "bản ký tay chờ đối chiếu" : "người nuôi chưa ký")} {string.Join(", ", g.Select(c => c.ContractNo))}");
+        var more = late.Count > MaxContractsInAlert ? $" và {late.Count - MaxContractsInAlert} khoản khác" : "";
         await alerts.RaiseAsync(batchId, AlertType.MilestoneDelay, AlertSeverity.High,
-            $"{late.Count} khoản góp đã trả tiền mà người nuôi chưa ký sau 24 giờ: {string.Join(", ", late.Take(MaxContractsInAlert))}{more}.",
-            TimeSpan.FromHours(1), ct);
+            $"{late.Count} khoản góp đã trả tiền quá 24 giờ: {string.Join("; ", groups)}{more}.", TimeSpan.FromHours(1), ct);
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());
