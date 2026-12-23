@@ -53,6 +53,27 @@ test.describe('biểu quyết', () => {
     expect([...new Set(api.sent('GET', /\/decisions$/).map((c) => c.path))].sort()).toEqual([`/api/batches/${DONE}/decisions`, `/api/batches/${RUN}/decisions`])
   })
 
+  test('bán cua chưa có người mua: thẻ nói rõ còn bao nhiêu cua, tình hình Lô và hệ quả của từng lựa chọn', async ({ page, api }) => {
+    const surplus: DecisionResponse = {
+      ...decisionOpen, kind: 'SurplusSale', proposal: 'Lô đã hết hạn bán trên web mà còn cua chưa có người mua.', yesVoters: 1, noVoters: 0,
+      facts: {
+        title: 'Lô thử', status: 'Selling', crabType: 'MeatCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 50_000_000,
+        totalCrabs: 40, soldCrabs: 23, deadCrabs: 2, sellingStartedAt: decisionPassed.openedAt, salesCloseAt: decisionPassed.closesAt, adminReviewHours: 24,
+        unsold: [{ sizeCode: 'L', below: false, crabs: 15, kg: 4.8, listPricePerKg: 400_000 }],
+      },
+    }
+    api.get(`/api/batches/${RUN}/decisions`, () => [surplus])
+    api.get('/api/specs', () => [])
+    await page.goto('/investor/decisions')
+    const card = panel(page, `Bán 15 con cua chưa có người mua, Lô ${RUN}`)
+    await expect(card).toContainText('15/40 con')
+    await expect(card).toContainText('3 nhà đầu tư')
+    await expect(card).toContainText(`khoảng ${vnd(1_920_000)}`)
+    await expect(card.getByRole('heading', { name: 'Nếu đồng ý', exact: true })).toBeVisible()
+    await expect(card).toContainText('Quản trị viên xem xét trong 24 giờ')
+    await expect(card).toContainText('40%, 1 người')
+  })
+
   test('một Lô không tải được biểu quyết thì báo số Lô lỗi; không có cuộc nào thì nói rõ', async ({ page, api }) => {
     api.get(`/api/batches/${RUN}/decisions`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
     await page.goto('/investor/decisions')

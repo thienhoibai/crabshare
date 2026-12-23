@@ -25,12 +25,9 @@ export default function LocationMap(props: LocationMapProps) {
   if (googleMapsKey && !failed) return <GoogleLocationMap {...props} onFailure={fallback} />
   if (props.readOnly) return <LeafletLocationMap {...props} />
   const point = props.position ?? props.focusPoint
-  const googleUrl = point
-    ? 'https://www.google.com/maps/search/?api=1&hl=vi&query=' + encodeURIComponent([point.latitude, point.longitude].join(','))
-    : 'https://www.google.com/maps/@?api=1&map_action=map&center=13%2C110&zoom=5&basemap=roadmap&hl=vi'
-  return <>
-    <small role={failed ? 'status' : undefined}>{failed ? 'Google Maps chưa khả dụng. ' : ''}Đang dùng bản đồ dự phòng để chọn ghim.</small>
-    <a href={googleUrl} target="_blank" rel="noopener noreferrer">{point ? 'Xem vị trí trên Google Maps' : 'Xem Việt Nam trên Google Maps'}</a>
-    <LeafletLocationMap {...props} />
-  </>
+  // Chưa có khoá Google Maps hoặc Google lỗi thì tự dùng bản đồ mở; người dùng không cần biết, chỉ cần liên kết để đối chiếu.
+  return <LeafletLocationMap {...props} link={point && (
+    <a href={'https://www.google.com/maps/search/?api=1&hl=vi&query=' + encodeURIComponent([point.latitude, point.longitude].join(','))}
+      target="_blank" rel="noopener noreferrer">Mở Google Maps</a>
+  )} />
 }

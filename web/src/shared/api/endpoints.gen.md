@@ -39,6 +39,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/batches/{code}/verify-supplier-terms` |  | VerifySupplierTermsRequest | null | AdminBatchResponse | WF-04 V2 — Admin xác minh gia hạn hiệu lực báo giá với nhà cung cấp |
 | POST | `/api/admin/batches` |  | AdminBatchRequest | BatchResponse | Admin tạo lô T hoặc lô A (BR-018…020) |
 
+## AdminCapitalPolicies
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/capital-policies` | crabType |  |  | Xem chính sách giải ngân hiện hành và lịch sử theo loại cua (V091) |
+| POST | `/api/admin/capital-policies` |  | PublishCapitalPolicyRequest | CapitalPolicyResponse | Ban hành phiên bản chính sách giải ngân mới theo loại cua (append-only, BR-218) |
+
 ## AdminDashboard
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -52,6 +59,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/operators/{id}/farm-photo` |  |  |  |  |
 | GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
+| GET | `/api/admin/operators/{id}/tax-check` |  |  | TaxCheckResponse | Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế |
 | GET | `/api/admin/operators/{id}` |  |  | AdminOperatorResponse | Chi tiết hồ sơ hộ nuôi để xét duyệt |
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
@@ -99,6 +107,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/admin/settlements` |  |  | AdminSettlementSummary[] | Lô đang thu hoạch / chờ quyết toán / đã đóng, kèm bảng quyết toán nếu đã tính |
 | POST | `/api/admin/batches/{code}/settlements` |  | CalculateSettlementRequest | SettlementResponse | UC38 — Tính bảng quyết toán nháp (201); tính lại trước khi duyệt thì tăng revision_no (200); đã duyệt → 409 settlement.locked |
 | POST | `/api/admin/settlements/{id}/approve` |  |  | SettlementResponse | UC39 — Duyệt (hết hạn góp ý, không còn góp ý mở) → khoá số liệu, lập lệnh chi: thuế khai thay, người nuôi, từng nhà đầu tư |
+| POST | `/api/admin/settlements/{id}/reconcile-seed-recovery` |  | ReconcileSeedRecoveryRequest | SettlementResponse | 4B — Đối soát tiền hoàn thật hoặc cấn trừ hợp lệ cho khoản tiết kiệm mua cua trước khi duyệt quyết toán |
 | POST | `/api/admin/settlements/{id}/send-payouts` |  |  | SettlementResponse | UC39 — Gửi mọi lệnh chi quyết toán còn chờ; nhà đầu tư nhận đủ → bảng PaidOut, lô Closed |
 
 ## Alerts
@@ -141,6 +150,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/batches/capital-policies` | crabType |  |  | Chính sách giải ngân và định mức theo từng loại cua (BR-218, V091) |
 | GET | `/api/batches/cost-norms` |  |  | CostNormConfigResponse | Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217) |
 | GET | `/api/batches/{code}/supplier-agreement-proof/{docId}/file` |  |  |  | Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin) |
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
@@ -200,9 +210,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/surplus-cases` |  |  | SurplusAdminCaseResponse[] | Danh sách hồ sơ Admin xử lý khi biểu quyết bán phần dư không thông qua |
 | GET | `/api/batches/{code}/decisions` |  |  | DecisionResponse[] | Xem các quyết định tập thể của lô |
 | GET | `/api/batches/{code}/money-summary` |  |  | MoneySummaryResponse | Ba số: đã góp, đã giải ngân theo mốc, còn giữ trong tài khoản của Lô (BR-232) |
 | GET | `/api/batches/{code}/settlement-readiness` |  |  | SettlementReadinessResponse | Sáu điều kiện chờ quyết toán và điều kiện nào còn thiếu (BR-183) |
+| GET | `/api/batches/{code}/survival-status` |  |  | SurvivalStatusResponse | Tỷ lệ sống của lô, mốc biểu quyết và việc đang tạm dừng (WF3) |
+| POST | `/api/admin/surplus-cases/{code}/resolve` |  | ResolveSurplusCaseRequest | SurplusAdminCaseResponse | Admin ghi nhận hướng xử lý hồ sơ phần dư (không ghi đè kết quả biểu quyết) |
 | POST | `/api/batches/{code}/decisions` |  | ProposeDecisionRequest | DecisionResponse | Mở biểu quyết tập thể: thanh lý sớm hoặc bán phần dư (BR-182, BR-210, BR-211) |
 | POST | `/api/decisions/{decisionNo}/votes` |  | CastVoteRequest | DecisionResponse | Nhà đầu tư biểu quyết, trọng số bằng vốn đã chốt |
 
@@ -236,20 +249,24 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/shipment-returns` |  |  | EscalatedReturnResponse[] | Yêu cầu trả cả chuyến mà trại quá hạn trả lời, chờ quản trị viên quyết |
 | GET | `/api/batches/{code}/allocations` |  |  | AllocationResponse[] | Phân bổ hàng của Lô (BR-160) |
 | GET | `/api/batches/{code}/delivery-tranches` |  |  | TrancheStatusResponse[] | Các đợt giao của Lô kèm số con đã phân bổ theo từng dòng |
 | GET | `/api/preorders/{orderNo}/deliveries` |  |  | OrderDeliveriesResponse | Chuyến giao, nghiệm thu, hoá đơn và phần còn lại của một đơn |
 | GET | `/api/shipments/{shipmentNo}/weight-report/excel` |  |  |  | Tải phiếu đối chiếu cân của chuyến dưới dạng Excel |
 | GET | `/api/shipments/{shipmentNo}/weight-report` |  |  | ShipmentWeightReport | Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến |
 | GET | `/api/shipments/{shipmentNo}` |  |  | ShipmentResponse | Xem chuyến giao hàng theo mã |
+| POST | `/api/admin/shipments/{shipmentNo}/return-decision` |  | ReturnDecisionRequest | ShipmentResponse | Quản trị viên quyết yêu cầu trả cả chuyến: lỗi của trại thì hoàn cọc, không thì khách nhận hàng |
 | POST | `/api/delivery-tranches/{id}/cancel` |  | CancelTrancheRequest | OrderDeliveriesResponse | Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160) |
 | POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
 | POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
+| POST | `/api/shipments/{shipmentNo}/arrive` |  |  | ShipmentResponse | Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt` |  | BuyerReceiptRequest | ShipmentResponse |  |
+| POST | `/api/shipments/{shipmentNo}/debt-payment` |  |  | ShipmentResponse | Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
 | POST | `/api/shipments/{shipmentNo}/excluded-crabs/resolve` |  | ResolveExcludedCrabsRequest | ShipmentResponse | Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost) |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
@@ -308,10 +325,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/direct-sales` |  |  | DirectSaleResponse[] | Xem các đơn bán trực tiếp của lô |
 | GET | `/api/batches/{code}/sellable-crabs` |  |  | SellableCrab[] | Cua đã duyệt hạng còn trong tồn, chưa phân bổ |
+| GET | `/api/batches/{code}/selling-permissions` |  |  | SellingPermissionSummary | Quyền mở bán hiện tại của Lô (bao tiêu / sỉ / bán ngoài sàn) |
 | GET | `/api/direct-sales/{orderNo}` |  |  | DirectSaleResponse | Xem chi tiết đơn bán trực tiếp |
+| POST | `/api/admin/direct-sales/{orderNo}/reconcile` |  | AdminReconcileDirectSaleRequest | DirectSaleResponse | Admin đối soát hoá đơn bán ngoài bị lệch tiền hoặc chờ kiểm chứng |
 | POST | `/api/batches/{code}/final-order` |  | FinalOrderRequest | DirectSaleResponse | Đơn hàng cuối cho bên cam kết thu mua, đơn giá không dưới giá sàn (BR-179 – BR-181) |
 | POST | `/api/batches/{code}/invoiced-sales` |  | InvoicedSaleRequest | DirectSaleResponse | Đơn có hoá đơn: dưới chuẩn, bán lại do mất cọc, phần dư (BR-169, BR-177, BR-182) |
 | POST | `/api/direct-sales/{orderNo}/cancel` |  | CancelDirectSaleRequest | DirectSaleResponse | Huỷ đơn chưa thu tiền; với đơn hàng cuối là ghi bên cam kết không mua (BR-182) |
+| POST | `/api/direct-sales/{orderNo}/delivery-evidence` |  | RecordDeliveryEvidenceRequest | DirectSaleResponse | Bổ sung bằng chứng bàn giao/cân cho hoá đơn bán ngoài |
 
 ## Disbursements
 
@@ -322,7 +342,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/tranches/{id}/block` |  | TrancheDecisionRequest | TrancheResponse | Dừng chi đợt này |
 | POST | `/api/admin/tranches/{id}/need-explanation` |  | TrancheDecisionRequest | TrancheResponse | Yêu cầu người nuôi giải trình trong 72 giờ (TL-03 §6.4) |
 | POST | `/api/admin/tranches/{id}/release` |  |  | TrancheResponse | Duyệt giải ngân → lệnh chi Disbursement (Created) tới tài khoản nhận tiền của hộ nuôi |
-| POST | `/api/batches/{code}/tranches/{no}/request` |  |  | TrancheResponse | UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible |
+| POST | `/api/batches/{code}/tranches/{no}/request` |  | TrancheRequestPayload | null | TrancheResponse | UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible |
 
 ## Evidence
 
@@ -366,7 +386,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/funding/batches` |  |  | AdminFundingBatch[] | Vốn vào theo lô: đã giữ chỗ / đã xác nhận / mục tiêu, trạng thái chốt vốn, số lệnh hoàn |
-| POST | `/api/admin/funding/close-due` |  |  | FundingCloseResult | Chạy ngay việc của job chốt vốn (job tự chạy mỗi phút): hết hạn giữ chỗ, chốt hoặc huỷ các lô tới hạn |
+| POST | `/api/admin/funding/close-due` |  |  | FundingCloseResult | Chạy ngay việc của job chốt vốn (job tự chạy mỗi phút): hết hạn giữ chỗ, chốt hoặc huỷ các lô tới hạn, tự gửi lệnh hoàn của lô không mở |
 
 ## Grading
 
@@ -379,7 +399,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/grade-decisions/{decisionNo}` |  |  | GradeDecisionResponse | Xem quyết định phân hạng theo mã |
 | GET | `/api/measurement-sessions/{sessionNo}/images/{kind}` |  |  |  | Ảnh lượt đo: white (đèn trắng) hoặc red (soi đỏ) |
 | GET | `/api/measurement-sessions/{sessionNo}/measurements` |  |  | SessionMeasurementsResponse | Số đo, kết quả AI và quyết định hiện hành của lượt đo |
-| POST | `/api/admin/batches/{code}/grading-qc` |  |  | BatchGradingSummary | Phân công ngẫu nhiên Nhân viên kiểm phẩm cho buổi đo của Lô khi lúc đo pool còn trống (BR-017) |
+| POST | `/api/admin/batches/{code}/grading-qc` |  |  | BatchGradingSummary | Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi lúc bắt đầu thu hoạch pool còn trống (BR-017) |
 | POST | `/api/grade-decisions/{decisionNo}/approve` |  | ApproveDecisionRequest | GradeDecisionResponse | Nhân viên kiểm phẩm duyệt hạng cuối sau kiểm cảm quan (BR-155) |
 | POST | `/api/grade-decisions/{decisionNo}/confirm-hold` |  |  | GradeDecisionResponse | Xác nhận kết quả kiểm tra lại đối với cua tạm giữ |
 | POST | `/api/grade-decisions/{decisionNo}/hold` |  | HoldDecisionRequest | GradeDecisionResponse | Giữ lại để kiểm thêm; cần Nhân viên kiểm phẩm thứ hai xác nhận (BR-017) |
@@ -428,6 +448,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/crab-units/{crabCode}/events` |  | CrabEventRequest | CrabUnitResponse | Ghi sự kiện của một con: chết (kèm ảnh), lột xác, ăn khác thường, kiểm tra |
 | POST | `/api/crab-units/{crabCode}/move` |  | MoveRequest | CrabUnitResponse | Chuyển cua sang vị trí lưu giữ khác |
 | POST | `/api/crab-units/{crabCode}/stocking-photo` |  | ConfirmStockingPhotoRequest | CrabUnitResponse | Xác nhận ảnh thả hộp cho con cua đã xếp hộp chưa có ảnh (ví dụ ảnh camera chưa nhận diện được AI) |
+
+## Inbox
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/me/inbox/pulse` |  |  | InboxPulse | Thông báo mới nhất và số chưa đọc; màn hình gọi mỗi 10 giây |
+| GET | `/api/me/inbox` | before, take |  | InboxPage | Danh sách thông báo của tôi, mới nhất trước; before = id nhỏ nhất đang có để tải tiếp |
+| POST | `/api/me/inbox/read` |  | InboxReadRequest |  | Đánh dấu đã đọc một thông báo hoặc mọi thông báo tới một mốc |
 
 ## IncomingGradeAi
 
@@ -489,6 +517,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/me/notifications` | After, Until, Page, PageSize |  | NotificationPage | Xem danh sách thông báo của tôi |
+
+## OfftakeShortage
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/batches/{batchCode}/shortages` |  |  | ShortageResponseDto[] | Danh sách yêu cầu phản hồi thiếu size của một Lô |
+| GET | `/api/preorders/{orderNo}/shortages` |  |  | ShortageResponseDto[] | Danh sách yêu cầu phản hồi thiếu size 24 giờ của đơn bao tiêu (Việc 3A) |
+| POST | `/api/preorders/{orderNo}/shortages/{shortageId}/respond` |  | ShortageRespondRequest | ShortageResponseDto | Nhà đầu tư chọn nhận phần có hoặc huỷ dòng bị thiếu (Việc 3A) |
 
 ## OperatorDashboard
 
@@ -565,6 +601,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/investor/portfolio/{batchCode}` |  |  | PortfolioDetail | Xem chi tiết khoản đầu tư trong danh mục |
 | GET | `/api/investor/portfolio` | Status, Q, Page, PageSize |  | PortfolioPage | Xem danh mục đầu tư của tôi |
 
+## PortfolioOverview
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/investor/portfolio/{batchCode}/overview` |  |  | PortfolioOverview | Toàn cảnh một Lô tôi đã góp: gọi vốn, mua cua, nuôi, phân hạng, bán, thu và chi |
+
 ## PreorderQueries
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -579,7 +621,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/preorders/{orderNo}/tranches/{id}/replacements` |  |  | ReplacementBatch[] |  |
 | GET | `/api/preorders/{orderNo}` |  |  | PreorderResponse | Xem chi tiết đơn đặt trước |
-| GET | `/api/preorders` | Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của tôi |
+| GET | `/api/preorders` | Page, PageSize, kind |  | PagedResultOfPreorderResponse | Liệt kê đơn của tôi; kind = Offtake chỉ lấy đơn bao tiêu, Direct chỉ lấy đơn mua trực tiếp |
 | POST | `/api/preorders/{orderNo}/cancel` |  | CancelPreorderRequest | PreorderResponse | Huỷ đơn: chưa cọc không mất gì; đã cọc mà Lô chưa mở thì hoàn đủ cọc; Lô đã mở thì mất cọc (BR-096, BR-097) |
 | POST | `/api/preorders` |  | PreorderRequest | PreorderResponse | Đặt trước theo quy cách, theo số con hoặc kg; giữ đơn chờ cọc (BR-087…092, BR-234) |
 | PUT | `/api/preorders/{orderNo}/tranches` |  | SplitTranchesRequest | PreorderResponse | Chia đơn thành các đợt giao trước khi Lô chuyển Selling (BR-234) |
@@ -595,6 +637,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/batches/{code}/production-logs` |  | ProductionLogRequest | ProductionLogResponse | Ghi nhật ký sản xuất của lô |
 | PUT | `/api/batches/{code}/production-thresholds` |  | ProductionThresholdRequest | ProductionThresholdResponse | Cập nhật ngưỡng theo dõi sản xuất |
 
+## QcGradingVisit
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/qc/batches/{batchCode}/devices` |  |  | DeviceResponse[] | Trạm cân của trại mà Nhân viên kiểm phẩm được dùng cho Lô đang phân hạng |
+| POST | `/api/qc/batches/{batchCode}/grading/check-in` |  |  | GradingCheckInResponse | Nhân viên kiểm phẩm điểm danh có mặt tại trại trước khi cân phân hạng |
+
 ## QcRegions
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -609,13 +658,6 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| POST | `/api/qc/batches/{batchCode}/grading/check-in` |  |  | GradingCheckInResponse | Nhân viên kiểm phẩm điểm danh có mặt tại trại trước khi cân phân hạng |
-| GET | `/api/qc/batches/{batchCode}/devices` |  |  | DeviceResponse[] | Trạm cân của trại mà Nhân viên kiểm phẩm được dùng cho Lô đang phân hạng |
-| GET | `/api/qc/batches/{batchCode}/devices/{code}/station-state` |  |  | StationRuntimeResponse |  |
-| GET | `/api/qc/batches/{batchCode}/devices/{code}/work` |  |  |  |  |
-| PUT | `/api/qc/batches/{batchCode}/devices/{code}/work` |  | StationWorkChange |  |  |
-| GET | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
-| POST | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
 | GET | `/api/qc/tasks` |  |  | QcTaskResponse[] | Việc được phân ngẫu nhiên cho Nhân viên kiểm phẩm (BR-017) |
 | POST | `/api/qc/assignments/{assignmentId}/check-in` |  |  | QcScheduleCheckInResponse | WF-04 V2 — QC xác nhận đã có mặt tại trại để bắt đầu kiểm đầu vào |
 | POST | `/api/qc/assignments/{assignmentId}/respond` |  | RespondQcScheduleRequest | QcScheduleRespondResponse | WF-04 V2 — QC nhận lịch hoặc từ chối lịch kiểm đầu vào trước ngày giao |
@@ -637,12 +679,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/site-visits` |  |  | SiteVisitReportResponse[] | Xem các lần kiểm tra thực địa của lô |
 | POST | `/api/admin/batches/{code}/site-visits` |  |  | QcTaskResponse | Phân ngẫu nhiên Nhân viên kiểm phẩm thăm trại giữa vụ (BR-233) |
-| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
 
 ## Sourcing
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/operator-restrictions` | operatorId |  | OperatorRestrictionItem[] |  |
+| GET | `/api/admin/procurement-cases/{poNo}/reconciliation-preview` |  |  | ProcurementReconciliationPreview |  |
+| GET | `/api/admin/procurement-cases/{poNo}` |  |  | ProcurementCaseDetailDto |  |
+| GET | `/api/admin/procurement-cases` | batchCode, status, overdueOnly, ownerId |  | ProcurementCaseSummaryDto[] |  |
 | GET | `/api/batches/{code}/goods-receipts` |  |  | GoodsReceiptResponse[] | Liệt kê phiếu nhận hàng của lô |
 | GET | `/api/batches/{code}/procurement-orders` |  |  | ProcurementOrderResponse[] | Liệt kê đơn mua nguồn của lô |
 | GET | `/api/batches/{code}/remote-intake-quota` |  |  | RemoteIntakeQuotaResponse | Hạn mức và điều kiện mở kiểm đầu vào từ xa của Lô |
@@ -653,9 +699,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/goods-receipts/{receiptNo}/inspections` |  |  | InspectionResponse[] | Liệt kê từng con cua đã kiểm đầu vào của phiếu nhận hàng |
 | GET | `/api/goods-receipts/{receiptNo}/operator-final-weight` |  |  |  |  |
 | GET | `/api/goods-receipts/{receiptNo}` |  |  | GoodsReceiptResponse | Xem chi tiết phiếu nhận hàng |
+| GET | `/api/operators/me/restrictions` |  |  | OperatorRestrictionItem[] |  |
 | GET | `/api/procurement-orders/{poNo}/schedule-slots` | date |  | ScheduleSlotsResponse | WF-04 V2 — Khung giờ kiểm đầu vào còn QC khả dụng theo ngày |
 | POST | `/api/admin/goods-receipts/{receiptNo}/admin-close` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin đóng hoặc huỷ phiếu nhận hàng bị treo do sự cố (chốt số đã kiểm hoặc huỷ phiếu rỗng) |
 | POST | `/api/admin/goods-receipts/{receiptNo}/reassign-qc` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Admin phân công lại ngẫu nhiên QC khác cho phiếu nhận hàng đang mở (BR-017) |
+| POST | `/api/admin/operator-restrictions/{id}/review` |  | OperatorRestrictionReviewRequest | OperatorRestrictionItem |  |
+| POST | `/api/admin/procurement-cases/{poNo}/decisions` |  | ProcurementDecision | number |  |
+| POST | `/api/admin/procurement-cases/{poNo}/reconcile` |  | ProcurementDecision | number |  |
 | POST | `/api/admin/procurement-orders/{poNo}/reassign-qc` |  | AdminReassignPoQcRequest | ProcurementOrderResponse | WF-04 V2 — Admin bố trí hoặc phân công lại QC trên lịch đơn mua |
 | POST | `/api/admin/procurement-orders/{poNo}/reopen-shortage` |  | AdminReopenShortageRequest | ProcurementOrderResponse | WF-04 V2 — Admin mở lại có kiểm soát đơn mua nguồn đang InfeasibleEscalated |
 | POST | `/api/admin/procurement-orders/{poNo}/reschedule-initial-delivery` |  | AdminRescheduleInitialDeliveryRequest | ProcurementOrderResponse | WF-04 V2 — Admin đặt lại ngày giao đầu tiên cho đơn chờ lịch đã qua hạn dự kiến |
@@ -672,8 +722,11 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/goods-receipts/{receiptNo}/scale-evidence` |  | { file?: IFormFile } [form] | ScaleEvidenceUploadResponse | WF-04 V2 — QC tải ảnh chụp cân ngoài khi trạm GradeAI gặp sự cố |
 | POST | `/api/goods-receipts/{receiptNo}/submit-remote` |  | SubmitRemoteReceiptRequest | null | GoodsReceiptResponse | Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA |
 | POST | `/api/goods-receipts/{receiptNo}/withdraw-flag` |  | AdminReceiptActionRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm |
+| POST | `/api/procurement-orders/{poNo}/cases/supplement` |  | ProcurementSupplementRequest | number |  |
+| POST | `/api/procurement-orders/{poNo}/cases` |  | ProcurementCaseRequest | number |  |
 | POST | `/api/procurement-orders/{poNo}/close` |  | ReceiptCancelRequest | null | ProcurementOrderResponse | Huỷ đơn mua chưa nhận con nào hoặc chốt thiếu đơn đã nhận một phần để trả lại hạn mức đặt mua |
 | POST | `/api/procurement-orders/{poNo}/receipts` |  | GoodsReceiptRequest | GoodsReceiptResponse | Nhận một lô nguồn bằng phiếu nhận hàng; V2 dùng QC đã giữ lịch trước khi giao (BR-017, BR-099) |
+| POST | `/api/procurement-orders/{poNo}/replacement-proof` |  | Record<string, unknown> [form] | number |  |
 | POST | `/api/procurement-orders/{poNo}/schedule-incident` |  | ReportScheduleIncidentRequest | ProcurementOrderResponse | WF-04 V2 — Trại báo sự cố QC không tới, hàng đã đến hoặc vựa không giao |
 | POST | `/api/procurement-orders/{poNo}/schedule/cancel-pending` |  |  | ProcurementOrderResponse | WF-04 V2 — Huỷ đề nghị đổi lịch đang chờ QC xác nhận và giữ nguyên lịch đã chốt |
 | POST | `/api/procurement-orders/{poNo}/schedule/retry-assign` |  |  | ProcurementOrderResponse | WF-04 V2 — Thử phân công lại QC ngẫu nhiên khi đơn đang chờ QC cho khung giờ đã chọn |
@@ -684,13 +737,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/operators/me/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
 | POST | `/api/operators/me/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
+| POST | `/api/qc/batches/{batchCode}/devices/{code}/measurement-sessions/{sessionNo}/start` |  |  | StationStartStatus |  |
 
 ## StationRuntime
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/operators/me/devices/{code}/station-state` |  |  | StationRuntimeResponse |  |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/station-state` |  |  | StationRuntimeResponse |  |
 | POST | `/api/devices/{code}/station-state` |  | StationRuntimeState |  |  |
 
 ## StationSharing
@@ -713,7 +769,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/operators/me/devices/{code}/work/receipts` | includeBatch |  |  |  |
 | GET | `/api/operators/me/devices/{code}/work` |  |  |  |  |
+| GET | `/api/qc/batches/{batchCode}/devices/{code}/work` |  |  |  |  |
 | PUT | `/api/operators/me/devices/{code}/work` |  | StationWorkChange |  |  |
+| PUT | `/api/qc/batches/{batchCode}/devices/{code}/work` |  | StationWorkChange |  |  |
 
 ## SupplierPayables
 
@@ -724,8 +782,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/supplier-payables` | Status, OverdueOnly, DueSoonOnly, MissingDocsOnly, SupplierPartyId |  | BatchSupplierPayablesResponse | Tổng hợp và danh sách công nợ nhà cung cấp của một Lô (theo vựa và từng phiếu nhận) |
 | GET | `/api/supplier-documents/{id}/file` |  |  |  | Tải tệp chứng từ công nợ theo quyền sở hữu Lô (chỉ chủ trại liên quan và Admin) |
 | GET | `/api/supplier-payables/{id}` |  |  | SupplierPayableDetailResponse | Chi tiết một khoản công nợ theo phiếu nhận (QC, giá, chứng từ, lịch sử báo trả và điều chỉnh) |
+| POST | `/api/admin/procurement-orders/{poNo}/short-close` |  | AdminShortClosePoRequest |  | Admin chốt kết thúc nhận thiếu có căn cứ và bắt đầu kỳ hạn chung (không sửa số cấp vốn) |
 | POST | `/api/admin/supplier-adjustments/{id}/review` |  | ReviewPayableAdjustmentRequest | PayableAdjustmentResponse | Admin độc lập duyệt hoặc từ chối đề nghị gia hạn / điều chỉnh công nợ |
+| POST | `/api/admin/supplier-payment-reports/{id}/review` |  | ReviewSupplierPaymentRequest | SupplierPaymentReportResponse | Admin độc lập duyệt hoặc từ chối toàn bộ một báo trả tổng (một lần cho nhiều GR) |
 | POST | `/api/admin/supplier-payments/{id}/review` |  | ReviewSupplierPaymentRequest | SupplierPaymentResponse | Admin độc lập xác minh (Verify) hoặc từ chối (Reject) chứng từ trả nhà cung cấp |
+| POST | `/api/batches/{code}/supplier-payable-requests` |  | { RequestKind?: string AfterDueDate?: string Reason?: string Proof?: IFormFile } [form] | PayableAdjustmentResponse | Chủ hộ gửi yêu cầu xin gia hạn nhóm hoặc báo cáo vấn đề công nợ V2 |
+| POST | `/api/batches/{code}/supplier-payment-reports` |  | { AmountVnd?: number PaidAt?: string PaymentMethod?: string PaymentReference?: string ProofKind?: string IsOperatorAdvance?: boolean IdempotencyKey?: string Note?: string Proof?: IFormFile } [form] | SupplierPaymentReportResponse | Chủ hộ báo đã trả vựa một lần cho toàn nhóm công nợ V2 (một tệp chứng từ, tự động phân bổ theo GR) |
 | POST | `/api/supplier-payables/{id}/adjustments` |  | { AdjustmentKind?: string AmountVnd?: number AfterDueDate?: string RelatedPaymentId?: number Reason?: string Proof?: IFormFile } [form] | PayableAdjustmentResponse | Gửi đề nghị gia hạn, giảm trừ, đảo ghi nhận hoặc đánh dấu tranh chấp công nợ |
 | POST | `/api/supplier-payables/{id}/documents` |  | { DocKind?: string Note?: string File?: IFormFile } [form] | SupplierDocumentResponse | Tải lên biên nhận bàn giao, xác nhận vựa hoặc báo giá gắn với khoản công nợ |
 | POST | `/api/supplier-payables/{id}/payments` |  | { AmountVnd?: number PaidAt?: string PaymentMethod?: string PaymentReference?: string ProofKind?: string IsOperatorAdvance?: boolean IdempotencyKey?: string Note?: string Proof?: IFormFile } [form] | SupplierPaymentResponse | Chủ trại báo đã thanh toán ngoài hệ thống cho nhà cung cấp (kèm chứng từ, Idempotency-Key) |

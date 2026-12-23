@@ -1,8 +1,8 @@
 /* /investor/portfolio/:code — Một Lô tôi đã góp (GET /api/investor/portfolio/{batchCode}).
    Đầu trang: ba số tiền của tôi (GET /api/batches/{code}/money-summary, BR-232) và tiến độ (GET /api/batches/{code}/progress, BR-143).
-   Phần còn lại nằm trong các mục chọn bằng ?tab=: Khoản góp, Nhật trình, Thiết bị, Biểu quyết, Quyết toán. */
+   Phần còn lại nằm trong các mục chọn bằng ?tab=: Toàn cảnh, Khoản góp, Bao tiêu, Nhật trình, Thiết bị, Biểu quyết, Quyết toán. */
 import { useParams, useSearchParams } from 'react-router'
-import { ArrowLeft } from '../../shared/ui/icons'
+import { ArrowLeft, ShoppingBag } from '../../shared/ui/icons'
 import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {
@@ -10,13 +10,15 @@ import {
 } from '../../shared/ui/console'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { DecisionList } from './DecisionList'
-import { MoneyStat, batchApi, enc, isFrozen, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
+import { MoneyStat, batchApi, enc, isFrozen, offtakeAction, portfolioHref, ratioText, type PortfolioTab } from './investorShared'
 import { ContributionsTab } from './portfolio/ContributionsTab'
 import { DevicesTab } from './portfolio/DevicesTab'
+import { OverviewTab } from './portfolio/OverviewTab'
 import { OfftakeTab } from './portfolio/OfftakeTab'
 import { SettlementTab } from './portfolio/SettlementTab'
 
 const TABS: { key: PortfolioTab; label: string }[] = [
+  { key: 'overview', label: 'Toàn cảnh' },
   { key: 'contributions', label: 'Khoản góp' },
   { key: 'offtake', label: 'Bao tiêu' },
   { key: 'timeline', label: 'Nhật trình' },
@@ -41,11 +43,22 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
   const money = useGet<MoneySummaryResponse>(frozen ? batchApi(code, 'money-summary') : null, undefined, { retry: false })
   const progress = useGet<BatchProgressResponse>(batchApi(code, 'progress'), undefined, { retry: false })
   const share = `${ratioText(position.capitalRatio)} vốn của Lô`
+  const paid = position.settlement
 
   return (
     <div className="op-grid inv-position">
       <div className="op-span-7">
-        {frozen && money.isPending ? <OpSkeleton variant="panel" rows={3} />
+        {paid ? (
+          // Lô đã quyết toán: điều nhà đầu tư cần là góp bao nhiêu, nhận về bao nhiêu, không phải số đã giải ngân theo mốc.
+          <OpStat className="inv-money" label="Tôi nhận về từ Lô này" value={new Intl.NumberFormat('vi-VN').format(paid.netPayout)} unit="đ"
+            sub={`Đã góp ${formatVnd(position.confirmedAmount)}, ${share}`}>
+            <ul className="inv-money__ledger">
+              <li><span>Vốn hoàn</span><b>{formatVnd(paid.capitalReturn)}</b></li>
+              <li><span>Phần chia</span><b>{formatVnd(paid.profitShare)}</b></li>
+              {paid.taxWithheld > 0 && <li><span>Khấu trừ thuế</span><b>{formatVnd(-paid.taxWithheld)}</b></li>}
+            </ul>
+          </OpStat>
+        ) : frozen && money.isPending ? <OpSkeleton variant="panel" rows={3} />
           : money.data?.mine ? <MoneyStat title="Tôi đã góp vào Lô này" figures={money.data.mine} sub={share} />
             : (
               <OpStat label="Tôi đã góp vào Lô này" value={new Intl.NumberFormat('vi-VN').format(position.confirmedAmount)} unit="đ"
@@ -56,7 +69,7 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
         <OpPanel className="op-span-5" title="Tiến độ">
           <OpFacts items={[
             { label: 'Cua đang nuôi', value: `${progress.data.crabsAlive} con`, tone: 'ok' },
-            { label: 'Ngày nuôi', value: progress.data.daysRaised ?? '—' },
+            { label: 'Số ngày nuôi', value: progress.data.daysRaised ?? '—' },
             { label: 'Đã chết', value: progress.data.deadCrabs ?? '—', tone: 'danger' },
             { label: 'Đã giao hoặc bán', value: progress.data.deliveredOrSoldCrabs ?? '—' },
           ]} />
@@ -81,7 +94,7 @@ export default function PortfolioDetailPage() {
   const detail = useGet<PortfolioDetail>(`/api/investor/portfolio/${enc(code)}`, undefined, { retry: false })
   const rawTab = params.get('tab')
   const mappedTab = rawTab ? (LEGACY_PORTFOLIO_TABS[rawTab] ?? rawTab) : null
-  const tab = TABS.find((t) => t.key === mappedTab)?.key ?? 'contributions'
+  const tab = TABS.find((t) => t.key === mappedTab)?.key ?? 'overview'
 
   if (detail.isPending) return <OpSkeleton variant="hero" />
   if (detail.isError) {
@@ -105,6 +118,7 @@ export default function PortfolioDetailPage() {
           <>
             {b.openAlerts > 0 && <a className="inv-alert-link" href={portfolioHref(b.code, 'timeline')} title="Xem nhật trình để theo dõi cảnh báo"><OpBadge tone="danger">{b.openAlerts} cảnh báo</OpBadge></a>}
             <StatusBadge kind="batch" value={b.status} />
+            {tab !== 'offtake' && offtakeAction(d.position) && <a className="rd-btn rd-btn--primary" href={portfolioHref(b.code, 'offtake')}><ShoppingBag size={17} /> {offtakeAction(d.position)}</a>}
           </>
         }
       />
@@ -126,12 +140,13 @@ export default function PortfolioDetailPage() {
           )}
         </OpPanel>
       )}
-      <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'contributions' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
+      <OpTabs<PortfolioTab> items={TABS} value={tab} onChange={(key) => setParams(key === 'overview' ? {} : { tab: key }, { replace: true })} label="Các mục của Lô" />
       {tab !== 'offtake' && <Summary detail={d} />}
 
       <PageTransition key={tab}>
+        {tab === 'overview' && <OverviewTab code={b.code} />}
         {tab === 'contributions' && <ContributionsTab detail={d} />}
-        {tab === 'offtake' && <OfftakeTab code={b.code} invested={d.position.confirmedAmount > 0} />}
+        {tab === 'offtake' && <OfftakeTab code={b.code} invested={d.position.confirmedAmount > 0} mine={d.position.offtake?.myCrabs ?? 0} open={b.status === 'Funding'} />}
         {tab === 'timeline' && <BatchTimeline code={b.code} />}
         {tab === 'devices' && <DevicesTab code={b.code} />}
         {tab === 'decisions' && <DecisionsTab code={b.code} frozen={isFrozen(d.position)} />}

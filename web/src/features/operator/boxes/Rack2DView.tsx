@@ -8,6 +8,7 @@ import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
 import type {
   AutoNumberOptions, BoxLayoutItem, BulkBoxItemPatch, HorizontalDir, NumberOrder, VerticalDir,
 } from './boxTypes'
+import { MAX_RACK_COLUMNS, MAX_RACK_TIERS } from './boxTypes'
 import {
   findDuplicateSlotCode, isValidSlotCode, nextCellInOrder, previewAutoNumbering, suggestNextSlotNumber,
 } from './numberingEngine'
@@ -893,8 +894,8 @@ export default function Rack2DView({
               const farmBounds = farmBoundsByRack.get(`${activeRow}:${rack.rackNo}`)
               const maxTier = Math.max(rack.tiers[0] ?? 1, farmBounds?.maxTier ?? 1)
               const maxCol = Math.max(rack.cols[rack.cols.length - 1] ?? 1, farmBounds?.maxCol ?? 1)
-              const showColExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxCol < 50)
-              const showTierExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxTier < 15)
+              const showColExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxCol < MAX_RACK_COLUMNS)
+              const showTierExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxTier < MAX_RACK_TIERS)
               const expandColNo = maxCol + 1
               const expandTierNo = maxTier + 1
               const gridCols = rack.cols.length + (showColExpand ? 1 : 0)

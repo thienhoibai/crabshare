@@ -185,6 +185,7 @@ test.describe('bảng điều khiển của Quản trị', () => {
     api.get('/api/admin/tranches', [{ trancheId: 41 }, { trancheId: 44 }])
     api.get('/api/admin/settlements', [settlement('Proposed'), settlement('PaidOut')])
     api.get('/api/admin/claims', claims)
+    api.get('/api/admin/shipment-returns', [])
   }
 
   test.beforeEach(async ({ page }) => {

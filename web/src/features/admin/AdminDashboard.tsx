@@ -59,6 +59,7 @@ export default function AdminDashboard() {
   const tranches = useGet<unknown[]>('/api/admin/tranches')
   const settlements = useGet<AdminSettlementSummary[]>('/api/admin/settlements')
   const claims = useGet<ClaimResponse[]>('/api/admin/claims', { status: 'Escalated' })
+  const returns = useGet<unknown[]>('/api/admin/shipment-returns')
 
   const farmCount = farms.data?.total ?? 0
   const pendingBatches = dash.data?.batchesByStatus.find((s) => s.status === 'PendingApproval')?.count ?? 0
@@ -67,7 +68,8 @@ export default function AdminDashboard() {
   const financeCount = trancheCount + openSettlements
   const alertCount = dash.data?.escalatedAlerts ?? 0
   const claimCount = claims.data?.length ?? 0
-  const issueCount = alertCount + claimCount
+  const returnCount = returns.data?.length ?? 0
+  const issueCount = alertCount + claimCount + returnCount
 
   const extraPendingParties = Math.max(0, (parties.data?.total ?? 0) - farmCount)
   const failedKycCount = kyc.data?.total ?? 0
@@ -99,9 +101,9 @@ export default function AdminDashboard() {
     },
     {
       title: 'Cảnh báo & Khiếu nại',
-      href: alertCount > 0 ? '/admin/alerts' : '/admin/claims',
+      href: alertCount > 0 && returnCount === 0 ? '/admin/alerts' : '/admin/claims',
       count: issueCount,
-      sub: issueCount > 0 ? `${alertCount} cảnh báo chuyển cấp · ${claimCount} khiếu nại` : 'Không có cảnh báo hay khiếu nại',
+      sub: issueCount > 0 ? `${alertCount} cảnh báo chuyển cấp · ${claimCount} khiếu nại${returnCount > 0 ? ` · ${returnCount} yêu cầu trả hàng` : ''}` : 'Không có cảnh báo hay khiếu nại',
       icon: BellRing,
       danger: issueCount > 0,
     },

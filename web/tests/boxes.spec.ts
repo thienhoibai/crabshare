@@ -84,6 +84,14 @@ test('wizard rút gọn 2 trường chính: tạo kệ 10x5 (1-50), thêm kệ 2
   await expect(dialog.getByLabel('Xem trước sơ đồ kệ').getByText('Ô đầu: 1')).toBeVisible()
   await expect(dialog.getByLabel('Xem trước sơ đồ kệ').getByText('Ô cuối: 50')).toBeVisible()
 
+  // Kệ lớn nhất 6 tầng × 10 hộp: gõ quá thì ô tự về mức tối đa.
+  await expect(dialog.getByText('Tối đa 6 tầng/kệ')).toBeVisible()
+  await expect(dialog.getByText('Tối đa 10 hộp/tầng')).toBeVisible()
+  await dialog.getByLabel('Số tầng (chiều cao)').fill('7')
+  await dialog.getByLabel('Số hộp theo chiều ngang').fill('11')
+  await expect(dialog.getByText('10 × 6 = 60 hộp')).toBeVisible()
+  await dialog.getByLabel('Số tầng (chiều cao)').fill('5')
+
   // Chuyển qua preview 3D rồi quay lại 2D không làm mất cấu hình 10x5.
   await dialog.getByRole('tab', { name: '3D' }).click()
   await dialog.getByRole('tab', { name: '2D' }).click()

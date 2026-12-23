@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { ArrowRight, ChevronDown, Maximize2, LocateFixed, MapPin, Minus, X, Plus, Sprout, Star } from '../../shared/ui/icons'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
-import { useAuthStore } from '../../shared/auth/authStore'
 import './farm-profiles.css'
 
 /* ---------- hình đại diện chủ trại ---------- */
@@ -375,21 +374,19 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
   const [showAll, setShowAll] = useState(false)
   const dialog = useRef<HTMLDialogElement>(null)
   const [expanded, setExpanded] = useState(false)
-  const user = useAuthStore(state => state.user)
   const actions = useMemo(() => {
     const byFarm = new Map<string, FarmAction[]>()
     const append = (batch: LandingBatch, label: string, path: string) => {
       if (!batch.publicFarm) return
       const id = batch.publicFarm.id
       const rows = byFarm.get(id) ?? []
-      const url = user ? path : '/login?next=' + encodeURIComponent(path)
+      const url = '/login?next=' + encodeURIComponent(path)
       if (!rows.some(row => row.url === url)) rows.push({ label, url, code: batch.batchCode })
       byFarm.set(id, rows)
     }
-    if (!user || user.roles.includes('Investor'))
-      for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/investor/contribute/' + encodeURIComponent(batch.batchCode))
+    for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/investor/contribute/' + encodeURIComponent(batch.batchCode))
     return byFarm
-  }, [data.eligibleFunding, user])
+  }, [data.eligibleFunding])
   const compactView = useRef({ view, regionKey })
   const openMap = () => {
     compactView.current = { view, regionKey }

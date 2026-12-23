@@ -11,6 +11,7 @@ test('đọc nguồn định mức, khoản hoàn và người nhận từ bản
     revenue: [
       { sourceType: 'InvoicedSale', orderNo: 'OD-001', amount: 20_100_000, recordedAt: '2026-12-01T10:00:00Z' },
       { sourceType: 'InvoicedSale', orderNo: 'OD-001', amount: -100_000, recordedAt: '2026-12-02T10:00:00Z' },
+      { sourceType: 'InvoicedSale', orderNo: 'OD-002', amount: 1_035_000, recordedAt: '2026-12-03T10:00:00Z', debtCollected: true },
     ],
   })
   await signIn(page, 'PlatformAdmin')
@@ -23,6 +24,7 @@ test('đọc nguồn định mức, khoản hoàn và người nhận từ bản
   await page.getByRole('button', { name: 'Xem cách tính · Đơn có hoá đơn' }).click()
   await expect(dialog).toContainText('Hoàn tiền OD-001')
   await expect(dialog).toContainText(vnd(-100_000))
+  await expect(dialog).toContainText('Trả nợ đơn OD-002')
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Xem chi tiết · Nhà đầu tư thực nhận' }).click()
   for (const l of lines) await expect(dialog.getByRole('row').filter({ hasText: l.investorName })).toContainText(vnd(l.netPayout))

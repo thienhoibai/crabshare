@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Lock } from '../ui/icons'
+import { ChevronDown, Handshake, Lock } from '../ui/icons'
 import { OpNote, formatVnd } from '../ui/console'
 import { MIN_FEED_PRICE_PEERS, type CapitalPlanSummaryResponse } from './capitalPlanTypes'
 import './batchCapitalPlan.css'
@@ -114,6 +114,18 @@ export function BatchCapitalPlanSummary({
       </div>
 
       <div className="cps-timeline" aria-label="Các mốc giải ngân">
+        {summary.supplierCreditDays != null && active.seedAmount > 0 && (
+          <div className="cps-step is-debt">
+            <div className="cps-step__row">
+              <span className="cps-step__badge is-debt" aria-hidden="true"><Handshake size={14} /></span>
+              <span className="cps-step__meta">
+                <b>Công nợ cua đầu vào</b>
+                <small>Người nuôi mua chịu của nhà cung cấp, trả trong {summary.supplierCreditDays} ngày từ khi nhận đủ cua</small>
+              </span>
+              <span className="cps-step__right"><strong>{formatVnd(active.seedAmount)}</strong></span>
+            </div>
+          </div>
+        )}
         {summary.disbursementRules.map((rule, idx) => {
           const amount = scenario === 'min' ? rule.minViableAmount : rule.targetAmount
           const isReserve = rule.code === 'CONTINGENCY'

@@ -2,7 +2,7 @@
  * are test fixtures; none are shipped in the production manifest. The metadata test
  * exercises mobile preload behavior/event wiring, not video codec playback quality. */
 import type { LandingMediaContent } from '../src/features/landing/landingMediaContent'
-import { expect, PNG, signIn, test, type Page } from './support/app'
+import { expect, PNG, test, type Page } from './support/app'
 import { mockPublic, trace } from './support/public'
 
 async function configure(page: Page, media: LandingMediaContent) {
@@ -79,7 +79,6 @@ test('metadata alone enables configured media; reduced motion, film dialog and e
 test('configured capture displays in the evidence section', async ({ page }) => {
   await configure(page, { rack: { src: '/landing/test-rack.png', alt: 'Ảnh dàn hộp kiểm thử' } })
   await page.route('**/landing/test-rack.png', (route) => route.fulfill({ contentType: 'image/png', body: PNG }))
-  await signIn(page, 'Investor')
   await page.goto('/')
   await expect(page.locator('#thiet-bi').getByRole('img', { name: 'Ảnh dàn hộp kiểm thử' })).toBeVisible()
 })

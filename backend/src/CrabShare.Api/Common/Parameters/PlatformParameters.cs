@@ -76,9 +76,14 @@ public static class ParamKeys
     public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
     public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
     public const string LiquidationExtensionHours = "LiquidationExtensionHours";
+    public const string SurvivalVotePct1 = "SurvivalVotePct1";
+    public const string SurvivalVotePct2 = "SurvivalVotePct2";
+    public const string SurvivalVotePct3 = "SurvivalVotePct3";
     public const string SurplusAdminReviewHours = "SurplusAdminReviewHours";
     public const string ShortageReplyHours = "ShortageReplyHours";
     public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
+    public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
+    public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -112,9 +117,14 @@ public static class ParamKeys
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
+        SurvivalVotePct1,
+        SurvivalVotePct2,
+        SurvivalVotePct3,
         SurplusAdminReviewHours,
         ShortageReplyHours,
         WholesaleMaxReceiveHours,
+        DispatchMaxEarlyHours,
+        WholesaleMaxDeliveries,
     };
 
     /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
@@ -139,7 +149,7 @@ public static class ParamKeys
         [ReturnWindowHours] = (1, 720, "Hạn đổi trả (giờ)"),
         [BalancePaymentHours] = (1, 720, "Hạn trả phần còn lại (giờ)"),
         [ClaimResponseHours] = (1, 720, "Hạn người nuôi xử lý khiếu nại (giờ)"),
-        [AcceptanceConfirmHours] = (1, 168, "Hạn nhà hàng xác nhận biên bản nghiệm thu, quá hạn hệ thống tự xác nhận (giờ)"),
+        [AcceptanceConfirmHours] = (1, 168, "Hạn trả lời số cân nhận hàng (khách hoặc trại), quá hạn tính là đồng ý (giờ)"),
         [SettlementFeedbackDays] = (1, 60, "Hạn phản hồi quyết toán (ngày)"),
         [EvidenceRiskThreshold] = (1, 100, "Ngưỡng điểm rủi ro bằng chứng"),
         [CaptureRequestHours] = (1, 72, "Hạn trả lời yêu cầu chụp (giờ)"),
@@ -193,9 +203,14 @@ public static class ParamKeys
         [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
         [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
         [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
+        [SurvivalVotePct1] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc thứ nhất (%)"),
+        [SurvivalVotePct2] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc thứ hai (%)"),
+        [SurvivalVotePct3] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc cuối (%)"),
         [SurplusAdminReviewHours] = (1, 168, "Hạn Admin xử lý hồ sơ phần dư khi biểu quyết bị bác hoặc không có phiếu (giờ)"),
         [ShortageReplyHours] = (1, 168, "Hạn nhà đầu tư bao tiêu phản hồi thiếu size sau QC (giờ)"),
         [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),
+        [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
+        [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

@@ -56,6 +56,7 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
             if (req.EffectiveFrom < now.AddMinutes(-1))
                 throw new BusinessRuleException("parameter.past_effective", "Ngày hiệu lực không được ở quá khứ (BR-218).");
             await ValidateCostNormOrderAsync(req, ct);
+            await ValidateSurvivalThresholdOrderAsync(req, ct);
             await audit.LockAsync(ct);
             var before = await parameters.GetOrNullAsync(req.Key, req.EffectiveFrom, ct);
             var row = new PlatformParameter
@@ -112,6 +113,30 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
             if (values[ParamKeys.QcScheduleResponse2To6hMinutes] > values[ParamKeys.QcScheduleResponse6To24hMinutes]
                 || values[ParamKeys.QcScheduleResponse6To24hMinutes] > values[ParamKeys.QcScheduleResponseOver24hMinutes])
                 throw new BusinessRuleException("parameter.invalid_order", "Thời gian phản hồi theo nhóm độ gấp phải đảm bảo: 2–6h ≤ 6–24h ≤ trên 24h.");
+        }
+    }
+
+    /// <summary>Ba mốc tỷ lệ sống phải giảm dần, cả tại ngày hiệu lực của thay đổi lẫn mọi ngày đã hẹn thay đổi sau đó.</summary>
+    private async Task ValidateSurvivalThresholdOrderAsync(ParameterChangeRequest req, CancellationToken ct)
+    {
+        string[] keys = [ParamKeys.SurvivalVotePct1, ParamKeys.SurvivalVotePct2, ParamKeys.SurvivalVotePct3];
+        if (!keys.Contains(req.Key)) return;
+
+        var later = await db.PlatformParameters.AsNoTracking()
+            .Where(p => keys.Contains(p.ParamKey) && p.EffectiveFrom > req.EffectiveFrom)
+            .Select(p => p.EffectiveFrom).Distinct().ToListAsync(ct);
+        foreach (var at in later.Prepend(req.EffectiveFrom))
+        {
+            var values = new Dictionary<string, decimal>(StringComparer.Ordinal);
+            var snapshot = await parameters.SnapshotAsync(at, ct);
+            foreach (var key in keys) values[key] = snapshot[key];
+            // Giá trị mới giữ hiệu lực tới lần thay đổi kế tiếp của chính khoá đó.
+            var overridden = await db.PlatformParameters.AsNoTracking()
+                .AnyAsync(p => p.ParamKey == req.Key && p.EffectiveFrom > req.EffectiveFrom && p.EffectiveFrom <= at, ct);
+            if (!overridden) values[req.Key] = req.Value;
+            if (!(values[keys[0]] > values[keys[1]] && values[keys[1]] > values[keys[2]]))
+                throw new BusinessRuleException("parameter.invalid_order",
+                    $"Ba mốc tỷ lệ sống phải giảm dần (mốc 1 > mốc 2 > mốc 3), kể cả tại thời điểm {at.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy HH:mm}.");
         }
     }
 

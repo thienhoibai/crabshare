@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -18,6 +19,7 @@ public sealed class SettlementsController(SettlementReviewService review) : Cont
         => Ok(await review.ProposeAsync(id, req, ct));
 
     [HttpPost("admin/settlement-feedback/{id:long}/answer")]
+    [Notifies(Notice.SettlementAnswered, "id")]
     [Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Trả lời góp ý; unresolved = true khi hai bên chưa thống nhất (vẫn chốt được, kèm ghi chú công khai)")]
     public async Task<ActionResult<SettlementResponse>> Answer(long id, AnswerFeedbackRequest req, CancellationToken ct)
@@ -28,6 +30,7 @@ public sealed class SettlementsController(SettlementReviewService review) : Cont
     public async Task<ActionResult<SettlementResponse>> Get(long id, CancellationToken ct) => Ok(await review.GetForPartyAsync(id, ct));
 
     [HttpPost("settlements/{id:long}/feedback")]
+    [Notifies(Notice.SettlementFeedback, "id")]
     [Authorize(Policy = Policies.Investor)]
     [EndpointSummary("UC36 — Góp ý bảng quyết toán trong hạn, kèm căn cứ; sau hạn → 422 settlement.feedback_closed")]
     public async Task<ActionResult<SettlementResponse>> Feedback(long id, SettlementFeedbackRequest req, CancellationToken ct)

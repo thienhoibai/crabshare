@@ -62,7 +62,7 @@ public sealed class IntakeExceptionDisbursementTests(Br15Fixture f) : IClassFixt
             {
                 new { category = "Seed", description = $"Cua giống {count} con", quantity = seedKg, unit = "kg", unitPrice = seedPerKg },
                 new { category = "Feed", description = "Thức ăn cả vụ", quantity = seedKg * 2.5m, unit = "kg", unitPrice = 35_000L },
-                new { category = "Utilities", description = "Điện nước RAS", quantity = count * 30m, unit = "hộp-ngày", unitPrice = 1_000L },
+                new { category = "Utilities", description = "Điện nước RAS", quantity = count * 30m, unit = "hộp-ngày", unitPrice = 1_000L, basis = "Điện nước theo hoá đơn thực tế, cao hơn định mức 350 đ/hộp/ngày" },
             },
         }, Br15Fixture.Json));
         var perCrab = cost.GetProperty("costPlan").GetProperty("costPerCrab").GetInt64();

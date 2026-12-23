@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Devices;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -305,7 +306,7 @@ internal static class Br15DemoSeeder
         BatchAccount = new BatchAccount { ProviderName = "Sandbox", ProviderAccountNo = "SBX" + code.Replace("-", ""), Status = "Open", OpenedAt = now.AddDays(-41), CreatedAt = now.AddDays(-41), UpdatedAt = now },
     };
 
-    /// <summary>Kế hoạch chi phí đã khoá: tổng chia đúng cho sản lượng kế hoạch; lô P có ba mốc giải ngân mặc định (BR-145).</summary>
+    /// <summary>Kế hoạch chi phí đã khoá: tổng chia đúng cho sản lượng kế hoạch; lô P có hai đợt giải ngân như lô người nuôi tự tạo (BR-145).</summary>
     internal static async Task CostPlanAsync(AppDbContext db, Batch b, DateTimeOffset now, bool withMilestones)
     {
         var perCrab = b.StandardCostPerCrab!.Value;
@@ -328,12 +329,18 @@ internal static class Br15DemoSeeder
         await db.SaveChangesAsync();
         if (withMilestones)
         {
+            var (first, second, exactPct, _) = BatchMilestonePolicy.ComputeExactAmounts((long)total, (long)(seed * b.SeedQuantity), (long)rest);
+            var firstPct = decimal.Round(exactPct, 2);
             byte no = 1;
-            foreach (var (kind, name, pct) in new[] { ("Receipt", "Nhận cua xong", 60m), ("MidCycle", "Giữa vụ", 25m), ("Settlement", "Quyết toán", 15m) })
+            foreach (var (kind, name, amount, pct) in new[]
+                     {
+                         ("Receipt", BatchMilestonePolicy.ReceiptName, first, firstPct),
+                         ("MidCycle", BatchMilestonePolicy.MidCycleName, second, 100m - firstPct),
+                     })
             {
                 db.DisbursementTranches.Add(new DisbursementTranche
                 {
-                    BatchId = b.BatchId, TrancheNo = no++, PlannedAmount = decimal.Round(total * pct / 100), UnlockCondition = name, Status = "Planned",
+                    BatchId = b.BatchId, TrancheNo = no++, PlannedAmount = amount, UnlockCondition = name, Status = "Planned",
                     MilestoneKind = kind, MilestoneName = name, Pct = pct, CreatedAt = now, UpdatedAt = now,
                 });
             }

@@ -23,8 +23,10 @@ public sealed class SiteVisitReportRequest
     [Required, Range(typeof(decimal), "-90", "90")] public decimal? Latitude { get; set; }
     [Required, Range(typeof(decimal), "-180", "180")] public decimal? Longitude { get; set; }
     /// <summary>Mã các hộp đã xem, cách nhau bằng dấu phẩy.</summary>
-    [Required, StringLength(400, MinimumLength = 4)] public string BoxCodes { get; set; } = "";
+    [Required, StringLength(4000, MinimumLength = 4)] public string BoxCodes { get; set; } = "";
     [Range(0, 100000)] public int CrabsSeen { get; set; }
+    /// <summary>Mã các hộp mở ra không thấy cua, cách nhau bằng dấu phẩy. Bỏ trống thì lần sau phải kiểm lại mọi hộp của biên bản có thiếu cua.</summary>
+    [StringLength(4000)] public string? MissingBoxCodes { get; set; }
     [Required, StringLength(1000, MinimumLength = 3)] public string Findings { get; set; } = "";
     /// <summary>Ảnh chụp tại trại trong ứng dụng.</summary>
     [Required] public IFormFile? Photo { get; set; }
@@ -32,7 +34,8 @@ public sealed class SiteVisitReportRequest
 
 public sealed record SiteVisitReportResponse(string ReportNo, string BatchCode, long QcUserId, DateTimeOffset VisitedAt, decimal Latitude, decimal Longitude,
     int? DistanceToFarmM, IReadOnlyList<string> BoxCodes, int CrabsSeen, string Findings,
-    string VisitPurpose = "MidCycle", string VisitOutcome = "Normal", long? GoodsReceiptId = null);
+    string VisitPurpose = "MidCycle", string VisitOutcome = "Normal", long? GoodsReceiptId = null,
+    IReadOnlyList<string>? MissingBoxCodes = null);
 
 /// <summary>
 /// Biên bản thăm trại (BR-233): Nhân viên kiểm phẩm được phân ngẫu nhiên lập tại trại trong ứng dụng, kèm ảnh có vị trí, giờ máy chủ và số hộp;
@@ -65,8 +68,9 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
         if (emailNotifier is not null && assigned.created)
             await emailNotifier.NotifyQcAssignedAsync(assigned.QcUserId, QcAssignmentKinds.SiteVisit, batchCode,
                 $"Thăm trại Lô {batchCode}", null, ct);
+        // Danh sách hộp chỉ QC được phân công thấy, để không lộ cho trại trước buổi thăm.
         return (await qc.MyTasksAsync(assigned.QcUserId, ct))
-            .Single(t => t.AssignmentId == assigned.QcRecordId);
+            .Single(t => t.AssignmentId == assigned.QcRecordId) with { RequiredBoxCodes = null, RecheckBoxCodes = null };
     }
 
     public async Task<SiteVisitReportResponse> SubmitAsync(long assignmentId, SiteVisitReportRequest req, CancellationToken ct)
@@ -86,9 +90,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
             if (assignment.AssignmentKind != QcAssignmentKinds.SiteVisit || assignment.QcUserId != me.UserId || assignment.Status != "Assigned")
                 throw new ForbiddenException("qc.not_assigned", "Bạn không được phân công thăm trại này (BR-017, BR-233).");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == assignment.BatchId, ct);
-            var isRemoteVerify = assignment.TargetType == "GoodsReceipt"
-                || assignment.SchedulePurpose == "RemoteVerify"
-                || assignment.LinkedReceiptId is not null;
+            var isRemoteVerify = SiteVisitSample.IsRemoteVerify(assignment.TargetType, assignment.SchedulePurpose, assignment.LinkedReceiptId);
 
             var rawCodes = req.BoxCodes.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
             if (rawCodes.Count != rawCodes.Distinct(StringComparer.OrdinalIgnoreCase).Count())
@@ -103,6 +105,8 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
 
             var now = clock.GetUtcNow();
             int? expectedOccupiedCount = null;
+            List<string>? missingCodes = null;
+            IReadOnlyList<string>? requiredCodes = null;
             if (!isRemoteVerify && batch.HasHolding)
             {
                 var activeSlotIds = (await db.BoxAssignments.AsNoTracking()
@@ -119,6 +123,13 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 if (req.CrabsSeen > codes.Count)
                     throw new BusinessRuleException("sitevisit.crabs_exceed_boxes",
                         "Số con cua nhìn thấy không được vượt quá số hộp đã kiểm (mỗi hộp tối đa 1 con).");
+                missingCodes = req.MissingBoxCodes?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+                if (missingCodes is { Count: 0 }) missingCodes = null;
+                if (missingCodes is not null
+                    && (missingCodes.Except(codes, StringComparer.OrdinalIgnoreCase).Any() || missingCodes.Count != codes.Count - req.CrabsSeen))
+                    throw new BusinessRuleException("sitevisit.missing_boxes_mismatch",
+                        "Các hộp không thấy cua phải nằm trong số hộp đã kiểm và khớp với số cua đã thấy.");
 
                 if (batch.BatchMode == "P" && batch.IsCreditA1())
                 {
@@ -137,6 +148,13 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                         throw new BusinessRuleException("sitevisit.before_mid_cycle",
                             $"Chưa đến thời điểm thăm trại giữa vụ (mở từ {eligibleFrom.ToOffset(VietnamOffset):HH:mm 'ngày' dd/MM/yyyy}).");
                 }
+
+                requiredCodes = (await SiteVisitSample.ForAssignmentAsync(db, assignment.QcRecordId, batch.BatchId, assignment.TargetType,
+                    assignment.SchedulePurpose, assignment.LinkedReceiptId, assignment.SampleSeed, ct))?.Required ?? [];
+                var notChecked = requiredCodes.Except(codes, StringComparer.OrdinalIgnoreCase).ToList();
+                if (notChecked.Count > 0)
+                    throw new BusinessRuleException("sitevisit.sample_incomplete",
+                        $"Chưa kiểm đủ các hộp hệ thống giao. Còn {notChecked.Count} hộp: {string.Join(", ", notChecked)}.");
             }
 
             var farmParty = await parties.PartyIdOfOperatorAsync(batch.OperatorId, ct);
@@ -159,6 +177,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 Latitude = decimal.Round(req.Latitude!.Value, 6), Longitude = decimal.Round(req.Longitude!.Value, 6), DistanceToFarmM = distance,
                 BoxCodes = string.Join(',', codes), CrabsSeen = req.CrabsSeen, Findings = req.Findings.Trim(), PhotoUri = photo.Uri, PhotoSha256 = photo.Sha256,
                 VisitPurpose = visitPurpose, VisitOutcome = visitOutcome, SiteVisitReceiptId = linkedReceiptId,
+                MissingBoxCodes = missingCodes is null ? null : string.Join(',', missingCodes),
                 CheckedBoxesCount = codes.Count, ExpectedOccupiedBoxesCount = expectedOccupiedCount,
                 CreatedAt = now,
             };
@@ -186,13 +205,13 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 anomalyAlertMessage = isRemoteVerify
                     ? $"Biên bản kiểm thực địa phiếu từ xa của lô {batch.BatchCode} ghi nhận 0 con cua tại các hộp {report.BoxCodes}."
                     : missingInSample
-                        ? $"QC ghi nhận {report.CrabsSeen}/{expectedOccupiedCount} hộp có cua tại biên bản {report.ReportNo} (lô {batch.BatchCode}), cần xác minh {expectedOccupiedCount - report.CrabsSeen} hộp."
+                        ? $"QC ghi nhận {report.CrabsSeen}/{expectedOccupiedCount} hộp có cua tại biên bản {report.ReportNo} (lô {batch.BatchCode}), cần xác minh {expectedOccupiedCount - report.CrabsSeen} hộp{(missingCodes is null ? "" : $": {string.Join(", ", missingCodes)}")}."
                         : $"Biên bản thăm trại giữa vụ {report.ReportNo} của lô {batch.BatchCode} ghi nhận 0 con cua; tạm khoá xét mốc giữa vụ cho tới khi khắc phục và lập biên bản hợp lệ.";
             }
 
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("site_visit_report", report.QcRecordId, "submit", null,
-                new { report.ReportNo, batch.BatchCode, report.BoxCodes, report.CrabsSeen, report.DistanceToFarmM, visitPurpose, visitOutcome, linkedReceiptId, photo.Sha256 }, ct);
+                new { report.ReportNo, batch.BatchCode, report.BoxCodes, requiredCodes, report.MissingBoxCodes, report.CrabsSeen, report.DistanceToFarmM, visitPurpose, visitOutcome, linkedReceiptId, photo.Sha256 }, ct);
             return report.ReportNo;
         }, ct);
 
@@ -219,7 +238,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
         var codes = await db.Batches.Where(b => rows.Select(r => r.BatchId).Contains(b.BatchId)).ToDictionaryAsync(b => b.BatchId, b => b.BatchCode, ct);
         return rows.Select(r => new SiteVisitReportResponse(r.ReportNo, codes[r.BatchId], r.QcUserId, r.VisitedAt, r.Latitude, r.Longitude, r.DistanceToFarmM,
             r.BoxCodes.Split(','), r.CrabsSeen, r.Findings, r.VisitPurpose ?? "MidCycle", r.VisitOutcome ?? (r.CrabsSeen == 0 ? "Anomaly" : "Normal"),
-            r.SiteVisitReceiptId)).ToList();
+            r.SiteVisitReceiptId, r.MissingBoxCodes?.Split(','))).ToList();
     }
 }
 

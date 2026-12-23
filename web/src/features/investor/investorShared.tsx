@@ -1,11 +1,11 @@
 /* Phần dùng chung của cổng nhà đầu tư: đường dẫn, danh mục của tôi, gọi nhiều API theo từng Lô, ba số tiền (BR-232). */
 import { useQueries, type QueryFunctionContext } from '@tanstack/react-query'
 import type { MoneyFigures, PortfolioItem, PortfolioPage } from '../../shared/api/api.gen'
-import { OpFacts, OpStat, formatVnd, http, useGet } from '../../shared/ui/console'
+import { OpBadge, OpFacts, OpStat, formatVnd, http, useGet } from '../../shared/ui/console'
 
 export const enc = encodeURIComponent
 
-export type PortfolioTab = 'contributions' | 'offtake' | 'timeline' | 'devices' | 'decisions' | 'settlement'
+export type PortfolioTab = 'overview' | 'contributions' | 'offtake' | 'timeline' | 'devices' | 'decisions' | 'settlement'
 
 export const portfolioHref = (code: string, tab?: PortfolioTab) => `/investor/portfolio/${enc(code)}${tab ? `?tab=${tab}` : ''}`
 export const fundingHref = (code: string) => `/investor/batches/${enc(code)}`
@@ -18,6 +18,17 @@ export const usePortfolio = () => useGet<PortfolioPage>('/api/investor/portfolio
 /** Lô tôi đã góp và còn nhận bao tiêu: chỉ khi Lô đang gọi vốn. Lô mở rồi thì mua như mọi khách hàng. */
 export const offtakeLots = (items: PortfolioItem[]) =>
   items.filter((i) => i.confirmedAmount > 0 && i.batch.status === 'Funding')
+
+/** Chữ trên nút tắt tới đơn bao tiêu của Lô; null khi Lô không có gì để xem ở đó. */
+export const offtakeAction = (p: PortfolioItem) =>
+  p.offtake?.myCrabs ? 'Đơn bao tiêu' : p.batch.status === 'Funding' && p.confirmedAmount > 0 ? 'Đặt bao tiêu' : null
+
+/** Lô có người bao tiêu hay chưa, nói rõ phần của tôi. Lô chưa ai bao tiêu thì không hiện gì. */
+export function OfftakeBadge({ of }: { of: PortfolioItem }) {
+  if (!of.offtake) return null
+  const { crabs, myCrabs } = of.offtake
+  return <OpBadge tone={myCrabs > 0 ? 'gold' : 'mute'}>{myCrabs > 0 ? `Bạn bao tiêu ${myCrabs} con` : `Người khác bao tiêu ${crabs} con`}</OpBadge>
+}
 
 /** Lô đã chốt vốn: phần vốn của tôi đã cố định nên xem được ba số tiền và các cuộc biểu quyết của Lô. */
 export const isFrozen = (p: PortfolioItem) => p.capitalBasis === 'Frozen'

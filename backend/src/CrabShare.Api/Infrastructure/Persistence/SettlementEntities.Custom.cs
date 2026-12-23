@@ -18,6 +18,21 @@ public partial class Batch
     [Column("surplus_admin_due_at"), Precision(3)] public DateTimeOffset? SurplusAdminDueAt { get; set; }
     [Column("surplus_admin_owner_id")] public long? SurplusAdminOwnerId { get; set; }
     [Column("surplus_admin_note"), MaxLength(500)] public string? SurplusAdminNote { get; set; }
+
+    // V102 (WF3): điều khoản biểu quyết theo tỷ lệ sống chốt lúc duyệt Lô; Lô duyệt trước đó để trống.
+    [Column("survival_policy_version")] public int? SurvivalPolicyVersion { get; set; }
+    [Column("survival_vote_pct1")] public byte? SurvivalVotePct1 { get; set; }
+    [Column("survival_vote_pct2")] public byte? SurvivalVotePct2 { get; set; }
+    [Column("survival_vote_pct3")] public byte? SurvivalVotePct3 { get; set; }
+    [Column("survival_vote_hours")] public int? SurvivalVoteHours { get; set; }
+    [Column("survival_vote_min_turnout_pct"), Precision(5, 2)] public decimal? SurvivalVoteMinTurnoutPct { get; set; }
+    [Column("survival_vote_extension_hours")] public int? SurvivalVoteExtensionHours { get; set; }
+    /// <summary>N: số con nhận chính thức sau khi chốt nhận cua, mẫu số của tỷ lệ sống. Lưu một lần.</summary>
+    [Column("survival_base_count")] public int? SurvivalBaseCount { get; set; }
+    [Column("survival_base_at"), Precision(3)] public DateTimeOffset? SurvivalBaseAt { get; set; }
+    [Column("survival_base_note"), MaxLength(300)] public string? SurvivalBaseNote { get; set; }
+    /// <summary>Lúc xác nhận Lô không còn cua sống; quyết toán tính như dừng sớm.</summary>
+    [Column("stock_depleted_at"), Precision(3)] public DateTimeOffset? StockDepletedAt { get; set; }
     [Column("surplus_admin_decision_id")] public long? SurplusAdminDecisionId { get; set; }
     [Column("awaiting_settlement_at"), Precision(3)] public DateTimeOffset? AwaitingSettlementAt { get; set; }
 }
@@ -66,7 +81,9 @@ public sealed class SiteVisitReport : QcRecord
     [Column("latitude"), Precision(9, 6)] public decimal Latitude { get; set; }
     [Column("longitude"), Precision(9, 6)] public decimal Longitude { get; set; }
     [Column("distance_to_farm_m")] public int? DistanceToFarmM { get; set; }
-    [Column("box_codes"), MaxLength(400), Unicode(false)] public string BoxCodes { get; set; } = "";
+    [Column("box_codes"), MaxLength(4000), Unicode(false)] public string BoxCodes { get; set; } = "";
+    /// <summary>Hộp mở ra không thấy cua, cách nhau bằng dấu phẩy; null khi biên bản không ghi rõ hộp nào.</summary>
+    [Column("missing_box_codes"), MaxLength(4000), Unicode(false)] public string? MissingBoxCodes { get; set; }
     [Column("crabs_seen")] public int CrabsSeen { get; set; }
     [Column("findings"), MaxLength(1000)] public string Findings { get; set; } = "";
     [Column("photo_uri"), MaxLength(500)] public string PhotoUri { get; set; } = "";
@@ -88,7 +105,8 @@ public sealed class CollectiveDecision : BatchRecord
     /// <summary>EarlyLiquidation, SurplusSale.</summary>
     [Column("decision_kind"), MaxLength(20), Unicode(false)] public string DecisionKind { get; set; } = "";
     [Column("proposal"), MaxLength(1000)] public string Proposal { get; set; } = "";
-    [Column("proposed_by")] public long ProposedBy { get; set; }
+    /// <summary>Trống khi hệ thống tự mở phiếu.</summary>
+    [Column("proposed_by")] public long? ProposedBy { get; set; }
     [Column("opened_at"), Precision(3)] public DateTimeOffset OpenedAt { get; set; }
     [Column("closes_at"), Precision(3)] public DateTimeOffset ClosesAt { get; set; }
     /// <summary>Open, Passed, Rejected, Cancelled.</summary>
@@ -102,6 +120,38 @@ public sealed class CollectiveDecision : BatchRecord
     [Column("scope_version")] public int? ScopeVersion { get; set; }
     [Column("scope_summary_json")] public string? ScopeSummaryJson { get; set; }
     [Column("scope_locked_at"), Precision(3)] public DateTimeOffset? ScopeLockedAt { get; set; }
+
+    // V102 (WF3). Phiếu cũ để trống toàn bộ.
+    /// <summary>AutoSurvival, Operator, AutoSurplus.</summary>
+    [Column("opened_source"), MaxLength(20), Unicode(false)] public string? OpenedSource { get; set; }
+    [Column("trigger_threshold_pct")] public byte? TriggerThresholdPct { get; set; }
+    [Column("survival_base_count")] public int? BaseCount { get; set; }
+    [Column("dead_at_open")] public int? DeadAtOpen { get; set; }
+    [Column("dead_at_close")] public int? DeadAtClose { get; set; }
+    [Column("incident_alert_id")] public long? IncidentAlertId { get; set; }
+    [Column("incident_evidence_id")] public long? IncidentEvidenceId { get; set; }
+    /// <summary>Majority, Expired, NoVotes, NoLiveStock.</summary>
+    [Column("close_reason"), MaxLength(30), Unicode(false)] public string? CloseReason { get; set; }
+    [Column("request_key"), MaxLength(80), Unicode(false)] public string? RequestKey { get; set; }
+    /// <summary>Danh sách người được biểu quyết và vốn của từng người lúc mở phiếu.</summary>
+    [Column("eligible_snapshot_json")] public string? EligibleSnapshotJson { get; set; }
+    /// <summary>Mốc thấp nhất đã báo cho cử tri trong lúc phiếu đang mở.</summary>
+    [Column("notified_threshold_pct")] public byte? NotifiedThresholdPct { get; set; }
+}
+
+/// <summary>Mỗi mốc tỷ lệ sống của Lô chỉ xử lý một lần. IsTrigger = false là mốc được ghi đã vượt qua.</summary>
+[Table("survival_vote_threshold")]
+public sealed class SurvivalVoteThreshold
+{
+    [Key, Column("survival_vote_threshold_id")] public long SurvivalVoteThresholdId { get; set; }
+    [Column("batch_id")] public long BatchId { get; set; }
+    [Column("policy_version")] public int PolicyVersion { get; set; }
+    [Column("threshold_pct")] public byte ThresholdPct { get; set; }
+    [Column("decision_id")] public long DecisionId { get; set; }
+    [Column("is_trigger")] public bool IsTrigger { get; set; }
+    [Column("alive_count")] public int AliveCount { get; set; }
+    [Column("base_count")] public int BaseCount { get; set; }
+    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class Vote : BatchRecord

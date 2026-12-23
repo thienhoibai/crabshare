@@ -61,13 +61,22 @@ class BatchProgress {
 
 /// Dữ liệu của một biên bản trước khi gửi. Vị trí lấy từ ảnh chụp tại trại.
 class SiteVisitInput {
-  const SiteVisitInput({required this.photo, required this.boxCodes, required this.crabsSeen, required this.findings});
+  const SiteVisitInput({
+    required this.photo,
+    required this.boxCodes,
+    required this.crabsSeen,
+    required this.findings,
+    this.missingBoxCodes = const [],
+  });
   final CapturedPhoto photo;
   final List<String> boxCodes;
   final int crabsSeen;
   final String findings;
 
-  /// Máy chủ nhận chuỗi mã hộp cách nhau bằng dấu phẩy, dài 4 đến 400 ký tự.
+  /// Hộp mở ra không thấy cua; lần thăm sau phải kiểm lại.
+  final List<String> missingBoxCodes;
+
+  /// Máy chủ nhận chuỗi mã hộp cách nhau bằng dấu phẩy, dài 4 đến 4000 ký tự.
   String get boxCodesText => boxCodes.join(',');
 }
 
@@ -104,6 +113,7 @@ class ApiSiteVisitRepository implements SiteVisitRepository {
         'Longitude': input.photo.longitude.toStringAsFixed(6),
         'BoxCodes': input.boxCodesText,
         'CrabsSeen': '${input.crabsSeen}',
+        if (input.missingBoxCodes.isNotEmpty) 'MissingBoxCodes': input.missingBoxCodes.join(','),
         'Findings': input.findings,
         'Photo': photoPart(input.photo),
       }),

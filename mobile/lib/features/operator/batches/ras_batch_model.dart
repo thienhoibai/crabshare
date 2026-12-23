@@ -614,7 +614,7 @@ String? radiusError(int? km) => km == null
 
 // ---------- Nhà cung cấp cua đầu vào (khớp PhoneNumbers.TryNormalizeVietnam) ----------
 
-final _vnMobile = RegExp(r'^0(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-4689])\d{7}$');
+final _vnMobile = RegExp(r'^0(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])\d{7}$');
 final _vnLandline = RegExp(r'^02\d{8,9}$');
 final _phoneChars = RegExp(r'^[0-9+\s.()\-]+$');
 

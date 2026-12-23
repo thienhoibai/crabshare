@@ -8,7 +8,7 @@ import type {
 } from '../../src/shared/api/api.gen'
 import type { DisbursementTranche } from '../../src/features/admin/finance/financeModel'
 import type { Locator } from '@playwright/test'
-import { PNG, dateFromNow, daysFromNow, expect, file, reply, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { PNG, dateFromNow, daysFromNow, expect, file, reply, type Api, type Call, type Page, type PageUnderTest, type Role } from './app'
 
 export type { DisbursementTranche }
 
@@ -395,6 +395,7 @@ export function mockAdmin(api: Api): void {
   api.get('/api/admin/alerts', alertListReply(() => adminAlerts))
   // Cổng người nuôi
   api.get('/api/operators/me', operatorProfile)
+  api.get(/^\/api\/admin\/operators\/\d+\/tax-check$/, { status: 'Disabled' })
   api.get('/api/operators/me/alerts', operatorAlerts)
   // Hệ thống và tài khoản
   api.get('/api/admin/audit-log', auditPage())
@@ -438,11 +439,14 @@ export function gate() {
   return { wait, open }
 }
 
-/**
- * Mở một trang mà vai trò đang đăng nhập không được vào và chờ ứng dụng đưa về trang chủ.
- * Trang chủ tải phông và ảnh từ máy chủ ngoài, nên chỉ chờ ứng dụng chạy chứ không chờ sự kiện load.
- */
-export async function expectTurnedAway(page: Page, path: string) {
+const HOMES: Record<Role, string> = {
+  PlatformAdmin: '/admin', EvidenceReviewer: '/admin/evidence', QcInspector: '/qc',
+  OperatorMember: '/operator', Investor: '/investor', Customer: '/customer',
+}
+
+/** Mở một trang mà vai trò đang đăng nhập không được vào: ứng dụng đưa về trang làm việc của vai trò đó. */
+export async function expectTurnedAway(page: Page, api: Api, role: Role, path: string) {
+  api.get(/^\/api\//, () => reply(404, { status: 404, detail: 'Không có dữ liệu.' }))
   await page.goto(path, { waitUntil: 'domcontentloaded' })
-  await expect(page).toHaveURL('/')
+  await expect(page).toHaveURL(HOMES[role])
 }

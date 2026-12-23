@@ -9,6 +9,7 @@ using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Sourcing;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -67,17 +68,20 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// chuyển hộp giữ nguyên con cua, sự kiện tồn không sửa được, cảnh báo chết hàng loạt.
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations)
+    SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations,
+    MortalityVoteService mortality, ILogger<HoldingService> logger)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
     public async Task<CrabUnitResponse> BoxAsync(string code, BoxRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
+        long boxedBatchId = 0;
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var batch = await access.OperateAsync(code, ct, lockRow: true);
+            boxedBatchId = batch.BatchId;
             if (!batch.HasHolding)
                 throw new BusinessRuleException("holding.not_holding_batch", "Lô không lưu nuôi thì không xếp hộp (BR-105).");
             if (batch.Status is not ("Sourcing" or "InProduction"))
@@ -166,6 +170,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await audit.WriteAsync("box_assignment", crab.CrabUnitId, reason.ToLowerInvariant(), null,
                 new { crab.CrabCode, slot.SlotCode, evidenceId = boxEvidenceId, req.DeviceImageId, replaces = replaced?.CrabCode }, ct);
         }, ct, IsolationLevel.Serializable);
+        // Con cuối vào hộp là lúc nhận cua có thể đã xong: chốt mẫu số và đánh giá những con đã chết trước đó.
+        if (!await db.CrabUnits.AnyAsync(c => c.BatchId == boxedBatchId && c.InventoryStatus == "Received", ct))
+            await EvaluateSurvivalAsync(boxedBatchId, ct);
         return await CrabAsync(req.CrabCode, ct);
     }
 
@@ -337,8 +344,26 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
             await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
         }, ct, IsolationLevel.Serializable);
-        if (massMortalityCheck) await CheckMassMortalityAsync(batchId, ct);
+        if (massMortalityCheck)
+        {
+            await CheckMassMortalityAsync(batchId, ct);
+            await EvaluateSurvivalAsync(batchId, ct);
+        }
         return await CrabAsync(crabCode, ct);
+    }
+
+    /// <summary>WF3: đánh giá ngay sau khi đã ghi; lỗi ở đây không làm mất sự kiện, việc định kỳ sẽ đánh giá lại.</summary>
+    private async Task EvaluateSurvivalAsync(long batchId, CancellationToken ct)
+    {
+        try
+        {
+            await mortality.EvaluateAsync(batchId, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            logger.LogError(ex, "Đánh giá tỷ lệ sống của Lô {BatchId} lỗi.", batchId);
+            db.ChangeTracker.Clear();
+        }
     }
 
     /// <summary>BR-122: chết vượt số con còn thả bù được, hoặc vượt ngưỡng chết hàng loạt trong khung giờ, thì phát cảnh báo khẩn.</summary>
@@ -348,7 +373,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var now = clock.GetUtcNow();
         var hours = await parameters.GetIntAsync(ParamKeys.MassMortalityWindowHours, null, ct);
         var pct = await parameters.GetAsync(ParamKeys.MassMortalityPct, null, ct);
-        var recent = await db.InventoryEvents.CountAsync(e => e.BatchId == batchId && e.EventType == "Died" && e.OccurredAt >= now.AddHours(-hours), ct);
+        // Đếm theo lúc hệ thống nhận sự kiện (CreatedAt), không theo giờ trại tự khai: khai lùi giờ chết không né được cảnh báo.
+        var recent = await db.InventoryEvents.CountAsync(e => e.BatchId == batchId && e.EventType == "Died" && e.CreatedAt >= now.AddHours(-hours), ct);
         var boxes = await db.BoxAssignments.Where(a => a.BatchId == batchId).Select(a => a.SlotId).Distinct().CountAsync(ct);
         var deadTotal = await db.CrabUnits.CountAsync(c => c.BatchId == batchId && c.InventoryStatus == "Dead", ct);
         var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == batchId && a.Reason == "Restock", ct);
@@ -357,7 +383,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var unreplaced = deadTotal - restocked;
         if ((boxes > 0 && recent * 100m / boxes >= pct) || (maxRestock > 0 && unreplaced > restockLeft))
             await alerts.RaiseAsync(batchId, AlertType.Mortality, AlertSeverity.Critical,
-                $"Chết hàng loạt: {recent} con trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
+                $"Chết hàng loạt: ghi nhận {recent} con chết trong {hours} giờ, {unreplaced} con chưa thả bù, còn thả bù được {restockLeft} con (BR-122).",
                 TimeSpan.FromMinutes(30), ct);
     }
 
@@ -384,28 +410,36 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 unresolved.CareRecordId);
         }
 
-        var stoppedByAlert = await db.Alerts.AsNoTracking()
-            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status == "Resolved" && a.ResolutionDecision == "Stop"
-                // Nhà đầu tư đã biểu quyết không thanh lý sau quyết định dừng thì Lô nuôi tiếp, không khoá giải ngân nữa.
-                && !db.CollectiveDecisions.Any(d => d.BatchId == batchId && d.DecisionKind == "EarlyLiquidation" && d.Status == "Rejected" && d.DecidedAt > a.UpdatedAt))
-            .OrderByDescending(a => a.UpdatedAt)
-            .Select(a => (long?)a.CareRecordId)
-            .FirstOrDefaultAsync(ct);
-        if (stoppedByAlert is not null)
+        // Một sự cố được xử lý xong khi Admin cho nuôi tiếp, hoặc Admin dừng rồi nhà đầu tư bỏ phiếu chọn nuôi tiếp. Phiếu không có
+        // ai bỏ không gỡ được quyết định dừng. Mốc trả về là thời điểm sự cố đã được xét tới.
+        var resolved = await db.Alerts.AsNoTracking()
+            .Where(a => a.BatchId == batchId && a.AlertType == nameof(AlertType.Mortality) && a.Severity == nameof(AlertSeverity.Critical) && a.Status == "Resolved")
+            .Select(a => new { a.CareRecordId, a.ResolutionDecision, a.UpdatedAt })
+            .ToListAsync(ct);
+        var continued = await db.CollectiveDecisions.AsNoTracking()
+            .Where(d => d.BatchId == batchId && d.DecisionKind == "EarlyLiquidation" && d.Status == "Rejected" && d.YesCapital + d.NoCapital > 0)
+            .Select(d => d.DecidedAt)
+            .ToListAsync(ct);
+        var incidents = resolved
+            .Select(a => new { a.CareRecordId, a.UpdatedAt, HandledAt = a.ResolutionDecision == "Stop" ? continued.Where(t => t > a.UpdatedAt).Max() : a.UpdatedAt })
+            .ToList();
+        var stopped = incidents.Where(i => i.HandledAt is null).OrderByDescending(i => i.UpdatedAt).FirstOrDefault();
+        if (stopped is not null)
         {
             return (true,
-                $"Admin đã quyết định dừng giải ngân thường do sự cố chết hàng loạt (#{stoppedByAlert}); cần xử lý qua thanh lý.",
-                stoppedByAlert);
+                $"Admin đã quyết định dừng giải ngân thường do sự cố chết hàng loạt (#{stopped.CareRecordId}); cần xử lý qua thanh lý.",
+                stopped.CareRecordId);
         }
 
         // Kiểm tra trực tiếp ngưỡng tử vong theo cửa sổ giờ hiện hành (chống lọt giữa commit sự kiện chết và raised alert).
+        // Dùng CreatedAt như CheckMassMortalityAsync để giờ chết khai lùi vẫn bị tính.
         var hours = parameters is not null ? await parameters.GetIntAsync(ParamKeys.MassMortalityWindowHours, null, ct) : 24;
         var pct = parameters is not null ? await parameters.GetAsync(ParamKeys.MassMortalityPct, null, ct) : 10m;
         var windowStart = now.AddHours(-hours);
         var recentDeaths = await db.InventoryEvents.AsNoTracking()
-            .Where(e => e.BatchId == batchId && e.EventType == "Died" && e.OccurredAt >= windowStart)
-            .OrderByDescending(e => e.OccurredAt)
-            .Select(e => e.OccurredAt)
+            .Where(e => e.BatchId == batchId && e.EventType == "Died" && e.CreatedAt >= windowStart)
+            .OrderByDescending(e => e.CreatedAt)
+            .Select(e => e.CreatedAt)
             .ToListAsync(ct);
         if (recentDeaths.Count == 0) return (false, null, null);
 
@@ -416,18 +450,11 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             .CountAsync(ct);
         if (boxes <= 0 || recentDeaths.Count * 100m / boxes < pct) return (false, null, null);
 
-        var latestDeathAt = recentDeaths[0];
-        var resolvedContinueAfter = await db.Alerts.AsNoTracking()
-            .AnyAsync(a => a.BatchId == batchId
-                && a.AlertType == nameof(AlertType.Mortality)
-                && a.Severity == nameof(AlertSeverity.Critical)
-                && a.Status == "Resolved"
-                && (a.ResolutionDecision == null || a.ResolutionDecision == "Continue")
-                && a.UpdatedAt >= latestDeathAt, ct);
-        if (resolvedContinueAfter) return (false, null, null);
+        var latestDeathRecordedAt = recentDeaths[0];
+        if (incidents.Any(i => i.HandledAt >= latestDeathRecordedAt)) return (false, null, null);
 
         return (true,
-            $"Phát hiện {recentDeaths.Count}/{boxes} con chết trong {hours} giờ gần nhất (đạt/vượt ngưỡng {pct:0.##}% chết hàng loạt); tạm dừng duyệt giải ngân chờ Admin xử lý sự cố.",
+            $"Đã ghi nhận {recentDeaths.Count}/{boxes} con chết trong {hours} giờ gần nhất (đạt/vượt ngưỡng {pct:0.##}% chết hàng loạt); tạm dừng duyệt giải ngân chờ Admin xử lý sự cố.",
             null);
     }
 

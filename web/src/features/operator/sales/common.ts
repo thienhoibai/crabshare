@@ -14,6 +14,9 @@ export function dispatchDelay(tranche: { promisedAt?: string | null; dueDate: st
 
 export const enc = encodeURIComponent
 
+/** Nhãn chuyến giao: máy chủ giữ Dispatched tới khi nghiệm thu, xe đã tới nơi thì hiện Đã tới điểm hẹn. */
+export const shipmentBadge = (status: string, arrivedAt?: string | null) => (status === 'Dispatched' && arrivedAt ? 'Arrived' : status)
+
 /** Đường dẫn tới một mục của trang làm việc Lô. */
 export const batchHref = (code: string, tab = '') => `/operator/batches/${enc(code)}${tab ? `/${tab}` : ''}`
 

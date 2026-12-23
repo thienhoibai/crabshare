@@ -14,6 +14,7 @@ import {
 } from '../../shared/ui/console'
 import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { ReasonField } from './adminPartA'
+import TaxCheckCard from './TaxCheckCard'
 import { FarmEvidenceSection, PartyDocumentGallery, PrivacyAssuranceNote, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
 const UNBOUNDED_SLOT_CAPACITY = 1_000_000
@@ -197,6 +198,7 @@ export default function AdminOperatorDetail() {
                         { label: 'Liên hệ (Email / SĐT)', value: [primaryAccount?.email, party?.phone ?? primaryAccount?.phone].filter(Boolean).join(' · ') || '—' },
                       ]}
                     />
+                    {reviewing && farm.taxCode && <TaxCheckCard operatorId={farm.operatorId} taxCode={farm.taxCode} legalName={farm.legalName} />}
                     {reviewing && (
                       <ReviewCheckBar
                         checked={checks.legal}

@@ -226,7 +226,8 @@ export function computeCostPlanMetrics(
     withDiscountRound: toThousand(dailyRunning * (ownDays + DISCOUNT_ROUND_DAYS)),
   } : null
   const rawTotal = seedAmount + feedAmount + utilitiesAmount
-  const costPerCrab = qty > 0 && !amountErrors.length ? Math.ceil(rawTotal / qty) : 0
+  // Số ngày nuôi chưa hợp lệ thì chưa tính được tiền thức ăn, nên cũng chưa có tổng.
+  const costPerCrab = qty > 0 && feedAmount > 0 && !amountErrors.length ? Math.ceil(rawTotal / qty) : 0
   const targetCapital = costPerCrab > 0 ? costPerCrab * qty : 0
   const minViableCrabs = qty > 0 ? minViableCrabsFor(qty) : 0
   const minViableCapital = costPerCrab > 0 ? minViableCrabs * costPerCrab : 0
@@ -253,6 +254,14 @@ export const DISCOUNT_ROUND_DAYS = 7
 const toThousand = (amount: number) => Math.round(amount / 1000) * 1000
 
 export type CostPlanMetrics = ReturnType<typeof computeCostPlanMetrics>
+
+/** Tách chi phí nuôi 1 con thành ba khoản, cộng lại đúng bằng costPerCrab; đồng lẻ do làm tròn dồn vào điện nước. */
+export function costPerCrabParts({ seedAmount, feed, rawTotal, costPerCrab }: Pick<CostPlanMetrics, 'seedAmount' | 'feed' | 'rawTotal' | 'costPerCrab'>, quantity: number) {
+  const perCrab = (amount: number) => (quantity > 0 ? Math.floor(amount / quantity) : 0)
+  const seed = perCrab(seedAmount)
+  const seedAndFeed = perCrab(seedAmount + feed.amount)
+  return { seed, feed: seedAndFeed - seed, utilities: (costPerCrab || perCrab(rawTotal)) - seedAndFeed }
+}
 
 /** Gửi số kg thức ăn người nuôi chọn hoặc số kg gợi ý; máy chủ vẫn giữ kiểm tra trần sinh học. */
 export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity: number, feedKg: number): CostPlanRequest {

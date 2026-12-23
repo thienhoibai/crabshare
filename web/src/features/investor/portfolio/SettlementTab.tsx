@@ -20,6 +20,8 @@ const CONDITIONS = [
 
 export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
   const { batch, settlement: approved } = detail.position
+  // Số không giải thích được bằng vốn, phần chia và thuế là tiền cua còn nợ đã trừ.
+  const approvedDebt = approved ? approved.capitalReturn + approved.profitShare - approved.taxWithheld - approved.netPayout : 0
   const readiness = useGet<SettlementReadinessResponse>(batchApi(batch.code, 'settlement-readiness'), undefined, { retry: false })
   const statements = useGet<SettlementSummary[]>('/api/me/settlements')
   const statement = statements.data?.find((s) => s.batchCode === batch.code)
@@ -60,6 +62,7 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
               { label: 'Vốn hoàn', value: formatVnd(approved.capitalReturn) },
               { label: 'Phần chia', value: formatVnd(approved.profitShare) },
               ...(approved.taxWithheld > 0 ? [{ label: 'Khấu trừ thuế', value: formatVnd(-approved.taxWithheld) }] : []),
+              ...(approvedDebt > 0 ? [{ label: 'Trừ tiền cua bạn còn nợ', value: formatVnd(-approvedDebt) }] : []),
               ...(approved.inKindQtyKg > 0 ? [{ label: 'Nhận bằng hiện vật', value: `${approved.inKindQtyKg.toLocaleString('vi-VN')} kg` }] : []),
               { label: approved.status === 'PaidOut' ? 'Tôi thực nhận' : 'Số được nhận đã duyệt', value: formatVnd(approved.netPayout), total: true },
             ]} />

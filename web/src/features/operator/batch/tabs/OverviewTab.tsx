@@ -3,6 +3,7 @@
    Mở Lô sớm khi đạt đủ 100% vốn mục tiêu qua POST /api/batches/{code}/open-early.
    Huỷ Lô trước khi mở qua POST /api/batches/{code}/cancel. */
 import { useState } from 'react'
+import { BatchReviewFeedback } from '../../../../shared/batch/batchReviewSections'
 import { Ban, ExternalLink, Pencil, Zap } from '../../../../shared/ui/icons'
 import type {
   BatchCloseOutcome,
@@ -35,6 +36,7 @@ import {
   type KvItem,
 } from '../../../../shared/ui/console'
 import { settlementBasisLabel } from '../../opA'
+import { useDirectSale } from '../../sales/useDirectSale'
 import type { BatchTabProps } from '../types'
 
 const BEFORE_OPEN = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected']
@@ -149,7 +151,10 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   })
   const p = progress.data
   const plan = b.costPlan
-  const next = nextStep(b)
+  const step = nextStep(b)
+  // Nút "Bán có hoá đơn" chỉ hiện khi Lô có lý do lập đơn; bình thường khách tự đặt trên trang mua sỉ.
+  const direct = useDirectSale(code, b, step.links.some((l) => l.tab === 'sales'))
+  const next = { ...step, links: step.links.filter((l) => l.tab !== 'sales' || direct.canInvoice || direct.canFinal) }
   const problem =
     b.status === 'Cancelled'
       ? b.cancelReason
@@ -181,7 +186,9 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
           lead={problem ? undefined : `Giai đoạn ${Math.max(next.stage, 1)} trên 5`}
         >
           {next.stage > 0 && <OpSteps step={next.stage} />}
-          {problem && <OpNote tone="danger">{problem}</OpNote>}
+          {b.status === 'Cancelled'
+            ? problem && <OpNote tone="danger">{problem}</OpNote>
+            : problem && <BatchReviewFeedback issues={b.reviewIssues} reason={problem} lead={b.status === 'Rejected' ? 'Admin từ chối' : 'Admin yêu cầu sửa'} />}
           {b.batchMode === 'P' && b.status === 'Funding' && !canOpenEarly && (
             <OpNote tone="info">
               Đủ 100% vốn mục tiêu ({formatVnd(b.targetCapital)}) nút Mở Lô sớm sẽ hiện tại đây. Tới hạn góp vốn, đạt từ vốn tối thiểu ({formatVnd(b.minViableCapital)}) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền.

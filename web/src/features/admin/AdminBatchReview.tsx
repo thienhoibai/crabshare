@@ -8,12 +8,14 @@ import type {
   ApproveBatchRequest,
   BatchCloseOutcome,
   BatchResponse,
+  BatchReviewIssue,
   CancelBatchRequest,
   MoneySummaryResponse,
   RejectBatchRequest,
   VerifySupplierTermsRequest,
 } from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
+import { BatchSectionPicker, reviewIssuesReady } from '../../shared/batch/batchReviewSections'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useGet, useSend } from '../../shared/ui/console'
 import { ReasonField, localToIso, toLocalInput, type AdminBatch } from './adminPartA'
 
@@ -27,6 +29,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
 
   const [dialog, setDialog] = useState<Dialog | null>(null)
   const [reason, setReason] = useState('')
+  const [issues, setIssues] = useState<BatchReviewIssue[]>([])
   const [minOpenAt, setMinOpenAt] = useState('')
   const [openAt, setOpenAt] = useState('')
   const [deadline, setDeadline] = useState('')
@@ -78,6 +81,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
   const open = (next: Dialog) => {
     for (const m of [approve, reject, revise, submit, cancel, openEarly, verifySupplierTerms]) m.reset()
     setReason('')
+    setIssues([])
     if (next === 'approve') {
       const now = new Date()
       const nowInput = toLocalInput(now)
@@ -359,15 +363,13 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           variant={dialog === 'reject' ? 'danger' : 'primary'}
           pending={dialog === 'reject' ? reject.isPending : revise.isPending}
           error={dialog === 'reject' ? reject.error : revise.error}
-          disabled={!reason.trim()}
-          onConfirm={() => (dialog === 'reject' ? reject : revise).mutate({ reason: reason.trim() })}
+          disabled={!reviewIssuesReady(issues)}
+          wide
+          onConfirm={() => (dialog === 'reject' ? reject : revise).mutate({ issues: issues.map((i) => ({ ...i, note: i.note.trim() })) })}
           onClose={close}
         >
-          <ReasonField
-            value={reason}
-            onChange={setReason}
-            label={dialog === 'reject' ? 'Lý do từ chối' : 'Nội dung cần sửa'}
-          />
+          <BatchSectionPicker value={issues} onChange={setIssues} />
+          {dialog === 'revise' && <OpNote tone="info">Người nuôi thấy các phần đã chọn tô đỏ kèm góp ý, sửa xong thì gửi duyệt lại.</OpNote>}
           {dialog === 'reject' && <OpNote tone="danger">Lô bị từ chối không mở lại được.</OpNote>}
         </OpConfirm>
       )}

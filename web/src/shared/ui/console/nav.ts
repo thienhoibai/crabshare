@@ -2,7 +2,7 @@
    Mục đang chọn được tính từ đường dẫn (href dài nhất khớp với đầu đường dẫn hiện tại). */
 import {
   BellRing, Boxes, Camera, ClipboardCheck, ClipboardList, FileSignature, HandCoins, Handshake, Home,
-  LayoutGrid, MapPin, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
+  LayoutGrid, MapPin, NotebookPen, Package, Receipt, Ruler, Scale, ScanEye, ScrollText, Settings, ShoppingBag, Sprout, Truck,
   Vote, type LucideIcon,
 } from '../icons'
 import { homePathFor, profilePathFor, type Role } from '../../auth/authStore'
@@ -68,7 +68,8 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Vận hành hằng ngày',
         items: [
           { href: '/operator', icon: Home, label: 'Tổng quan', tab: true },
-          { href: '/operator/batches', icon: LayoutGrid, label: 'Lô của tôi', short: 'Lô', tab: true, matches: ['/operator/batches', '/operator/log'] },
+          { href: '/operator/batches', icon: LayoutGrid, label: 'Lô của tôi', short: 'Lô', tab: true },
+          { href: '/operator/log', icon: NotebookPen, label: 'Nhật ký chăm sóc' },
           { href: '/operator/devices', icon: Scale, label: 'Trạm đo GradeAI', short: 'Trạm đo', tab: true },
           { href: '/operator/alerts', icon: BellRing, label: 'Cần xử lý', short: 'Xử lý', tab: true, matches: ['/operator/alerts', '/operator/evidence', '/operator/claims'] },
         ],
@@ -81,10 +82,10 @@ export const AREAS: Record<Area, AreaConfig> = {
         ],
       },
       {
-        label: 'Cơ sở & Thiết lập',
+        label: 'Cơ sở & Đối tác',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners', '/operator/members'] },
+          { href: '/operator/partners', icon: Handshake, label: 'Đối tác' },
         ],
       },
     ],

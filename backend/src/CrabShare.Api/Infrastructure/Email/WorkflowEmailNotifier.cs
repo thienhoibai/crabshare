@@ -1,4 +1,5 @@
 using System.Globalization;
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -13,7 +14,7 @@ public interface IWorkflowEmailNotifier
 
     Task NotifyDisbursementToInvestorsAsync(long batchId, string batchCode, decimal amount, string reference, CancellationToken ct);
 
-    Task NotifySettlementProposedAsync(long settlementId, long batchId, string batchCode, long operatorId, decimal revenuePool,
+    Task NotifySettlementProposedAsync(long settlementId, long batchId, string batchCode, long operatorId, decimal revenue, decimal revenuePool,
         DateTimeOffset? feedbackDeadline, CancellationToken ct);
 
     Task NotifyBatchReviewedAsync(long operatorId, string batchCode, string decision, string? newStatus, string? reason, CancellationToken ct);
@@ -35,6 +36,12 @@ public interface IWorkflowEmailNotifier
     /// <summary>Biểu quyết thanh lý sớm vừa mở, hoặc vừa được gia hạn và cần nhắc người chưa bỏ phiếu.</summary>
     Task NotifyLiquidationVoteAsync(string batchCode, string proposal, DateTimeOffset closesAt, bool reminder, IReadOnlyCollection<long> userIds,
         CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Kết quả biểu quyết thanh lý sớm gửi cho những người được biểu quyết.</summary>
+    Task NotifyLiquidationResultAsync(string batchCode, string result, IReadOnlyCollection<long> userIds, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Lô không còn cua sống: báo nhà đầu tư việc nuôi đã dừng, phiếu (nếu có) đã huỷ và Lô đang đối soát.</summary>
+    Task NotifyStockDepletedAsync(string batchCode, IReadOnlyCollection<long> userIds, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
@@ -70,8 +77,21 @@ public sealed class WorkflowEmailNotifier(
     AppDbContext db,
     IEmailSender email,
     IOptions<EmailOptions> options,
-    ILogger<WorkflowEmailNotifier> log) : IWorkflowEmailNotifier
+    ILogger<WorkflowEmailNotifier> log,
+    InboxWriter? inbox = null) : IWorkflowEmailNotifier
 {
+    private readonly Dictionary<string, string> masked = [];
+
+    /// <summary>Email ghi mã rút gọn; nhớ lại mã đủ để thông báo trên web hiện nguyên mã.</summary>
+    private string Mask(string? code)
+    {
+        var shown = EmailTemplateRenderer.MaskCode(code);
+        if (shown.Length > 0) masked[shown] = code!.Trim();
+        return shown;
+    }
+
+    private string Unmask(string text) => masked.Aggregate(text, (t, m) => t.Replace(m.Key, m.Value));
+
     private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -81,7 +101,7 @@ public sealed class WorkflowEmailNotifier(
         try
         {
             var money = FormatVnd(totalCapital);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var owner = await OwnerEmailAsync(operatorId, ct);
             var investors = await BatchInvestorEmailsAsync(batchId, useConfirmedContributions: !opened, ct);
 
@@ -93,14 +113,14 @@ public sealed class WorkflowEmailNotifier(
                         $"[CrabShare] Lô {code} đã chốt vốn thành công",
                         $"Lô {code} chốt gọi vốn thành công và chuyển sang thu mua nguồn",
                         $"Tổng vốn giữ lại: {money} · Sản lượng được cấp vốn: {fundedQuantity:N0} con. Hộ nuôi có thể bắt đầu tạo đơn mua nguồn.",
-                        "Quản lý Lô trên Web", $"{BaseUrl()}/operator/batches", ct);
+                        "Quản lý Lô trên Web", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}", ct);
                 }
 
                 await SendManySafeAsync(investors, "Danh mục đầu tư", EmailTone.Success, "Góp vốn thành công",
                     $"[CrabShare] Lô {code} đã góp vốn thành công",
                     $"Lô {code} đã chốt vốn thành công và chính thức triển khai",
                     $"Tổng vốn chốt của Lô: {money} ({fundedQuantity:N0} con). Bạn có thể theo dõi tiến độ nuôi và các đợt giải ngân trong danh mục đầu tư.",
-                    "Xem danh mục đầu tư", $"{BaseUrl()}/investor/portfolio", ct);
+                    "Xem danh mục đầu tư", $"{BaseUrl()}/investor/portfolio/{Uri.EscapeDataString(batchCode)}", ct);
             }
             else
             {
@@ -111,14 +131,14 @@ public sealed class WorkflowEmailNotifier(
                         $"[CrabShare] Lô {code} đã bị huỷ do chưa đạt vốn/đặt trước",
                         $"Lô {code} không đủ điều kiện mở Lô",
                         $"Lý do: {reasonText}. Toàn bộ khoản vốn đã xác nhận của nhà đầu tư được hệ thống tự hoàn 100%.",
-                        "Xem danh sách Lô", $"{BaseUrl()}/operator/batches", ct);
+                        "Xem danh sách Lô", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}", ct);
                 }
 
                 await SendManySafeAsync(investors, "Danh mục đầu tư", EmailTone.Warning, "Huỷ Lô · Hoàn 100% vốn",
                     $"[CrabShare] Lô {code} huỷ gọi vốn và đang hoàn tiền",
                     $"Lô {code} không đạt điều kiện mở Lô và sẽ hoàn 100% vốn góp",
                     $"Lý do: {reasonText}. Hệ thống tự hoàn tiền về tài khoản của bạn; bạn sẽ nhận được email xác nhận khi tiền đã chuyển.",
-                    "Theo dõi hoàn tiền", $"{BaseUrl()}/investor/portfolio", ct);
+                    "Theo dõi hoàn tiền", $"{BaseUrl()}/investor/portfolio/{Uri.EscapeDataString(batchCode)}", ct);
             }
         }
         catch (Exception ex)
@@ -132,19 +152,54 @@ public sealed class WorkflowEmailNotifier(
     {
         try
         {
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var deadline = closesAt.ToOffset(VietnamOffset).ToString("HH:mm dd/MM/yyyy", Vi);
             var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
-                .Select(u => new Recipient(u.Email, u.FullName)).ToListAsync(ct);
+                .Select(u => new Recipient(u.UserId, u.Email, u.FullName)).ToListAsync(ct);
             await SendManySafeAsync(recipients, "Biểu quyết", EmailTone.Warning, reminder ? "Gia hạn lần cuối" : "Cần bạn bỏ phiếu",
-                reminder ? $"[CrabShare] Nhắc bỏ phiếu thanh lý sớm Lô {code}" : $"[CrabShare] Biểu quyết thanh lý sớm Lô {code}",
-                reminder ? $"Biểu quyết Lô {code} được gia hạn đến {deadline}" : $"Lô {code} mở biểu quyết thanh lý sớm đến {deadline}",
-                $"Đề xuất: {proposal}. Không bỏ phiếu nghĩa là bạn chấp nhận kết quả của những người đã bỏ phiếu. Phiếu tính theo vốn góp.",
+                reminder ? $"[CrabShare] Nhắc bỏ phiếu Lô {code}" : $"[CrabShare] Mời biểu quyết Lô {code}",
+                reminder ? $"Biểu quyết Lô {code} được gia hạn đến {deadline}" : $"Lô {code} mở biểu quyết đến {deadline}",
+                $"Đề xuất: {proposal.TrimEnd('.')}. Không bỏ phiếu nghĩa là bạn chấp nhận kết quả của những người đã bỏ phiếu. Phiếu tính theo vốn góp.",
                 "Bỏ phiếu", $"{BaseUrl()}/investor/decisions", ct);
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi gửi email biểu quyết Lô {BatchCode}", batchCode);
+        }
+    }
+
+    public async Task NotifyLiquidationResultAsync(string batchCode, string result, IReadOnlyCollection<long> userIds, CancellationToken ct)
+    {
+        try
+        {
+            var code = Mask(batchCode);
+            var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
+                .Select(u => new Recipient(u.UserId, u.Email, u.FullName)).ToListAsync(ct);
+            await SendManySafeAsync(recipients, "Biểu quyết", EmailTone.Warning, "Đã có kết quả",
+                $"[CrabShare] Kết quả biểu quyết thanh lý sớm Lô {code}", $"Lô {code} đã chốt biểu quyết thanh lý sớm",
+                result, "Xem kết quả", $"{BaseUrl()}/investor/decisions", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi gửi email kết quả biểu quyết Lô {BatchCode}", batchCode);
+        }
+    }
+
+    public async Task NotifyStockDepletedAsync(string batchCode, IReadOnlyCollection<long> userIds, CancellationToken ct)
+    {
+        try
+        {
+            var code = Mask(batchCode);
+            var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
+                .Select(u => new Recipient(u.UserId, u.Email, u.FullName)).ToListAsync(ct);
+            await SendManySafeAsync(recipients, "Lô nuôi", EmailTone.Warning, "Không còn cua sống",
+                $"[CrabShare] Lô {code} không còn cua sống", $"Lô {code} đã dừng nuôi",
+                "Toàn bộ cua của Lô đã chết. Việc nuôi và các đợt giải ngân chưa chi đã dừng, phiếu biểu quyết đang mở (nếu có) đã huỷ. Lô đang được đối soát trước khi quyết toán.",
+                "Xem danh mục đầu tư", $"{BaseUrl()}/investor/decisions", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi gửi email Lô {BatchCode} không còn cua sống", batchCode);
         }
     }
 
@@ -156,13 +211,13 @@ public sealed class WorkflowEmailNotifier(
             if (investors.Count == 0) return;
 
             var money = FormatVnd(amount);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var refDisplay = EmailTemplateRenderer.MaskCode(reference);
+            var code = Mask(batchCode);
+            var refDisplay = Mask(reference);
             await SendManySafeAsync(investors, "Minh bạch dòng tiền", EmailTone.Success, "Giải ngân thành công",
                 $"[CrabShare] Minh bạch dòng tiền: Lô {code} vừa giải ngân {money}",
                 $"Đợt giải ngân {money} cho hộ nuôi Lô {code} đã chuyển thành công",
                 $"Hệ thống đã chuyển {money} (mã lệnh chi {refDisplay}) về tài khoản hộ nuôi theo đúng mốc giải ngân đã duyệt.",
-                "Xem tiến độ Lô", $"{BaseUrl()}/investor/portfolio", ct);
+                "Xem tiến độ Lô", $"{BaseUrl()}/investor/portfolio/{Uri.EscapeDataString(batchCode)}", ct);
         }
         catch (Exception ex)
         {
@@ -170,13 +225,13 @@ public sealed class WorkflowEmailNotifier(
         }
     }
 
-    public async Task NotifySettlementProposedAsync(long settlementId, long batchId, string batchCode, long operatorId, decimal revenuePool,
+    public async Task NotifySettlementProposedAsync(long settlementId, long batchId, string batchCode, long operatorId, decimal revenue, decimal revenuePool,
         DateTimeOffset? feedbackDeadline, CancellationToken ct)
     {
         try
         {
-            var money = FormatVnd(revenuePool);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var money = $"Doanh thu Lô {FormatVnd(revenue)}, còn lại sau phí và chi phí {FormatVnd(revenuePool)}.";
+            var code = Mask(batchCode);
             var deadlineText = feedbackDeadline is { } dl ? FormatVnTime(dl) : "theo thời hạn công bố";
             var owner = await OwnerEmailAsync(operatorId, ct);
             if (owner is not null)
@@ -184,16 +239,16 @@ public sealed class WorkflowEmailNotifier(
                 await SendSafeAsync(owner, "Quyết toán Lô", EmailTone.Brand, "Đã công bố quyết toán",
                     $"[CrabShare] Đã công bố bảng quyết toán Lô {code} (#{settlementId})",
                     $"Bảng quyết toán Lô {code} đã được công bố",
-                    $"Tổng doanh thu ghi nhận: {money}. Nhà đầu tư có thể góp ý tới {deadlineText}.",
-                    "Xem sao kê quyết toán", $"{BaseUrl()}/operator/batches", ct);
+                    $"{money} Nhà đầu tư có thể góp ý tới {deadlineText}.",
+                    "Xem sao kê quyết toán", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}", ct);
             }
 
             var investors = await BatchInvestorEmailsAsync(batchId, useConfirmedContributions: false, ct);
             await SendManySafeAsync(investors, "Quyết toán Lô", EmailTone.Brand, "Mở cửa sổ góp ý",
                 $"[CrabShare] Mời xem & góp ý quyết toán Lô {code}",
                 $"Bảng quyết toán Lô {code} đã mở để nhà đầu tư kiểm tra",
-                $"Tổng doanh thu Lô: {money}. Vui lòng kiểm tra dòng chi trả dự kiến của bạn và gửi góp ý (nếu có) trước {deadlineText}.",
-                "Xem quyết toán của tôi", $"{BaseUrl()}/investor/portfolio", ct);
+                $"{money} Vui lòng kiểm tra dòng chi trả dự kiến của bạn và gửi góp ý (nếu có) trước {deadlineText}.",
+                "Xem quyết toán của tôi", $"{BaseUrl()}/investor/settlements/{settlementId}", ct);
         }
         catch (Exception ex)
         {
@@ -208,7 +263,7 @@ public sealed class WorkflowEmailNotifier(
             var owner = await OwnerEmailAsync(operatorId, ct);
             if (owner is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var statusVi = EmailTemplateRenderer.TranslateStatus(newStatus);
             var (tone, badge, subject, heading, detail) = decision switch
             {
@@ -234,7 +289,7 @@ public sealed class WorkflowEmailNotifier(
                     $"Ghi chú: {reason ?? "Không có"}."),
             };
 
-            await SendSafeAsync(owner, "Xét duyệt Lô nuôi", tone, badge, subject, heading, detail, "Mở quản lý Lô", $"{BaseUrl()}/operator/batches", ct);
+            await SendSafeAsync(owner, "Xét duyệt Lô nuôi", tone, badge, subject, heading, detail, "Mở quản lý Lô", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}", ct);
         }
         catch (Exception ex)
         {
@@ -278,7 +333,7 @@ public sealed class WorkflowEmailNotifier(
                     $"Ghi chú: {reason ?? "Không có"}."),
             };
 
-            await SendSafeAsync(owner, "Hồ sơ hộ nuôi", tone, badge, subject, heading, detail, "Xem hồ sơ hộ nuôi", $"{BaseUrl()}/operator/batches", ct);
+            await SendSafeAsync(owner, "Hồ sơ hộ nuôi", tone, badge, subject, heading, detail, "Xem hồ sơ hộ nuôi", $"{BaseUrl()}/operator/register", ct);
         }
         catch (Exception ex)
         {
@@ -300,14 +355,14 @@ public sealed class WorkflowEmailNotifier(
             if (owner is null) return;
 
             var money = FormatVnd(amount);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var orderDisplay = EmailTemplateRenderer.MaskCode(orderInfo.OrderNo);
-            var refDisplay = EmailTemplateRenderer.MaskCode(referenceCode);
+            var code = Mask(batchCode);
+            var orderDisplay = Mask(orderInfo.OrderNo);
+            var refDisplay = Mask(referenceCode);
             await SendSafeAsync(owner, "Đơn đặt mua trước", EmailTone.Success, "Đã nhận tiền cọc",
                 $"[CrabShare] Đơn đặt mua trước mới {orderDisplay} đã cọc {money} — Lô {code}",
                 $"Lô {code} vừa nhận đơn đặt mua trước mới ({orderDisplay})",
                 $"Khách nhận: {orderInfo.RecipientName} · Tiền cọc đã khớp: {money} (mã {refDisplay}). Vui lòng chuẩn bị kế hoạch thu hoạch & giao hàng theo lịch.",
-                "Xem đơn hàng Lô", $"{BaseUrl()}/operator/batches", ct);
+                "Xem đơn hàng Lô", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}/deliveries", ct);
         }
         catch (Exception ex)
         {
@@ -322,7 +377,7 @@ public sealed class WorkflowEmailNotifier(
             var owner = await OwnerEmailAsync(operatorId, ct);
             if (owner is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var (tone, statusLabel) = reviewStatus == "Rejected"
                 ? (EmailTone.Danger, "Không đạt (Rejected)")
                 : (EmailTone.Warning, "Cần bổ sung / giải trình (Flagged)");
@@ -330,7 +385,7 @@ public sealed class WorkflowEmailNotifier(
                 $"[CrabShare] Bằng chứng #{evidenceId} Lô {code} — {statusLabel}",
                 $"Bằng chứng #{evidenceId} của Lô {code} cần xử lý",
                 $"Kết quả thẩm định: {statusLabel}. Ghi chú từ kiểm định viên: {note}.",
-                "Xem & giải trình bằng chứng", $"{BaseUrl()}/operator/batches", ct);
+                "Xem & giải trình bằng chứng", $"{BaseUrl()}/operator/evidence/{evidenceId}", ct);
         }
         catch (Exception ex)
         {
@@ -346,8 +401,8 @@ public sealed class WorkflowEmailNotifier(
             var owner = await OwnerEmailAsync(operatorId, ct);
             if (owner is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var receiptDisplay = EmailTemplateRenderer.MaskCode(receiptNo);
+            var code = Mask(batchCode);
+            var receiptDisplay = Mask(receiptNo);
             await SendSafeAsync(owner, "Kiểm đầu vào QC", EmailTone.Success, "Hoàn tất kiểm đầu vào",
                 $"[CrabShare] Hoàn tất kiểm đầu vào {receiptDisplay} — Lô {code}",
                 $"QC đã hoàn tất kiểm đầu vào phiếu {receiptDisplay} (Lô {code})",
@@ -375,7 +430,7 @@ public sealed class WorkflowEmailNotifier(
                 .SingleOrDefaultAsync(ct);
             if (c is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(c.BatchCode);
+            var code = Mask(c.BatchCode);
             var money = FormatVnd(c.Amount);
             if (signerRole == "Investor")
             {
@@ -427,12 +482,12 @@ public sealed class WorkflowEmailNotifier(
             var owner = await OwnerEmailAsync(operatorId, ct);
             if (owner is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             await SendSafeAsync(owner, "Phân hạng & Mở bán", EmailTone.Success, "Đang mở bán (Selling)",
                 $"[CrabShare] Lô {code} đã hoàn tất phân hạng và mở bán (Selling)",
                 $"Lô {code} đã chuyển sang trạng thái Mở bán (Selling)",
                 "Toàn bộ cua đủ điều kiện đã được QC chốt hạng. Bạn có thể lập chuyến giao cho các đơn đặt trước.",
-                "Quản lý giao hàng", $"{BaseUrl()}/operator/batches", ct);
+                "Quản lý giao hàng", $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}", ct);
         }
         catch (Exception ex)
         {
@@ -447,7 +502,7 @@ public sealed class WorkflowEmailNotifier(
             var qcUser = await UserEmailAsync(qcUserId, ct);
             if (qcUser is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var (tone, kindVi) = assignmentKind switch
             {
                 "IncomingInspection" => (EmailTone.Brand, "Kiểm đầu vào"),
@@ -516,8 +571,8 @@ public sealed class WorkflowEmailNotifier(
         var recipient = await OwnerEmailAsync(operatorId, ct);
         if (recipient == null) return;
         await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Warning, "Kiểm tra lịch giao",
-            $"[CrabShare] Kiểm tra lịch đợt {seq}", "Đợt giao tới hạn trong 48 giờ",
-            $"Đơn {orderNo} hẹn {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}. Nếu có nguy cơ trễ, hãy báo nhà hàng.",
+            $"[CrabShare] Kiểm tra lịch đợt {seq}", $"Đơn {orderNo} tới hạn giao trong 48 giờ",
+            $"Đơn {orderNo} hẹn {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}. Nếu có nguy cơ trễ, hãy báo người mua.",
             "Xem đợt giao", $"{BaseUrl()}/operator/deliveries", ct);
     }
 
@@ -526,8 +581,8 @@ public sealed class WorkflowEmailNotifier(
         var recipient = await UserEmailAsync(customerId, ct);
         if (recipient == null) return;
         await SendSafeAsync(recipient, "Lịch giao hàng", EmailTone.Brand, "Đã lập chuyến",
-            $"[CrabShare] Lịch giao đợt {seq}", "Trại đã lập chuyến giao",
-            $"Nhà hàng hẹn nhận lúc {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} (giờ Việt Nam).",
+            $"[CrabShare] Lịch giao đợt {seq}", $"Trại đã lập chuyến giao đơn {orderNo}",
+            $"Bạn hẹn nhận lúc {due.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy} (giờ Việt Nam).",
             "Xem đơn", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
     }
 
@@ -550,14 +605,14 @@ public sealed class WorkflowEmailNotifier(
             var customer = await UserEmailAsync(customerId, ct);
             if (customer is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var orderDisplay = EmailTemplateRenderer.MaskCode(orderNo);
-            var shipDisplay = EmailTemplateRenderer.MaskCode(shipmentNo);
+            var code = Mask(batchCode);
+            var orderDisplay = Mask(orderNo);
+            var shipDisplay = Mask(shipmentNo);
             await SendSafeAsync(customer, "Vận chuyển đơn hàng", EmailTone.Brand, "Đã xuất kho giao hàng",
                 $"[CrabShare] Chuyến giao {shipDisplay} (Đơn {orderDisplay}) đã xuất kho",
                 $"Đơn hàng {orderDisplay} của bạn đang trên đường giao",
-                $"Chuyến giao {shipDisplay} từ Lô {code} đã xuất kho với {totalCrabs:N0} con ({totalKg:0.###} kg cân xuất). Vui lòng chú ý điện thoại nhận hàng.",
-                "Theo dõi đơn hàng", $"{BaseUrl()}/customer", ct);
+                $"Chuyến giao {shipDisplay} từ Lô {code} đã xuất kho với {totalCrabs:N0} con ({FormatKg(totalKg)} cân xuất). Vui lòng chú ý điện thoại nhận hàng.",
+                "Theo dõi đơn hàng", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
         }
         catch (Exception ex)
         {
@@ -573,14 +628,14 @@ public sealed class WorkflowEmailNotifier(
             var customer = await UserEmailAsync(customerId, ct);
             if (customer is null) return;
 
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var orderDisplay = EmailTemplateRenderer.MaskCode(orderNo);
-            var shipDisplay = EmailTemplateRenderer.MaskCode(shipmentNo);
+            var code = Mask(batchCode);
+            var orderDisplay = Mask(orderNo);
+            var shipDisplay = Mask(shipmentNo);
             await SendSafeAsync(customer, "Nghiệm thu đơn hàng", EmailTone.Warning, "Chờ xác nhận nghiệm thu",
                 $"[CrabShare] Mời xác nhận biên bản nghiệm thu {shipDisplay} — Đơn {orderDisplay}",
                 $"Vui lòng xác nhận biên bản nghiệm thu chuyến giao {shipDisplay}",
-                $"Đơn hàng {orderDisplay} (Lô {code}) đã được ghi nhận bàn giao: {acceptedCrabs:N0} con chấp nhận ({acceptedKg:0.###} kg). Hãy kiểm tra và bấm xác nhận nghiệm thu trên CrabShare.",
-                "Xác nhận nghiệm thu", $"{BaseUrl()}/customer", ct);
+                $"Đơn hàng {orderDisplay} (Lô {code}) đã được ghi nhận bàn giao: {acceptedCrabs:N0} con chấp nhận ({FormatKg(acceptedKg)}). Hãy kiểm tra và bấm xác nhận nghiệm thu trên CrabShare.",
+                "Xác nhận nghiệm thu", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
         }
         catch (Exception ex)
         {
@@ -594,21 +649,21 @@ public sealed class WorkflowEmailNotifier(
         try
         {
             var customer = await UserEmailAsync(customerId, ct);
-            var claimDisplay = EmailTemplateRenderer.MaskCode(claimNo);
-            var orderDisplay = EmailTemplateRenderer.MaskCode(orderNo);
+            var claimDisplay = Mask(claimNo);
+            var orderDisplay = Mask(orderNo);
 
             if (stage == "operator_responded")
             {
                 if (customer is null) return;
                 var outcomeText = accepted
-                    ? $"Hộ nuôi đồng ý phương án xử lý{(refundAmount is { } kg ? $" (mức hoàn dự kiến theo {kg:0.###} kg)" : "")}"
+                    ? $"Hộ nuôi đồng ý phương án xử lý{(refundAmount is { } kg ? $" (mức hoàn dự kiến theo {FormatKg(kg)})" : "")}"
                     : "Hộ nuôi từ chối yêu cầu hoàn tiền";
                 await SendSafeAsync(customer, "Xử lý khiếu nại", accepted ? EmailTone.Success : EmailTone.Warning,
                     accepted ? "Hộ nuôi đồng ý" : "Hộ nuôi phản hồi",
                     $"[CrabShare] Phản hồi khiếu nại {claimDisplay} — Đơn {orderDisplay}",
                     $"Hộ nuôi đã phản hồi khiếu nại {claimDisplay}",
                     $"{outcomeText}. Phản hồi: {note}. Vui lòng vào xác nhận đồng ý hoặc chuyển Admin giải quyết.",
-                    "Xem khiếu nại", $"{BaseUrl()}/customer", ct);
+                    "Xem khiếu nại", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
                 return;
             }
 
@@ -625,7 +680,7 @@ public sealed class WorkflowEmailNotifier(
                         $"[CrabShare] Kết quả xử lý khiếu nại {claimDisplay} — Đơn {orderDisplay}",
                         $"Admin đã ra quyết định cuối cho khiếu nại {claimDisplay}",
                         $"Kết quả: {decisionVi}. Lý do: {note}.",
-                        "Xem chi tiết đơn hàng", $"{BaseUrl()}/customer", ct);
+                        "Xem chi tiết đơn hàng", $"{BaseUrl()}/customer/orders/{orderNo}", ct);
                 }
 
                 if (operatorId is { } opId && await OwnerEmailAsync(opId, ct) is { } owner)
@@ -634,7 +689,7 @@ public sealed class WorkflowEmailNotifier(
                         $"[CrabShare] Quyết định Admin cho khiếu nại {claimDisplay} — Đơn {orderDisplay}",
                         $"Admin đã chốt khiếu nại {claimDisplay} của đơn {orderDisplay}",
                         $"Kết quả: {decisionVi}. Ghi chú: {note}.",
-                        "Xem đơn hàng", $"{BaseUrl()}/operator/batches", ct);
+                        "Xem đơn hàng", $"{BaseUrl()}/operator/claims", ct);
                 }
             }
         }
@@ -648,7 +703,7 @@ public sealed class WorkflowEmailNotifier(
     {
         try
         {
-            var code = EmailTemplateRenderer.MaskCode(n.BatchCode);
+            var code = Mask(n.BatchCode);
             var date = n.Date.ToString("dd/MM/yyyy", Vi);
             var reason = string.IsNullOrWhiteSpace(n.Reason) ? "" : $" Lý do: {n.Reason}.";
             var batchUrl = $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(n.BatchCode)}";
@@ -735,14 +790,14 @@ public sealed class WorkflowEmailNotifier(
 
     private async Task<List<Recipient>> AdminEmailsAsync(CancellationToken ct) =>
         (await db.AppUserRoles.AsNoTracking().Where(r => r.RoleCode == "PlatformAdmin" && r.User.Status == "Active")
-            .Select(r => new Recipient(r.User.Email, r.User.FullName)).ToListAsync(ct))
+            .Select(r => new Recipient(r.User.UserId, r.User.Email, r.User.FullName)).ToListAsync(ct))
         .GroupBy(r => r.Email.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
     private async Task<List<Recipient>> PreorderCustomerEmailsAsync(long batchId, CancellationToken ct) =>
         (await db.SalesOrders.AsNoTracking()
             .Where(o => o.BatchId == batchId && o.OrderType == "PreOrder" && (o.Status == "Deposited" || o.Status == "Confirmed" || o.Status == "Delivering")
                 && o.Customer.Status == "Active")
-            .Select(o => new Recipient(o.Customer.Email, o.Customer.FullName)).ToListAsync(ct))
+            .Select(o => new Recipient(o.Customer.UserId, o.Customer.Email, o.Customer.FullName)).ToListAsync(ct))
         .GroupBy(r => r.Email.Trim(), StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
 
     /// <summary>Bên cam kết thu mua không có tài khoản: trả tên và số điện thoại để người nuôi gọi báo.</summary>
@@ -754,19 +809,19 @@ public sealed class WorkflowEmailNotifier(
         return party is null ? null : party.Phone is null ? party.LegalName : $"{party.LegalName} ({party.Phone})";
     }
 
-    private sealed record Recipient(string Email, string FullName);
+    private sealed record Recipient(long UserId, string Email, string FullName);
 
     private Task<Recipient?> OwnerEmailAsync(long operatorId, CancellationToken ct) =>
         db.OperatorMembers.AsNoTracking()
             .Where(m => m.OperatorId == operatorId && m.MemberRole == "Owner" && m.User.Status == "Active")
             .OrderBy(m => m.UserId)
-            .Select(m => new Recipient(m.User.Email, m.User.FullName))
+            .Select(m => new Recipient(m.User.UserId, m.User.Email, m.User.FullName))
             .FirstOrDefaultAsync(ct);
 
     private Task<Recipient?> UserEmailAsync(long userId, CancellationToken ct) =>
         db.AppUsers.AsNoTracking()
             .Where(u => u.UserId == userId && u.Status == "Active")
-            .Select(u => new Recipient(u.Email, u.FullName))
+            .Select(u => new Recipient(u.UserId, u.Email, u.FullName))
             .SingleOrDefaultAsync(ct);
 
     private async Task<List<Recipient>> BatchInvestorEmailsAsync(long batchId, bool useConfirmedContributions, CancellationToken ct)
@@ -774,11 +829,11 @@ public sealed class WorkflowEmailNotifier(
         var raw = useConfirmedContributions
             ? await db.Contributions.AsNoTracking()
                 .Where(c => c.BatchId == batchId && (c.Status == "Confirmed" || c.Status == "Refunded") && c.Investor.User.Status == "Active")
-                .Select(c => new Recipient(c.Investor.User.Email, c.Investor.User.FullName))
+                .Select(c => new Recipient(c.Investor.UserId, c.Investor.User.Email, c.Investor.User.FullName))
                 .ToListAsync(ct)
             : await db.CapitalShares.AsNoTracking()
                 .Where(s => s.BatchId == batchId && s.Investor.User.Status == "Active")
-                .Select(s => new Recipient(s.Investor.User.Email, s.Investor.User.FullName))
+                .Select(s => new Recipient(s.Investor.UserId, s.Investor.User.Email, s.Investor.User.FullName))
                 .ToListAsync(ct);
 
         return raw
@@ -788,14 +843,20 @@ public sealed class WorkflowEmailNotifier(
             .ToList();
     }
 
-    private async Task SendManySafeAsync(IEnumerable<Recipient> recipients, string category, EmailTone tone, string statusBadge,
+    private async Task SendManySafeAsync(IReadOnlyList<Recipient> recipients, string category, EmailTone tone, string statusBadge,
         string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
     {
+        if (inbox is not null)
+            await inbox.PushAsync(recipients.Select(r => r.UserId), new InboxMessage(category, Unmask(heading), Unmask(detail), ctaUrl[BaseUrl().Length..], tone), ct);
         foreach (var recipient in recipients)
-            await SendSafeAsync(recipient, category, tone, statusBadge, subject, heading, detail, ctaLabel, ctaUrl, ct);
+            await MailAsync(recipient, category, tone, statusBadge, subject, heading, detail, ctaLabel, ctaUrl, ct);
     }
 
-    private async Task SendSafeAsync(Recipient recipient, string category, EmailTone tone, string statusBadge,
+    private Task SendSafeAsync(Recipient recipient, string category, EmailTone tone, string statusBadge,
+        string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
+        => SendManySafeAsync([recipient], category, tone, statusBadge, subject, heading, detail, ctaLabel, ctaUrl, ct);
+
+    private async Task MailAsync(Recipient recipient, string category, EmailTone tone, string statusBadge,
         string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
     {
         try
@@ -810,6 +871,10 @@ public sealed class WorkflowEmailNotifier(
     }
 
     private string BaseUrl() => (options.Value.WebBaseUrl ?? "https://crabshare.vercel.app").TrimEnd('/');
+
+    /// <summary>Số kg kiểu Việt Nam: 3,117 kg. Dấu chấm sẽ bị đọc thành hàng nghìn.</summary>
+    private static string FormatKg(decimal kg) => $"{kg.ToString("0.###", Vi)} kg";
+
     private static string FormatVnd(decimal amount) => $"{amount.ToString("N0", Vi)} đ";
     private static string FormatVnTime(DateTimeOffset at) => at.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", Vi) + " (UTC+7)";
 }

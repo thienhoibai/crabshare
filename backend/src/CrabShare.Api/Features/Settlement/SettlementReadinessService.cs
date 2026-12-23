@@ -12,7 +12,14 @@ namespace CrabShare.Api.Features.Settlement;
 
 public sealed record ReadinessCondition(int No, string Code, string Description, bool Met, int Pending);
 
-public sealed record SettlementReadinessResponse(string BatchCode, string BatchStatus, bool Ready, IReadOnlyList<ReadinessCondition> Conditions);
+/// <summary>Tiền hàng đã giao mà người mua chưa trả, đơn đã mất cọc. Không chặn quyết toán và chưa nằm trong doanh thu Lô.</summary>
+/// <param name="InvestorAmount">Phần nợ của người mua cũng góp vốn vào Lô: không trả thì trừ vào tiền chia của họ khi quyết toán.</param>
+/// <param name="Payable">Người mua còn trả được; false khi Lô đã công bố quyết toán.</param>
+public sealed record UnpaidDebtSummary(int Orders, long Amount, bool Payable, long InvestorAmount = 0);
+
+/// <param name="UnpaidDebts">Chỉ trại và Admin thấy; null khi không có nợ hoặc người xem là nhà đầu tư.</param>
+public sealed record SettlementReadinessResponse(string BatchCode, string BatchStatus, bool Ready, IReadOnlyList<ReadinessCondition> Conditions,
+    UnpaidDebtSummary? UnpaidDebts = null);
 
 /// <summary>
 /// BR-183: Lô chuyển sang chờ quyết toán khi đủ sáu điều kiện; hệ thống tự kiểm và hiện điều kiện nào còn thiếu.
@@ -33,7 +40,16 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         if (!isInvestorOfBatch) await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var conditions = await ConditionsAsync(batch, ct);
         var ready = SettlementStages.Contains(batch.Status) && conditions.All(c => c.Met);
-        return new SettlementReadinessResponse(batch.BatchCode, batch.Status, ready, conditions);
+        return new SettlementReadinessResponse(batch.BatchCode, batch.Status, ready, conditions, isInvestorOfBatch ? null : await UnpaidDebtsAsync(batch.BatchId, ct));
+    }
+
+    private async Task<UnpaidDebtSummary?> UnpaidDebtsAsync(long batchId, CancellationToken ct)
+    {
+        var debts = await SalesLedger.UnpaidDebts(db).Where(a => db.SalesOrders.Any(o => o.OrderId == a.OrderId && o.BatchId == batchId))
+            .Select(a => new { a.OrderId, a.BalanceDue }).ToListAsync(ct);
+        return debts.Count == 0 ? null
+            : new UnpaidDebtSummary(debts.Select(d => d.OrderId).Distinct().Count(), (long)debts.Sum(d => d.BalanceDue ?? 0), await SalesLedger.AcceptsDebtAsync(db, batchId, ct),
+                (await SettlementService.InvestorDebtsAsync(db, batchId, ct)).Sum(d => d.Amount));
     }
 
     public async Task<IReadOnlyList<ReadinessCondition>> ConditionsAsync(Batch batch, CancellationToken ct)
@@ -185,6 +201,8 @@ public sealed class SettlementReadinessJob(IServiceScopeFactory scopes, ILogger<
         var decisions = services.GetRequiredService<CollectiveDecisionService>();
         await decisions.AutoOpenSurplusVotesAsync(ct);
         await decisions.CloseExpiredAsync(ct);
+        // Sau khi chốt phiếu hết hạn và trước quyết toán: bắt các mốc tỷ lệ sống chưa được xử lý.
+        await services.GetRequiredService<MortalityVoteService>().SweepAsync(ct);
         await decisions.EscalateOverdueSurplusCasesAsync(ct);
         await services.GetRequiredService<SettlementReadinessService>().AdvanceAsync(ct);
     }

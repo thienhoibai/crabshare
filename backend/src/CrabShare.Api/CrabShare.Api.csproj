@@ -39,4 +39,8 @@
     <Content Include="Reference\Fonts\*.ttf;Reference\Fonts\OFL-Plus-Jakarta-Sans.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="Infrastructure\Email\crabshare-mark.png" LogicalName="CrabShare.Api.Email.crabshare-mark.png" />
+  </ItemGroup>
+
 </Project>

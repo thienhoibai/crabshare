@@ -55,7 +55,7 @@ export function ContributionsTab({ detail }: { detail: PortfolioDetail }) {
           { label: 'Vốn của Lô', value: `${formatVnd(b.raisedCapital)} / ${formatVnd(b.targetCapital)}` },
           { label: 'Số cua theo kế hoạch', value: `${b.seedQuantity} con` },
           { label: 'Ngày thả cua', value: formatDate(b.stockedAt) },
-          { label: 'Ngày nuôi', value: b.dayOfCycle !== null ? `${b.dayOfCycle} / ${b.cycleDays}` : null },
+          { label: 'Ngày nuôi', value: b.dayOfCycle !== null && ['Stocked', 'InProduction'].includes(b.status) ? `${b.dayOfCycle} / ${b.cycleDays}` : null },
           { label: 'Thu hoạch theo kế hoạch', value: formatDate(b.expectedHarvestDate) },
           ...(progress.data?.restockedCrabs ? [{ label: 'Đã thả bù', value: progress.data.restockedCrabs }] : []),
           { label: 'Đã phân hạng', value: progress.data?.gradedCrabs },

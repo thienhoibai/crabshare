@@ -81,12 +81,21 @@ public sealed class CapitalDisbursementPlanTests
 
         var investorView = CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: true);
         Assert.Equal("", investorView.SourcingPlans[0].SupplierPhone);
-        Assert.Equal(4, investorView.DisbursementRules.Count);
+        Assert.Equal(["M1", "M2", "CONTINGENCY"], investorView.DisbursementRules.Select(r => r.Code));
+        // Mốc 1 = toàn bộ tiền cua + nửa đầu thức ăn, điện nước; Mốc 2 = nửa còn lại. Cộng lại đúng bằng dự toán ở cả hai quy mô.
+        Assert.Equal([28_500_000L, 3_500_000L, 3_000_000L], investorView.DisbursementRules.Select(r => r.TargetAmount));
+        Assert.Equal(investorView.TargetScenario.TotalCapital, investorView.DisbursementRules.Sum(r => r.TargetAmount));
+        Assert.Equal(investorView.MinViableScenario.TotalCapital, investorView.DisbursementRules.Sum(r => r.MinViableAmount));
+        Assert.Equal(7, investorView.SupplierCreditDays);
         Assert.DoesNotContain(investorView.Warnings, w => w.Code == "single_wave_liquidity");
         Assert.Contains(investorView.Warnings, w => w.Code == "contingency_ring_fenced");
 
         var operatorView = CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: false);
         Assert.Equal("0912345678", operatorView.SourcingPlans[0].SupplierPhone);
+
+        // Lô trả thẳng nhà cung cấp thì người nuôi không nợ tiền cua.
+        batch.SeedPayoutMode = "DirectToSupplier";
+        Assert.Null(CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: true).SupplierCreditDays);
     }
 
     [Fact]

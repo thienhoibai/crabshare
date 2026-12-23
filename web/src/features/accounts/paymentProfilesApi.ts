@@ -9,8 +9,8 @@ export type PayoutProfile = PayoutProfileResponse
 export const payoutPath = '/api/me/payout-account'
 
 /** Tài khoản nhận tiền của tôi theo vai trò: nhà đầu tư hoặc hộ nuôi (chỉ chủ hộ; vai trò khác thì API trả lỗi kèm lý do). */
-export function usePayoutProfile(owner: PayoutOwner) {
-  return useGet<PayoutProfileResponse>(payoutPath, { ownerType: owner }, { retry: false })
+export function usePayoutProfile(owner: PayoutOwner | false) {
+  return useGet<PayoutProfileResponse>(owner && payoutPath, { ownerType: owner || undefined }, { retry: false })
 }
 
 /** Lưu và đối chiếu tên chủ tài khoản. Tên không khớp vẫn trả 200 với nameMatchStatus = Mismatched. */

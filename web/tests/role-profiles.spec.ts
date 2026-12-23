@@ -1,12 +1,12 @@
 /* Trang hồ sơ và bảo mật của cả 6 vai trò (5 cổng):
    - Khách hàng (/customer/profile): xem hồ sơ pháp lý + địa điểm nhận hàng + cập nhật tài khoản & đổi mật khẩu, vừa màn di động.
    - Nhà đầu tư (/investor/profile): thanh 3 bước sẵn sàng + tab Tài khoản & bảo mật, giữ nguyên tab mặc định.
-   - Người nuôi (/operator -> /operator/profile): bấm avatar góc phải mở trang Tài khoản & bảo mật trong hub Cài đặt, hiện 3 thẻ sẵn sàng.
+   - Người nuôi (/operator -> /operator/profile): bấm avatar góc phải mở ba trang tài khoản; trang hồ sơ chỉ có thông tin đăng nhập và mật khẩu.
    - Nhân viên kiểm phẩm (/qc -> /qc/profile): bấm avatar góc phải mở hồ sơ kiểm phẩm, hiện 5 chỉ số uy tín & nguyên tắc độc lập.
    - Quản trị nền tảng (/admin -> /admin/profile) & Thẩm định bằng chứng (/admin/evidence -> /admin/profile):
      cả hai vai trò mở được /admin/profile, menu Kiểm định bằng chứng vẫn giữ đúng 1 mục. */
 import type {
-  AccountProfileResponse, AuthResponse, OperatorResponse, PartyResponse, PayoutProfileResponse,
+  AccountProfileResponse, AuthResponse, PartyResponse, PayoutProfileResponse,
 } from '../src/shared/api/api.gen'
 import { TOKEN, daysFromNow, expect, reply, signIn, test, userOf, type Page } from './support/app'
 import { mockAdmin } from './support/admin'
@@ -248,9 +248,8 @@ test('tách bạch hoàn toàn Chủ trại và Nhà đầu tư trên trang côn
   await expect(page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' })).toHaveCount(0)
 })
 
-test('người nuôi mở trang Tài khoản & bảo mật từ avatar góc phải và thấy 3 thẻ sẵn sàng', async ({ page, api }) => {
+test('người nuôi mở ba trang tài khoản từ avatar góc phải, không còn thanh tab hồ sơ', async ({ page, api }) => {
   mockOperator(api)
-  const op: OperatorResponse = { ...farm, farmLatitude: 9.176, farmLongitude: 105.152, farmPhotos: [] }
   const opParty: PartyResponse = {
     partyId: 70, partyCode: 'DT000070', legalName: farm.legalName, partyType: 'Household',
     registrationNo: 'HKD-2026-01', representative: 'Nguyễn Văn Năm', phone: '0912345678',
@@ -263,26 +262,63 @@ test('người nuôi mở trang Tài khoản & bảo mật từ avatar góc ph�
     expectedHolderName: farm.legalName,
     recipientVerified: true,
     verificationMethod: 'OperatorApproval',
-    account: {
-      payoutAccountId: 1, bankCode: 'VCB', accountNo: '0123456789', accountHolderName: farm.legalName,
-      nameMatchStatus: 'Matched', status: 'Active', updatedAt: daysFromNow(-5),
-    },
+    account: null,
   }
-  api.get('/api/operators/me', op)
   api.get('/api/me/party', opParty)
+  api.get('/api/me/party/documents', [])
   api.get('/api/me/payout-account', payout)
   api.get('/api/auth/profile', baseProfile('OperatorMember', { partyCode: 'DT000070' }))
+  api.post('/api/auth/change-password', (): AuthResponse => ({
+    accessToken: 'operator-rotated-token',
+    expiresAt: '2099-01-01T00:00:00Z',
+    user: userOf('OperatorMember'),
+  }))
 
   await signIn(page, 'OperatorMember')
   await page.goto('/operator')
   await openProfileFromAvatar(page)
 
+  const main = page.getByRole('main')
+  const menu = page.getByRole('navigation', { name: 'Menu Người nuôi' })
   await expect(page).toHaveURL(/\/operator\/profile$/)
-  await expect(page.getByRole('heading', { name: 'Tài khoản và tổng quan hộ nuôi', level: 1 })).toBeVisible()
-  await expect(page.getByText('Hồ sơ cơ sở nuôi')).toBeVisible()
-  await expect(page.getByText('Tài khoản nhận giải ngân', { exact: true })).toBeVisible()
-  await expect(page.getByText('VCB · ••••••6789')).toBeVisible()
-  await expect(page.getByText('Chuỗi cung ứng & đối tác')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Hồ sơ cá nhân & bảo mật', level: 1 })).toBeVisible()
+  await expect(main.getByText('0901234567', { exact: true })).toBeVisible()
+  // Trang chỉ nói về tài khoản đăng nhập: không chép lại mã số thuế của hộ nuôi, không mục nào ở menu trái sáng lên.
+  await expect(main.getByText(farm.taxCode)).toHaveCount(0)
+  await expect(main.getByRole('navigation')).toHaveCount(0)
+  await expect(menu.locator('[aria-current="page"]')).toHaveCount(0)
+
+  await main.getByRole('button', { name: 'Đổi mật khẩu', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Đổi mật khẩu đăng nhập' })
+  await dialog.getByLabel(/Mật khẩu hiện tại/).fill('old-password-1')
+  await dialog.getByLabel(/^Mật khẩu mới/).fill('new-password-2026')
+  await dialog.getByLabel(/Nhập lại mật khẩu mới/).fill('new-password-2026')
+  await dialog.getByRole('button', { name: 'Cập nhật mật khẩu' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(api.sent('POST', '/api/auth/change-password')).toHaveLength(1)
+
+  for (const [item, path, title] of [
+    ['Hồ sơ hộ nuôi', '/operator/register', 'Hồ sơ hộ nuôi'],
+    ['Tài khoản nhận tiền', '/operator/payout-account', 'Tài khoản nhận tiền'],
+  ]) {
+    await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
+    await page.getByRole('menuitem', { name: item, exact: true }).click()
+    // Bấm avatar khi menu cũ chưa đóng hẳn thì menu vừa mở bị đóng theo.
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    await expect(page).toHaveURL(new RegExp(`${path}$`))
+    await expect(page.getByRole('heading', { name: title, level: 1 })).toBeVisible()
+    await expect(menu.locator('[aria-current="page"]')).toHaveCount(0)
+  }
+
+  // Đối tác nằm ở menu trái; thẻ tên trại mở hồ sơ hộ nuôi; đường dẫn trang Nhân viên cũ về trang tổng quan.
+  await menu.getByRole('link', { name: 'Đối tác' }).click()
+  await expect(page.getByRole('heading', { name: 'Nhà cung cấp, bên thu mua', level: 1 })).toBeVisible()
+  await expect(menu.getByRole('link', { name: 'Đối tác' })).toHaveAttribute('aria-current', 'page')
+  await expect(menu.getByRole('link', { name: /Nhân viên|cài đặt/ })).toHaveCount(0)
+  await page.getByRole('link', { name: /^Hồ sơ hộ nuôi/ }).click()
+  await expect(page).toHaveURL(/\/operator\/register$/)
+  await page.goto('/operator/members')
+  await expect(page).toHaveURL(/\/operator$/)
 })
 
 test('nhân viên kiểm phẩm mở hồ sơ kiểm phẩm với thống kê uy tín và nguyên tắc độc lập', async ({ page, api }) => {

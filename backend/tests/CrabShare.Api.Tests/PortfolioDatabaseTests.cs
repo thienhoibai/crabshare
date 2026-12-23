@@ -145,6 +145,27 @@ public class PortfolioDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<
         Assert.Equal(1, page.Total); Assert.Equal(2, page.Summary.TotalBatches); Assert.Equal(22000002, page.Summary.TotalConfirmedAmount); Assert.Equal(21000002, page.Summary.ActiveConfirmedAmount);
         var next = (await client.GetFromJsonAsync<PortfolioPage>($"/api/investor/portfolio?q={own.Code}&pageSize=1&page=2"))!; Assert.Empty(next.Items); Assert.Equal(page.Summary, next.Summary);
     }
+    [Theory]
+    [InlineData("AwaitingSettlement")]
+    [InlineData("Settling")]
+    public async Task Settlement_filter_matches_both_settlement_statuses(string status)
+    {
+        var test = await Setup(frozen: true, status: status); using var client = Client(test.Investor);
+        Assert.Equal(test.Code, Assert.Single((await client.GetFromJsonAsync<PortfolioPage>("/api/investor/portfolio?status=Settlement"))!.Items).Batch.Code);
+        Assert.Empty((await client.GetFromJsonAsync<PortfolioPage>("/api/investor/portfolio?status=Closed"))!.Items);
+    }
+    [Fact]
+    public async Task Overview_shows_capital_ratios_only_and_is_closed_to_outsiders()
+    {
+        var test = await Setup(frozen: true, status: "InProduction"); using var client = Client(test.Investor);
+        var response = await client.GetAsync($"/api/investor/portfolio/{test.Code}/overview"); Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var overview = (await response.Content.ReadFromJsonAsync<PortfolioOverview>())!;
+        Assert.True(overview.Funding.Shares[0].Mine); Assert.Equal(0.25m, overview.Funding.Shares[0].Ratio); Assert.Equal(1m, overview.Funding.Shares.Sum(x => x.Ratio));
+        Assert.Null(overview.Sourcing); Assert.Empty(overview.Sales); Assert.Empty(overview.Costs);
+        var json = await response.Content.ReadAsStringAsync(); Assert.DoesNotContain("Portfolio Investor", json); Assert.DoesNotContain("investorId", json);
+        var stranger = await Setup(); using var outsider = Client(stranger.Investor);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/investor/portfolio/{test.Code}/overview")).StatusCode);
+    }
     [Fact]
     public async Task Investor_role_without_profile_cannot_read_portfolio()
     {

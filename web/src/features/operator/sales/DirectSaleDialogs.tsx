@@ -75,7 +75,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
         value={reason}
         onChange={(r) => { setReason(r); setPicked([]) }}
         options={[
-          { value: 'LowGrade', label: 'Cua dưới chuẩn', hint: `${substandard.length} con`, disabled: substandard.length === 0 },
+          { value: 'LowGrade', label: 'Cua loại 2 và ngoài cỡ', hint: `${substandard.length} con`, disabled: substandard.length === 0 },
           { value: 'ForfeitResale', label: 'Bán lại do mất cọc', hint: `${forfeitedOrders.length} đơn mất cọc`, disabled: forfeitedOrders.length === 0 },
           { value: 'Surplus', label: 'Phần dư', hint: surplusBlocked ?? `${surplus.length} con`, disabled: !!surplusBlocked || surplus.length === 0 },
         ]}
@@ -99,7 +99,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
             {pool.map((c) => (
               <Checkbox key={c.crabCode} checked={picked.includes(c.crabCode)} onChange={(on) => toggle(c.crabCode, on)}>
                 <span className="op-mono">{c.crabCode}</span>{' '}
-                <small>{sizeName(c.finalSize)} · {label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
+                <small>{sizeName(c.finalSize)} · {c.finalGrade === 'BELOW' ? 'Loại 2' : label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
               </Checkbox>
             ))}
           </div>

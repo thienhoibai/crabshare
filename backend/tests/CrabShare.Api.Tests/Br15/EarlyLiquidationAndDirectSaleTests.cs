@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Payments;
@@ -84,6 +85,13 @@ public sealed class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : IClassFi
             var dec = await db.CollectiveDecisions.SingleAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == "SurplusSale");
             Assert.Equal(2, await db.DecisionCrabScopes.CountAsync(s => s.DecisionId == dec.BatchRecordId && s.ScopeStatus == "Eligible"));
             Assert.NotNull(dec.ScopeSummaryJson);
+            // Trang biểu quyết phải cho biết còn bao nhiêu cua, Lô có bao nhiêu nhà đầu tư và vốn.
+            var view = (await farmer.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/batches/{batch.Code}/decisions")).EnumerateArray()
+                .Single(d => d.GetProperty("kind").GetString() == "SurplusSale").GetProperty("facts");
+            Assert.Equal(2, view.GetProperty("unsold").EnumerateArray().Sum(g => g.GetProperty("crabs").GetInt32()));
+            Assert.Equal(await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId), view.GetProperty("totalCrabs").GetInt32());
+            Assert.Equal(await db.CapitalShares.CountAsync(s => s.BatchId == batch.BatchId), view.GetProperty("investorCount").GetInt32());
+            Assert.True(view.GetProperty("totalCapital").GetInt64() > 0);
             dec.OpenedAt = DateTimeOffset.UtcNow.AddHours(-10);
             dec.ClosesAt = DateTimeOffset.UtcNow.AddMinutes(-1); // 0 phiếu -> Rejected
             await db.SaveChangesAsync();

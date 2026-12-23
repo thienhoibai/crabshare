@@ -1,6 +1,48 @@
-.op-subform.address-pin-picker { grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 0; }
-.address-pin-picker [role="status"]:empty { display: none; }
-.address-pin-picker[aria-invalid="true"] { border-color: var(--danger-ink, var(--danger)); }
+/* Chọn vị trí trên bản đồ: hàng trên để tìm, bản đồ ở giữa, hàng dưới để ghim. */
+.address-pin-picker { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.pin-map__head { position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.pin-map__title { display: flex; align-items: center; gap: 4px; }
+.pin-map__title .op-label { font-size: 14px; font-weight: 600; color: var(--fg); }
+.pin-map__find { display: flex; flex-wrap: wrap; gap: 8px; }
+.pin-map { overflow: hidden; border: 1.5px solid var(--cs-line-strong, rgba(21, 19, 15, 0.24)); border-radius: 6px; background: var(--surface, #ffffff); }
+.address-pin-picker[aria-invalid="true"] .pin-map { border-color: var(--danger-ink, var(--danger)); }
+.pin-map__message { margin: 0; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.45; color: var(--fg); }
+.pin-map__message:empty { display: none; }
+.pin-map__canvas { position: relative; }
+
+/* Dấu cộng ở tâm bản đồ. Đã ghim thì ẩn, chỉ hiện lại khi trỏ vào nút ghim để thấy chỗ sẽ ghim mới. */
+.pin-map__aim {
+  position: absolute;
+  inset: 0;
+  width: 28px;
+  height: 28px;
+  margin: auto;
+  background:
+    linear-gradient(#15130f, #15130f) center / 2px 100% no-repeat,
+    linear-gradient(#15130f, #15130f) center / 100% 2px no-repeat;
+  filter: drop-shadow(0 0 1px #ffffff) drop-shadow(0 0 1px #ffffff);
+  pointer-events: none;
+}
+.pin-map__aim.is-pinned { opacity: 0; }
+.pin-map:has(.pin-map__confirm:is(:hover, :focus-visible)) .pin-map__aim { opacity: 1; }
+
+.pin-map__pin svg { display: block; width: 32px; height: 40px; filter: drop-shadow(0 2px 2px rgba(21, 19, 15, 0.35)); }
+.pin-map__pin path { fill: var(--accent, #1c5a45); stroke: #ffffff; stroke-width: 2; }
+.pin-map__pin circle { fill: #ffffff; }
+
+.pin-map__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 10px 14px; border-top: 1px solid var(--line); }
+.pin-map__state { display: inline-flex; align-items: center; gap: 4px; font-size: 14px; color: var(--muted); }
+.pin-map__state.is-pinned { font-weight: 600; color: var(--cs-ok-ink, #1c6b3c); }
+.pin-map__views { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-left: auto; }
+.pin-map__views :is(button, a), .pin-map__foot--view button { display: inline-flex; align-items: center; min-height: 32px; font-size: 14px; color: var(--fg); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.pin-map__views :is(button, a):hover, .pin-map__foot--view button:hover { color: var(--accent); }
+.pin-map__foot--view { justify-content: space-between; padding-block: 6px; }
+
+@media (max-width: 560px) {
+  .pin-map__find, .pin-map__find > button, .pin-map__confirm { width: 100%; }
+  .address-pin-picker .rd-btn, .pin-map__views :is(button, a), .pin-map__foot--view button { min-height: 44px; }
+  .pin-map__views { width: 100%; justify-content: space-between; margin-left: 0; }
+}
 
 .vn-archipelago.leaflet-tooltip {
   background: transparent;

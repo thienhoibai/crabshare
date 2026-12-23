@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sourcing;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -101,7 +102,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             var gate = await GateDetailsAsync(batch, tranche, now, ct);
             if (gate.Reason is not null)
                 throw new BusinessRuleException(
-                    gate.Code is "tranche.explanation_expired" or "tranche.explanation_required" ? gate.Code : "tranche.not_eligible",
+                    gate.Code is "tranche.explanation_expired" or "tranche.explanation_required" or "tranche.liquidation_vote_pending" ? gate.Code : "tranche.not_eligible",
                     gate.Reason);
 
             var before = new { tranche.Status, tranche.ExplanationDeadline, tranche.ExplanationSubmittedAt };
@@ -167,7 +168,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             var gate = await GateDetailsAsync(batch, tranche, now, ct, ignoreStatus: true);
             if (gate.Reason is not null)
                 throw new BusinessRuleException(
-                    gate.Code is "tranche.explanation_expired" or "tranche.explanation_required" ? gate.Code : "tranche.not_eligible",
+                    gate.Code is "tranche.explanation_expired" or "tranche.explanation_required" or "tranche.liquidation_vote_pending" ? gate.Code : "tranche.not_eligible",
                     gate.Reason);
             if (batch.BatchAccount is not { Status: "Open" } account)
                 throw new BusinessRuleException("payment.batch_account_unavailable", $"Tài khoản chuyên dùng của lô {batch.BatchCode} không ở trạng thái mở.");
@@ -267,7 +268,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 "Requested" => "Đợt này đang chờ quản trị viên duyệt.",
                 "Released" => "Đợt này đã được giải ngân.",
                 "Blocked" => "Đợt này đã bị dừng chi.",
-                "Stopped" => "Đợt này đã dừng do lô chuyển thanh lý.",
+                "Stopped" => "Đợt này đã dừng do lô chuyển thanh lý hoặc không còn cua sống.",
                 _ => $"Đợt đang ở trạng thái {tranche.Status}.",
             };
             return new GateResult("tranche.invalid_status", msg, tranche.Status == "Requested" ? "Admin" : null);
@@ -275,6 +276,10 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         if (tranche.Status == "NeedsExplanation" && !ignoreStatus && tranche.ExplanationDeadline is { } dl && now > dl && tranche.ExplanationSubmittedAt is null)
             return new GateResult("tranche.explanation_expired",
                 $"Đã quá hạn giải trình 72 giờ ({dl.ToOffset(Vietnam):HH:mm dd/MM/yyyy}); hồ sơ đã chuyển Admin xem xét.", "Admin");
+
+        // WF3: đang biểu quyết thanh lý sớm hoặc còn mốc tỷ lệ sống chưa xử lý thì không chi, kể cả mốc đã xin trước đó.
+        if (await LiquidationHold.CheckAsync(db, batch, ct) is { } hold)
+            return new GateResult("tranche.liquidation_vote_pending", hold, "Admin");
 
         var previous = batch.DisbursementTranches
             .Where(t => t.TrancheNo < tranche.TrancheNo)
@@ -503,7 +508,13 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                     .ToListAsync(ct);
                 var recentEvidences = await db.Evidences.AsNoTracking()
                     .Where(e => e.BatchId == batch.BatchId && e.SlotId != null && activeSlotIds.Contains(e.SlotId.Value))
-                    .Select(e => new { e.EvidenceRecordId, e.SlotId, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256, e.SourceDeviceImageId })
+                    .Select(e => new
+                    {
+                        e.EvidenceRecordId, e.SlotId, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256, e.SourceDeviceImageId,
+                        // Ảnh AI kết luận không có cua không chứng minh được con cua trong hộp, trừ khi người thẩm định đã xem và cho đạt.
+                        NoCrab = e.EvidenceDetections.OrderByDescending(d => d.DetectedAt).Select(d => d.CrabDetected).FirstOrDefault() == false
+                            && !e.EvidenceReviews.Any(r => r.Verdict == "Pass"),
+                    })
                     .ToListAsync(ct);
                 var badEvs = recentEvidences.Where(e => e.ReviewStatus is "Rejected" or "Flagged").ToList();
                 var badDevImgIds = badEvs.Where(e => e.SourceDeviceImageId != null).Select(e => e.SourceDeviceImageId!.Value).ToHashSet();
@@ -518,14 +529,20 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                         && !badHashes.Contains((i.SlotId, i.Sha256))) &&
                     !recentEvidences.Any(e => e.SlotId == a.SlotId
                         && (e.ReviewStatus == "Accepted" || e.ReviewStatus == "Watch")
+                        && !e.NoCrab
                         && e.EvidenceKind != "ScaleTicket"
                         && e.EvidenceKind != "Mortality"
                         && (e.BoxAssignmentId == null || e.BoxAssignmentId == a.InventoryRecordId)
                         && (e.CapturedAt == null || e.CapturedAt >= a.AssignedAt)
                         && e.CapturedAt >= since));
                 if (bare > 0)
+                {
+                    var noCrabHint = recentEvidences.Any(e => e.NoCrab && e.CapturedAt >= since)
+                        ? " Ảnh mà AI không thấy cua không được tính; hãy kiểm tra hộp và chụp lại."
+                        : "";
                     return new GateResult("tranche.missing_box_photos",
-                        $"Còn {bare} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145).", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                        $"Còn {bare} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145).{noCrabHint}", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                }
 
                 if (await db.Evidences.AnyAsync(e => e.BatchId == batch.BatchId && e.ReviewStatus == "Flagged", ct))
                     return new GateResult("tranche.evidence_flagged",

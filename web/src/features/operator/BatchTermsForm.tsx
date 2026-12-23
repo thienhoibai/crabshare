@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowRight, ArrowUpRight, CheckCircle, ChevronDown, Clock, MapPin, Save } from '../../shared/ui/icons'
+import { AlertTriangle, ArrowRight, ArrowUpRight, CheckCircle, ChevronDown, Clock, MapPin, Save } from '../../shared/ui/icons'
 import type {
   BatchRequest,
   BatchResponse,
@@ -34,10 +34,12 @@ import {
   isoToDmy,
   toast,
   useGet,
+  InfoTip,
 } from '../../shared/ui/console'
 import { grade2Price } from '../../shared/batch/grade2Price'
 import BatchOffersEditor, { prepareOffers, type OfferDrafts } from './BatchOffersEditor'
-import CostPlanEditor, { InfoTip } from './CostPlanEditor'
+import CostPlanEditor from './CostPlanEditor'
+import CrabCostCard from './CrabCostCard'
 import {
   restoreCostDraft,
   computeCostPlanMetrics,
@@ -171,6 +173,10 @@ function initial(b: BatchResponse | null): FormState {
     survivalThresholdPct: b?.survivalThresholdPct ?? DEFAULT_SURVIVAL_THRESHOLD_PCT,
     baseRemunerationPct: b?.baseRemunerationPct ?? DEFAULT_BASE_REMUNERATION_PCT,
   }
+}
+
+function SectionFlag({ note }: { note?: string }) {
+  return note ? <p className="bf-flag"><AlertTriangle size={17} aria-hidden="true" /><span><b>Admin góp ý:</b> {note}</span></p> : null
 }
 
 export default function BatchTermsForm({
@@ -444,31 +450,34 @@ export default function BatchTermsForm({
 
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]
+  // Góp ý của Admin chỉ còn khi Lô bị trả về; gửi duyệt lại thì máy chủ tự xoá.
+  const flags = new Map((batch?.reviewIssues ?? []).map((i) => [i.section, i.note]))
   const sections = [
-    { id: 'plan', title: 'Kế hoạch nuôi', done: !planInvalid && !fundingDeadlineError },
-    { id: 'costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length },
-    { id: 'prices', title: 'Giá bán & giao hàng', done: !prices.invalid && !deliveryError },
-    { id: 'share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid },
+    { id: 'plan', key: 'Plan', title: 'Kế hoạch nuôi', done: !planInvalid && !fundingDeadlineError },
+    { id: 'costs', key: 'Costs', title: 'Chi phí cả vụ', done: !costMetrics.errors.length },
+    { id: 'prices', key: 'Prices', title: 'Giá bán & giao hàng', done: !prices.invalid && !deliveryError },
+    { id: 'share', key: 'Share', title: 'Chia tiền lời', done: !survivalInvalid && !remunInvalid },
   ]
 
   return (
     <div className="bf-body">
       <nav className="bf-jump" aria-label="Nội dung lô">
-        {sections.map(({ id, title, done }, i) => (
+        {sections.map(({ id, key, title, done }, i) => (
           <button
             type="button"
             key={id}
-            className={done ? 'is-done' : ''}
+            className={flags.has(key) ? 'is-flagged' : done ? 'is-done' : ''}
             onClick={() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
           >
-            {done ? <CheckCircle size={16} weight="fill" aria-label="Đã điền" /> : <span>{i + 1}</span>}
+            {flags.has(key) ? <AlertTriangle size={16} weight="fill" aria-label="Admin yêu cầu sửa" /> : done ? <CheckCircle size={16} weight="fill" aria-label="Đã điền" /> : <span>{i + 1}</span>}
             {title}
           </button>
         ))}
       </nav>
       <div className="bf-layout">
       <form id="bf-setup" ref={formRef} className="bf-main" onSubmit={submit} noValidate>
-        <div id="plan">
+        <div id="plan" className={flags.has('Plan') ? 'is-flagged' : undefined}>
+          <SectionFlag note={flags.get('Plan')} />
           <OpPanel title="Kế hoạch nuôi">
             <div className="bf-site">
               <MapPin size={22} />
@@ -703,7 +712,8 @@ export default function BatchTermsForm({
           </OpPanel>
         </div>
 
-        <div id="costs">
+        <div id="costs" className={flags.has('Costs') ? 'is-flagged' : undefined}>
+          <SectionFlag note={flags.get('Costs')} />
           <CostPlanEditor
             crabType={f.crabType}
             value={f.costPlan}
@@ -714,7 +724,8 @@ export default function BatchTermsForm({
           />
         </div>
 
-        <div id="prices">
+        <div id="prices" className={flags.has('Prices') ? 'is-flagged' : undefined}>
+          <SectionFlag note={flags.get('Prices')} />
           <OpPanel
             title="Giá bán sỉ và giao hàng"
             titleExtra={
@@ -767,7 +778,8 @@ export default function BatchTermsForm({
           </OpPanel>
         </div>
 
-        <div id="share">
+        <div id="share" className={flags.has('Share') ? 'is-flagged' : undefined}>
+          <SectionFlag note={flags.get('Share')} />
           <OpPanel
             title="Chia tiền lời"
             titleExtra={
@@ -827,6 +839,7 @@ export default function BatchTermsForm({
       </form>
 
       <aside className="bf-rail">
+        <CrabCostCard metrics={costMetrics} quantity={f.plannedQuantity ?? 0} holdingDays={daysError ? 0 : holdingDays ?? 0} />
         <div className="bf-capital-rail" aria-label="Dự kiến vốn gọi của lô">
           <div className="bf-rail-hero">
             <span className="bf-label-with-tip">
@@ -844,33 +857,6 @@ export default function BatchTermsForm({
                 : 'Tự tính từ tổng chi phí cả vụ'}
             </small>
           </div>
-
-          {costMetrics.rawTotal > 0 && (
-            <div className="bf-rail-breakdown">
-              <div className="cps-mini-bar" role="img" aria-label="Tỷ trọng 3 khoản chi chính">
-                <i style={{ width: `${(costMetrics.seedAmount * 100) / costMetrics.rawTotal}%`, background: '#d95324' }} />
-                <i style={{ width: `${(costMetrics.feed.amount * 100) / costMetrics.rawTotal}%`, background: '#1f7a53' }} />
-                <i style={{ width: `${((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal}%`, background: '#2f65b3' }} />
-              </div>
-              <ul>
-                <li>
-                  <span><i style={{ background: '#d95324' }} />Cua đầu vào</span>
-                  <small>{Math.round((costMetrics.seedAmount * 100) / costMetrics.rawTotal)}%</small>
-                  <b>{formatVnd(costMetrics.seedAmount)}</b>
-                </li>
-                <li>
-                  <span><i style={{ background: '#1f7a53' }} />Thức ăn</span>
-                  <small>{Math.round((costMetrics.feed.amount * 100) / costMetrics.rawTotal)}%</small>
-                  <b>{formatVnd(costMetrics.feed.amount)}</b>
-                </li>
-                <li>
-                  <span><i style={{ background: '#2f65b3' }} />Điện, nước RAS</span>
-                  <small>{Math.round(((f.costPlan.utilitiesAmount ?? 0) * 100) / costMetrics.rawTotal)}%</small>
-                  <b>{formatVnd(f.costPlan.utilitiesAmount ?? 0)}</b>
-                </li>
-              </ul>
-            </div>
-          )}
 
           <div className="bf-rail-min">
             <span className="bf-label-with-tip">

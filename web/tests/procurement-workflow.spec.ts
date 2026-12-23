@@ -1,6 +1,6 @@
 import { expect, signIn, test } from './support/app'
 import { fundingDetail, mockAdmin } from './support/admin'
-import { detailOpen, mockInvestor } from './support/investor'
+import { detailOpen, mockInvestor, overviewFunding } from './support/investor'
 import { mockOperator, noDevReload } from './support/operator'
 
 test.describe('WF-02 v2.0 Procurement Workflow', { tag: '@procurement' }, () => {
@@ -184,6 +184,7 @@ test.describe('WF-02 v2.0 Procurement Workflow', { tag: '@procurement' }, () => 
       deliveredOrSoldCrabs: 0,
     }))
     api.get('/api/batches/CS-2612-P3/harvest-notice', () => null)
+    api.get('/api/investor/portfolio/CS-2612-P3/overview', () => overviewFunding)
 
     await page.goto('/investor/portfolio/CS-2612-P3')
     await expect(page.getByText('Trạng thái mua nguồn')).toBeVisible()

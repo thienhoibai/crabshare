@@ -166,6 +166,7 @@ function mockAllProfileEndpoints(api: Api, role: Role) {
       succeededPayoutAmount: 0,
     } satisfies AdminDashboardResponse)
     api.get('/api/admin/claims', [])
+    api.get('/api/admin/shipment-returns', [])
     api.get('/api/auth/profile', accountProfileFor('PlatformAdmin', {
       adminSummary: {
         grantedAt: daysFromNow(-120),
@@ -380,9 +381,21 @@ test('5 trang Hồ sơ cá nhân chuẩn SaaS hiển thị phân nhóm rõ ràng
     await assertNoHorizontalOverflow(page, `Investor profile (${vp.width}x${vp.height})`)
   }
 
-  // 3. Operator, Admin, QC: ProfileShell stacked
+  // 3. Operator: chỉ có thông tin đăng nhập và mật khẩu, không lặp lại hồ sơ hộ nuôi
+  mockAllProfileEndpoints(api, 'OperatorMember')
+  await signIn(page, 'OperatorMember')
+  for (const vp of [DESKTOP, MOBILE]) {
+    await page.setViewportSize(vp)
+    await page.goto('/operator/profile')
+    await expect(page.getByRole('heading', { name: 'Hồ sơ cá nhân & bảo mật', level: 1 })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Thông tin tài khoản đăng nhập', 'Mật khẩu'])
+    const passwordButton = page.getByRole('button', { name: 'Đổi mật khẩu', exact: true })
+    expect(await passwordButton.evaluate((el) => el.scrollWidth <= el.clientWidth), 'Nút Đổi mật khẩu bị cắt chữ').toBe(true)
+    await assertNoHorizontalOverflow(page, `Operator profile (${vp.width}x${vp.height})`)
+  }
+
+  // 4. Admin, QC: ProfileShell stacked
   const stackedRoles: { role: Role; path: string; h1: string; sectionHeading: string }[] = [
-    { role: 'OperatorMember', path: '/operator/profile', h1: 'Tài khoản và tổng quan hộ nuôi', sectionHeading: 'Tư cách đại diện và pháp lý hộ nuôi' },
     { role: 'PlatformAdmin', path: '/admin/profile', h1: 'Hồ sơ quản trị và bảo mật', sectionHeading: 'Phạm vi điều hành và nhật ký kiểm toán' },
     { role: 'QcInspector', path: '/qc/profile', h1: 'Hồ sơ kiểm phẩm và bảo mật', sectionHeading: 'Hiệu suất và độ tin cậy kiểm phẩm' },
   ]
@@ -461,19 +474,19 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   errors.assertClean()
 })
 
-test('EvidenceReviewer trên / thấy Cổng thẩm định bằng chứng trỏ tới /admin/evidence', async ({ page, api }) => {
+test('EvidenceReviewer trên trang công khai có Trang của tôi trỏ tới /admin/evidence', async ({ page, api }) => {
   const errors = trackRuntimeErrors(page)
   mockPublic(api)
   api.get('/api/public/farms', [])
   api.get('/api/batches', { items: [], page: 1, pageSize: 100, total: 0 })
   await signIn(page, 'EvidenceReviewer')
-  await page.goto('/')
+  await page.goto('/batches')
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
-  const reviewerMenuItem = page.getByRole('menuitem', { name: 'Cổng thẩm định bằng chứng' })
+  const reviewerMenuItem = page.getByRole('menuitem', { name: 'Trang của tôi' })
   await expect(reviewerMenuItem).toBeVisible()
   await expect(reviewerMenuItem).toHaveAttribute('href', '/admin/evidence')
   await expect(page.getByRole('menu')).toHaveCSS('border-radius', '8px')
-  await expect(page.getByRole('menuitem', { name: 'Cổng quản trị nền tảng' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /^Cổng/ })).toHaveCount(0)
   errors.assertClean()
 })
 
@@ -502,6 +515,6 @@ test('Investor truy cập /register-operator không thấy Đăng ký làm ngư�
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Đăng ký làm người nuôi' })).toHaveCount(0)
-  await expect(page.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/investor')
+  await expect(page.getByRole('menuitem', { name: 'Trang của tôi' })).toHaveAttribute('href', '/investor')
   expect(pageErrors).toEqual([])
 })

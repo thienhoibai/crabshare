@@ -1,10 +1,10 @@
 /* Thanh chuyển mục con cho các nhóm gom gọn của cổng Người nuôi:
-   Cần xử lý (Cảnh báo · Bằng chứng · Khiếu nại), Giao hàng (Lịch giao · Đơn đặt trước),
-   Tài chính (Giải ngân · Hợp đồng · Quyết toán) và Hồ sơ & Cài đặt (Hồ sơ · Tài khoản nhận tiền · Đối tác). */
+   Cần xử lý (Cảnh báo · Bằng chứng · Khiếu nại), Giao hàng (Lịch giao · Đơn đặt trước) và
+   Tài chính (Giải ngân · Hợp đồng · Quyết toán). Trang tài khoản và hồ sơ mở từ menu avatar, không gom vào đây. */
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
 
-export type OperatorHubKey = 'actions' | 'deliveries' | 'finance' | 'settings'
+export type OperatorHubKey = 'actions' | 'deliveries' | 'finance'
 
 interface HubTab {
   href: string
@@ -33,16 +33,6 @@ const HUBS: Record<OperatorHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
       { href: '/operator/disbursements', label: 'Giải ngân theo mốc' },
       { href: '/operator/contract', label: 'Hợp đồng góp vốn' },
       { href: '/operator/settlement', label: 'Quyết toán' },
-    ],
-  },
-  settings: {
-    ariaLabel: 'Hồ sơ và cài đặt',
-    tabs: [
-      { href: '/operator/register', label: 'Hồ sơ hộ nuôi' },
-      { href: '/operator/profile', label: 'Tài khoản & bảo mật' },
-      { href: '/operator/payout-account', label: 'Tài khoản nhận tiền' },
-      { href: '/operator/partners', label: 'Nhà cung cấp, bên thu mua' },
-      { href: '/operator/members', label: 'Nhân viên' },
     ],
   },
 }
