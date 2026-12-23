@@ -6,7 +6,7 @@ import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.ge
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
-import { shipmentBadge } from '../operator/sales/common'
+import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
 import { DELIVERY_ORDER, awaitingHandover, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
 
 type Tab = 'todo' | 'moving' | 'done'
@@ -48,7 +48,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
       }
       end={
         <>
-          <StatusBadge kind="shipment" value={shipmentBadge(s.status, s.arrivedAt, awaitingHandover(s))} />
+          <StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, awaitingHandover(s))} />
           <small>{stage === 'pay' ? `Còn phải trả ${formatVnd(a?.balanceDue ?? 0)}` : crabs > 0 ? `${crabs} con · ${fmtKg(kg)}` : 'Chưa cân'}</small>
         </>
       }

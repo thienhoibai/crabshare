@@ -408,6 +408,7 @@ test.describe('trang một chuyến giao', () => {
     await dialog.getByRole('button', { name: 'Mang cua về' }).click()
     await expect(page.getByText('Khách không trả tiền khi nhận hàng. Đơn mất cọc, cua quay về tồn để bán lại.')).toBeVisible()
     await expect(side(page).getByRole('listitem').last()).toHaveText(/Trại mang cua về/)
+    await expect(page.locator('.op-heading').getByText('Khách không trả tiền')).toBeVisible()
     await expect(page.getByText('Khách còn phải trả')).toHaveCount(0)
     expect(api.writes()).toEqual([`POST ${SHIP_API}/handover/take-back`])
   })

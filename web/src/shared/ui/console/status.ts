@@ -79,6 +79,7 @@ const MAPS = {
     AwaitingPayment: ['Chờ trả tiền', 'warn'],
     Accepted: ['Đã nghiệm thu', 'ok'],
     Refused: ['Khách từ chối nhận', 'danger'],
+    UnpaidReturn: ['Khách không trả tiền', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
   acceptance: {

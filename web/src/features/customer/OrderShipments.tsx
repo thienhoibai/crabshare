@@ -12,7 +12,7 @@ import {
 } from '../../shared/ui/console'
 import { awaitingHandover, balanceOverdue, expectedPayment, fmtKg, shipmentStage } from './customerData'
 import { BuyerReceiptForm, FarmFaultDialog } from './BuyerReceiptForm'
-import { shipmentBadge } from '../operator/sales/common'
+import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
 import { ShipmentReviewPanel } from './ShipmentReviewPanel'
 import { WeightReport } from './WeightReport'
 import { PayBox } from './PayBox'
@@ -93,7 +93,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
     <div id={`shipment-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
       <OpPanel accent={stage === 'weigh' || stage === 'reweigh' || stage === 'accept' || stage === 'pay'}
         title={stage === 'weigh' || stage === 'reweigh' ? `Nhận hàng chuyến ${s.shipmentNo}` : stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `${held ? 'Trả tiền để nhận cua' : late ? 'Trả nợ' : 'Trả phần còn lại'} · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
-        action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={shipmentBadge(s.status, s.arrivedAt, held)} /></span>}>
+        action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, held)} /></span>}>
         {facts.length > 0 && <OpFacts items={facts} />}
 
         {stage === 'weigh' && <OpNote tone="info">Xe của trại đã tới. Cùng trại đếm và cân lại cua, rồi nhập số kg hai bên đã thống nhất. {prepaid ? 'Trại bấm đồng ý là bạn nhận cua.' : 'Trại bấm đồng ý thì bạn quét mã trả phần còn lại, trả đủ trại mới giao cua.'}</OpNote>}

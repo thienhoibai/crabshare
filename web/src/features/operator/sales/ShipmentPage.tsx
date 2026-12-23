@@ -15,7 +15,7 @@ import { ShipmentReviewPanel } from '../../customer/ShipmentReviewPanel'
 import { awaitingHandover } from '../../customer/customerData'
 import { ArrivePanel, DispatchForm, ExcludedCrabsForm, HandoverPanel } from './ShipmentForms'
 import { AllocatedCrabs, crabsOf } from './AllocatedCrabs'
-import { batchHref, dispatchDelay, shipmentBadge, dueText, enc, fmtKg, fmtNum } from './common'
+import { batchHref, dispatchDelay, shipmentBadge, unpaidReturn, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export default function ShipmentPage() {
@@ -58,7 +58,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
   const refused = acc?.status === 'Refused' || s.status === 'Refused'
   // Trại còn giữ cua chờ tiền; chốt số cân rồi mà khách không trả thì trại đã mang cua về.
   const held = awaitingHandover(s)
-  const unpaidReturn = refused && !!acc?.customerConfirmedAt && (acc.balanceDue ?? 0) > 0
+  const takenBack = unpaidReturn(s)
   const handedOver = s.status === 'Accepted'
   const balanceDue = acc?.balanceDueAt && !acc.balancePaidAt && !refused ? dueText(acc.balanceDueAt) : null
   // Quá hạn trả phần còn lại: đơn mất cọc nhưng cua đã ở người mua, phần chưa trả là nợ (không quay về tồn).
@@ -88,19 +88,19 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
       state: receiptReview?.status === 'Disputed' || receiptReview?.status === 'ReturnDenied' ? 'now' : receiptReview || acc ? 'done' : s.status === 'Dispatched' && s.arrivedAt ? 'now' : 'todo',
     },
     {
-      title: refused && !unpaidReturn ? (receiptReview?.status === 'Cancelled' ? 'Đã huỷ, hoàn cọc cho khách' : 'Khách từ chối nhận') : acc?.autoConfirmed || receiptReview?.autoReplied ? 'Hệ thống tự chốt số cân' : receiptReview?.status === 'Escalated' ? 'Chờ quản trị viên quyết định' : 'Trại đồng ý số cân',
+      title: refused && !takenBack ? (receiptReview?.status === 'Cancelled' ? 'Đã huỷ, hoàn cọc cho khách' : 'Khách từ chối nhận') : acc?.autoConfirmed || receiptReview?.autoReplied ? 'Hệ thống tự chốt số cân' : receiptReview?.status === 'Escalated' ? 'Chờ quản trị viên quyết định' : 'Trại đồng ý số cân',
       sub: acc?.customerConfirmedAt ? formatDateTime(acc.customerConfirmedAt) : acc?.autoConfirmAt ? `Tự chốt lúc ${formatDateTime(acc.autoConfirmAt)}` : receiptReview?.replyDueAt ? `${receiptReview.receipt?.refuseTranche ? 'Hạn trả lời' : 'Tự chốt lúc'} ${formatDateTime(receiptReview.replyDueAt)}` : undefined,
-      state: refused && !unpaidReturn ? 'bad' : acc?.customerConfirmedAt ? 'done' : acc || receiptReview?.status === 'Pending' || receiptReview?.status === 'Escalated' ? 'now' : 'todo',
+      state: refused && !takenBack ? 'bad' : acc?.customerConfirmedAt ? 'done' : acc || receiptReview?.status === 'Pending' || receiptReview?.status === 'Escalated' ? 'now' : 'todo',
     },
     {
-      title: unpaidReturn ? 'Khách không trả tiền' : 'Khách trả phần còn lại',
+      title: takenBack ? 'Khách không trả tiền' : 'Khách trả phần còn lại',
       sub: acc?.balancePaidAt ? formatDateTime(acc.balancePaidAt) : debt ? 'Quá hạn, chuyển thành nợ' : balanceDue ? `Hạn ${formatDateTime(acc?.balanceDueAt)} (${balanceDue.text})` : undefined,
-      state: acc?.balancePaidAt ? 'done' : balanceDue?.late || unpaidReturn ? 'bad' : held || (handedOver && acc?.customerConfirmedAt) ? 'now' : 'todo',
+      state: acc?.balancePaidAt ? 'done' : balanceDue?.late || takenBack ? 'bad' : held || (handedOver && acc?.customerConfirmedAt) ? 'now' : 'todo',
     },
     {
-      title: unpaidReturn ? 'Trại mang cua về' : 'Giao cua cho khách',
+      title: takenBack ? 'Trại mang cua về' : 'Giao cua cho khách',
       sub: s.deliveredAt ? formatDateTime(s.deliveredAt) : undefined,
-      state: handedOver || unpaidReturn ? 'done' : 'todo',
+      state: handedOver || takenBack ? 'done' : 'todo',
     },
   ]
 
@@ -112,7 +112,7 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
         title={tranche?.recipientName ? `Giao cho ${tranche.recipientName}` : `Chuyến giao ${s.shipmentNo}`}
         action={
           <>
-            <StatusBadge kind="shipment" value={shipmentBadge(s.status, s.arrivedAt, held)} />
+            <StatusBadge kind="shipment" value={shipmentBadge(takenBack ? 'UnpaidReturn' : s.status, s.arrivedAt, held)} />
             <OpBtn variant="ghost" sm className="os-noprint" onClick={() => window.print()}><Printer size={15} /> In phiếu</OpBtn>
           </>
         }
@@ -123,8 +123,8 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           {s.reviews?.map(r => <ShipmentReviewPanel key={r.stage} s={s} review={r} buyer={false} />)}
           {held && <HandoverPanel s={s} />}
           {handedOver && (acc?.balanceDue ?? 0) > 0 && acc?.balancePaidAt === s.deliveredAt && <OpNote tone="ok"><strong>Đã nhận đủ tiền, giao cua cho khách. </strong>Khách trả lúc {formatDateTime(acc?.balancePaidAt)}.</OpNote>}
-          {unpaidReturn && <OpNote tone="danger">Khách không trả tiền khi nhận hàng. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
-          {refused && !unpaidReturn && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
+          {takenBack && <OpNote tone="danger">Khách không trả tiền khi nhận hàng. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
+          {refused && !takenBack && !s.reviews?.some(r => r.status === 'Cancelled') && <OpNote tone="danger">Khách từ chối nhận. Đơn mất cọc, cua quay về tồn để bán lại.</OpNote>}
           {acc?.status === 'Pending' && acc.autoConfirmAt && <OpNote tone="info">
             Người mua chưa xác nhận biên bản. Đến {formatDateTime(acc.autoConfirmAt)} mà người mua không xác nhận hoặc gửi số cân khác, hệ thống tự xác nhận theo biên bản này.
           </OpNote>}
