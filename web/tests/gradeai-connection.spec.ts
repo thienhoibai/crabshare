@@ -41,7 +41,7 @@ test('chờ Pi tự chuyển sang Wi-Fi và đánh dấu thông tin cũ khi mấ
   api.get('/api/operators/me/devices/ST-01/wifi', null)
   await page.goto('/operator/devices')
   const connection = page.getByRole('region', { name: 'Kết nối thiết bị' })
-  await expect(connection.getByText('Đang chờ Pi kết nối…', { exact: true })).toBeVisible()
+  await expect(connection.getByText('Đang chờ trạm kết nối…', { exact: true })).toBeVisible()
   await expect(connection.locator('.ga-connect-spinner')).toBeVisible()
   await expect(connection).toHaveAttribute('aria-busy', 'true')
   report = { receivedAt: new Date().toISOString(), fresh: true, state: {
@@ -64,12 +64,14 @@ test('báo lỗi máy chủ riêng, kiểm tra lại nhận đúng LAN', async (
   api.get('/api/operators/me/devices/ST-01/wifi', null)
   await page.goto('/operator/devices')
   const connection = page.getByRole('region', { name: 'Kết nối thiết bị' })
-  await expect(connection.getByText('Chưa liên lạc được với máy chủ', { exact: true })).toBeVisible()
+  await expect(connection.getByText('Chưa kết nối được với hệ thống', { exact: true })).toBeVisible()
+  // Người nuôi đọc thanh này nên không dùng chữ của lập trình viên.
+  await expect(connection).not.toContainText(/\bBE\b|SSH|laptop/)
   api.get(path, { fresh: true, receivedAt: new Date().toISOString(), state: {
     hardwareOnline: true, connectionType: 'ethernet', networkInterface: 'eth0', networkIp: '192.168.137.2',
   } })
   await connection.getByRole('button', { name: 'Kiểm tra lại kết nối' }).click()
   await expect(connection.getByText('Đường truyền: LAN (dây mạng)', { exact: true })).toBeVisible()
-  await expect(connection.getByText(/SSH: truy cập quản trị/)).toBeVisible()
+  await expect(connection).not.toContainText('SSH')
   expect(api.writes()).toEqual([])
 })

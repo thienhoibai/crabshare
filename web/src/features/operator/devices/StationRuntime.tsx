@@ -116,7 +116,7 @@ export function StationRuntime({
   const rgbKey = s?.rgb && LED_META[s.rgb] ? s.rgb : 'off'
   const [rgbName, rgbHex] = LED_META[rgbKey]
 
-  const statusTitle = runtime.isError ? 'Chưa liên lạc được với máy chủ'
+  const statusTitle = runtime.isError ? 'Chưa kết nối được với hệ thống'
     : runtime.isPending ? 'Đang kiểm tra trạm'
     : !s
     ? 'Trạm chưa gửi trạng thái'
@@ -138,9 +138,9 @@ export function StationRuntime({
 
   const statusNote = runtime.isError ? 'Kiểm tra kết nối mạng và thử lại.'
     : runtime.isPending ? ''
-    : !s ? 'Chờ Pi gửi tín hiệu.'
+    : !s ? 'Chờ trạm gửi tín hiệu.'
     : !online
-      ? `Lần nhận gần nhất ${formatDateTime(report?.receivedAt ?? null) || 'chưa có'}. Kiểm tra nguồn và mạng của Pi.`
+      ? `Lần nhận gần nhất ${formatDateTime(report?.receivedAt ?? null) || 'chưa có'}. Kiểm tra nguồn và mạng của trạm.`
       : s.note || 'Trạm đang kết nối trực tiếp.'
 
   const finalWeight = online ? weight : null

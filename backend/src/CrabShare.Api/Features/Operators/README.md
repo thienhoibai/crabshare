@@ -62,7 +62,6 @@
 ## Web UC05
 
 - `/admin/users?tab=operators`: tab Hộ nuôi chỉ hiện cho PlatformAdmin, mặc định Chờ duyệt. Lọc mọi trạng thái và phân trang qua API thật; chọn Đã duyệt để đình chỉ. Form xác nhận duyệt nhập sức chứa; từ chối/đình chỉ bắt buộc lý do. Lỗi API hiển thị tại form, chống gửi lặp, cập nhật danh sách sau thành công. Tab Người dùng & eKYC giữ màn hình mẫu hiện hữu và có nhãn phân biệt.
-- `/operator/members`: danh sách thành viên, Owner được thêm tài khoản có sẵn bằng email và xóa Staff có xác nhận; Staff chỉ xem. Quyền thao tác lấy từ membership trong phản hồi API, không suy từ vai trò OperatorMember trong JWT.
 - Tái sử dụng AdminLayout, OperatorLayout và OpPanel/OpBtn/OpBadge/OpNote. Hộp thoại native hỗ trợ focus, Escape, khoá đóng khi đang gửi. Bảng Admin cuộn trong vùng chứa trên mobile; danh sách thành viên xếp dọc.
 - Kiểm tra FE: `cd web && npm run lint && npm run build`. Kiểm thử trình duyệt với API thật trên CrabShareDev: danh sách rỗng, approve 155 ô, reject và suspend kèm lý do, chặn lý do khoảng trắng, lỗi email không tồn tại, thêm/xóa tài khoản Staff kiểm thử, Staff chỉ xem và bị từ chối khi làm mới sau khi bị xóa. Kiểm tra layout tại 390px và desktop.
 - Bảng và audit kiểm thử được giữ trong CSDL dev với tên `HTX Kiểm thử UI …` / email `vi02-ui-…@test.local`; không dùng mock cho hai luồng UC05.

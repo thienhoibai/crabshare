@@ -7,7 +7,6 @@ export default function OperatorPayoutAccount() {
   return (
     <>
       <OpHeading
-        eyebrow="Tiền"
         title="Tài khoản nhận tiền"
         description="Tài khoản nhận tiền giải ngân và quyết toán."
       />

@@ -379,7 +379,8 @@ a.op-tile:hover, button.op-tile:hover { border-color: var(--fg); }
 .o2--operator { --warn: #f59e0b; --danger: #dc2626; }
 .o2--operator h1 { letter-spacing: -0.02em; }
 .o2--operator .op-heading > div:first-child { gap: 12px; }
-.o2--operator .o2-farm { flex-shrink: 0; }
+.o2--operator .o2-farm { flex-shrink: 0; transition: background-color 0.2s; }
+.o2--operator .o2-farm:hover { background: color-mix(in srgb, var(--dark) 88%, var(--on-dark)); }
 .o2--operator .o2-farm small, .o2--operator .o2-farm span { font-size: 12px; color: var(--on-dark); }
 .o2--operator .o2-side { scrollbar-color: color-mix(in srgb, var(--fg) 26%, transparent) transparent; }
 .o2--operator .o2-nav__label { margin-block: 12px 4px; }

@@ -90,17 +90,20 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   return undefined
 }
 
-/** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi. */
-function OperatorCard() {
+/** Trang tài khoản của người nuôi mở từ menu avatar, không thuộc mục nào của menu trái. */
+const OPERATOR_ACCOUNT_PATHS = ['/operator/profile', '/operator/register', '/operator/payout-account']
+
+/** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi; bấm vào thì mở hồ sơ hộ nuôi. */
+function OperatorCard({ current }: { current: boolean }) {
   const me = useGet<{ legalName?: string | null; memberRole?: string | null; status?: string | null }>('/api/operators/me', undefined, { retry: false })
   const name = me.isPending ? 'Đang tải hồ sơ…' : me.data?.legalName ?? 'Chưa có hồ sơ hộ nuôi'
   const role = me.data ? (me.data.memberRole === 'Owner' ? 'Chủ hộ nuôi' : 'Nhân viên hộ nuôi') : 'Người nuôi'
   return (
-    <div className="o2-farm">
+    <a className="o2-farm" href="/operator/register" aria-current={current ? 'page' : undefined}>
       <small>Hồ sơ hộ nuôi</small>
       <b>{name}</b>
       <span>{role}</span>
-    </div>
+    </a>
   )
 }
 
@@ -121,6 +124,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const onStandaloneAccount =
     (customer && (navPath === profileHref || navPath === config.bell))
     || ((area === 'qc' || area === 'admin') && navPath === profileHref)
+    || (area === 'operator' && OPERATOR_ACCOUNT_PATHS.includes(navPath))
   const active = onStandaloneAccount ? null : activeHref(allItems, navPath)
   const tabs = allItems.filter((i) => i.tab).slice(0, 4)
 
@@ -130,7 +134,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
     <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
       aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
   ) : null
-  const card = area === 'operator' ? <OperatorCard /> : (
+  const card = area === 'operator' ? <OperatorCard current={navPath === '/operator/register'} /> : (
     <div className="o2-farm">
       <small>Cổng</small>
       <b>{config.title}</b>

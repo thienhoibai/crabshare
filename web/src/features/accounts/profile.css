@@ -500,3 +500,13 @@ button.pf-step:hover {
     transition: none;
   }
 }
+
+/* Trang tài khoản của người nuôi: cột đủ rộng để email không bị bẻ giữa chữ. */
+.pf-account .op-kv {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+}
+
+/* Trên điện thoại nút ở tiêu đề khối không co lại, kẻo cắt mất chữ. */
+.pf-account .op-panel__head > .rd-btn {
+  flex: none;
+}

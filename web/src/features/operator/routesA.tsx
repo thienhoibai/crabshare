@@ -9,7 +9,6 @@ const OperatorDashboard = lazy(() => import('./OperatorDashboard'))
 const OperatorRegistration = lazy(() => import('./OperatorRegistration'))
 const OperatorProfilePage = lazy(() => import('./OperatorProfilePage'))
 const OperatorPartners = lazy(() => import('./OperatorPartners'))
-const OperatorMembers = lazy(() => import('./OperatorMembers'))
 const OperatorPayoutAccount = lazy(() => import('./OperatorPayoutAccount'))
 const OperatorBatches = lazy(() => import('./OperatorBatches'))
 const OperatorBatchForm = lazy(() => import('./OperatorBatchForm'))
@@ -22,11 +21,11 @@ const OperatorEvidenceDetail = lazy(() => import('./OperatorEvidenceDetail'))
 
 export const operatorRoutesA: RouteObject[] = [
   { path: '/operator', element: <OperatorDashboard /> },
-  { path: '/operator/register', element: <OperatorHub hub="settings"><OperatorRegistration /></OperatorHub> },
-  { path: '/operator/profile', element: <OperatorHub hub="settings"><OperatorProfilePage /></OperatorHub> },
-  { path: '/operator/partners', element: <OperatorHub hub="settings"><OperatorPartners /></OperatorHub> },
-  { path: '/operator/members', element: <OperatorHub hub="settings"><OperatorMembers /></OperatorHub> },
-  { path: '/operator/payout-account', element: <OperatorHub hub="settings"><OperatorPayoutAccount /></OperatorHub> },
+  // Ba trang tài khoản, mở từ menu avatar (shared/ui/AccountAvatarMenu.tsx).
+  { path: '/operator/profile', element: <OperatorProfilePage /> },
+  { path: '/operator/register', element: <OperatorRegistration /> },
+  { path: '/operator/payout-account', element: <OperatorPayoutAccount /> },
+  { path: '/operator/partners', element: <OperatorPartners /> },
   { path: '/operator/batches', element: <OperatorBatches /> },
   // Hai đường dẫn tĩnh này được ưu tiên hơn /operator/batches/:code/:tab? của trang làm việc.
   { path: '/operator/batches/new', element: <OperatorBatchForm /> },

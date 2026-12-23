@@ -380,9 +380,21 @@ test('5 trang Hồ sơ cá nhân chuẩn SaaS hiển thị phân nhóm rõ ràng
     await assertNoHorizontalOverflow(page, `Investor profile (${vp.width}x${vp.height})`)
   }
 
-  // 3. Operator, Admin, QC: ProfileShell stacked
+  // 3. Operator: chỉ có thông tin đăng nhập và mật khẩu, không lặp lại hồ sơ hộ nuôi
+  mockAllProfileEndpoints(api, 'OperatorMember')
+  await signIn(page, 'OperatorMember')
+  for (const vp of [DESKTOP, MOBILE]) {
+    await page.setViewportSize(vp)
+    await page.goto('/operator/profile')
+    await expect(page.getByRole('heading', { name: 'Hồ sơ cá nhân & bảo mật', level: 1 })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Thông tin tài khoản đăng nhập', 'Mật khẩu'])
+    const passwordButton = page.getByRole('button', { name: 'Đổi mật khẩu', exact: true })
+    expect(await passwordButton.evaluate((el) => el.scrollWidth <= el.clientWidth), 'Nút Đổi mật khẩu bị cắt chữ').toBe(true)
+    await assertNoHorizontalOverflow(page, `Operator profile (${vp.width}x${vp.height})`)
+  }
+
+  // 4. Admin, QC: ProfileShell stacked
   const stackedRoles: { role: Role; path: string; h1: string; sectionHeading: string }[] = [
-    { role: 'OperatorMember', path: '/operator/profile', h1: 'Tài khoản và tổng quan hộ nuôi', sectionHeading: 'Tư cách đại diện và pháp lý hộ nuôi' },
     { role: 'PlatformAdmin', path: '/admin/profile', h1: 'Hồ sơ quản trị và bảo mật', sectionHeading: 'Phạm vi điều hành và nhật ký kiểm toán' },
     { role: 'QcInspector', path: '/qc/profile', h1: 'Hồ sơ kiểm phẩm và bảo mật', sectionHeading: 'Hiệu suất và độ tin cậy kiểm phẩm' },
   ]

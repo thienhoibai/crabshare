@@ -21,7 +21,12 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 test('mỗi Lô đang nuôi một dòng: ngày nuôi, bản ghi gần nhất, đã ghi hôm nay hay chưa', async ({ page, api }) => {
-  await page.goto(URL)
+  // Việc hằng ngày nên vào thẳng từ menu trái.
+  await page.goto('/operator/batches')
+  const menuLink = page.getByRole('navigation', { name: 'Menu Người nuôi' }).getByRole('link', { name: 'Nhật ký chăm sóc' })
+  await menuLink.click()
+  await expect(page).toHaveURL(new RegExp(`${URL}$`))
+  await expect(menuLink).toHaveAttribute('aria-current', 'page')
   await expect(page.getByRole('heading', { name: 'Nhật ký chăm sóc', level: 1 })).toBeVisible()
   await expect(page.locator('.op-heading').getByText('1 Lô chưa ghi hôm nay')).toBeVisible()
 
