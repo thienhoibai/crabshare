@@ -11,7 +11,9 @@ public sealed class PreorderAddressTests(Br15Fixture f) : IClassFixture<Br15Fixt
     [Fact]
     public async Task Checkout_requires_a_contact_and_snapshots_the_optional_backup()
     {
-        var batch = await Br15Scenario.TBatchAsync(f, holding: false);
+        // Chỉ Lô P đang gọi vốn còn nhận đặt trước (bao tiêu); Lô T và A đã đóng.
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
         var customer = await Br15Scenario.CustomerAsync(f);
         using var client = customer.Client(f);
         object Draft(string phone, string? backup) => new {

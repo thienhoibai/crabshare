@@ -456,7 +456,8 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         var sets = standards[0].GetProperty("ruleSets").EnumerateArray().ToList();
         Assert.Equal(4, sets.Count);
         var meat = sets.Single(s => s.GetProperty("crabType").GetString() == "FatteningMudCrab");
-        Assert.Contains(meat.GetProperty("rules").EnumerateArray(), r => r.GetProperty("resultLabel").GetString() == "M" && r.GetProperty("lowerBound").GetDecimal() == 200);
+        Assert.Contains(meat.GetProperty("rules").EnumerateArray(), r => r.GetProperty("resultLabel").GetString() == "M"
+            && r.GetProperty("lowerBound").GetDecimal() == 250 && r.GetProperty("upperBound").GetDecimal() == 300);
 
         using var admin = f.Admin();
         var draft = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/grade-rule-sets", new { crabType = "OilRoeCrab", note = "Thử phiên bản 2" }));
