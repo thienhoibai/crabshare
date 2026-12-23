@@ -395,6 +395,7 @@ export function mockAdmin(api: Api): void {
   api.get('/api/admin/alerts', alertListReply(() => adminAlerts))
   // Cổng người nuôi
   api.get('/api/operators/me', operatorProfile)
+  api.get(/^\/api\/admin\/operators\/\d+\/tax-check$/, { status: 'Disabled' })
   api.get('/api/operators/me/alerts', operatorAlerts)
   // Hệ thống và tài khoản
   api.get('/api/admin/audit-log', auditPage())

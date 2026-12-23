@@ -25,7 +25,7 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
             partyType = "Household",
             legalName = "Hộ nuôi VI03",
             taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-            businessRegNo = $"HKD-{Random.Shared.Next(100000, 999999)}",
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
             farmAddress = "Cà Mau",
         });
         created.EnsureSuccessStatusCode();
@@ -589,15 +589,49 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
         Assert.Equal("Kệ 1", placed.GetProperty("rackName").GetString());
     }
 
-    [Fact]
-    public async Task Wizard_rejects_out_of_range_tiers_per_rack()
+    [Theory]
+    [InlineData(7, 1)] [InlineData(1, 11)] [InlineData(0, 1)]
+    public async Task Wizard_and_resize_reject_racks_over_6_tiers_or_10_boxes_wide(int tiers, int columns)
     {
         using var client = await Owner(200);
         var response = await client.PostAsJsonAsync("/api/boxes/wizard", new
         {
             mode = "Create",
-            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 100, columnsPerTier = 1 } },
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = tiers, columnsPerTier = columns } },
         });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        var resize = await client.PostAsJsonAsync("/api/boxes/racks/resize", new { rowCode = "A", rackNo = 1, tiersPerRack = tiers, columnsPerTier = columns });
+        Assert.Equal(HttpStatusCode.BadRequest, resize.StatusCode);
+    }
+
+    [Fact]
+    public async Task Full_size_rack_is_accepted_and_cannot_grow_but_older_larger_racks_keep_working()
+    {
+        using var client = await Owner(200);
+        var full = await client.PostAsJsonAsync("/api/boxes/wizard", new
+        {
+            mode = "Create",
+            rows = new[] { new { rowCode = "A", rackCount = 1, startRackNo = 1, tiersPerRack = 6, columnsPerTier = 10 } },
+        });
+        Assert.Equal(60, (await full.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("created").GetInt32());
+
+        var tierSeven = await client.PostAsJsonAsync("/api/boxes", new { slotCode = "900", rowCode = "A", rackNo = 1, tierNo = 7, columnNo = 1 });
+        Assert.Equal("box.rack_too_large", (await tierSeven.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync("/api/boxes", new { slotCode = "901" })).StatusCode);
+        var layout = await client.GetFromJsonAsync<JsonElement>("/api/boxes/layout");
+        var looseId = layout.GetProperty("items").EnumerateArray().Single(x => x.GetProperty("slotCode").GetString() == "901").GetProperty("slotId").GetInt64();
+        var columnEleven = await client.PatchAsJsonAsync($"/api/boxes/{looseId}/position", new { rowCode = "A", rackNo = 1, tierNo = 1, columnNo = 11 });
+        Assert.Equal("box.rack_too_large", (await columnEleven.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+
+        // Kệ dựng từ trước có 12 cột: ô còn trống trong khung cũ vẫn đặt hộp được.
+        await using (var db = fixture.OpenDb())
+        {
+            var widest = layout.GetProperty("items").EnumerateArray().First(x => x.GetProperty("tierNo").ValueKind == JsonValueKind.Number
+                && x.GetProperty("tierNo").GetInt32() == 1 && x.GetProperty("columnNo").GetInt32() == 10).GetProperty("slotId").GetInt64();
+            await db.PhysicalSlots.Where(s => s.SlotId == widest).ExecuteUpdateAsync(s => s.SetProperty(b => b.ColumnNo, (short)12));
+        }
+        var inside = await client.PatchAsJsonAsync($"/api/boxes/{looseId}/position", new { rowCode = "A", rackNo = 1, tierNo = 1, columnNo = 11 });
+        Assert.Equal(HttpStatusCode.OK, inside.StatusCode);
     }
 }

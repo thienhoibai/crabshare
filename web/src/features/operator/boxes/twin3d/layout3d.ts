@@ -1,6 +1,6 @@
 // Tính toán vị trí 3D của từng hộp, tái sử dụng từ CrabShare Twin (layout.ts).
 // Các hộp có đủ dãy/kệ/tầng/cột đặt đúng vị trí thật; hộp chưa khai vị trí đặt gọn vào khu 'Lẻ'.
-import type { BoxLayoutItem } from '../boxTypes'
+import { MAX_RACK_COLUMNS, MAX_RACK_TIERS, type BoxLayoutItem } from '../boxTypes'
 
 export const BOX_SIZE = { w: 0.43, h: 0.17, d: 0.4 }
 const PITCH_X = 0.47
@@ -172,8 +172,8 @@ export const RACK_GEOMETRY = { PITCH_X, TIER_PITCH, BASE_Y }
 /**
  * Tính danh sách ô Ghost (+) trên kệ 3D khi bật chế độ đặt hộp lẻ:
  * - Ô trống khuyết bên trong khung kệ (kind = 'gap')
- * - Ô mở rộng thêm 1 cột ở rìa phải mỗi tầng nếu cols < 50 (kind = 'col-expand')
- * - Ô mở rộng lên tầng mới trên đỉnh kệ nếu tiers < 15 (kind = 'tier-expand')
+ * - Ô mở rộng thêm 1 cột ở rìa phải mỗi tầng nếu kệ chưa đủ MAX_RACK_COLUMNS (kind = 'col-expand')
+ * - Ô mở rộng lên tầng mới trên đỉnh kệ nếu kệ chưa đủ MAX_RACK_TIERS (kind = 'tier-expand')
  */
 export function computeGhostSlots3d(
   layout: FarmLayout,
@@ -208,7 +208,7 @@ export function computeGhostSlots3d(
       }
     }
 
-    if (cols < 50) {
+    if (cols < MAX_RACK_COLUMNS) {
       const expandCol = cols + 1
       for (let tierNo = r.tiers; tierNo >= 1; tierNo--) {
         if (occupied.has(`${r.rowCode}:${r.rackNo}:${tierNo}:${expandCol}`)) continue
@@ -226,7 +226,7 @@ export function computeGhostSlots3d(
       }
     }
 
-    if (r.tiers < 15) {
+    if (r.tiers < MAX_RACK_TIERS) {
       const expandTier = r.tiers + 1
       if (!occupied.has(`${r.rowCode}:${r.rackNo}:${expandTier}:1`)) {
         slots.push({

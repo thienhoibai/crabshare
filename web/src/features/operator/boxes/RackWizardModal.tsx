@@ -7,14 +7,13 @@ import type {
   BoxLayoutItem, HorizontalDir, NumberOrder, ResizeRackRequest, VerticalDir,
   WizardAutoNumberRequest, WizardBoxesRequest, WizardBoxesResponse, WizardRowRequest,
 } from './boxTypes'
+import { MAX_RACK_COLUMNS as MAX_COLUMNS, MAX_RACK_TIERS as MAX_TIERS } from './boxTypes'
 import {
   findWizardDuplicates, generateWizardCells, suggestNextRackNo, suggestNextSlotNumber,
 } from './numberingEngine'
 import WizardLivePreview from './WizardLivePreview'
 
 const MAX_CELLS = 2000
-const MAX_COLUMNS = 50
-const MAX_TIERS = 15
 
 export interface EditRackTarget {
   rowCode: string

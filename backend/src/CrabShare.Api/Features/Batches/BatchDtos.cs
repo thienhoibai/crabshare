@@ -226,7 +226,9 @@ public sealed record CapitalPlanSummaryResponse(
     IReadOnlyList<CapitalPlanWarningResponse> Warnings,
     string OfftakeDepositRule,
     string OperatorSkinInGameNote,
-    FeedPlanSummaryResponse? FeedPlan = null);
+    FeedPlanSummaryResponse? FeedPlan = null,
+    /// <summary>Số ngày người nuôi được nợ tiền cua đầu vào, tính từ khi nhận đủ cua. Trống khi Lô trả thẳng nhà cung cấp.</summary>
+    int? SupplierCreditDays = null);
 
 public sealed class CostItemRequest : IValidatableObject
 {
@@ -281,9 +283,24 @@ public sealed class ApproveBatchRequest
     public DateTimeOffset? PreorderDeadline { get; set; }
 }
 
-public sealed class RejectBatchRequest
+/// <summary>Một phần của Lô mà Admin thấy sai, kèm góp ý. Section: Plan (kế hoạch nuôi), Costs (chi phí), Prices (giá bán), Share (chia lời), Other (vấn đề khác).</summary>
+public sealed record BatchReviewIssue(
+    [Required, RegularExpression("^(Plan|Costs|Prices|Share|Other)$")] string Section,
+    [Required, StringLength(300)] string Note);
+
+/// <summary>Admin chỉ ra từng phần sai qua <see cref="Issues"/>. <see cref="Reason"/> là ghi chú chung, bắt buộc khi không chọn phần nào.</summary>
+public sealed class RejectBatchRequest : IValidatableObject
 {
-    [Required, StringLength(300)] public string Reason { get; set; } = "";
+    [StringLength(300)] public string? Reason { get; set; }
+    [MaxLength(5)] public List<BatchReviewIssue>? Issues { get; set; }
+
+    public IEnumerable<ValidationResult> Validate(ValidationContext context)
+    {
+        if (string.IsNullOrWhiteSpace(Reason) && Issues is not { Count: > 0 })
+            yield return new ValidationResult("Hãy chọn phần cần sửa và ghi góp ý.", [nameof(Issues)]);
+        if (Issues is { } issues && issues.Select(i => i.Section).Distinct().Count() != issues.Count)
+            yield return new ValidationResult("Mỗi phần chỉ góp ý một lần.", [nameof(Issues)]);
+    }
 }
 
 public sealed class CancelBatchRequest
@@ -403,4 +420,5 @@ public sealed record BatchResponse(
     long ContingencyBudgetVnd = 0,
     string? SeedPayoutMode = null,
     CapitalPlanSummaryResponse? CapitalPlanSummary = null,
-    decimal? Grade2DiscountPct = null);
+    decimal? Grade2DiscountPct = null,
+    IReadOnlyList<BatchReviewIssue>? ReviewIssues = null);

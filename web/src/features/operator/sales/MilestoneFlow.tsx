@@ -27,7 +27,8 @@ function instructionLabel(status: string | null | undefined): string {
 
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
   const resolvedName = name ?? t.milestoneName ?? undefined
-  const title = `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''} · ${formatVnd(t.plannedAmount)}`
+  const heading = resolvedName?.startsWith('Đợt ') ? resolvedName : `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''}`
+  const title = `${heading} · ${formatVnd(t.plannedAmount)}`
   if (t.status === 'Released') {
     return { title, sub: `Đã duyệt ${formatDate(t.releasedAt)} · ${instructionLabel(t.instructionStatus)}`, state: 'done' }
   }

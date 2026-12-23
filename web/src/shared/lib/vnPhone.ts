@@ -1,4 +1,4 @@
-const VN_MOBILE_RE = /^0(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-4689])\d{7}$/
+const VN_MOBILE_RE = /^0(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])\d{7}$/
 const VN_LANDLINE_RE = /^02\d{8,9}$/
 const ALLOWED_PHONE_CHARS_RE = /^[0-9+\s.()-]+$/
 

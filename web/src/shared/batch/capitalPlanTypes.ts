@@ -91,6 +91,8 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummary | null
+  /** Số ngày người nuôi được nợ tiền cua đầu vào, tính từ khi nhận đủ cua; trống khi Lô trả thẳng nhà cung cấp. */
+  supplierCreditDays?: number | null
 }
 
 /** Dưới số lô này thì giá giữa chưa đáng tin nên không hiện (khớp CostNormEvaluator.MinFeedPricePeers). */

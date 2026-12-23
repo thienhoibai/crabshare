@@ -159,6 +159,19 @@
   background: color-mix(in srgb, var(--cs-info-bg, #eef4ff) 40%, var(--surface));
 }
 
+.cps-step.is-debt {
+  background: color-mix(in srgb, var(--cs-warn, #b7791f) 7%, var(--surface));
+}
+
+.cps-step.is-debt .cps-step__row {
+  cursor: default;
+}
+
+.cps-step__badge.is-debt {
+  background: color-mix(in srgb, var(--cs-warn, #b7791f) 18%, var(--surface));
+  border-color: transparent;
+}
+
 .cps-step__row {
   display: grid;
   grid-template-columns: 28px minmax(0, 1fr) auto;

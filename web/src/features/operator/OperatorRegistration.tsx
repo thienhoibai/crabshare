@@ -9,15 +9,22 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import { Camera, Check, FileUp, Send, X } from '../../shared/ui/icons'
 import type {
-  OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, UpdatePartyRequest,
+  OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, PayoutProfileResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
 import type { ApiProblem } from '../../shared/api/http'
 import { compressImage } from '../../shared/lib/compressImage'
+import { sameLegalName } from '../../shared/lib/legalNames'
+import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
+import { householdRegNoError, normalizeHouseholdRegNo } from '../../shared/lib/vnBusinessReg'
+import { formatVnPhone, normalizeVnPhone, validateVnPhone } from '../../shared/lib/vnPhone'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
   errorMessage, formatDateTime, http, toFormData, toast, useGet,
 } from '../../shared/ui/console'
+import { BankAccountFields, bankAccountErrors, bankShortName, type BankAccountErrors, type BankAccountValue } from '../accounts/BankAccountFields'
+import { ACCOUNT } from '../accounts/PayoutAccountForm'
+import { payoutPath, usePayoutProfile } from '../accounts/paymentProfilesApi'
 import { refreshSession } from '../auth/authApi'
 import PartyVerificationGuide, { type OperatorGuideType } from '../auth/PartyVerificationGuide'
 import {
@@ -86,7 +93,8 @@ function clearLocalDraft(partyId: number) {
 }
 
 type FormErrors = Partial<Record<
-  'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto',
+  'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto'
+  | keyof BankAccountValue,
   string
 >>
 
@@ -102,7 +110,19 @@ const FIELD_IDS = {
   location: 'op-reg-farm-location',
   businessCert: 'op-reg-business-cert',
   farmPhoto: 'op-reg-farm-photo',
+  bankCode: 'op-reg-bank-code',
+  accountNo: 'op-reg-account-no',
+  accountHolderName: 'op-reg-account-holder',
 } as const
+
+/** Lỗi máy chủ thuộc về một ô cụ thể thì hiện ngay dưới ô đó. */
+const FIELD_OF_ERROR: Record<string, keyof FormErrors> = {
+  'operator.business_reg_invalid': 'businessRegNo',
+  'operator.business_reg_taken': 'businessRegNo',
+  'party.phone_invalid': 'phone',
+  'auth.phone_taken': 'phone',
+  'payout.account_taken': 'accountNo',
+}
 
 const PARTY_TYPE_LABEL: Record<OperatorGuideType, string> = { Household: 'Hộ kinh doanh', Company: 'Doanh nghiệp' }
 
@@ -190,6 +210,25 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     phone: localDraft?.phone || party.phone || '',
   })
   const [errors, setErrors] = useState<FormErrors>({})
+  // Hồ sơ bị từ chối thì tài khoản ngân hàng vẫn sửa được dù Admin góp ý phần nào.
+  const canEditBank = !app || (app.canEdit && app.memberRole === 'Owner')
+  const canReadBank = useAuthStore((s) => !!s.user?.roles.includes('OperatorMember'))
+  const savedBank = usePayoutProfile(canEditBank && !!app && canReadBank && 'Operator').data?.account ?? null
+  // Chỉ giữ phần người dùng vừa gõ; ô chưa động tới lấy theo tài khoản đã lưu. Không ghi số tài khoản vào localStorage.
+  const [bankEdits, setBankEdits] = useState<Partial<BankAccountValue>>({})
+  const bank: BankAccountValue = {
+    bankCode: bankEdits.bankCode ?? normalizeVnBankCode(savedBank?.bankCode),
+    accountNo: bankEdits.accountNo ?? savedBank?.accountNo ?? '',
+    // Đổi tên pháp lý thì tên chủ tài khoản đổi theo, trừ khi người dùng đã tự gõ.
+    accountHolderName: bankEdits.accountHolderName
+      ?? (savedBank && sameLegalName(f.legalName, savedBank.accountHolderName) ? savedBank.accountHolderName : f.legalName),
+  }
+  const bankMatches = sameLegalName(f.legalName, bank.accountHolderName)
+  const bankErrors = (): BankAccountErrors => {
+    const found = bankAccountErrors(bank)
+    if (!found.accountHolderName && !bankMatches) found.accountHolderName = 'Tên chủ tài khoản phải trùng với tên trên giấy chứng nhận đăng ký.'
+    return found
+  }
   const { provinces, isPending: provincesPending } = useVnProvinceDirectory()
   const [editedAddress, setEditedAddress] = useState<VnAddressValue | null>(() => localDraft?.address ?? null)
   const address = editedAddress ?? parseVnAddress(provinces, app?.farmAddress)
@@ -260,15 +299,16 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     phone: string
     farmPhotos: File[]
     businessCert: File | null
+    bank: BankAccountValue | null
   }
 
-  const persistDraftAsync = async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert }: PersistPayload) => {
+  const persistDraftAsync = async ({ partyType: nextType, profile, representative, phone, farmPhotos, businessCert, bank: bankToSave }: PersistPayload) => {
     setStepError(null)
     const currentParty = queryClient.getQueryData<PartyResponse>(['/api/me/party', undefined]) ?? party
     const currentApp = queryClient.getQueryData<OperatorResponse>(['/api/operators/me', undefined]) ?? app
     const nextRegNo = profile.taxCode.trim() || null
     const nextRep = representative.trim() || userFullName?.trim() || profile.legalName
-    const nextPhone = phone.trim() || null
+    const nextPhone = normalizeVnPhone(phone) ?? (phone.trim() || null)
 
     const partyChanged = canEditLegal && (
       nextType !== currentParty.partyType ||
@@ -330,8 +370,24 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         throw err
       }
     }
+    // Lưu tài khoản ngân hàng cần quyền người nuôi trong phiên, nên chờ phiên mới; các tệp tải song song không phải chờ.
+    const saveBank = async (account: BankAccountValue) => {
+      const fail = (msg: string, field?: keyof BankAccountValue, cause: unknown = new Error(msg)): never => {
+        failed.push(`Tài khoản ngân hàng: ${msg}`)
+        if (field) setErrors((prev) => ({ ...prev, [field]: msg }))
+        throw cause
+      }
+      await sessionRefreshed
+      if (!useAuthStore.getState().hasRole('OperatorMember')) fail('Chưa làm mới được phiên đăng nhập. Hồ sơ đã lưu, bấm lại để lưu tiếp.')
+      const profileSaved = await http.put<PayoutProfileResponse>(`${payoutPath}?ownerType=Operator`, account, SEND)
+        .then((r) => r.data, (err) => fail(errorMessage(err), 'accountNo', err))
+      queryClient.setQueryData([payoutPath, { ownerType: 'Operator' }], profileSaved)
+      if (profileSaved.account?.nameMatchStatus !== 'Matched') fail('Tên chủ tài khoản chưa khớp tên trên giấy chứng nhận đăng ký.', 'accountHolderName')
+      setBankEdits({})
+    }
     // Tệp nào lên được thì bỏ khỏi danh sách chờ, nên gửi lại chỉ tải đúng tệp lỗi.
     const uploadErrors = await runUploads([
+      ...(bankToSave ? [() => saveBank(bankToSave)] : []),
       ...(businessCert
         ? [() => upload('/api/me/party/documents', toFormData({ DocType: 'BusinessRegistration', Note: '', File: businessCert }),
             'businessCert', 'Giấy chứng nhận đăng ký kinh doanh', () => setBusinessCertFile(null))]
@@ -349,8 +405,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     return saved
   }
 
+  const showFieldError = (err: unknown) => {
+    const field = FIELD_OF_ERROR[apiErrorCode(err) ?? '']
+    if (field) setErrors((prev) => ({ ...prev, [field]: errorMessage(err) }))
+  }
+
   const save = useMutation<OperatorResponse, unknown, PersistPayload>({
     retry: false,
+    onError: showFieldError,
     mutationFn: persistDraftAsync,
     onSuccess: (_saved, { farmPhotos, businessCert }) => {
       if (farmPhotos.length > 0) setPendingPhotos([])
@@ -393,8 +455,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         navigate('/operator', { replace: true })
       }
     },
-    onError: () => {
+    onError: (err) => {
       inFlightRef.current = false
+      showFieldError(err)
     },
     onSettled: (_data, error) => {
       if (error || location.pathname !== '/register-operator') {
@@ -404,15 +467,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     },
   })
 
-  const phoneError = (val: string) => {
-    const clean = val.trim()
-    if (!clean) return 'Vui lòng nhập số điện thoại liên hệ.'
-    const normalized = clean.replace(/[ ().-]/g, '')
-    if (!/^(?:0|\+84)[1-9][0-9]{8,9}$/.test(normalized)) {
-      return 'Nhập số điện thoại Việt Nam hợp lệ (VD: 0901234567 hoặc +84901234567).'
-    }
-    return undefined
-  }
+  const phoneError = (val: string) => validateVnPhone(val, 'Vui lòng nhập số điện thoại liên hệ.')
 
   const scrollToField = (id: string) => {
     const el = document.getElementById(id)
@@ -428,9 +483,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     const taxErr = taxCodeError(f.taxCode, f.legalName)
     if (taxErr) next.taxCode = taxErr
     else setPartyType(submitType)
-    if (submitType === 'Household' && !f.businessRegNo.trim()) {
-      next.businessRegNo = 'Vui lòng nhập số giấy chứng nhận đăng ký kinh doanh.'
-    }
+    if (submitType === 'Household') next.businessRegNo = householdRegNoError(f.businessRegNo, f.taxCode)
     if (!f.representative.trim()) {
       next.representative = 'Vui lòng nhập họ tên người đại diện.'
     }
@@ -463,10 +516,14 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       }
     }
 
+    // Lưu nháp chưa cần tài khoản ngân hàng, nhưng đã gõ dở thì phải đúng, nếu không số vừa gõ sẽ mất.
+    if (canEditBank && (intent === 'submit' || bank.bankCode || bank.accountNo)) Object.assign(next, bankErrors())
+
     if (!canEditLegal) for (const key of ['legalName', 'taxCode', 'businessRegNo', 'representative', 'phone'] as const) delete next[key]
     setErrors(next)
     const order: (keyof FormErrors)[] = [
       'legalName', 'taxCode', 'businessRegNo', 'representative', 'phone', 'province', 'ward', 'street', 'location', 'businessCert', 'farmPhoto',
+      'bankCode', 'accountNo', 'accountHolderName',
     ]
     const firstKey = order.find((k) => next[k])
     return { valid: !firstKey, firstErrorId: firstKey ? FIELD_IDS[firstKey] : undefined }
@@ -476,7 +533,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     const cleanTax = f.taxCode.trim()
     const legal = app && !canEditLegal
       ? { partyType: normalizeOperatorPartyType(party.partyType), legalName: app.legalName, taxCode: app.taxCode, businessRegNo: app.businessRegNo }
-      : { partyType: submitType, legalName: f.legalName.trim(), taxCode: cleanTax, businessRegNo: submitType === 'Company' ? cleanTax : f.businessRegNo.trim() }
+      : { partyType: submitType, legalName: f.legalName.trim(), taxCode: cleanTax, businessRegNo: submitType === 'Company' ? cleanTax : normalizeHouseholdRegNo(f.businessRegNo) }
     const place = app && !canEditLocation
       ? { farmAddress: app.farmAddress, farmLatitude: app.farmLatitude, farmLongitude: app.farmLongitude }
       : {
@@ -494,6 +551,10 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     phone: f.phone,
     farmPhotos: pendingPhotos,
     businessCert: businessCertFile,
+    bank: canEditBank && bank.bankCode && bank.accountNo && (
+      savedBank?.nameMatchStatus !== 'Matched' || normalizeVnBankCode(savedBank.bankCode) !== bank.bankCode ||
+      savedBank.accountNo !== bank.accountNo || savedBank.accountHolderName !== bank.accountHolderName.trim()
+    ) ? { ...bank, accountHolderName: bank.accountHolderName.trim() } : null,
   })
 
   const submitting = submitApplication.isPending || redirecting
@@ -657,7 +718,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                 if (!canEdit) return
                 const err = taxCodeError(f.taxCode, f.legalName)
                 if (!err) setPartyType(submitType)
-                setErrors((prev) => ({ ...prev, taxCode: err }))
+                setErrors((prev) => ({
+                  ...prev,
+                  taxCode: err,
+                  // Số giấy 12 chữ số phải trùng số CCCD, nên đổi CCCD thì xét lại.
+                  businessRegNo: submitType === 'Household' && f.businessRegNo.trim() ? householdRegNoError(f.businessRegNo, f.taxCode) : undefined,
+                }))
               }}
             />
           </Field>
@@ -667,7 +733,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             required
             htmlFor={FIELD_IDS.businessRegNo}
             error={errors.businessRegNo ? <span role="alert">{errors.businessRegNo}</span> : undefined}
-            hint={company ? 'Doanh nghiệp dùng chung mã số thuế, không cần nhập lại.' : 'Số ghi ở đầu giấy chứng nhận.'}
+            hint={company ? 'Doanh nghiệp dùng chung mã số thuế, không cần nhập lại.' : 'Số ghi ở đầu giấy chứng nhận. Admin đối chiếu với dữ liệu Thuế khi duyệt.'}
             descriptionId="op-reg-business-reg-description"
           >
             <Input
@@ -682,7 +748,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               onChange={(e) => {
                 const val = e.target.value
                 setF((old) => ({ ...old, businessRegNo: val }))
-                if (errors.businessRegNo && val.trim()) setErrors((prev) => ({ ...prev, businessRegNo: undefined }))
+                if (errors.businessRegNo && !householdRegNoError(val, f.taxCode)) setErrors((prev) => ({ ...prev, businessRegNo: undefined }))
+              }}
+              onBlur={() => {
+                if (company || !f.businessRegNo.trim()) return
+                setF((old) => ({ ...old, businessRegNo: normalizeHouseholdRegNo(old.businessRegNo) }))
+                setErrors((prev) => ({ ...prev, businessRegNo: householdRegNoError(f.businessRegNo, f.taxCode) }))
               }}
             />
           </Field>
@@ -730,6 +801,11 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
                 const val = e.target.value
                 setF((old) => ({ ...old, phone: val }))
                 if (errors.phone && !phoneError(val)) setErrors((prev) => ({ ...prev, phone: undefined }))
+              }}
+              onBlur={() => {
+                if (!f.phone.trim()) return
+                setF((old) => ({ ...old, phone: formatVnPhone(old.phone) }))
+                setErrors((prev) => ({ ...prev, phone: phoneError(f.phone) }))
               }}
             />
           </Field>
@@ -886,10 +962,29 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
           </Field>
         </div>
 
+        {canEditBank && (
+          <section className="op-reg__bank" aria-labelledby="op-reg-bank-title">
+            <div>
+              <h3 id="op-reg-bank-title">Tài khoản nhận giải ngân</h3>
+              <p>Tiền giải ngân và quyết toán chuyển về tài khoản này. Tài khoản bắt đầu nhận tiền sau khi hồ sơ được duyệt.</p>
+            </div>
+            <BankAccountFields
+              ids={FIELD_IDS}
+              value={bank}
+              errors={errors}
+              badge={!f.legalName.trim() ? undefined : bankMatches ? ['Tên khớp giấy chứng nhận', 'ok'] : ['Tên chưa khớp', 'danger']}
+              holderHint="Trùng tên trên giấy chứng nhận đăng ký, không dùng tên cá nhân khác (Thông tư 25/2025/TT-NHNN)."
+              disabled={busy}
+              onChange={(patch) => {
+                setBankEdits((old) => ({ ...old, ...patch }))
+                setErrors((prev) => ({ ...prev, ...Object.fromEntries(Object.keys(patch).map((key) => [key, undefined])) }))
+              }}
+              onBlur={(field) => { if (bankEdits[field]) setErrors((prev) => ({ ...prev, [field]: bankErrors()[field] })) }}
+            />
+          </section>
+        )}
+
         <OpNote tone="info">
-          <b>Tài khoản nhận giải ngân:</b> sau khi hồ sơ được duyệt, tên chủ tài khoản ngân hàng phải khớp đúng tên trên
-          giấy chứng nhận, không dùng tên cá nhân khác (Thông tư 25/2025/TT-NHNN).
-          <br />
           Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau khi được duyệt và gửi ảnh xác minh cho từng cơ sở.
         </OpNote>
 
@@ -961,6 +1056,7 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
     retry: false,
   })
   const cert = latestCertificate(documents.data)
+  const account = usePayoutProfile(app.memberRole === 'Owner' && 'Operator').data?.account
   const photos = app.farmPhotos ?? []
   const legacyOnlyPhoto = Boolean(app.hasFarmPhoto && photos.length === 0)
   const photoCount = photos.length + (legacyOnlyPhoto ? 1 : 0)
@@ -1004,6 +1100,16 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
           { label: company ? 'Người đại diện theo pháp luật' : 'Chủ hộ / Người đại diện', value: party.representative ?? '—' },
           { label: 'Số điện thoại liên hệ', value: party.phone ?? '—' },
           { label: 'Địa chỉ cơ sở nuôi', value: app.farmAddress },
+          ...(account ? [{
+            label: 'Tài khoản nhận tiền',
+            value: (
+              <span className="op-inline">
+                <span>{bankShortName(normalizeVnBankCode(account.bankCode))} · <span className="op-mono">{account.accountNo}</span></span>
+                <OpBadge tone={ACCOUNT[account.status]?.[1] ?? 'mute'}>{ACCOUNT[account.status]?.[0] ?? account.status}</OpBadge>
+                {app.status === 'Approved' && <a className="op-link" href="/operator/payout-account">Đổi tài khoản</a>}
+              </span>
+            ),
+          }] : []),
           {
             label: 'Tọa độ cơ sở nuôi',
             value: hasCoords

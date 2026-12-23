@@ -59,6 +59,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/operators/{id}/farm-photo` |  |  |  |  |
 | GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
+| GET | `/api/admin/operators/{id}/tax-check` |  |  | TaxCheckResponse | Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế |
 | GET | `/api/admin/operators/{id}` |  |  | AdminOperatorResponse | Chi tiết hồ sơ hộ nuôi để xét duyệt |
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
@@ -213,6 +214,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/{code}/decisions` |  |  | DecisionResponse[] | Xem các quyết định tập thể của lô |
 | GET | `/api/batches/{code}/money-summary` |  |  | MoneySummaryResponse | Ba số: đã góp, đã giải ngân theo mốc, còn giữ trong tài khoản của Lô (BR-232) |
 | GET | `/api/batches/{code}/settlement-readiness` |  |  | SettlementReadinessResponse | Sáu điều kiện chờ quyết toán và điều kiện nào còn thiếu (BR-183) |
+| GET | `/api/batches/{code}/survival-status` |  |  | SurvivalStatusResponse | Tỷ lệ sống của lô, mốc biểu quyết và việc đang tạm dừng (WF3) |
 | POST | `/api/admin/surplus-cases/{code}/resolve` |  | ResolveSurplusCaseRequest | SurplusAdminCaseResponse | Admin ghi nhận hướng xử lý hồ sơ phần dư (không ghi đè kết quả biểu quyết) |
 | POST | `/api/batches/{code}/decisions` |  | ProposeDecisionRequest | DecisionResponse | Mở biểu quyết tập thể: thanh lý sớm hoặc bán phần dư (BR-182, BR-210, BR-211) |
 | POST | `/api/decisions/{decisionNo}/votes` |  | CastVoteRequest | DecisionResponse | Nhà đầu tư biểu quyết, trọng số bằng vốn đã chốt |

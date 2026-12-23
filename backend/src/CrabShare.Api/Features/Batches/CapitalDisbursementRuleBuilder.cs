@@ -82,55 +82,38 @@ public static class CapitalDisbursementRuleBuilder
         var rules = new List<DisbursementRuleSummaryResponse>
         {
             new(
-                Code: "SEED",
-                Title: "Tiền mua cua đầu vào",
-                CostBehavior: "Variable",
-                TargetAmount: seedAmount,
-                MinViableAmount: minSeed,
+                Code: "M1",
+                Title: BatchMilestonePolicy.ReceiptName,
+                CostBehavior: "Mixed",
+                TargetAmount: seedAmount + opsM1Target,
+                MinViableAmount: minSeed + opsM1Min,
                 BeneficiaryLabel: isDirectSupplier
-                    ? "Nhà cung cấp cua (trả thẳng từ tài khoản Lô)"
-                    : "Tài khoản Lô chi theo số kg thực nhận",
+                    ? "Nhà cung cấp cua nhận tiền cua; hộ nuôi nhận tiền thức ăn, điện nước"
+                    : "Hộ nuôi (tài khoản chính chủ), dùng để trả công nợ cua đầu vào và mua thức ăn, đóng điện nước",
                 DrawdownMode: "PerQcDelivery",
-                DrawdownModeLabel: "Mở sau khi QC cân kiểm & thả cua vào hộp",
+                DrawdownModeLabel: $"100% tiền cua và {opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC cân kiểm xong và cua đã vào hộp",
                 EvidenceRequirements:
                 [
                     "Phiếu nhận hàng QC cân kiểm 100% con",
-                    "Ảnh thả cua vào hộp chụp trong ứng dụng",
-                    "Phiếu cân / xác nhận đơn giá khớp ngân sách đã duyệt",
+                    "Đủ ảnh thả cua vào hộp chụp trong ứng dụng, không bị gắn cờ",
+                    "Phiếu cân và đơn giá khớp ngân sách đã duyệt",
                 ],
                 ProtectionNote:
-                    "0% giải ngân trước khi có cua thật; chỉ chi min(ngân sách duyệt, kg thực nhận × đơn giá), phần chênh dư giữ lại tại tài khoản Lô.",
-                UnusedFundsRule: "Phần dư thực nhập thấp hơn dự toán hoàn về tài khoản Lô / Nhà đầu tư khi quyết toán."),
+                    "0% giải ngân trước khi có cua thật; tiền cua chỉ chi min(ngân sách duyệt, kg thực nhận × đơn giá), phần chênh dư giữ lại tại tài khoản Lô.",
+                UnusedFundsRule: "Phần dư do thực nhập thấp hơn dự toán hoàn về tài khoản Lô khi quyết toán."),
             new(
-                Code: "OPS_M1",
-                Title: $"Vận hành đầu vụ ({opsM1Pct:0.#}% thức ăn + điện nước)",
-                CostBehavior: "Mixed",
-                TargetAmount: opsM1Target,
-                MinViableAmount: opsM1Min,
-                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ Bên A)",
-                DrawdownMode: "MilestoneSplit",
-                DrawdownModeLabel: "Ngay sau khi hoàn tất thả cua vào hộp",
-                EvidenceRequirements:
-                [
-                    "Hoàn tất nghiệm thu & thả cua đợt đầu vào hộp RAS",
-                    "Đủ ảnh thả hộp hợp lệ không bị gắn cờ",
-                ],
-                ProtectionNote:
-                    $"Cấp ngay {opsM1Pct:0.#}% ngân sách vận hành sau khi có cua thật trong hộp để hộ nuôi đủ tiền mua mồi và đóng điện, không bị đứt vốn giữa vụ.",
-                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; chi vượt định mức do hộ nuôi tự chịu."),
-            new(
-                Code: "OPS_M2",
-                Title: $"Vận hành giữa vụ ({opsM2Pct:0.#}% còn lại)",
+                Code: "M2",
+                Title: BatchMilestonePolicy.MidCycleName,
                 CostBehavior: "Mixed",
                 TargetAmount: opsM2Target,
                 MinViableAmount: opsM2Min,
-                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ Bên A)",
+                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ)",
                 DrawdownMode: "MilestoneSplit",
-                DrawdownModeLabel: "Từ 50% số ngày nuôi sau khi QC thăm trại",
+                DrawdownModeLabel: $"{opsM2Pct:0.#}% thức ăn, điện nước còn lại. Mở từ 50% số ngày nuôi, sau khi QC thăm trại",
                 EvidenceRequirements:
                 [
                     "Đạt tối thiểu 50% số ngày nuôi",
-                    "Đủ nhật ký chăm sóc hằng ngày & ảnh hộp 7 ngày gần nhất",
+                    "Đủ nhật ký chăm sóc hằng ngày và ảnh hộp 7 ngày gần nhất",
                     "Biên bản thăm trại của QC được phân ngẫu nhiên",
                     "Không có công nợ nhà cung cấp quá hạn",
                 ],
@@ -208,7 +191,8 @@ public static class CapitalDisbursementRuleBuilder
             Warnings: warnings,
             OfftakeDepositRule: OfftakeDepositRuleText,
             OperatorSkinInGameNote: OperatorSkinInGameText,
-            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers));
+            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers),
+            SupplierCreditDays: isDirectSupplier ? null : batch.SupplierCreditDays ?? 7);
     }
 
     /// <summary>Chỉ có với Lô nhập giá theo kg; Lô cũ nhập tổng tiền không đủ dữ liệu để tách.</summary>

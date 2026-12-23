@@ -291,7 +291,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
     {
         var userId = await f.CreateUserAsync("Người nuôi mới", Roles.Customer);
         using var client = f.Client(userId, Roles.Customer);
-        var businessRegNo = $"HKD-{f.Next()}";
+        var businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}";
         var created = await client.PostAsJsonAsync("/api/operators", new
         {
             partyType = "Household",
@@ -345,7 +345,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             partyType = "Household",
             legalName = $"Hộ nuôi Đồng Bộ {f.Next()}",
             taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-            businessRegNo = $"HKD-DB-{f.Next()}",
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
             farmAddress = "Năm Căn, Cà Mau",
             farmLatitude = 8.758123m,
             farmLongitude = 104.996456m,
@@ -404,7 +404,7 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             partyType = "Household",
             legalName = $"Hộ nuôi Từ Chối {f.Next()}",
             taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-            businessRegNo = $"HKD-TC-{f.Next()}",
+            businessRegNo = $"61A8{Random.Shared.Next(100000, 999999)}",
             farmAddress = "Đất Mũi, Cà Mau",
             farmLatitude = 8.609000m,
             farmLongitude = 104.756000m,

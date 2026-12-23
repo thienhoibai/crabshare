@@ -290,7 +290,7 @@ export default function BatchPublicPage() {
                         } | null
                       }).capitalPlanSummary
                       if (summary && summary.disbursementRules.length > 0) {
-                        return summary.disbursementRules.map((r) => r.title).join(' · ')
+                        return summary.disbursementRules.map((r) => r.title).join('; ')
                       }
                       return 'Đợt 1 khi QC kiểm nhận thả hộp (100% cua đầu vào + 50% thức ăn, điện nước) · Đợt 2 giữa vụ sau nhật ký và QC thăm trại (50% còn lại)'
                     })(),

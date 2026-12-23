@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Portfolio;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -113,6 +114,25 @@ public class NotificationDatabaseTests(KycDatabaseFixture fixture) : IClassFixtu
         var s = await Setup(frozen: true); await Events(s, status, payout); using var client = Client(s.User);
         var page = (await client.GetFromJsonAsync<NotificationPage>("/api/me/notifications"))!;
         Assert.Equal(published, page.Items.Any(e => e.Type == "SettlementPublished")); Assert.DoesNotContain(page.Items, e => e.Type == "PayoutSucceeded");
+    }
+    [Fact]
+    public async Task Farm_owner_gets_an_inbox_notice_when_an_investor_signs()
+    {
+        var s = await Setup(frozen: true); await Events(s);
+        var (owner, contractId) = await Db(async db =>
+        {
+            var farmId = await db.Batches.Where(b => b.BatchId == s.Batch).Select(b => b.OperatorId).SingleAsync();
+            var user = new AppUser { Email = $"nf-{Guid.NewGuid():N}@test.local", FullName = "Chủ trại", PasswordHash = "test", Status = "Active", CreatedAt = s.At, UpdatedAt = s.At };
+            db.OperatorMembers.Add(new OperatorMember { OperatorId = farmId, User = user, MemberRole = "Owner", JoinedAt = s.At });
+            await db.SaveChangesAsync();
+            return (user.UserId, await db.InvestmentContracts.Where(c => c.ContributionId == s.Contribution).Select(c => c.ContractRecordId).SingleAsync());
+        });
+        using (var scope = fixture.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IWorkflowEmailNotifier>().NotifyContractSignedAsync(contractId, "Investor", fullySigned: false, default);
+
+        var notice = await Db(db => db.UserNotifications.AsNoTracking().SingleAsync(n => n.UserId == owner));
+        Assert.Equal($"/operator/contract?id={contractId}", notice.Link);
+        Assert.Contains("Notification Investor", notice.Title); Assert.Contains("20.000.001 đ", notice.Body); Assert.Contains(s.Code, notice.Body);
     }
     [Theory]
     [InlineData("Locked")] [InlineData("NoRole")]
