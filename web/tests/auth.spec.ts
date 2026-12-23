@@ -100,6 +100,47 @@ test('đăng ký qua màn Welcome chọn vai trò, báo lỗi tại ô nhập, h
   }])
 })
 
+test('bấm ô đồng ý khi chưa đọc điều khoản thì được báo phải mở đọc trước', { tag: '@smoke' }, async ({ page, api }) => {
+  await page.goto('/register?role=operator')
+  const consent = page.getByRole('checkbox', { name: 'Tôi đồng ý điều khoản sử dụng' })
+  const notice = page.getByRole('alert')
+  const needRead = 'Bạn chưa đọc điều khoản. Bấm vào "điều khoản sử dụng" ở trên để mở đọc, sau đó mới đánh dấu đồng ý được.'
+  await expect(notice).toHaveCount(0)
+
+  // Bấm vào ô hay vào chữ bên cạnh đều được báo; ô vẫn trống, bấm lại cũng không lọt.
+  await consent.click()
+  await expect(notice).toHaveText(needRead)
+  await expect(consent).not.toBeChecked()
+  await expect(consent).toHaveAccessibleDescription(needRead)
+  await page.getByText('Tôi đồng ý').click({ position: { x: 8, y: 8 } })
+  await expect(consent).not.toBeChecked()
+  await expect(notice).toHaveCount(1)
+
+  // Đọc xong thì hết báo, từ đó tick và bỏ tick bình thường.
+  await acceptTerms(page)
+  await expect(notice).toHaveCount(0)
+  await consent.click()
+  await expect(consent).not.toBeChecked()
+  await expect(notice).toHaveCount(0)
+  await consent.click()
+  await expect(consent).toBeChecked()
+  expect(api.writes()).toEqual([])
+})
+
+test('gửi biểu mẫu khi chỉ còn thiếu đồng ý điều khoản thì đưa con trỏ về ô đồng ý', async ({ page, api }) => {
+  await page.goto('/register?role=operator')
+  await page.getByRole('textbox', { name: 'Họ và tên', exact: true }).fill('Nguyễn Văn An')
+  await page.getByLabel(/^Số điện thoại/).fill('0901234567')
+  await page.getByRole('textbox', { name: 'Email', exact: true }).fill('an@example.com')
+  await page.getByLabel(/^Mật khẩu/).fill('CrabShare@2026')
+  await page.getByRole('button', { name: 'Tạo tài khoản' }).click()
+
+  const consent = page.getByRole('checkbox', { name: 'Tôi đồng ý điều khoản sử dụng' })
+  await expect(consent).toBeFocused()
+  await expect(consent).toHaveAccessibleDescription(/^Bạn chưa đọc điều khoản\./)
+  expect(api.writes()).toEqual([])
+})
+
 test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản không cần eKYC hay MST và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
