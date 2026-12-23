@@ -11,6 +11,13 @@ public static class FundingPolicy
     public const int AbandonedHoldWaitHours = 24;
     public const int ShortHoldMinutes = 5;
 
+    /// <summary>Hạn người nuôi ký sau khi tiền của nhà đầu tư về; hạn gọi vốn tới trước thì lấy hạn gọi vốn.</summary>
+    public static DateTimeOffset OperatorSignDueAt(DateTimeOffset paidAt, DateTimeOffset? fundingDeadline)
+    {
+        var due = paidAt.AddHours(OperatorSignHours);
+        return fundingDeadline < due ? fundingDeadline.Value : due;
+    }
+
     /// <summary>Mức góp thấp nhất và cao nhất của một người (đồng). Thấp nhất đủ để không quá <paramref name="maxInvestors"/> người lấp đầy vốn mục tiêu;
     /// cao nhất không quá <paramref name="maxPct"/>% vốn mục tiêu và không quá nửa vốn tối thiểu mở Lô. Max &lt; Min: Lô không chia được.</summary>
     public static (long Min, long Max) Limits(long target, long minViable, long minParam, int maxInvestors, decimal maxPct)

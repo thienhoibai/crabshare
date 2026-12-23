@@ -8,6 +8,7 @@ using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Tests.Br15;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace CrabShare.Api.Tests;
 
@@ -143,16 +144,7 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
     }
 
     /// <summary>Nhà đầu tư đủ điều kiện góp vốn. Mọi ca tạo người góp qua đúng hàm này.</summary>
-    private async Task<(long UserId, HttpClient Client)> InvestorAsync()
-    {
-        var userId = await f.CreateUserAsync("Nhà đầu tư", Roles.Investor);
-        await f.GiveIdNumberAsync(userId);
-        var client = f.Client(userId, Roles.Investor, Roles.Customer);
-        var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
-        await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements",
-            new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));
-        return (userId, client);
-    }
+    private Task<(long UserId, HttpClient Client)> InvestorAsync() => Br15Scenario.FundingInvestorAsync(f);
 
     private static Task<HttpResponseMessage> ReserveAsync(HttpClient client, Batch batch, object body)
         => client.PostAsJsonAsync($"/api/batches/{batch.BatchCode}/contributions", body);
@@ -180,8 +172,13 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
     private static async Task<JsonElement> FundingViewAsync(HttpClient client, Batch batch)
         => await Br15Fixture.Body(await client.GetAsync($"/api/funding/batches/{batch.BatchCode}"));
 
+    /// <summary>Giờ trong câu báo làm tròn lên phút: quay lại đúng giờ đó thì phải được nhận.</summary>
     private static string Time(DateTimeOffset at)
-        => at.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", CultureInfo.InvariantCulture);
+    {
+        var minute = at.AddTicks(-(at.Ticks % TimeSpan.TicksPerMinute));
+        if (minute < at) minute = minute.AddMinutes(1);
+        return minute.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", CultureInfo.InvariantCulture);
+    }
 
     [Fact]
     public async Task Below_the_minimum_is_rejected()
@@ -388,41 +385,76 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
         // Lần thứ ba: hết giờ mà job chưa kịp đổi trạng thái, khoản vẫn mang chữ Reserved.
         await AgeAsync(batch, userId, TimeSpan.FromMinutes(40), only: await HoldAsync(client, batch));
-        DateTimeOffset lastEnd;
-        await using (var db = f.OpenDb())
-            lastEnd = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.InvestorId == userId).MaxAsync(c => c.ExpiresAt);
 
         var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.too_many_abandoned_holds");
-        Assert.Contains(Time(lastEnd.AddHours(24)), message);
+        Assert.Contains(Time((await LastEndAsync(batch, userId)).AddHours(24)), message);
         await ReservedAsync(await ReserveAsync(client, await OpenBatchAsync(), 2_000_000));   // Lô khác không ảnh hưởng.
 
-        await AgeAsync(batch, userId, TimeSpan.FromHours(25));
-        await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
+        // Còn 2 phút nữa mới đủ 24 giờ: vẫn chưa được.
+        await AgeAsync(batch, userId, await LastEndAsync(batch, userId) - DateTimeOffset.UtcNow.AddHours(-24).AddMinutes(2));
+        await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.too_many_abandoned_holds");
+
+        // Qua 24 giờ thì giữ chỗ lại được, nhưng bỏ thêm một lần nữa là phải chờ lại từ đầu.
+        await AgeAsync(batch, userId, TimeSpan.FromMinutes(3));
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.too_many_abandoned_holds");
+        Assert.Contains(Time((await LastEndAsync(batch, userId)).AddHours(24)), message);
+    }
+
+    private async Task<DateTimeOffset> LastEndAsync(Batch batch, long investorId)
+    {
+        await using var db = f.OpenDb();
+        return await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.InvestorId == investorId).MaxAsync(c => c.ExpiresAt);
     }
 
     [Fact]
-    public async Task Holds_cancelled_quickly_or_already_paid_are_not_abandoned()
+    public async Task Holds_cancelled_quickly_are_not_abandoned()
     {
         var batch = await OpenBatchAsync();
-        var (userId, client) = await InvestorAsync();
+        var (_, client) = await InvestorAsync();
         for (var i = 0; i < 3; i++) await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(4));
         await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
         await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
-        // Khoản đã trả tiền mà chưa đủ chữ ký thì hết hạn: không phải bỏ chỗ.
-        var paid = await HoldAsync(client, batch);
-        await AgeAsync(batch, userId, TimeSpan.FromMinutes(40), only: paid);
-        await using (var db = f.OpenDb())
-        {
-            var now = DateTimeOffset.UtcNow;
-            var account = await db.BatchAccounts.Where(a => a.BatchId == batch.BatchId).Select(a => a.BatchRecordId).SingleAsync();
-            db.PaymentRequests.Add(new PaymentRequest
-            {
-                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = account, Purpose = "Contribution",
-                Amount = 2_000_000, ContributionId = paid, ExpiresAt = now, Status = "Paid", CreatedAt = now, UpdatedAt = now,
-            });
-            await db.SaveChangesAsync();
-        }
 
         await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
+    }
+
+    /// <summary>Đã chuyển đủ tiền thì không phải bỏ chỗ, kể cả tiền về sau khi hết giữ chỗ (được hoàn lại). Chuyển thiếu thì vẫn là bỏ.</summary>
+    [Theory]
+    [InlineData(false, null, false)]
+    [InlineData(true, null, false)]
+    [InlineData(true, 1_000L, true)]
+    public async Task Hold_that_was_paid_for_is_not_abandoned(bool late, long? amount, bool abandoned)
+    {
+        var batch = await OpenBatchAsync();
+        var (_, client) = await InvestorAsync();
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        var id = await HoldAsync(client, batch);
+        await Br15Scenario.SignAsInvestorAsync(client, id);
+        var reference = await Br15Scenario.PaymentReferenceAsync(client, id);
+
+        if (!late) Assert.Equal("Matched", await Br15Scenario.PayAsync(f, reference, amount));
+        await EndHoldAsync(id);
+        if (late) Assert.Equal("LatePayment", await Br15Scenario.PayAsync(f, reference, amount));
+
+        var again = await ReserveAsync(client, batch, 2_000_000);
+        if (abandoned) await RejectedAsync(again, "funding.too_many_abandoned_holds");
+        else await ReservedAsync(again);
+    }
+
+    /// <summary>Khoản đã giữ 40 phút và vừa hết hạn; job hết hạn giữ chỗ đã chạy.</summary>
+    private async Task EndHoldAsync(long contributionId)
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = f.OpenDb())
+        {
+            await db.Contributions.Where(c => c.ContributionId == contributionId).ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.ReservedAt, now.AddMinutes(-40)).SetProperty(c => c.ExpiresAt, now.AddSeconds(-1)));
+            await db.PaymentRequests.Where(r => r.ContributionId == contributionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.ExpiresAt, now.AddSeconds(-1)));
+        }
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<FundingCloseService>().ExpireReservationsAsync(CancellationToken.None);
     }
 }

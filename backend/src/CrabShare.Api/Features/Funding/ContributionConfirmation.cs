@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Payments;
@@ -9,7 +10,8 @@ namespace CrabShare.Api.Features.Funding;
 
 /// <summary>
 /// BR-072: khoản góp được xác nhận khi đã nhận đủ tiền VÀ hợp đồng đủ chữ ký (hai chữ ký số, hoặc bản ký ngoài hệ thống Admin đã nhận).
-/// Hai việc này làm song song, việc nào xong sau thì việc đó gọi <see cref="TryConfirmAsync"/>: tiền về (webhook) hoặc chữ ký cuối.
+/// Việc nào xong sau thì việc đó gọi <see cref="TryConfirmAsync"/>: tiền về (webhook) hoặc chữ ký cuối. Lô cũ làm hai việc song song; Lô có
+/// funding_policy_version thì nhà đầu tư ký, rồi trả tiền, rồi người nuôi ký.
 /// BR-073: hết hạn gọi vốn mà còn thiếu tiền hoặc thiếu chữ ký thì khoản đó hết hạn, phần đã trả được hoàn (xem FundingCloseService).
 /// </summary>
 public static class ContributionConfirmation
@@ -19,6 +21,18 @@ public static class ContributionConfirmation
 
     public static Task<bool> IsFullySignedAsync(AppDbContext db, long contributionId, CancellationToken ct) =>
         db.InvestmentContracts.AnyAsync(c => c.ContributionId == contributionId && c.Status == ContractStatuses.FullySigned, ct);
+
+    /// <summary>Nhà đầu tư đã ký: có chữ ký số của họ, hoặc Admin đã nhận bản giấy đủ chữ ký. Bản quét đang chờ Admin đối chiếu không tính.</summary>
+    public static readonly Expression<Func<InvestmentContract, bool>> InvestorSigned = c =>
+        c.Status == ContractStatuses.FullySigned || c.ContractSignatures.Any(s => s.SignerRole == ContractStatuses.Investor);
+
+    /// <inheritdoc cref="InvestorSigned"/>
+    public static Task<bool> IsInvestorSignedAsync(AppDbContext db, long contributionId, CancellationToken ct) =>
+        db.InvestmentContracts.Where(c => c.ContributionId == contributionId).AnyAsync(InvestorSigned, ct);
+
+    /// <summary>Khoản giữ chỗ ở Lô ký trước trả sau mà tiền chưa về: người nuôi chưa được ký. Cần nạp sẵn <c>contribution.Batch</c>.</summary>
+    public static bool AwaitsMoney(Contribution contribution) =>
+        contribution.Batch.FundingPolicyVersion is not null && contribution.Status == "Reserved" && contribution.PaidAt is null;
 
     /// <summary>Khoản đang giữ chỗ đã đủ tiền và đủ chữ ký thì chuyển Confirmed và ghi audit; chưa đủ thì để nguyên. Trả true khi vừa xác nhận.</summary>
     /// <param name="trigger">Việc vừa hoàn tất: <c>payment</c> hoặc <c>contract</c>.</param>

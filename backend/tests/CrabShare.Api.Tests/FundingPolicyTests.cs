@@ -29,4 +29,16 @@ public sealed class FundingPolicyTests
     public void Room(long confirmed, long reserved, long mine, long min, long max, string? block)
         => Assert.Equal(new FundingRoom(min, max, block),
             FundingPolicy.Room(20_000_000, 2_000_000, 8_000_000, confirmed, reserved, mine));
+
+    [Theory]
+    [InlineData(null, 24)]
+    [InlineData(25, 24)]
+    [InlineData(24, 24)]
+    [InlineData(23, 23)]   // hạn gọi vốn tới trước
+    public void OperatorSignDueAt(int? deadlineInHours, int dueInHours)
+    {
+        var paidAt = new DateTimeOffset(2026, 12, 23, 9, 30, 0, TimeSpan.FromHours(7));
+        var deadline = deadlineInHours is { } hours ? paidAt.AddHours(hours) : (DateTimeOffset?)null;
+        Assert.Equal(paidAt.AddHours(dueInHours), FundingPolicy.OperatorSignDueAt(paidAt, deadline));
+    }
 }

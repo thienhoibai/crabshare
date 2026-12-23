@@ -388,7 +388,10 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         {
             status = "Expired", reason, contribution.ExpiresAt, expiredPaymentRequests = requests.Select(r => r.ReferenceCode),
         }, now, ct);
-        await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct);
+        // Lô ký trước trả sau: bản giấy Admin đã nhận mà tiền không về thì cũng huỷ, để không có hợp đồng đủ chữ ký mà không có tiền
+        var unpaidSignFirst = contribution.PaidAt is null
+            && await db.Batches.AnyAsync(b => b.BatchId == contribution.BatchId && b.FundingPolicyVersion != null, ct);
+        await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct, includeFullySigned: unpaidSignFirst);
 
         // BR-073: khoản đã trả tiền nhưng tới hạn vẫn chưa đủ chữ ký thì không tính vào vốn và được hoàn phần đã trả
         await refunds.RefundPaidContributionAsync(contribution, $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);

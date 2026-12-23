@@ -35,6 +35,7 @@ public sealed class ContributionPaymentHandler(AppDbContext db, IAuditLog audit,
             return;
         }
 
+        contribution.PaidAt = paidAt;
         var payment = new { PaymentRequestId = request.PaymentRecordId, request.ReferenceCode, amount = (long)request.Amount };
         if (await ContributionConfirmation.TryConfirmAsync(db, audit, contribution, "payment", payment, paidAt, ct)) return;
 

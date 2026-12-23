@@ -99,18 +99,15 @@ public sealed class FundingService(
         var batch = await db.Batches.AsNoTracking().Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchCode == code, ct)
                     ?? throw BatchNotFound();
         var now = clock.GetUtcNow();
-        var contributions = await db.Contributions.AsNoTracking()
-            .Where(c => c.BatchId == batch.BatchId && (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)))
-            .ToListAsync(ct);
-        var confirmed = contributions.Where(c => c.Status == "Confirmed").Sum(c => c.Amount);
-        var reserved = contributions.Where(c => c.Status == "Reserved").Sum(c => c.Amount);
+        var contributions = await TakingRoom(batch.BatchId, now).ToListAsync(ct);
+        var (confirmed, reserved, own) = Totals(contributions, investor.UserId);
         var mine = contributions.Where(c => c.Status == "Reserved" && c.InvestorId == investor.UserId).MaxBy(c => c.ReservedAt);
         var remaining = (long)Math.Max(0, batch.MaxCapital - confirmed - reserved);
 
         // Lô theo quy tắc cũ: ai cũng góp được từ mức thấp nhất của Lô tới phần còn lại.
         var newPolicy = batch.FundingPolicyVersion is not null;
         var room = newPolicy
-            ? RoomFor(batch, confirmed, reserved, contributions.Where(c => c.InvestorId == investor.UserId).Sum(c => c.Amount))
+            ? RoomFor(batch, confirmed, reserved, own)
             : new FundingRoom((long)batch.MinContribution, remaining, null);
         var waitUntil = room.Block == "WaitingForHolds"
             ? contributions.Where(c => c.Status == "Reserved").Min(c => (DateTimeOffset?)c.ExpiresAt)
@@ -125,7 +122,8 @@ public sealed class FundingService(
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(),
             batch.FundingOpenAt, batch.FundingDeadline, IsOpen(batch, now), await HoldMinutesAsync(batch, ct),
             new FundingEligibility(investor.KycVerified && (!newPolicy || investor.HasIdNumber), await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
-            mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct)),
+            mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct),
+                await ContributionConfirmation.IsInvestorSignedAsync(db, mine.ContributionId, ct)),
             (long?)batch.MaxInvestorContribution, room.Min, room.Max, room.Block, waitUntil, SignFirst: newPolicy);
     }
 
@@ -177,8 +175,18 @@ public sealed class FundingService(
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("contribution", contribution.ContributionId, "reserve", null,
                 new { batch.BatchCode, amount = req.Amount, status = contribution.Status, contribution.ExpiresAt }, now, ct);
-            return ToResponse(contribution, batch, now, paid: false);
+            return ToResponse(contribution, batch, now, paid: false, investorSigned: false);
         }, ct);
+
+    /// <summary>Các khoản đang chiếm chỗ ở một Lô: đã xác nhận, hoặc đang giữ chỗ chưa hết hạn.</summary>
+    private IQueryable<Contribution> TakingRoom(long batchId, DateTimeOffset now) => db.Contributions.AsNoTracking()
+        .Where(c => c.BatchId == batchId && (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)));
+
+    /// <summary>Tổng tiền của các khoản đang chiếm chỗ; <c>Mine</c> là phần của <paramref name="investorId"/>, cả đã xác nhận lẫn đang giữ chỗ.</summary>
+    private static (decimal Confirmed, decimal Reserved, decimal Mine) Totals(IReadOnlyCollection<Contribution> takingRoom, long investorId) => (
+        takingRoom.Where(c => c.Status == "Confirmed").Sum(c => c.Amount),
+        takingRoom.Where(c => c.Status == "Reserved").Sum(c => c.Amount),
+        takingRoom.Where(c => c.InvestorId == investorId).Sum(c => c.Amount));
 
     /// <summary>Lô theo quy tắc cũ: đủ mức góp thấp nhất và không vượt vốn tối đa.</summary>
     private async Task CheckLegacyAmountAsync(Batch batch, long investorId, long amount, DateTimeOffset now, CancellationToken ct)
@@ -186,9 +194,7 @@ public sealed class FundingService(
         if (amount < batch.MinContribution)
             throw new BusinessRuleException("funding.below_min_contribution", $"Số tiền góp tối thiểu là {Vnd(batch.MinContribution)}.");
         await EnsureNoActiveReservationAsync(batch.BatchId, investorId, now, ct);
-        var committed = await db.Contributions
-            .Where(c => c.BatchId == batch.BatchId && (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)))
-            .SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
+        var committed = await TakingRoom(batch.BatchId, now).SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
         var remaining = batch.MaxCapital - committed;
         if (amount > remaining)
             throw new BusinessRuleException("funding.over_max_capital", remaining <= 0 ? BatchFullMessage : RemainingMessage(remaining));
@@ -201,12 +207,8 @@ public sealed class FundingService(
         await EnsureNoActiveReservationAsync(batch.BatchId, investorId, now, ct);
         await EnsureNotAbandoningAsync(batch.BatchId, investorId, now, ct);
 
-        var active = await db.Contributions.AsNoTracking()
-            .Where(c => c.BatchId == batch.BatchId && (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)))
-            .ToListAsync(ct);
-        var confirmed = active.Where(c => c.Status == "Confirmed").Sum(c => c.Amount);
-        var reserved = active.Where(c => c.Status == "Reserved").Sum(c => c.Amount);
-        var mine = active.Where(c => c.InvestorId == investorId).Sum(c => c.Amount);
+        var active = await TakingRoom(batch.BatchId, now).ToListAsync(ct);
+        var (confirmed, reserved, mine) = Totals(active, investorId);
         var room = RoomFor(batch, confirmed, reserved, mine);
         // Số người này còn được góp theo trần riêng, chưa xét phần trống của Lô.
         var own = (long)Math.Max(0, batch.MaxInvestorContribution!.Value - mine);
@@ -253,14 +255,16 @@ public sealed class FundingService(
     }
 
     /// <summary>Giữ chỗ rồi bỏ quá <see cref="FundingPolicy.MaxAbandonedHolds"/> lần ở một lô thì chờ rồi mới giữ lại ở lô đó.
-    /// Huỷ sớm (để sửa số tiền) và khoản đã trả tiền không tính.</summary>
+    /// Huỷ sớm (để sửa số tiền) và khoản đã chuyển đủ tiền không tính.</summary>
     private async Task EnsureNotAbandoningAsync(long batchId, long investorId, DateTimeOffset now, CancellationToken ct)
     {
         // Reserved đã quá hạn là khoản job hết hạn giữ chỗ chưa kịp đổi trạng thái.
+        // paid_at chỉ ghi khi tiền về lúc còn giữ chỗ; tiền về trễ (được hoàn lại) nhận ra qua giao dịch chuyển đủ số tiền của mã.
         var lapsed = await db.Contributions.AsNoTracking()
             .Where(c => c.BatchId == batchId && c.InvestorId == investorId && c.PaidAt == null
                         && (c.Status == "Expired" || (c.Status == "Reserved" && c.ExpiresAt <= now))
-                        && !db.PaymentRequests.Any(r => r.ContributionId == c.ContributionId && r.Status == "Paid"))
+                        && !db.ProviderTransactions.Any(t => t.Direction == "In" && t.PaymentRequest!.ContributionId == c.ContributionId
+                                                             && t.Amount == t.PaymentRequest.Amount))
             .Select(c => new { c.ReservedAt, c.ExpiresAt })
             .ToListAsync(ct);
         // Khi huỷ, expires_at được đặt bằng giờ huỷ, nên hiệu này là thời gian đã thực giữ chỗ.
@@ -304,7 +308,8 @@ public sealed class FundingService(
 
     /// <summary>
     /// Màn 4: mã VietQR cho khoản đang giữ chỗ, chuyển thẳng vào tài khoản chuyên dùng của lô; mã hết hạn cùng lúc với
-    /// giữ chỗ. Đang còn yêu cầu chờ thanh toán thì trả lại đúng yêu cầu đó (Created = false), không sinh mã mới:
+    /// giữ chỗ. Lô ký trước trả sau chỉ cấp mã khi nhà đầu tư đã ký (VNPay cũng dùng mã này).
+    /// Đang còn yêu cầu chờ thanh toán thì trả lại đúng yêu cầu đó (Created = false), không sinh mã mới:
     /// mỗi khoản góp chỉ có một mã đang hiệu lực, quét mã cũ vẫn khớp.
     /// </summary>
     public Task<(PaymentRequestResponse Payment, bool Created)> RequestPaymentAsync(long contributionId, CancellationToken ct)
@@ -329,6 +334,8 @@ public sealed class FundingService(
                 .FirstOrDefaultAsync(ct);
             if (paid is not null && batch.BatchAccount is { } paidAccount)
                 return (await payments.DescribeAsync(paid, paidAccount, batch.BatchCode, ct), false);
+            if (batch.FundingPolicyVersion is not null && !await ContributionConfirmation.IsInvestorSignedAsync(db, contributionId, ct))
+                throw new BusinessRuleException("contribution.sign_first", "Bạn cần ký hợp đồng trước khi chuyển khoản.");
             if (!IsOpen(batch, now))
                 throw new BusinessRuleException("funding.not_open", "Lô này hiện không nhận góp vốn.");
             if (batch.BatchAccount is not { Status: "Open" } account)
@@ -365,7 +372,12 @@ public sealed class FundingService(
                 .Select(r => r.ContributionId!.Value)
                 .ToListAsync(ct))
             .ToHashSet();
-        return rows.Select(c => ToResponse(c, c.Batch, now, paid.Contains(c.ContributionId))).ToList();
+        var signed = (await db.InvestmentContracts.AsNoTracking()
+                .Where(c => ids.Contains(c.ContributionId)).Where(ContributionConfirmation.InvestorSigned)
+                .Select(c => c.ContributionId)
+                .ToListAsync(ct))
+            .ToHashSet();
+        return rows.Select(c => ToResponse(c, c.Batch, now, paid.Contains(c.ContributionId), signed.Contains(c.ContributionId))).ToList();
     }
 
     // ---------- Dùng chung ----------
@@ -417,16 +429,25 @@ public sealed class FundingService(
         => batch.Status == "Funding" && batch.CapitalClosedAt == null && batch.FundingOpenAt <= now && batch.FundingDeadline > now;
 
     /// <summary>Khoản đang giữ chỗ mà đã quá hạn hiển thị là Expired ngay (job TH-07 sẽ đổi hẳn trong CSDL).</summary>
-    private static ContributionResponse ToResponse(Contribution c, Batch batch, DateTimeOffset now, bool paid) => new(
-        c.ContributionId, batch.BatchCode, batch.Title, (long)c.Amount,
-        c.Status == "Reserved" && c.ExpiresAt <= now ? "Expired" : c.Status,
-        c.ReservedAt, c.ExpiresAt, c.ConfirmedAt, paid || c.Status == "Confirmed");
+    private static ContributionResponse ToResponse(Contribution c, Batch batch, DateTimeOffset now, bool paid, bool investorSigned)
+    {
+        var status = c.Status == "Reserved" && c.ExpiresAt <= now ? "Expired" : c.Status;
+        DateTimeOffset? signDueAt = batch.FundingPolicyVersion is not null && status == "Reserved" && c.PaidAt is { } paidAt
+            ? FundingPolicy.OperatorSignDueAt(paidAt, batch.FundingDeadline)
+            : null;
+        return new ContributionResponse(
+            c.ContributionId, batch.BatchCode, batch.Title, (long)c.Amount, status,
+            c.ReservedAt, c.ExpiresAt, c.ConfirmedAt, paid || c.Status == "Confirmed",
+            investorSigned, c.PaidAt, signDueAt, CanWithdraw: signDueAt <= now);
+    }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());
 
     private static string Vnd(decimal amount) => string.Format(Vi, "{0:N0} đ", amount);
 
-    private static string VietnamTime(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi);
+    /// <summary>Giờ được thử lại, làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa.</summary>
+    private static string VietnamTime(DateTimeOffset at)
+        => at.AddTicks(TimeSpan.TicksPerMinute - 1).ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi);
 
     private const string BatchFullMessage = "Lô đã nhận đủ vốn tối đa.";
 

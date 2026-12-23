@@ -46,7 +46,7 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
         => Ok(await contracts.PreviewContentForBatchAsync(code, ct));
 
     [HttpPost("contracts/{id:long}/sign")]
-    [EndpointSummary("UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư, bên nào ký trước cũng được; đủ hai chữ ký → FullySigned")]
+    [EndpointSummary("UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư; đủ hai chữ ký → FullySigned. Lô ký trước trả sau: chủ hộ nuôi ký khi tiền đã về")]
     public async Task<ActionResult<ContractResponse>> Sign(long id, CancellationToken ct) => Ok(await contracts.SignAsync(id, ct));
 
     [HttpPost("contracts/{id:long}/offline-upload")]

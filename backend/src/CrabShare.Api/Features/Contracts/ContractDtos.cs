@@ -24,20 +24,22 @@ public sealed record ContractSignatureResponse(string Role, byte Order, string S
 
 /// <param name="CurrentHash">Mã băm của file hiện hành: bản nháp, bản sau chữ ký người nuôi, hoặc bản cuối.</param>
 /// <param name="NextSigner">Bên còn lại phải ký khi một bên đã ký (OperatorSigned → Investor, InvestorSigned → Operator);
-/// null khi chưa ai ký (bên nào ký trước cũng được), đã đủ chữ ký hoặc đã huỷ.</param>
+/// null khi chưa ai ký, đã đủ chữ ký hoặc đã huỷ.</param>
 /// <param name="CanSign">Người đang xem có được bấm ký ngay bây giờ không.</param>
+/// <param name="AwaitingPayment">Lô ký trước trả sau: nhà đầu tư đã ký, người nuôi chờ tiền về rồi mới ký được.</param>
 /// <param name="LegalNotice">Cảnh báo bản demo: mẫu chưa rà soát pháp lý.</param>
 public sealed record ContractResponse(
     long ContractId, string ContractNo, string Status, string SigningMethod,
     string BatchCode, string BatchTitle, string OperatorName, string InvestorName,
     long ContributionId, long Amount, string ContributionStatus, string TemplateVersion,
     string DraftHash, string CurrentHash, string? FinalHash, DateTimeOffset? FullySignedAt, DateTimeOffset CreatedAt,
-    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, string LegalNotice);
+    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, bool AwaitingPayment, string LegalNotice);
 
 /// <summary>Một dòng trong danh sách hợp đồng (người nuôi, nhà đầu tư, admin).</summary>
+/// <param name="AwaitingPayment">Như <see cref="ContractResponse.AwaitingPayment"/>.</param>
 public sealed record ContractSummary(
     long ContractId, string ContractNo, string Status, string SigningMethod, string BatchCode, string BatchTitle,
-    string InvestorName, long Amount, string ContributionStatus, string? NextSigner, DateTimeOffset CreatedAt, DateTimeOffset? FullySignedAt);
+    string InvestorName, long Amount, string ContributionStatus, string? NextSigner, bool AwaitingPayment, DateTimeOffset CreatedAt, DateTimeOffset? FullySignedAt);
 
 /// <summary>Admin xác nhận đã đối chiếu bản ký tay có đủ chữ ký của hai Bên.</summary>
 public sealed record ApproveScanRequest(bool ConfirmedBothSigned);
