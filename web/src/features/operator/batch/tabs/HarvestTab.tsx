@@ -12,7 +12,7 @@ import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
 import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
 import type { BatchTabProps } from '../types'
-import { useSizeName } from '../../../../shared/api/useSizeName'
+import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
 
 /** Người nuôi cần biết kiểm phẩm đã được phân và đã tới chưa, để chuẩn bị bắt cua. */
@@ -27,6 +27,7 @@ type Filter = '' | 'Draft' | 'Hold' | 'Approved' | 'Rejected'
 export default function HarvestTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
   const sizeName = useSizeName(batch.crabType)
+  const { specName } = useSpecName()
   const [params, setParams] = useSearchParams()
   const sessionNo = params.get('luot')
   const [filter, setFilter] = useState<Filter>('')
@@ -119,7 +120,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                       rows={g.bySpec}
                       rowKey={(s) => `${s.specCode}-${s.size}-${s.grade}`}
                       columns={[
-                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : <span className="op-mono">{s.specCode}</span>) },
+                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : specName(s.specCode)) },
                         { key: 'size', header: 'Khoảng cân', cell: (s) => sizeName(s.size) || '—' },
                         { key: 'grade', header: 'Chất lượng', cell: (s) => (s.grade ? label('gradeCode', s.grade) : '—') },
                         { key: 'count', header: 'Số con', num: true, cell: (s) => <b>{s.count}</b> },

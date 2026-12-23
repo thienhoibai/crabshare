@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Download, Scale } from '../../shared/ui/icons'
 import { useGet, useSend } from '../../shared/api/hooks'
+import { useSpecName } from '../../shared/api/useSizeName'
 import { errorMessage, http } from '../../shared/api/http'
 import type { ShipmentLineResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, Input, formatDateTime, OpBtn, OpError, OpLoading, OpNote, OpTable } from '../../shared/ui/console'
+import { DecimalInput, Field, Input, formatDateTime, label, OpBtn, OpError, OpLoading, OpNote, OpTable } from '../../shared/ui/console'
 
-type WeighedCrab = { crabCode: string; size: string | null; grade: string | null; weightG: number | null; measuredAt: string | null; source: string }
+type WeighedCrab = { crabCode: string; lineId: number; size: string | null; grade: string | null; weightG: number | null; measuredAt: string | null; source: string }
 type ReweighResult = { crabCode: string; measuredAt: string; source: string; netG: number }
 type WeightReportData = { reweighs: ReweighResult[]; lines: ShipmentLineResponse[]; crabs: WeighedCrab[]; dispatchedAt: string; receiptAt: string | null }
 const quantity = new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 3 })
@@ -18,6 +19,7 @@ function lossPct(l: ShipmentLineResponse) {
 }
 
 export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmentNo: string; canReweigh: boolean; lossLimitPct?: number }) {
+  const { specName, sizeText } = useSpecName()
   const [open, setOpen] = useState(false)
   const [pending, setPending] = useState(false)
   const [error, setError] = useState('')
@@ -49,7 +51,7 @@ export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmen
     {open && (report.isError ? <OpError error={report.error} onRetry={() => void report.refetch()}/> : !data ? <OpLoading label="Đang tải phiếu cân…" /> : <>
       <p className="rd-muted">Xuất {formatDateTime(data.dispatchedAt)} · {data.receiptAt ? 'Nhận ' + formatDateTime(data.receiptAt) : 'Chờ cân nhận'}</p>
       <OpTable rows={data.lines} rowKey={l => l.lineId} columns={[
-        { key: 'spec', header: 'Quy cách', cell: l => l.specCode },
+        { key: 'spec', header: 'Quy cách', cell: l => specName(l.specCode) },
         { key: 'out', header: 'Xuất (kg)', num: true, cell: l => l.dispatchedKg == null ? '—' : quantity.format(l.dispatchedKg) },
         { key: 'in', header: 'Nhận (kg)', num: true, cell: l => l.receivedKg == null ? '—' : quantity.format(l.receivedKg) },
         { key: 'diff', header: 'So với lúc xuất', cell: l => l.transportLossKg == null || !l.dispatchedKg ? '—' : l.transportLossKg === 0 ? 'Khớp' :
@@ -57,11 +59,11 @@ export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmen
       ]}/>
       {lossLimitPct != null && data.lines.some(l => (lossPct(l) ?? 0) > lossLimitPct) &&
         <OpNote tone="warn">Hao hụt vận chuyển vượt ngưỡng {quantity.format(lossLimitPct)}%: {data.lines.filter(l => (lossPct(l) ?? 0) > lossLimitPct)
-          .map(l => `${l.specCode} hụt ${quantity.format(lossPct(l)!)}%`).join(', ')}. Quản trị đã được báo để kiểm tra.</OpNote>}
+          .map(l => `${specName(l.specCode)} hụt ${quantity.format(lossPct(l)!)}%`).join(', ')}. Quản trị đã được báo để kiểm tra.</OpNote>}
       <details><summary>Cân lúc phân hạng · {data.crabs.length} con · {quantity.format(data.crabs.reduce((n,c) => n + (c.weightG ?? 0), 0) / 1000)} kg đã ghi</summary>
         <OpTable rows={data.crabs} rowKey={c => c.crabCode} columns={[
           { key: 'id', header: 'Mã cua', cell: c => c.crabCode },
-          { key: 'grade', header: 'Size · Hạng QC', cell: c => [c.size,c.grade].filter(Boolean).join(' · ') || '—' },
+          { key: 'grade', header: 'Khoảng cân · Hạng QC', cell: c => [sizeText(data.lines.find(l => l.lineId === c.lineId)?.specCode, c.size), c.grade === 'BELOW' ? 'Loại 2' : c.grade && label('gradeCode', c.grade)].filter(Boolean).join(' · ') || '—' },
           { key: 'at', header: 'Giờ cân', cell: c => formatDateTime(c.measuredAt) },
           { key: 'g', header: 'Khối lượng (g)', num: true, cell: c => c.weightG == null ? '—' : quantity.format(c.weightG) },
         ]}/>

@@ -5,11 +5,11 @@ import { useState } from 'react'
 import { ArrowLeft, Pencil, Trash2 } from '../../shared/ui/icons'
 import type { GradeDecisionResponse, SpecCount } from '../../shared/api/api.gen'
 import {
-  AuthImage, OpBadge, OpBtn, OpEmpty, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, label, specName, useGet,
+  AuthImage, OpBadge, OpBtn, OpEmpty, OpKv, OpMore, OpPanel, QueryView, StatusBadge, formatDateTime, label, useGet,
 } from '../../shared/ui/console'
 import { DecisionDialog } from './DecisionDialogs'
 import { FOOD_SAFETY, LIVE_STATUS, num } from './qc'
-import { useSizeName } from '../../shared/api/useSizeName'
+import { useSizeName, useSpecName } from '../../shared/api/useSizeName'
 
 function FinalBadges({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: string | null | undefined) => string }) {
   if (d.status !== 'Approved') return <StatusBadge kind="grade" value={d.status} />
@@ -26,6 +26,7 @@ function FinalBadges({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: 
 
 /** Một phiên bản quyết định: kết quả, lý do, ảnh; phần còn lại gấp trong "Chi tiết". */
 function Version({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: string | null | undefined) => string }) {
+  const { specName } = useSpecName()
   return (
     <article className="qc-version">
       <div className="op-between">
@@ -40,9 +41,9 @@ function Version({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: stri
       )}
       <OpMore label="Chi tiết">
         <OpKv items={[
-          { label: 'Đề xuất', value: specName(null, d.proposedSize, d.proposedGrade) },
+          { label: 'Đề xuất', value: [sizeName(d.proposedSize), d.proposedGrade && label('gradeCode', d.proposedGrade)].filter(Boolean).join(' · ') },
           { label: 'Phán quyết gạch (QC)', value: d.roeAssessment ? label('roeAssessment', d.roeAssessment) : null },
-          { label: 'Quy cách', value: d.specCode ? <span className="op-mono">{d.specCode}</span> : null },
+          { label: 'Quy cách', value: d.specCode ? specName(d.specCode) : null },
           { label: 'Khối lượng', value: d.weightG === null ? null : `${num(d.weightG, 1)} g` },
           { label: 'Chỉ số C', value: d.cIndex === null ? null : num(d.cIndex, 4) },
           { label: 'Tình trạng', value: d.liveStatus ? LIVE_STATUS[d.liveStatus] ?? d.liveStatus : null },
@@ -108,7 +109,7 @@ export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: G
           <ul className="qc-lines">
             {bySpec.map((s) => (
               <li key={`${s.specCode}-${s.size}-${s.grade}`}>
-                <b>{specName(null, s.size, s.grade)}</b>
+                <b>{sizeName(s.size)} · {label('gradeCode', s.grade)}</b>
                 <span className="qc-lines__end">{s.count} con</span>
               </li>
             ))}

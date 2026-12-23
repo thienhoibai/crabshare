@@ -5,6 +5,7 @@ import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/ap
 import {
   Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,
 } from '../../shared/ui/console'
+import { useSpecName } from '../../shared/api/useSizeName'
 import { CustomerTasks } from './CustomerTasks'
 import { OPEN_ORDER, customerOrderStatus, depositHoldExpired, depositState, resaleHoldExpired, resalePaymentLabel, nextTranche, orderHref, useMyOrders } from './customerData'
 
@@ -24,6 +25,7 @@ const lineQty = (line: PreorderLineResponse) =>
   line.mode === 'ByKg' && line.qtyKg != null ? `${new Intl.NumberFormat('vi-VN').format(line.qtyKg)} kg` : `${line.qtyCrabs ?? line.convertedCrabs} con`
 
 function OrderRow({ order }: { order: PreorderResponse }) {
+  const { specName } = useSpecName()
   const next = nextTranche(order)
   const expired = depositHoldExpired(order)
   const deposit = expired ? null : depositState(order)
@@ -37,7 +39,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
         <div className="customer-order-row__head">
           {order.lines.length > 0 ? (
             <ul className="customer-order-row__goods">
-              {order.lines.map((line) => <li key={line.lineId}><b>{line.specName}</b><span>{lineQty(line)}</span></li>)}
+              {order.lines.map((line) => <li key={line.lineId}><b>{specName(line.specCode, line.specName)}</b><span>{lineQty(line)}</span></li>)}
             </ul>
           ) : <b>{order.convertedCrabs} con</b>}
           {order.batchTitle && <small><span>Lô</span> {order.batchTitle}</small>}

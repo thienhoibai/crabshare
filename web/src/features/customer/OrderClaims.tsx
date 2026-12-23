@@ -8,6 +8,7 @@ import { Search, Star } from '../../shared/ui/icons'
 import type {
   ClaimResponse, CustomerReplyRequest, OrderDeliveriesResponse, OrderRatingResponse, PreorderResponse, RateOrderRequest, ShipmentResponse,
 } from '../../shared/api/api.gen'
+import { useSpecName } from '../../shared/api/useSizeName'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
   AuthImage, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpLoading, OpModal, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
@@ -234,7 +235,8 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
   })
   const known = claims.flatMap((q) => (q.data ? [q.data] : []))
   const loading = claims.some((q) => q.isPending)
-  const specName = (specCode: string) => order.lines.find((l) => l.specCode === specCode)?.specName ?? specCode
+  const spec = useSpecName()
+  const specName = (specCode: string) => spec.specName(specCode, order.lines.find((l) => l.specCode === specCode)?.specName)
   const eligible = deliveries.shipments.filter((s) => inReturnWindow(s) && !known.some((c) => c.shipmentNo === s.shipmentNo))
   const remember = (claimNo: string) => setClaimNos(rememberClaim(userId, order.orderNo, claimNo))
 

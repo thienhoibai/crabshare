@@ -1,3 +1,5 @@
+import { replaceSize } from '../../shared/api/useSizeName'
+
 /** Số con đặt được: từ mức tối thiểu và không để lại phần lẻ dưới mức đó. Trả câu giải thích, null khi hợp lệ. Máy chủ kiểm tra lại cùng luật. */
 export function quantityProblem(crabs: number, available: number, minimum: number): string | null {
   if (crabs > available) return `Lô chỉ còn ${available} con.`
@@ -33,5 +35,5 @@ export function parseWholesaleLines(text: string | null): WholesaleChoice[] {
 export function wholesaleItemName(name: string, size: string, sizeName: (size: string) => string): string {
   const range = sizeName(size)
   if (!range || /^size /i.test(range)) return name
-  return name.replace(/\b(?:size\s+)?(?:XXL|XL|L|M)\b/, range)
+  return replaceSize(name, range)
 }

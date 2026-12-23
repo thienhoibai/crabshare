@@ -165,7 +165,7 @@
   transform: translateX(-50%);
   width: min(290px, 78vw);
   padding: 10px 12px;
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--fg);
   color: #fff;
   font-size: 12.5px;

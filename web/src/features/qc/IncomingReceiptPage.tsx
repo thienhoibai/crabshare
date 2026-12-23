@@ -368,7 +368,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                   </OpPanel>
                 )}
 
-                {!remote && <IncomingGradeAiHistory base={gradeAiPath} reviewed={assessments.data?.reviewed ?? []} />}
+                {!remote && <IncomingGradeAiHistory crabType={batch.data?.crabType} base={gradeAiPath} reviewed={assessments.data?.reviewed ?? []} />}
 
                 {remote && (
                   <>

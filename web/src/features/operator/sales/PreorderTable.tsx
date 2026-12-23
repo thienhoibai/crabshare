@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { PreorderResponse } from '../../../shared/api/api.gen'
 import { Money, OpKv, OpModal, OpTable, StatusBadge, formatDate, formatDateTime } from '../../../shared/ui/console'
+import { useSpecName } from '../../../shared/api/useSizeName'
 import { batchHref, fmtKg, fmtNum } from './common'
 import './sales.css'
 
 export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơn đặt trước nào' }: { rows: PreorderResponse[]; showBatch?: boolean; empty?: string }) {
+  const { specName } = useSpecName()
   const [orderNo, setOrderNo] = useState<string | null>(null)
   const selected = rows.find(o => o.orderNo === orderNo)
   return (
@@ -30,7 +32,7 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
           {
             key: 'lines', header: 'Quy cách', cell: (o) => (
               <div className="os-lines">
-                {o.lines.map((l) => <span key={l.lineId}>{l.specName}: <b>{l.convertedCrabs} con</b></span>)}
+                {o.lines.map((l) => <span key={l.lineId}>{specName(l.specCode, l.specName)}: <b>{l.convertedCrabs} con</b></span>)}
               </div>
             ),
           },
@@ -52,7 +54,8 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
 }
 
 function PreorderDetails({ order: o, showBatchLink, onClose }: { order: PreorderResponse; showBatchLink: boolean; onClose: () => void }) {
-  const specNames = new Map(o.lines.map(l => [l.specCode, l.specName]))
+  const { specName } = useSpecName()
+  const specNames = new Map(o.lines.map(l => [l.specCode, specName(l.specCode, l.specName)]))
   return (
     <OpModal wide title={`Đơn ${o.orderNo}`} sub={`Lô ${o.batchCode} · Đặt lúc ${formatDateTime(o.placedAt)}`} onClose={onClose}>
       <div className="op-stack">
@@ -69,7 +72,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
         <section>
           <h4 className="rd-h3">Quy cách đã đặt</h4>
           <OpTable rows={o.lines} rowKey={l => l.lineId} columns={[
-            { key: 'spec', header: 'Quy cách', cell: l => l.specName },
+            { key: 'spec', header: 'Quy cách', cell: l => specName(l.specCode, l.specName) },
             { key: 'qty', header: 'Số lượng', cell: l => l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con` },
             { key: 'price', header: 'Đơn giá/kg', num: true, cell: l => <Money value={l.pricePerKg} /> },
           ]} />
@@ -78,7 +81,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
           <h4 className="rd-h3">Lịch giao</h4>
           <OpTable rows={o.tranches} rowKey={t => t.trancheId} empty="Đơn chưa có đợt giao" columns={[
             { key: 'seq', header: 'Đợt giao', cell: t => <>Đợt {t.seq}<span className="os-sub">{formatDate(t.dueDate)}</span></> },
-            { key: 'lines', header: 'Hàng cần giao', cell: t => t.lines.map(l => <div key={l.specCode}>{specNames.get(l.specCode) ?? l.specCode} · {l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con`}</div>) },
+            { key: 'lines', header: 'Hàng cần giao', cell: t => t.lines.map(l => <div key={l.specCode}>{specNames.get(l.specCode) ?? specName(l.specCode)} · {l.qtyKg != null ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? l.convertedCrabs} con`}</div>) },
             ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
           ]} />
         </section>

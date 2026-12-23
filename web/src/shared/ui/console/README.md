@@ -95,6 +95,10 @@ evidence, alert, severity, alertType, costCategory, saleReason, feedback, match,
 Cần kiểu riêng cho một cổng thì thêm một tệp CSS trong thư mục feature với tiền tố riêng, dùng biến của kit
 (`--surface --line --fg --muted --faint --input --accent --grad --ok --warn --danger --info --dark --on-dark --shadow --ease`).
 
+Lớp nổi (hộp thoại, menu tài khoản, danh sách chọn, lịch, thông báo góc màn hình) lấy kiểu ở `shared/ui/popup.css`, cho cả trang trong
+cổng lẫn trang ngoài cổng. Chúng nằm ngoài khung trang (Radix Portal) nên màu hay góc bo đặt theo lớp của trang không tới được: sửa ở tệp đó,
+không vá theo từng trang.
+
 ## Gọn và dễ dùng (bắt buộc)
 
 Người dùng là người nuôi, khách hàng, nhà đầu tư, không phải người đọc tài liệu. Trang phải dùng được trong vài giây.

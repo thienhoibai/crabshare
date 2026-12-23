@@ -6,7 +6,7 @@ import type {
   ApproveDecisionRequest, GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, specName, useGet, useSend,
+  AuthImage, DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
@@ -53,6 +53,7 @@ function RoeReferenceGuide() {
 /** Duyệt: hạng cuối chỉ bằng hoặc thấp hơn đề xuất; hạ hạng phải có lý do. Size theo cân, không đổi ở bước này. */
 function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
   const sizeName = useSizeName(crabType)
+  const gradeText = (size?: string | null, grade?: string | null) => [sizeName(size), grade && label('gradeCode', grade)].filter(Boolean).join(' · ')
   const roeRequired = requiresRoeAssessment(crabType)
   const sessionPath = `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}`
   const measured = useGet<SessionMeasurementsResponse>(`${sessionPath}/measurements`)
@@ -73,7 +74,7 @@ function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
 
   const send = useSend<GradeDecisionResponse, ApproveDecisionRequest>('post', url(d, 'approve'), {
     quietError: true,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${specName(null, res.finalSize, res.finalGrade)}.`,
+    success: (res) => `Đã duyệt ${res.crabCode}: ${gradeText(res.finalSize, res.finalGrade)}.`,
     onSuccess: onClose,
   })
 
@@ -232,6 +233,7 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
 /** Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới, không nâng quá số đo (các ô chọn chỉ có giá trị được phép). */
 function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const sizeName = useSizeName(crabType)
+  const gradeText = (size?: string | null, grade?: string | null) => [sizeName(size), grade && label('gradeCode', grade)].filter(Boolean).join(' · ')
   const roeRequired = requiresRoeAssessment(crabType)
   const initialRoe = d.roeAssessment ?? null
   const roeProminent = showsRoeAssessment(crabType) || initialRoe !== null
@@ -253,13 +255,13 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const send = useSend<GradeDecisionResponse, Record<string, string | File>>('post', url(d, 'revise'), {
     form: true,
     quietError: true,
-    success: (res) => `Đã đổi ${res.crabCode} thành ${specName(null, res.finalSize, res.finalGrade)}.`,
+    success: (res) => `Đã đổi ${res.crabCode} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
     onSuccess: onClose,
   })
   return (
     <OpConfirm
       title={`Đổi hạng ${d.crabCode}`}
-      sub={`Hiện tại: ${specName(null, d.finalSize, d.finalGrade)}${d.roeAssessment ? ` · ${label('roeAssessment', d.roeAssessment)}` : ''}`}
+      sub={`Hiện tại: ${gradeText(d.finalSize, d.finalGrade)}${d.roeAssessment ? ` · ${label('roeAssessment', d.roeAssessment)}` : ''}`}
       confirmLabel="Lưu"
       variant="primary"
       pending={send.isPending}

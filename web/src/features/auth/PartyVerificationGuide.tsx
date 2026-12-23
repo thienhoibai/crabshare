@@ -1,5 +1,5 @@
 import { Crop, ScanLine, ShieldCheck, Sun } from '../../shared/ui/icons'
-import { ZoomImage } from '../../shared/ui/console'
+import { OpMore, ZoomImage } from '../../shared/ui/console'
 
 export type OperatorGuideType = 'Household' | 'Company'
 
@@ -29,7 +29,7 @@ export default function PartyVerificationGuide({ type }: { type: OperatorGuideTy
     <aside className="op-doc-guide" aria-label="Hướng dẫn giấy tờ pháp lý hộ nuôi">
       <figure className="op-doc-guide__figure">
         <ZoomImage className="op-doc-guide__img" src={`/profile-samples/${guide.sample}`} alt={`${guide.document}, ảnh mẫu`} />
-        <figcaption>Ảnh mẫu, bấm để xem lớn</figcaption>
+        <figcaption>Ảnh mẫu</figcaption>
       </figure>
       <div className="op-doc-guide__body">
         <h3><ShieldCheck size={20} aria-hidden="true" /> Cách chụp giấy chứng nhận</h3>
@@ -38,11 +38,13 @@ export default function PartyVerificationGuide({ type }: { type: OperatorGuideTy
           <span><ScanLine size={16} aria-hidden="true" /> Rõ chữ</span>
           <span><Sun size={16} aria-hidden="true" /> Tránh lóa</span>
         </div>
-        <ul className="op-doc-guide__list">
-          {guide.checklist.map((line) => <li key={line}>{line}</li>)}
-          <li>Giấy có nhiều trang thì quét thành một tệp PDF.</li>
-          <li>Giấy tờ được lưu bảo mật, chỉ Quản trị viên xét duyệt được xem.</li>
-        </ul>
+        <OpMore label="Xem thêm lưu ý">
+          <ul className="op-doc-guide__list">
+            {guide.checklist.map((line) => <li key={line}>{line}</li>)}
+            <li>Giấy có nhiều trang thì quét thành một tệp PDF.</li>
+            <li>Giấy tờ được lưu bảo mật, chỉ Quản trị viên xét duyệt được xem.</li>
+          </ul>
+        </OpMore>
       </div>
     </aside>
   )

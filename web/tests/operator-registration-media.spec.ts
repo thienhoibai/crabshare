@@ -189,6 +189,23 @@ test('gửi hồ sơ: ảnh lớn được thu nhỏ trước khi gửi và tả
   expect(api.writes().at(-1)).toBe('POST /api/operators/me/submit')
 })
 
+test('nút Lưu nháp luôn thấy ở đáy màn hình, máy chủ báo lỗi thì trang cuộn tới khung lỗi', async ({ page, api }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1366, height: 768 })
+  await openDraft(page, api)
+  api.put('/api/me/party', () => reply(503, { status: 503, detail: 'Máy chủ đang bận.' }))
+  const save = page.getByRole('button', { name: 'Lưu nháp' })
+  await expect(save).toBeInViewport({ ratio: 1 })
+
+  await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Trại Cua Đất Mũi')
+  await save.click()
+  const alert = page.getByRole('alert').filter({ hasText: 'Máy chủ đang bận.' })
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  const alertBox = (await alert.boundingBox())!
+  const saveBox = (await save.boundingBox())!
+  expect(alertBox.y + alertBox.height).toBeLessThanOrEqual(saveBox.y)
+})
+
 test('một ảnh tải lỗi: ảnh khác vẫn lên, gửi lại chỉ tải đúng ảnh lỗi', async ({ page, api }) => {
   await openDraft(page, api)
   let failed = false

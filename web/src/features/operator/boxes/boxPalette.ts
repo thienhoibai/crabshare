@@ -30,8 +30,8 @@ export const PHASE_STYLES: Record<BoxPhase, PhaseStyle> = {
     bg: 'var(--cs-danger-bg, #fdeaea)',
     border: 'var(--cs-danger, #e5484d)',
     ink: 'var(--cs-danger-ink, #c2262c)',
-    label: 'Cua chết, chờ thả bù',
-    short: 'Thả bù',
+    label: 'Cua đã chết',
+    short: 'Cua chết',
     icon: Warning,
   },
   Harvested: {

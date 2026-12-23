@@ -498,7 +498,8 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
 
   await dlg.getByLabel(/Vùng thu hoạch/).fill('Năm Căn, Cà Mau')
   await dlg.getByLabel(/Số con thực giao/).fill('40')
-  await dlg.getByLabel(/Ngày thu hoạch/).fill('2026-12-15')
+  // Form chỉ nhận ngày trong vòng 7 ngày gần nhất, nên phải dùng ngày tương đối thay vì ngày cố định.
+  await dlg.getByLabel(/Ngày thu hoạch/).fill(dateFromNow(-1))
   await dlg.getByRole('button', { name: 'Lập phiếu nhận' }).click()
 
   await expect.poll(() => api.sent('POST', '/api/procurement-orders/PO-V2-02/receipts').length).toBe(1)
@@ -597,7 +598,7 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
   const grDlg = page.getByRole('dialog')
   await grDlg.getByLabel(/Vùng thu hoạch/).fill('Năm Căn, Cà Mau')
   await grDlg.getByLabel(/Số con thực giao/).fill('4')
-  await grDlg.getByLabel(/Ngày thu hoạch/).fill('2026-12-16')
+  await grDlg.getByLabel(/Ngày thu hoạch/).fill(dateFromNow(-1))
   const remoteOption = grDlg.getByText('Nhận giao bù · Kiểm từ xa')
   if (await remoteOption.count()) await remoteOption.click()
   await expect(grDlg.getByLabel(/Huỷ lịch kiểm trực tiếp đã đặt/)).toBeChecked()
