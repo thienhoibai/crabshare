@@ -1,5 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Common.Parameters;
@@ -69,13 +72,19 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
 
         // Admin đổi tham số sau khi duyệt: Lô đã duyệt giữ nguyên mức cũ.
         await SetLimitParametersAsync(maxInvestors: 4, maxPct: 30);
-        using var anon = f.Factory.CreateClient();
-        var detail = await Br15Fixture.Body(await anon.GetAsync($"/api/batches/{code}"));
-        var later = await BatchAsync(code);
-        // Tham số chỉ thêm được, không xoá: trả về giá trị cũ cho các ca dùng chung CSDL.
-        await SetLimitParametersAsync(maxInvestors: 10, maxPct: 40);
-        Assert.Equal(2_000_000, detail.GetProperty("minContribution").GetInt64());
-        Assert.Equal(8_000_000m, later.MaxInvestorContribution);
+        try
+        {
+            using var anon = f.Factory.CreateClient();
+            var detail = await Br15Fixture.Body(await anon.GetAsync($"/api/batches/{code}"));
+            var later = await BatchAsync(code);
+            Assert.Equal(2_000_000, detail.GetProperty("minContribution").GetInt64());
+            Assert.Equal(8_000_000m, later.MaxInvestorContribution);
+        }
+        finally
+        {
+            // Tham số chỉ thêm được, không xoá: trả về giá trị cũ cho các ca dùng chung CSDL.
+            await SetLimitParametersAsync(maxInvestors: 10, maxPct: 40);
+        }
     }
 
     private async Task SetLimitParametersAsync(int maxInvestors, int maxPct)
@@ -109,5 +118,290 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         Assert.Equal("PendingApproval", batch.Status);
         Assert.Null(batch.FundingPolicyVersion);
         Assert.Null(batch.MaxInvestorContribution);
+    }
+
+    // ---------- Giữ chỗ ----------
+
+    /// <summary>Lô 20 triệu đã duyệt, đang gọi vốn: mỗi người 2 đến 8 triệu.</summary>
+    private async Task<Batch> OpenBatchAsync()
+    {
+        var code = await PendingBatchAsync(40);
+        await Br15Fixture.Body(await ApproveAsync(code));
+        return await BatchAsync(code);
+    }
+
+    /// <summary>Đổi vốn mục tiêu của Lô đã duyệt sang số lẻ đồng và tính lại mức góp như lúc duyệt.</summary>
+    private async Task<Batch> RetargetAsync(Batch batch, long target, long minViable)
+    {
+        var (min, max) = FundingPolicy.Limits(target, minViable, 1_000_000, 10, 40m);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.TargetCapital, (decimal)target).SetProperty(b => b.MaxCapital, (decimal)target)
+                .SetProperty(b => b.MinViableCapital, (decimal)minViable).SetProperty(b => b.MinContribution, (decimal)min)
+                .SetProperty(b => b.MaxInvestorContribution, (decimal)max));
+        return await BatchAsync(batch.BatchCode);
+    }
+
+    /// <summary>Nhà đầu tư đủ điều kiện góp vốn. Mọi ca tạo người góp qua đúng hàm này.</summary>
+    private async Task<(long UserId, HttpClient Client)> InvestorAsync()
+    {
+        var userId = await f.CreateUserAsync("Nhà đầu tư", Roles.Investor);
+        var client = f.Client(userId, Roles.Investor, Roles.Customer);
+        var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
+        await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements",
+            new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));
+        return (userId, client);
+    }
+
+    private static Task<HttpResponseMessage> ReserveAsync(HttpClient client, Batch batch, object body)
+        => client.PostAsJsonAsync($"/api/batches/{batch.BatchCode}/contributions", body);
+
+    private static Task<HttpResponseMessage> ReserveAsync(HttpClient client, Batch batch, long amount)
+        => ReserveAsync(client, batch, new { amount });
+
+    private static async Task<JsonElement> ReservedAsync(HttpResponseMessage response)
+    {
+        var body = await Br15Fixture.Body(response);
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        return body;
+    }
+
+    /// <summary>Kiểm mã lỗi 422 và trả về câu báo cho người dùng.</summary>
+    private static async Task<string> RejectedAsync(HttpResponseMessage response, string code)
+    {
+        var text = await response.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        using var body = JsonDocument.Parse(text);
+        Assert.Equal(code, body.RootElement.GetProperty("code").GetString());
+        return body.RootElement.GetProperty("detail").GetString()!;
+    }
+
+    private static async Task<JsonElement> FundingViewAsync(HttpClient client, Batch batch)
+        => await Br15Fixture.Body(await client.GetAsync($"/api/funding/batches/{batch.BatchCode}"));
+
+    private static string Time(DateTimeOffset at)
+        => at.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", CultureInfo.InvariantCulture);
+
+    [Fact]
+    public async Task Below_the_minimum_is_rejected()
+    {
+        var batch = await OpenBatchAsync();
+        var (_, client) = await InvestorAsync();
+
+        await RejectedAsync(await ReserveAsync(client, batch, 1_999_999), "funding.below_min_contribution");
+    }
+
+    [Fact]
+    public async Task One_investor_cannot_pass_the_cap_across_contributions()
+    {
+        var batch = await OpenBatchAsync();
+        var (userId, client) = await InvestorAsync();
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 5_000_000, userId);
+
+        var view = await FundingViewAsync(client, batch);
+        Assert.Equal(8_000_000, view.GetProperty("maxPerInvestor").GetInt64());
+        Assert.Equal(2_000_000, view.GetProperty("myMin").GetInt64());
+        Assert.Equal(3_000_000, view.GetProperty("myMax").GetInt64());
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("amountBlock").ValueKind);
+        Assert.Equal(JsonValueKind.Null, view.GetProperty("waitUntil").ValueKind);
+        Assert.True(view.GetProperty("signFirst").GetBoolean());
+
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 3_000_001), "funding.over_investor_limit");
+        Assert.Contains("3.000.000 đ", message);
+        await ReservedAsync(await ReserveAsync(client, batch, 3_000_000));
+    }
+
+    [Fact]
+    public async Task Investor_whose_remaining_cap_is_below_the_minimum_is_blocked()
+    {
+        var batch = await OpenBatchAsync();
+        var (userId, client) = await InvestorAsync();
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 7_000_000, userId);
+
+        Assert.Equal("InvestorLimit", (await FundingViewAsync(client, batch)).GetProperty("amountBlock").GetString());
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.over_investor_limit");
+        Assert.Contains("1.000.000 đ", message);
+    }
+
+    [Fact]
+    public async Task Last_remainder_must_be_taken_exactly()
+    {
+        var batch = await OpenBatchAsync();
+        foreach (var amount in new long[] { 8_000_000, 8_000_000, 2_500_000 })
+            await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, amount);
+        var (_, client) = await InvestorAsync();
+
+        var view = await FundingViewAsync(client, batch);
+        Assert.Equal(1_500_000, view.GetProperty("myMin").GetInt64());
+        Assert.Equal(1_500_000, view.GetProperty("myMax").GetInt64());
+
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 1_000_000), "funding.must_take_remainder");
+        Assert.Contains("1.500.000 đ", message);
+        await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.must_take_remainder");
+        await ReservedAsync(await ReserveAsync(client, batch, 1_500_000));
+    }
+
+    [Fact]
+    public async Task Amount_above_what_the_batch_still_takes_is_over_max_capital()
+    {
+        var batch = await OpenBatchAsync();
+        foreach (var amount in new long[] { 8_000_000, 8_000_000 })
+            await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, amount);
+        var (_, client) = await InvestorAsync();
+
+        await RejectedAsync(await ReserveAsync(client, batch, 4_000_001), "funding.over_max_capital");
+
+        await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 4_000_000);
+        Assert.Equal("Full", (await FundingViewAsync(client, batch)).GetProperty("amountBlock").GetString());
+        await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.over_max_capital");
+    }
+
+    [Fact]
+    public async Task Space_taken_by_holds_asks_to_wait_until_the_first_hold_ends()
+    {
+        var batch = await OpenBatchAsync();
+        foreach (var amount in new long[] { 8_000_000, 2_000_000 })
+            await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, amount);
+        var first = await ReservedAsync(await ReserveAsync((await InvestorAsync()).Client, batch, 5_000_000));
+        await ReservedAsync(await ReserveAsync((await InvestorAsync()).Client, batch, 4_000_000));
+        var (_, client) = await InvestorAsync();
+        var until = first.GetProperty("expiresAt").GetDateTimeOffset();
+
+        var view = await FundingViewAsync(client, batch);
+        Assert.Equal("WaitingForHolds", view.GetProperty("amountBlock").GetString());
+        Assert.Equal(until, view.GetProperty("waitUntil").GetDateTimeOffset());
+
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.waiting_for_holds");
+        Assert.Contains(Time(until), message);
+    }
+
+    [Fact]
+    public async Task Twelve_investors_holding_at_once_leave_exactly_ten_holds()
+    {
+        var batch = await OpenBatchAsync();
+        var clients = new List<HttpClient>();
+        for (var i = 0; i < 12; i++) clients.Add((await InvestorAsync()).Client);
+
+        var responses = await Task.WhenAll(clients.Select(c => ReserveAsync(c, batch, 2_000_000)));
+
+        Assert.Equal(10, responses.Count(r => r.StatusCode == HttpStatusCode.Created));
+        foreach (var rejected in responses.Where(r => r.StatusCode != HttpStatusCode.Created))
+            await RejectedAsync(rejected, "funding.waiting_for_holds");
+        await using var db = f.OpenDb();
+        Assert.Equal(20_000_000m, await db.Contributions.Where(c => c.BatchId == batch.BatchId).SumAsync(c => c.Amount));
+    }
+
+    [Theory]
+    [InlineData(20_000_005, 16_000_004, 40, 8_000_002)]
+    [InlineData(20_000_005, 16_000_004, 10, 2_000_001)]
+    [InlineData(20_000_001, 16_000_001, 10, 2_000_001)]   // 10% = 2.000.000, thiếu 1 đồng so với mức thấp nhất
+    [InlineData(20_000_003, 14_000_001, 35, 7_000_000)]   // 35% = 7.000.001, dư 1 đồng so với mức cao nhất
+    public async Task Percentage_off_by_one_dong_takes_the_limit(long target, long minViable, int pct, long amount)
+    {
+        var batch = await RetargetAsync(await OpenBatchAsync(), target, minViable);
+        var (_, client) = await InvestorAsync();
+
+        var reserved = await ReservedAsync(await ReserveAsync(client, batch, new { pct }));
+
+        Assert.Equal(amount, reserved.GetProperty("amount").GetInt64());
+    }
+
+    [Fact]
+    public async Task Legacy_batch_keeps_the_old_rules()
+    {
+        var batch = await OpenBatchAsync();
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.FundingPolicyVersion, (int?)null).SetProperty(b => b.MaxInvestorContribution, (decimal?)null)
+                .SetProperty(b => b.MinContribution, 1_000_000m));
+        var (_, client) = await InvestorAsync();
+
+        var view = await FundingViewAsync(client, batch);
+        Assert.Equal(1_000_000, view.GetProperty("myMin").GetInt64());
+        Assert.Equal(20_000_000, view.GetProperty("myMax").GetInt64());
+        foreach (var name in new[] { "maxPerInvestor", "amountBlock", "waitUntil" })
+            Assert.Equal(JsonValueKind.Null, view.GetProperty(name).ValueKind);
+        Assert.False(view.GetProperty("signFirst").GetBoolean());
+
+        var reserved = await ReservedAsync(await ReserveAsync(client, batch, new { pct = 90 }));
+        Assert.Equal(18_000_000, reserved.GetProperty("amount").GetInt64());
+    }
+
+    // ---------- Giữ chỗ rồi bỏ ----------
+
+    private async Task<long> HoldAsync(HttpClient client, Batch batch)
+        => (await ReservedAsync(await ReserveAsync(client, batch, 2_000_000))).GetProperty("contributionId").GetInt64();
+
+    /// <summary>Giữ chỗ, coi như đã giữ được <paramref name="held"/> rồi huỷ qua API.</summary>
+    private async Task HoldAndCancelAsync(HttpClient client, Batch batch, TimeSpan held)
+    {
+        var id = await HoldAsync(client, batch);
+        await using (var db = f.OpenDb())
+        {
+            var row = await db.Contributions.SingleAsync(c => c.ContributionId == id);
+            row.ReservedAt -= held;
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(HttpStatusCode.NoContent, (await client.DeleteAsync($"/api/contributions/{id}")).StatusCode);
+    }
+
+    /// <summary>Lùi cả lúc giữ và lúc hết hạn của mọi khoản người này có ở Lô.</summary>
+    private async Task AgeAsync(Batch batch, long investorId, TimeSpan by, long? only = null)
+    {
+        await using var db = f.OpenDb();
+        foreach (var row in await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.InvestorId == investorId
+                     && (only == null || c.ContributionId == only)).ToListAsync())
+        {
+            row.ReservedAt -= by;
+            row.ExpiresAt -= by;
+        }
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task Third_abandoned_hold_blocks_for_24_hours()
+    {
+        var batch = await OpenBatchAsync();
+        var (userId, client) = await InvestorAsync();
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        // Lần thứ ba: hết giờ mà job chưa kịp đổi trạng thái, khoản vẫn mang chữ Reserved.
+        await AgeAsync(batch, userId, TimeSpan.FromMinutes(40), only: await HoldAsync(client, batch));
+        DateTimeOffset lastEnd;
+        await using (var db = f.OpenDb())
+            lastEnd = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.InvestorId == userId).MaxAsync(c => c.ExpiresAt);
+
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.too_many_abandoned_holds");
+        Assert.Contains(Time(lastEnd.AddHours(24)), message);
+        await ReservedAsync(await ReserveAsync(client, await OpenBatchAsync(), 2_000_000));   // Lô khác không ảnh hưởng.
+
+        await AgeAsync(batch, userId, TimeSpan.FromHours(25));
+        await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
+    }
+
+    [Fact]
+    public async Task Holds_cancelled_quickly_or_already_paid_are_not_abandoned()
+    {
+        var batch = await OpenBatchAsync();
+        var (userId, client) = await InvestorAsync();
+        for (var i = 0; i < 3; i++) await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(4));
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        // Khoản đã trả tiền mà chưa đủ chữ ký thì hết hạn: không phải bỏ chỗ.
+        var paid = await HoldAsync(client, batch);
+        await AgeAsync(batch, userId, TimeSpan.FromMinutes(40), only: paid);
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            var account = await db.BatchAccounts.Where(a => a.BatchId == batch.BatchId).Select(a => a.BatchRecordId).SingleAsync();
+            db.PaymentRequests.Add(new PaymentRequest
+            {
+                ReferenceCode = "GV" + Guid.NewGuid().ToString("N")[..11].ToUpperInvariant(), BatchAccountId = account, Purpose = "Contribution",
+                Amount = 2_000_000, ContributionId = paid, ExpiresAt = now, Status = "Paid", CreatedAt = now, UpdatedAt = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
     }
 }

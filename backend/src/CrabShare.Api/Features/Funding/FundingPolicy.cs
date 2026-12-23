@@ -19,4 +19,22 @@ public static class FundingPolicy
         var max = Math.Min((long)decimal.Round(target * maxPct / 100m, 0, MidpointRounding.AwayFromZero), minViable / 2);
         return (min, max);
     }
+
+    /// <summary>Khoảng tiền một người còn góp được ở Lô ngay lúc này. <paramref name="reserved"/> là phần đang giữ chỗ của mọi người,
+    /// <paramref name="mine"/> là phần đã xác nhận và đang giữ chỗ của chính người đó.</summary>
+    public static FundingRoom Room(long target, long min, long max, long confirmed, long reserved, long mine)
+    {
+        var left = target - confirmed;
+        if (left <= 0) return new(0, 0, "Full");
+        // Phần lẻ cuối xét theo vốn đã xác nhận, không trừ tiền đang giữ chỗ: khoản giữ chỗ hết hạn sau đó không được mở thêm chỗ thứ 11.
+        var floor = Math.Min(min, left);
+        var own = max - mine;
+        if (own < floor) return new(0, 0, "InvestorLimit");
+        var free = left - reserved;
+        if (free < floor) return new(0, 0, "WaitingForHolds");
+        return new(floor, left < min ? left : Math.Min(own, free), null);
+    }
 }
+
+/// <param name="Block">null: góp được từ Min tới Max. Ngược lại Min = Max = 0, lý do là <c>WaitingForHolds</c>, <c>InvestorLimit</c> hoặc <c>Full</c>.</param>
+public sealed record FundingRoom(long Min, long Max, string? Block);
