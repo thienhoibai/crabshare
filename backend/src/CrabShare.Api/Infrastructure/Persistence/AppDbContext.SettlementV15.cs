@@ -8,6 +8,7 @@ public partial class AppDbContext
     public DbSet<SiteVisitReport> SiteVisitReports => Set<SiteVisitReport>();
     public DbSet<CollectiveDecision> CollectiveDecisions => Set<CollectiveDecision>();
     public DbSet<Vote> Votes => Set<Vote>();
+    public DbSet<SurvivalVoteThreshold> SurvivalVoteThresholds => Set<SurvivalVoteThreshold>();
 
     private static void ConfigureSettlementV15(ModelBuilder model)
     {

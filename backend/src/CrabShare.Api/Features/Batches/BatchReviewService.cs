@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Parties;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -129,6 +130,17 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                     if (req.ExpectedReceiptDate is { } expOverride && expOverride > maxReceiptDate)
                         throw new BusinessRuleException("batch.receipt_after_procurement_due",
                             $"Ngày nhận cua dự kiến không được vượt quá hạn giao lần đầu ({maxReceiptDate:dd/MM/yyyy}).");
+                }
+                // WF3: Lô gọi vốn mới có lưu nuôi nhận bộ mốc tỷ lệ sống; chốt trước khi nhận vốn, không sửa sau đó.
+                if (b.HasHolding && b.IsCreditA1())
+                {
+                    b.SurvivalPolicyVersion = SurvivalPolicy.Version;
+                    b.SurvivalVotePct1 = (byte)await parameters.GetIntAsync(ParamKeys.SurvivalVotePct1, b.FundingOpenAt, ct);
+                    b.SurvivalVotePct2 = (byte)await parameters.GetIntAsync(ParamKeys.SurvivalVotePct2, b.FundingOpenAt, ct);
+                    b.SurvivalVotePct3 = (byte)await parameters.GetIntAsync(ParamKeys.SurvivalVotePct3, b.FundingOpenAt, ct);
+                    b.SurvivalVoteHours = SurvivalPolicy.VotingHours;
+                    b.SurvivalVoteMinTurnoutPct = await parameters.GetAsync(ParamKeys.LiquidationMinTurnoutPct, b.FundingOpenAt, ct);
+                    b.SurvivalVoteExtensionHours = await parameters.GetIntAsync(ParamKeys.LiquidationExtensionHours, b.FundingOpenAt, ct);
                 }
                 b.Status = "Funding";
             }

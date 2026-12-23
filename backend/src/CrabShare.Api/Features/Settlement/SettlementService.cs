@@ -207,7 +207,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             ? (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == accountId && i.InstructionType == "Refund" && i.OrderId != null && i.Status != "Failed")
                 .SumAsync(i => (decimal?)i.Amount, ct) ?? 0)
             : 0;
-        var applies4B = batch is { BatchMode: "P", HasHolding: true, SettlementBasis: "StandardCost", LiquidationStartedAt: null }
+        var applies4B = batch is { BatchMode: "P", HasHolding: true, SettlementBasis: "StandardCost", LiquidationStartedAt: null, StockDepletedAt: null }
             && batch.IsSingleSupplierV2();
         var disbursed = account is { } a2
             ? (long)(await db.PaymentInstructions.Where(i => i.BatchAccountId == a2
@@ -268,7 +268,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }
         }
 
-        if (batch.LiquidationStartedAt is not null)
+        // Lô chết hết cua ngừng nuôi giữa chừng cũng tính như thanh lý sớm: vốn chưa giải ngân không phải chi phí đã dùng.
+        if (batch.LiquidationStartedAt is not null || batch.StockDepletedAt is not null)
         {
             // BR-210 (cách tính còn mở, mục 8): khi thanh lý sớm, người nuôi chỉ được tính phần đã giải ngân và phần chi phí đã phát sinh
             // có chứng từ, không vượt Chi phí chuẩn; phần vốn chưa giải ngân trở về cho nhà đầu tư qua Pool.

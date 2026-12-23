@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Signing;
@@ -557,7 +558,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-06). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-07). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -711,6 +712,15 @@ public sealed class ContractService(
                 : "Bán sỉ qua nền tảng (không dưới giá sàn)",
             ["batch.floor_price_per_kg"] = Vnd(batch.FloorPricePerKg),
             ["settlement.feedback_days"] = Param(ParamKeys.SettlementFeedbackDays) is { Length: > 0 } days ? days : "7",
+            // WF3 (Điều 12): Lô đã duyệt in đúng bộ mốc đã chốt; bản nháp trước khi duyệt in tham số hiện hành.
+            ["batch.survival_vote_thresholds"] = batch.SurvivalPolicyVersion is not null
+                ? SurvivalMarks(batch.SurvivalVotePct1.ToString(), batch.SurvivalVotePct2.ToString(), batch.SurvivalVotePct3.ToString())
+                : batch is { FundingOpenAt: null, BatchMode: "P", HasHolding: true } && batch.IsCreditA1()
+                    ? SurvivalMarks(Param(ParamKeys.SurvivalVotePct1), Param(ParamKeys.SurvivalVotePct2), Param(ParamKeys.SurvivalVotePct3))
+                    : "không áp dụng",
+            ["batch.vote_hours"] = (batch.SurvivalVoteHours ?? SurvivalPolicy.VotingHours).ToString(Vi),
+            ["batch.vote_min_turnout_pct"] = batch.SurvivalVoteMinTurnoutPct is { } turnout ? Pct(turnout) : Param(ParamKeys.LiquidationMinTurnoutPct),
+            ["batch.vote_extension_hours"] = batch.SurvivalVoteExtensionHours?.ToString(Vi) ?? Param(ParamKeys.LiquidationExtensionHours),
             ["param.hold_minutes"] = Param(ParamKeys.ContributionHoldMinutes),
             // BR-077: tỷ lệ đặt trước tối thiểu người nuôi khai cho Lô; Lô cũ chưa có thì lấy tham số nền tảng.
             ["param.min_preorder_pct"] = batch.MinPreorderRatioPct is { } minPreorder ? Pct(minPreorder) : Param(ParamKeys.MinPreorderRatioPct),
@@ -726,6 +736,9 @@ public sealed class ContractService(
             ["annex.offer_rows"] = offers.Count == 0 ? "| Chưa có chào giá | — | — |"
                 : string.Join("\n", offers.Select(o => $"| {Cell(o.Name)} | {o.ConversionWeightG.ToString("N0", Vi)} g | {o.PricePerKg.ToString("N0", Vi)} |")),
         };
+
+        static string SurvivalMarks(string? first, string? second, string? third)
+            => $"{first}%, {second}% và {third}% tỷ lệ sống lũy kế";
 
         static string TierRange(decimal from, decimal to)
             => to >= 100 ? $"Từ {from.ToString("0.##", Vi)}% đến 100%" : $"Từ {from.ToString("0.##", Vi)}% đến dưới {to.ToString("0.##", Vi)}%";

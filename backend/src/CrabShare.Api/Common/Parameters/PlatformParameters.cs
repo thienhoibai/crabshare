@@ -76,6 +76,9 @@ public static class ParamKeys
     public const string Grade2DiscountMaxPct = "Grade2DiscountMaxPct";
     public const string Grade2DiscountDefaultPct = "Grade2DiscountDefaultPct";
     public const string LiquidationExtensionHours = "LiquidationExtensionHours";
+    public const string SurvivalVotePct1 = "SurvivalVotePct1";
+    public const string SurvivalVotePct2 = "SurvivalVotePct2";
+    public const string SurvivalVotePct3 = "SurvivalVotePct3";
     public const string SurplusAdminReviewHours = "SurplusAdminReviewHours";
     public const string ShortageReplyHours = "ShortageReplyHours";
     public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
@@ -112,6 +115,9 @@ public static class ParamKeys
         SaleDays,
         InvestorSaleDays,
         LiquidationExtensionHours,
+        SurvivalVotePct1,
+        SurvivalVotePct2,
+        SurvivalVotePct3,
         SurplusAdminReviewHours,
         ShortageReplyHours,
         WholesaleMaxReceiveHours,
@@ -193,6 +199,9 @@ public static class ParamKeys
         [Grade2DiscountMaxPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 cao nhất (% giá cua Đạt)"),
         [Grade2DiscountDefaultPct] = (0, 90, "Tỷ lệ giảm giá cua loại 2 mặc định (% giá cua Đạt)"),
         [LiquidationExtensionHours] = (1, 168, "Thanh lý sớm: thời gian gia hạn biểu quyết (giờ)"),
+        [SurvivalVotePct1] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc thứ nhất (%)"),
+        [SurvivalVotePct2] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc thứ hai (%)"),
+        [SurvivalVotePct3] = (1, 99, "Tỷ lệ sống lũy kế tự mở biểu quyết thanh lý sớm, mốc cuối (%)"),
         [SurplusAdminReviewHours] = (1, 168, "Hạn Admin xử lý hồ sơ phần dư khi biểu quyết bị bác hoặc không có phiếu (giờ)"),
         [ShortageReplyHours] = (1, 168, "Hạn nhà đầu tư bao tiêu phản hồi thiếu size sau QC (giờ)"),
         [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),

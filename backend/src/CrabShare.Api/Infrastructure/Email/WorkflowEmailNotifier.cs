@@ -36,6 +36,12 @@ public interface IWorkflowEmailNotifier
     Task NotifyLiquidationVoteAsync(string batchCode, string proposal, DateTimeOffset closesAt, bool reminder, IReadOnlyCollection<long> userIds,
         CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Kết quả biểu quyết thanh lý sớm gửi cho những người được biểu quyết.</summary>
+    Task NotifyLiquidationResultAsync(string batchCode, string result, IReadOnlyCollection<long> userIds, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Lô không còn cua sống: báo nhà đầu tư việc nuôi đã dừng, phiếu (nếu có) đã huỷ và Lô đang đối soát.</summary>
+    Task NotifyStockDepletedAsync(string batchCode, IReadOnlyCollection<long> userIds, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
@@ -145,6 +151,41 @@ public sealed class WorkflowEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi gửi email biểu quyết Lô {BatchCode}", batchCode);
+        }
+    }
+
+    public async Task NotifyLiquidationResultAsync(string batchCode, string result, IReadOnlyCollection<long> userIds, CancellationToken ct)
+    {
+        try
+        {
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
+                .Select(u => new Recipient(u.Email, u.FullName)).ToListAsync(ct);
+            await SendManySafeAsync(recipients, "Biểu quyết", EmailTone.Warning, "Đã có kết quả",
+                $"[CrabShare] Kết quả biểu quyết thanh lý sớm Lô {code}", $"Lô {code} đã chốt biểu quyết thanh lý sớm",
+                result, "Xem kết quả", $"{BaseUrl()}/investor/decisions", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi gửi email kết quả biểu quyết Lô {BatchCode}", batchCode);
+        }
+    }
+
+    public async Task NotifyStockDepletedAsync(string batchCode, IReadOnlyCollection<long> userIds, CancellationToken ct)
+    {
+        try
+        {
+            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var recipients = await db.AppUsers.AsNoTracking().Where(u => userIds.Contains(u.UserId) && u.Status == "Active")
+                .Select(u => new Recipient(u.Email, u.FullName)).ToListAsync(ct);
+            await SendManySafeAsync(recipients, "Lô nuôi", EmailTone.Warning, "Không còn cua sống",
+                $"[CrabShare] Lô {code} không còn cua sống", $"Lô {code} đã dừng nuôi",
+                "Toàn bộ cua của Lô đã chết. Việc nuôi và các đợt giải ngân chưa chi đã dừng, phiếu biểu quyết đang mở (nếu có) đã huỷ. Lô đang được đối soát trước khi quyết toán.",
+                "Xem danh mục đầu tư", $"{BaseUrl()}/investor/decisions", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi gửi email Lô {BatchCode} không còn cua sống", batchCode);
         }
     }
 

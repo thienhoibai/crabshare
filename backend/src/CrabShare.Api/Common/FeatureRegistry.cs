@@ -171,6 +171,9 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Quality.SiteVisitService>();
         services.AddScoped<CrabShare.Api.Features.Settlement.SettlementReadinessService>();
         services.AddHostedService<CrabShare.Api.Features.Settlement.SettlementReadinessJob>(); // tắt bằng Settlement:Jobs:Enabled = false
+        services.AddScoped<CrabShare.Api.Features.Settlement.VoterEligibility>();
+        services.AddScoped<CrabShare.Api.Features.Settlement.MortalityVoteService>(); // WF3: tự mở biểu quyết theo tỷ lệ sống
+        services.AddScoped<CrabShare.Api.Features.Settlement.StockDepletion>(); // WF3: Lô không còn cua sống thì dừng nuôi
         services.AddScoped<CrabShare.Api.Features.Settlement.CollectiveDecisionService>();
         services.AddScoped<CrabShare.Api.Features.Settlement.MoneySummaryService>();
         services.AddScoped<CrabShare.Api.Features.Delivery.DeliveryJobService>();

@@ -143,6 +143,9 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             var isLiquidating = batch.Status == "Liquidating";
             if (!batch.HasHolding || (batch.Status != "InProduction" && !isLiquidating))
                 throw new BusinessRuleException("grading.harvest_not_allowed", "Chỉ Lô có lưu nuôi đang nuôi (hoặc đang thanh lý sớm) mới bắt đầu thu hoạch.");
+            // WF3: đang biểu quyết thanh lý sớm thì chưa bắt đầu thu hoạch thương phẩm thông thường.
+            if (!isLiquidating && await CrabShare.Api.Features.Settlement.LiquidationHold.CheckAsync(db, batch, ct) is { } hold)
+                throw new BusinessRuleException("grading.harvest_vote_pending", $"{hold} Trường hợp buộc phải thu hoạch sớm, liên hệ Quản trị viên.");
             var now = clock.GetUtcNow();
             if (!isLiquidating && schedule is not null) early = await schedule.CheckEarlyHarvestAsync(batch, req, now, ct);
             started = batch;

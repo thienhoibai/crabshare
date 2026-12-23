@@ -7,6 +7,7 @@ using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Payments;
+using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -64,6 +65,8 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 if (batch.LiquidationStartedAt is not null || batch.Status == "Liquidating")
                     throw new BusinessRuleException("payment.batch_liquidating",
                         "Lô đã chuyển thanh lý sớm; không gửi lệnh giải ngân thường chưa chuyển.");
+                if (await LiquidationHold.CheckAsync(db, batch, ct) is { } hold)
+                    throw new BusinessRuleException("payment.liquidation_vote_pending", hold);
 
                 DisbursementTranche? tranche = instruction.TrancheId is { } tid
                     ? await db.DisbursementTranches.AsNoTracking().SingleOrDefaultAsync(t => t.PaymentRecordId == tid, ct)
