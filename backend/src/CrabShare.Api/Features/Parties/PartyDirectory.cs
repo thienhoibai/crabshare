@@ -137,6 +137,7 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
                 party.VerifiedAt = now;
                 await SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Active", ct);
                 await EnsureDefaultFarmSiteAsync(partyId, farm, now, ct);
+                await RematchFarmPayoutAsync(farm, now, ct);
                 break;
             case "reject":
                 party.VerificationStatus = "Rejected";
@@ -153,6 +154,21 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         }
         party.UpdatedAt = now;
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Tài khoản nhận tiền khai lúc đăng ký: tên pháp lý có thể đã đổi sau khi khai nên so lại đúng lúc duyệt hồ sơ.</summary>
+    public async Task RematchFarmPayoutAsync(Operator farm, DateTimeOffset now, CancellationToken ct)
+    {
+        foreach (var account in await db.PayoutAccounts.Where(a => a.OwnerOperatorId == farm.OperatorId && a.Status != "Closed").ToListAsync(ct))
+        {
+            // Khớp tên mà vẫn khoá là do Admin khoá: duyệt hồ sơ không tự mở lại.
+            if (account is { Status: "Locked", NameMatchStatus: "Matched" }) continue;
+            var matched = LegalNames.Match(farm.LegalName, account.AccountHolderName);
+            if (matched == (account.NameMatchStatus == "Matched")) continue;
+            account.NameMatchStatus = matched ? "Matched" : "Mismatched";
+            account.Status = matched ? "Active" : "Locked";
+            account.UpdatedAt = now;
+        }
     }
 
     public async Task EnsureDefaultFarmSiteAsync(long partyId, Operator farm, DateTimeOffset now, CancellationToken ct)

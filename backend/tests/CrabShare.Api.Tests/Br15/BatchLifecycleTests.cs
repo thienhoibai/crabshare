@@ -231,6 +231,43 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     }
 
     [Fact]
+    public async Task Admin_marks_which_sections_are_wrong_and_resubmitting_clears_them()
+    {
+        var (farmer, code) = await DraftAsync();
+        using var client = farmer.Client(f);
+        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+        using var admin = f.Admin();
+        var url = $"/api/admin/batches/{code}/request-revision";
+
+        foreach (var bad in new object[]
+        {
+            new { },
+            new { issues = Array.Empty<object>() },
+            new { issues = new[] { new { section = "Unknown", note = "Sai" } } },
+            new { issues = new[] { new { section = "Costs", note = " " } } },
+            new { issues = new[] { new { section = "Costs", note = "Sai" }, new { section = "Costs", note = "Sai nữa" } } },
+        })
+            Assert.Equal(System.Net.HttpStatusCode.BadRequest, (await admin.PostAsJsonAsync(url, bad)).StatusCode);
+
+        var longNote = new string('a', 300);
+        var revision = (await Br15Fixture.Body(await admin.PostAsJsonAsync(url, new
+        {
+            issues = new[] { new { section = "Costs", note = " Giá thức ăn cao hơn mặt bằng " }, new { section = "Prices", note = longNote }, new { section = "Other", note = "Thiếu giấy kiểm dịch" } },
+        }))).GetProperty("batch");
+        Assert.StartsWith("Chi phí: Giá thức ăn cao hơn mặt bằng", revision.GetProperty("rejectionReason").GetString());
+        Assert.True(revision.GetProperty("rejectionReason").GetString()!.Length <= 300);
+
+        var seen = (await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}"))).GetProperty("reviewIssues").EnumerateArray()
+            .Select(i => (i.GetProperty("section").GetString(), i.GetProperty("note").GetString())).ToList();
+        Assert.Equal([("Costs", "Giá thức ăn cao hơn mặt bằng"), ("Prices", longNote), ("Other", "Thiếu giấy kiểm dịch")], seen);
+
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(), Br15Fixture.Json));
+        var resubmitted = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+        Assert.Equal(0, resubmitted.GetProperty("reviewIssues").GetArrayLength());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, resubmitted.GetProperty("rejectionReason").ValueKind);
+    }
+
+    [Fact]
     public async Task Farmer_cancelling_a_funding_batch_refunds_investors_who_paid_before_signing()
     {
         var code = await FundingBatchAsync();

@@ -5,13 +5,14 @@
 import type { Locator } from '@playwright/test'
 import type { OperatorResponse } from '../src/shared/api/api.gen'
 import { expect, file, PNG, reply, signIn, test, userOf, type Api, type Page } from './support/app'
+import { mockFarmBank } from './support/farmBank'
 import { party } from './support/investor'
 
 const draft: OperatorResponse = {
   operatorId: 21,
   legalName: 'Hộ kinh doanh Trại Cua Năm Căn Mới',
   taxCode: '096182000103',
-  businessRegNo: 'HKD-CDV-0214',
+  businessRegNo: '61A8000214',
   farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
   farmLatitude: 8.758123,
   farmLongitude: 104.996456,
@@ -36,6 +37,7 @@ async function openDraft(page: Page, api: Api) {
   api.get('/api/me/party', () => currentParty)
   api.put('/api/me/party', (call) => (currentParty = { ...currentParty, ...(call.body as Partial<typeof household>) }))
   api.get('/api/me/party/documents', [])
+  mockFarmBank(api, draft.legalName)
   api.get('/api/me/sites', [])
   api.get('/api/me/related-parties', [])
   api.post('/api/me/party/documents', { documentId: 9, docType: 'BusinessRegistration', contentType: 'image/jpeg', note: null, uploadedAt: '2026-12-20T06:00:00Z' })
@@ -99,7 +101,7 @@ test('không còn ô chọn loại hình: mã số thuế 12 số là hộ kinh 
   const tax = page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ')
   const reg = page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh')
   await expect(page.getByText('Loại hình: Hộ kinh doanh')).toBeVisible()
-  await expect(reg).toHaveValue('HKD-CDV-0214')
+  await expect(reg).toHaveValue('61A8000214')
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Công ty TNHH Thủy sản Năm Căn')
   await tax.fill('2008889991')

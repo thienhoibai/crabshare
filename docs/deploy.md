@@ -136,6 +136,18 @@ Tiền vào tài khoản của Lô đi qua Cổng thanh toán VNPAY khi App Serv
 
 Sau đó khai IPN URL trong trang quản trị merchant sandbox của VNPAY: `https://crabshare-api.azurewebsites.net/api/webhooks/vnpay-ipn`. Gỡ hai cấu hình thì web trở về mã QR thử nghiệm. Chi tiết: `backend/src/CrabShare.Api/Features/Payments/README.md`.
 
+### Tra cứu mã số thuế khi duyệt hồ sơ hộ nuôi
+
+Trang duyệt hồ sơ của Admin đối chiếu tên hộ nuôi với dữ liệu Thuế. Chọn nguồn bằng cấu hình của App Service:
+
+| Cấu hình | Giá trị |
+|---|---|
+| `TaxRegistry__Mode` | `None` (mặc định): chỉ có nút mở trang tra cứu của Thuế. `Simulated`: dữ liệu mô phỏng cho demo, không gọi ra ngoài. `Casso`: dữ liệu thật |
+| `TaxRegistry__AppId` | App ID của tài khoản Casso, chỉ cần khi dùng `Casso` |
+| `TaxRegistry__AppSecret` | App Secret đi kèm, đặt trong Azure Portal, không ghi vào repo |
+
+Bản demo trên Azure phải đặt `TaxRegistry__Mode=Simulated`, vì chỉ máy dev bật sẵn chế độ này. Mã số thuế thử tính theo ba số cuối: `997` tên khác hồ sơ, `998` ngừng hoạt động, `999` không tìm thấy; mã khác trả đúng tên trên hồ sơ. Chế độ `Casso` chỉ gửi mã số thuế ra ngoài.
+
 ### Công cụ demo trên môi trường kiểm thử (giả lập chuyển khoản, kết thúc hạn góp ý)
 
 Mã QR của hệ thống là mã thử nghiệm, không có ngân hàng thật báo có. Vì vậy ngoài Development, người kiểm thử không xác nhận được khoản cọc hay khoản góp vốn nếu không có công cụ demo. Hai công tắc phải bật cùng nhau:

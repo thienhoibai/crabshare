@@ -9,6 +9,7 @@ import AdminBatchContracts from './AdminBatchContracts'
 import AdminBatchCostEditor from './AdminBatchCostEditor'
 import AdminBatchOps from './AdminBatchOps'
 import AdminBatchQc from './AdminBatchQc'
+import { BatchReviewFeedback } from '../../shared/batch/batchReviewSections'
 import AdminBatchReview from './AdminBatchReview'
 import AdminBatchTerms, { BatchCostPanel, BatchOffersPanel } from './AdminBatchTerms'
 
@@ -35,7 +36,6 @@ export default function AdminBatchDetail() {
         // Lô nháp của Quản trị chưa có chi phí thì mở sẵn tab chi phí; Lô đã duyệt mở tab tiến độ.
         const fallback: TabKey = approved ? 'ops' : editable && b.costPlan === null ? 'cost' : 'terms'
         const tab = tabs.find((t) => t.key === filters.get('tab'))?.key ?? fallback
-        const reason = b.cancelReason ?? b.rejectionReason
 
         return (
           <>
@@ -50,7 +50,9 @@ export default function AdminBatchDetail() {
                 </>
               }
             />
-            {reason && <OpNote tone="danger">{reason}</OpNote>}
+            {b.cancelReason
+              ? <OpNote tone="danger">{b.cancelReason}</OpNote>
+              : <BatchReviewFeedback issues={b.reviewIssues} reason={b.rejectionReason} lead={b.status === 'Rejected' ? 'Đã từ chối vì sai' : 'Đã yêu cầu sửa'} />}
 
             <AdminBatchReview detail={d} />
 

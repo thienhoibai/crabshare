@@ -2,7 +2,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
-// V109 — một số CCCD chỉ dùng cho một tài khoản nhà đầu tư.
+// V110 — một số CCCD chỉ dùng cho một tài khoản nhà đầu tư.
 
 public partial class Investor
 {

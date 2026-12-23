@@ -1,0 +1,4 @@
+.tax-check { display: grid; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--input); }
+.tax-check > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+.tax-check > header > svg { color: var(--cs-ok-ink, var(--accent)); }
+.tax-check > p { margin: 0; font-size: 14px; line-height: 1.5; }

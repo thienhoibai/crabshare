@@ -61,6 +61,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/operators/{id}/farm-photo` |  |  |  |  |
 | GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
+| GET | `/api/admin/operators/{id}/tax-check` |  |  | TaxCheckResponse | Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế |
 | GET | `/api/admin/operators/{id}` |  |  | AdminOperatorResponse | Chi tiết hồ sơ hộ nuôi để xét duyệt |
 | GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |

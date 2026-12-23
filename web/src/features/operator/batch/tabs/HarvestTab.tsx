@@ -59,8 +59,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             ))}
 
-            {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage ?? 'Unassigned'] && (
-              <OpNote tone={g.qcStage === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage ?? 'Unassigned']}</OpNote>
+            {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage ?? ''] && (
+              <OpNote tone={g.qcStage === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage ?? '']}</OpNote>
             )}
 
             {sessionNo && <SessionView readOnly key={sessionNo} sessionNo={sessionNo} roe={roe} crabType={batch.crabType} onClose={() => openSession(null)} />}

@@ -598,6 +598,12 @@ export interface BatchResponse {
   seedPayoutMode?: string | null
   capitalPlanSummary?: CapitalPlanSummaryResponse | null
   grade2DiscountPct?: number | null
+  reviewIssues?: BatchReviewIssue[] | null
+}
+
+export interface BatchReviewIssue {
+  section: string
+  note: string
 }
 
 export interface BatchSupplierPayablesResponse {
@@ -788,6 +794,7 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummaryResponse | null
+  supplierCreditDays?: number | null
 }
 
 export interface CapitalPlanWarningResponse {
@@ -3483,7 +3490,8 @@ export interface RegisterRequest {
 }
 
 export interface RejectBatchRequest {
-  reason: string
+  reason?: string | null
+  issues?: BatchReviewIssue[] | null
 }
 
 export interface RelatedPartyRequest {
@@ -4636,6 +4644,17 @@ export interface SurvivalVoteView {
   undisbursedCapital: number
   myCapital: number | null
   myWeightPct: number | null
+}
+
+export interface TaxCheckResponse {
+  status: string
+  simulated?: boolean
+  registeredName?: string | null
+  address?: string | null
+  taxDepartment?: string | null
+  registryStatus?: string | null
+  active?: boolean | null
+  nameMatches?: boolean | null
 }
 
 export interface TimelineAlert {

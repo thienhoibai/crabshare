@@ -21,6 +21,14 @@ public sealed class AdminOperatorsController(OperatorReviewService operators, Op
     public async Task<ActionResult<AdminOperatorResponse>> Get(long id, CancellationToken ct)
         => Ok(await operators.GetAsync(id, ct));
 
+    [EndpointSummary("Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế")]
+    [HttpGet("{id:long}/tax-check")]
+    public async Task<ActionResult<TaxCheckResponse>> TaxCheck(long id, CancellationToken ct)
+    {
+        Response.Headers.CacheControl = "private, no-store";
+        return Ok(await operators.CheckTaxAsync(id, ct));
+    }
+
     [HttpGet("{id:long}/farm-photo")]
     public async Task<IActionResult> FarmPhoto(long id, CancellationToken ct)
     {
