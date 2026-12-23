@@ -81,10 +81,10 @@ export const AREAS: Record<Area, AreaConfig> = {
         ],
       },
       {
-        label: 'Cơ sở & Thiết lập',
+        label: 'Cơ sở & Đối tác',
         items: [
           { href: '/operator/boxes', icon: Boxes, label: 'Hộp nuôi' },
-          { href: '/operator/register', icon: Settings, label: 'Hồ sơ & cài đặt', matches: ['/operator/register', '/operator/profile', '/operator/payout-account', '/operator/partners', '/operator/members'] },
+          { href: '/operator/partners', icon: Handshake, label: 'Đối tác' },
         ],
       },
     ],

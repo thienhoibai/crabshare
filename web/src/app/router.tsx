@@ -139,6 +139,8 @@ const LEGACY_REDIRECTS: [string, string][] = [
   ['/lich-su-don-hang', '/customer'],
   ['/theo-doi-don-hang/*', '/customer'],
   ['/tai-khoan/dia-chi', '/customer/sites'],
+  // Trang Nhân viên đã bỏ: mỗi hộ nuôi dùng một tài khoản do chủ hộ đứng tên (BR-007)
+  ['/operator/members', '/operator'],
 ]
 
 function Root() {

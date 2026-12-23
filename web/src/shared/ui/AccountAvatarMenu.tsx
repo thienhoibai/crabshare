@@ -209,7 +209,7 @@ export function AccountAvatarMenu({
                     aria-current={pathname === '/operator/register' ? 'page' : undefined}
                   >
                     <Building size={16} aria-hidden="true" />
-                    <span>Hồ sơ cơ sở nuôi</span>
+                    <span>Hồ sơ hộ nuôi</span>
                   </a>
                 </DropdownMenu.Item>
                 <DropdownMenu.Item asChild>
