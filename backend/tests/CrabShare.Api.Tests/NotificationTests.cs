@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Portfolio;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -115,37 +116,23 @@ public class NotificationDatabaseTests(KycDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(published, page.Items.Any(e => e.Type == "SettlementPublished")); Assert.DoesNotContain(page.Items, e => e.Type == "PayoutSucceeded");
     }
     [Fact]
-    public async Task Farm_is_told_when_an_investor_signs_its_batch_and_other_farms_are_not()
+    public async Task Farm_owner_gets_an_inbox_notice_when_an_investor_signs()
     {
-        var s = await Setup(frozen: true); await Events(s); var foreign = await Setup(frozen: true); await Events(foreign);
-        var (owner, farmId, contractId) = await Db(async db =>
+        var s = await Setup(frozen: true); await Events(s);
+        var (owner, contractId) = await Db(async db =>
         {
             var farmId = await db.Batches.Where(b => b.BatchId == s.Batch).Select(b => b.OperatorId).SingleAsync();
             var user = new AppUser { Email = $"nf-{Guid.NewGuid():N}@test.local", FullName = "Chủ trại", PasswordHash = "test", Status = "Active", CreatedAt = s.At, UpdatedAt = s.At };
-            user.AppUserRoles.Add(new AppUserRole { RoleCode = Roles.OperatorMember, GrantedAt = s.At });
             db.OperatorMembers.Add(new OperatorMember { OperatorId = farmId, User = user, MemberRole = "Owner", JoinedAt = s.At });
-            foreach (var scenario in new[] { s, foreign })
-            {
-                var contract = await db.InvestmentContracts.SingleAsync(c => c.ContributionId == scenario.Contribution);
-                contract.Status = scenario == s ? "InvestorSigned" : contract.Status;
-                db.ContractSignatures.Add(new ContractSignature { ContractId = contract.ContractRecordId, SignerRole = "Investor", SigningOrder = 2, SignerUserId = scenario.User, SignedHash = new string('d', 64), SignedAt = scenario.At, CreatedAt = scenario.At });
-                if (scenario == foreign)
-                    db.ContractSignatures.Add(new ContractSignature { ContractId = contract.ContractRecordId, SignerRole = "Operator", SigningOrder = 1, SignerUserId = scenario.User, SignedHash = new string('e', 64), SignedAt = scenario.At, CreatedAt = scenario.At });
-            }
             await db.SaveChangesAsync();
-            return (user.UserId, farmId, await db.InvestmentContracts.Where(c => c.ContributionId == s.Contribution).Select(c => c.ContractRecordId).SingleAsync());
+            return (user.UserId, await db.InvestmentContracts.Where(c => c.ContributionId == s.Contribution).Select(c => c.ContractRecordId).SingleAsync());
         });
-        using var client = fixture.Factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Test-User", owner.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.OperatorMember); client.DefaultRequestHeaders.Add("X-Test-Operator", farmId.ToString());
+        using (var scope = fixture.Factory.Services.CreateScope())
+            await scope.ServiceProvider.GetRequiredService<IWorkflowEmailNotifier>().NotifyContractSignedAsync(contractId, "Investor", fullySigned: false, default);
 
-        var item = Assert.Single((await client.GetFromJsonAsync<OperatorNotificationPage>("/api/operators/me/notifications"))!.Items);
-        Assert.Equal((s.Code, contractId, true), (item.BatchCode, item.ContractId, item.AwaitsFarm));
-        Assert.Contains("Notification Investor", item.Body); Assert.Contains("20.000.001 đ", item.Body); Assert.Contains(s.Code, item.Body);
-        Assert.Equal(0, (await client.GetFromJsonAsync<OperatorNotificationPage>($"/api/operators/me/notifications?pageSize=1&after={Uri.EscapeDataString(s.At.ToString("O"))}"))!.Total);
-
-        using var investor = Client(s.User); Assert.Equal(HttpStatusCode.Forbidden, (await investor.GetAsync("/api/operators/me/notifications")).StatusCode);
-        await Db(async db => { db.OperatorMembers.Remove(await db.OperatorMembers.SingleAsync(m => m.UserId == owner)); await db.SaveChangesAsync(); return true; });
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/operators/me/notifications")).StatusCode);
+        var notice = await Db(db => db.UserNotifications.AsNoTracking().SingleAsync(n => n.UserId == owner));
+        Assert.Equal($"/operator/contract?id={contractId}", notice.Link);
+        Assert.Contains("Notification Investor", notice.Title); Assert.Contains("20.000.001 đ", notice.Body); Assert.Contains(s.Code, notice.Body);
     }
     [Theory]
     [InlineData("Locked")] [InlineData("NoRole")]

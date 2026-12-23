@@ -66,22 +66,29 @@ export function resalePaymentLabel(order: PreorderResponse) {
 }
 
 export const customerOrderStatus = (order: PreorderResponse) =>
-  order.isPrepaidResale && order.status === 'Confirmed' ? 'Chờ trại giao' :
-    resaleHoldExpired(order) ? 'Hết thời gian giữ gói' : null
+  order.unpaidDebt ? 'Còn nợ' :
+    // Cọc đã trừ hết vào tiền hàng: đơn đóng vì trả quá hạn, không phải mất cọc.
+    order.status === 'Forfeited' && order.cancellationDepositLoss === 0 ? 'Đã trả nợ' :
+      order.isPrepaidResale && order.status === 'Confirmed' ? 'Chờ trại giao' :
+        resaleHoldExpired(order) ? 'Hết thời gian giữ gói' : null
 
 /** Đợt giao sắp tới: đợt chưa hoàn tất có thứ tự nhỏ nhất. */
 export const nextTranche = (order: Pick<PreorderResponse, 'tranches'>): TrancheResponse | undefined =>
   [...order.tranches].sort((a, b) => a.seq - b.seq).find((t) => ['Planned', 'Allocated', 'Dispatched', 'Accepted'].includes(t.status))
 
 /** Chuyến giao đang ở bước nào đối với khách. */
-export type ShipmentStage = 'accept' | 'pay' | 'reweigh' | 'awaitFarm' | 'transit' | 'scheduled' | 'done' | 'closed'
+export type ShipmentStage = 'weigh' | 'accept' | 'pay' | 'reweigh' | 'awaitFarm' | 'transit' | 'scheduled' | 'done' | 'closed'
+
+/** Bước khách phải tự làm: nhập số cân, xác nhận biên bản, cân lại hoặc trả tiền. */
+export const needsBuyer = (s: ShipmentResponse) => ['weigh', 'accept', 'pay', 'reweigh'].includes(shipmentStage(s))
 
 export function shipmentStage(s: ShipmentResponse): ShipmentStage {
   if (s.status === 'Dispatched') {
     const receipt = s.reviews?.find(r => r.stage === 'Receipt')
-    if (receipt?.status === 'Disputed') return 'reweigh'
-    if (receipt?.status === 'Pending') return 'awaitFarm'
-    return s.acceptance?.status === 'Pending' ? 'accept' : 'transit'
+    if (receipt?.status === 'Disputed' || receipt?.status === 'ReturnDenied') return 'reweigh'
+    if (receipt?.status === 'Pending' || receipt?.status === 'Escalated') return 'awaitFarm'
+    if (s.acceptance?.status === 'Pending') return 'accept'
+    return s.arrivedAt ? 'weigh' : 'transit'
   }
   if (s.status === 'Scheduled') return 'scheduled'
   if (s.status === 'Accepted') {
@@ -90,6 +97,10 @@ export function shipmentStage(s: ShipmentResponse): ShipmentStage {
   }
   return 'closed'
 }
+
+/** Chuyến đã nhận mà quá hạn trả phần còn lại. debtPayable có giá trị là đơn đã đóng vì quá hạn. */
+export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay'
+  && (s.acceptance?.debtPayable != null || (!!s.acceptance?.balanceDueAt && Date.parse(s.acceptance.balanceDueAt) <= Date.now()))
 
 /** Chuyến đã nghiệm thu và còn trong hạn đổi trả (BR-172). */
 export const inReturnWindow = (s: ShipmentResponse) =>
@@ -107,9 +118,9 @@ export function useMyOrders(page = 1) {
 
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 
-/** Chuyến giao, nghiệm thu và hoá đơn của một đơn. */
+/** Chuyến giao, nghiệm thu và hoá đơn của một đơn. Vừa quá hạn trả thì hỏi lại tới khi máy chủ đóng đơn và cho lấy mã trả nợ. */
 const refreshActiveDeliveries = (q: { state: { data?: OrderDeliveriesResponse } }) =>
-  q.state.data?.shipments.some(s => s.status === 'Dispatched' || s.status === 'Scheduled') ? 5000 : false
+  q.state.data?.shipments.some(s => s.status === 'Dispatched' || s.status === 'Scheduled' || (balanceOverdue(s) && s.acceptance?.debtPayable == null)) ? 5000 : false
 
 export const useOrderDeliveries = (orderNo: string | null) => useGet<OrderDeliveriesResponse>(orderNo ? deliveriesUrl(orderNo) : null, undefined, { refetchInterval: refreshActiveDeliveries })
 

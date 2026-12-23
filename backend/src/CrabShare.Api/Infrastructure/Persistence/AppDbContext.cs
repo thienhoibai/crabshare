@@ -58,6 +58,8 @@ public partial class AppDbContext : DbContext
 
     public virtual DbSet<KycHandoff> KycHandoffs { get; set; }
 
+    public virtual DbSet<UserNotification> UserNotifications { get; set; }
+
     public virtual DbSet<OfftakeCommitment> OfftakeCommitments { get; set; }
 
     public virtual DbSet<Operator> Operators { get; set; }

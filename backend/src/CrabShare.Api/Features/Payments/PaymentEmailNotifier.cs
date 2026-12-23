@@ -1,4 +1,5 @@
 using System.Globalization;
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -33,8 +34,21 @@ public sealed class PaymentEmailNotifier(
     AppDbContext db,
     IEmailSender email,
     IOptions<EmailOptions> options,
-    ILogger<PaymentEmailNotifier> log) : IPaymentEmailNotifier
+    ILogger<PaymentEmailNotifier> log,
+    InboxWriter? inbox = null) : IPaymentEmailNotifier
 {
+    private readonly Dictionary<string, string> masked = [];
+
+    /// <summary>Email ghi mã rút gọn; nhớ lại mã đủ để thông báo trên web hiện nguyên mã.</summary>
+    private string Mask(string? code)
+    {
+        var shown = EmailTemplateRenderer.MaskCode(code);
+        if (shown.Length > 0) masked[shown] = code!.Trim();
+        return shown;
+    }
+
+    private string Unmask(string text) => masked.Aggregate(text, (t, m) => t.Replace(m.Key, m.Value));
+
     private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
 
@@ -47,7 +61,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(plannedAmount);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
+            var code = Mask(batchCode);
             var link = $"{BaseUrl()}/operator/disbursements";
             var (tone, badge, subject, heading, detail) = newStatus switch
             {
@@ -73,7 +87,7 @@ public sealed class PaymentEmailNotifier(
                     $"Số tiền: {money}."),
             };
 
-            await SendTemplateAsync(recipient.Email, recipient.FullName, "Giải ngân hộ nuôi", tone, badge, subject, heading, detail, "Xem trạng thái giải ngân", link, ct);
+            await SendTemplateAsync(recipient, "Giải ngân hộ nuôi", tone, badge, subject, heading, detail, "Xem trạng thái giải ngân", link, ct);
         }
         catch (Exception ex)
         {
@@ -95,19 +109,24 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var refDisplay = EmailTemplateRenderer.MaskCode(reference);
+            var code = Mask(batchCode);
+            var refDisplay = Mask(reference);
+            // Đơn hàng dẫn thẳng tới đơn; trại nhận chi trả thì mở Lô của trại, không phải trang của nhà đầu tư.
+            var orderNo = orderCustomerId is null ? null : await db.PaymentInstructions.AsNoTracking().Where(i => i.PaymentRecordId == instructionId)
+                .Join(db.SalesOrders, i => i.OrderId, o => o.OrderId, (_, o) => o.OrderNo).FirstOrDefaultAsync(ct);
+            var home = ownerOperatorId is not null ? $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(batchCode)}"
+                : orderNo is not null ? $"{BaseUrl()}/customer/orders/{orderNo}" : $"{BaseUrl()}/investor/portfolio/{Uri.EscapeDataString(batchCode)}";
             var (label, link) = instructionType switch
             {
                 "Disbursement" => ("Giải ngân theo mốc", $"{BaseUrl()}/operator/disbursements"),
-                "Payout" => ("Chi trả quyết toán", $"{BaseUrl()}/investor/portfolio"),
-                "Refund" => ("Hoàn tiền", $"{BaseUrl()}/investor/portfolio"),
+                "Payout" => ("Chi trả quyết toán", home),
+                "Refund" => ("Hoàn tiền", home),
                 _ => ("Chi trả", BaseUrl()),
             };
             var subject = $"[CrabShare] {label} thành công {money} — Lô {code}";
             var heading = $"{label} đã được chuyển thành công";
             var detail = $"Số tiền: {money} · Mã lệnh chi: {refDisplay} (#{instructionId}) · Lô: {code}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, "Giao dịch chi trả", EmailTone.Success, "Chuyển tiền thành công",
+            await SendTemplateAsync(recipient, "Giao dịch chi trả", EmailTone.Success, "Chuyển tiền thành công",
                 subject, heading, detail, "Mở CrabShare Web", link, ct);
         }
         catch (Exception ex)
@@ -122,30 +141,36 @@ public sealed class PaymentEmailNotifier(
         try
         {
             long? userId = null;
+            string? orderNo = null;
             if (contributionId is { } cid)
                 userId = await db.Contributions.AsNoTracking().Where(c => c.ContributionId == cid).Select(c => (long?)c.InvestorId).SingleOrDefaultAsync(ct);
             else if (orderId is { } oid)
-                userId = await db.SalesOrders.AsNoTracking().Where(o => o.OrderId == oid).Select(o => (long?)o.CustomerId).SingleOrDefaultAsync(ct);
+            {
+                var order = await db.SalesOrders.AsNoTracking().Where(o => o.OrderId == oid).Select(o => new { o.CustomerId, o.OrderNo }).SingleOrDefaultAsync(ct);
+                userId = order?.CustomerId;
+                orderNo = order?.OrderNo;
+            }
             if (userId is not { } uid) return;
 
             var recipient = await UserEmailAsync(uid, ct);
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = EmailTemplateRenderer.MaskCode(batchCode);
-            var refDisplay = EmailTemplateRenderer.MaskCode(referenceCode);
+            var code = Mask(batchCode);
+            var refDisplay = Mask(referenceCode);
+            var orderLink = orderNo is null ? $"{BaseUrl()}/customer" : $"{BaseUrl()}/customer/orders/{orderNo}";
             var (purposeVi, link) = purpose switch
             {
                 PaymentPurposes.Contribution => ("Góp vốn", $"{BaseUrl()}/investor/portfolio"),
-                PaymentPurposes.PreOrderDeposit => ("Đặt cọc đơn hàng", $"{BaseUrl()}/customer"),
-                PaymentPurposes.PreOrderBalance => ("Thanh toán phần còn lại đơn hàng", $"{BaseUrl()}/customer"),
-                PaymentPurposes.OrderPayment => ("Thanh toán đơn hàng", $"{BaseUrl()}/customer"),
+                PaymentPurposes.PreOrderDeposit => ("Đặt cọc đơn hàng", orderLink),
+                PaymentPurposes.PreOrderBalance => ("Thanh toán phần còn lại đơn hàng", orderLink),
+                PaymentPurposes.OrderPayment => ("Thanh toán đơn hàng", orderLink),
                 _ => ("Thanh toán", BaseUrl()),
             };
             var subject = $"[CrabShare] Đã nhận {money} ({purposeVi}) — Mã {refDisplay}";
             var heading = $"Hệ thống đã xác nhận khoản {purposeVi.ToLower(Vi)} của bạn";
             var detail = $"Số tiền: {money} · Mã đối chiếu: {refDisplay} · Lô: {code}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, "Xác nhận giao dịch", EmailTone.Success, "Thanh toán thành công",
+            await SendTemplateAsync(recipient, "Xác nhận giao dịch", EmailTone.Success, "Thanh toán thành công",
                 subject, heading, detail, "Xem trên CrabShare Web", link, ct);
         }
         catch (Exception ex)
@@ -164,7 +189,7 @@ public sealed class PaymentEmailNotifier(
             var detail = $"Bạn đã chuyển {FormatVnd(received)}, tiền cọc cần chuyển là {FormatVnd(expected)}. " +
                          $"Khoản {FormatVnd(received)} đang chờ hoàn lại cho bạn. " +
                          $"Để giữ đơn, hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, "Tiền cọc", EmailTone.Warning, "Cần chuyển lại",
+            await SendTemplateAsync(recipient, "Tiền cọc", EmailTone.Warning, "Cần chuyển lại",
                 $"[CrabShare] Tiền cọc đơn {order.OrderNo} chưa đúng số tiền", "Tiền cọc bạn chuyển chưa đúng số tiền", detail,
                 "Xem đơn", $"{BaseUrl()}/customer/orders/{order.OrderNo}", ct);
         }
@@ -184,8 +209,8 @@ public sealed class PaymentEmailNotifier(
             var detail = $"Bạn đã chuyển {FormatVnd(received)}, số tiền góp cần chuyển là {FormatVnd(expected)}. " +
                          $"Khoản {FormatVnd(received)} đang chờ hoàn lại đủ cho bạn. " +
                          $"Chỗ góp vốn vẫn được giữ: hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
-            await SendTemplateAsync(recipient.Email, recipient.FullName, "Góp vốn", EmailTone.Warning, "Cần chuyển lại",
-                $"[CrabShare] Tiền góp Lô {EmailTemplateRenderer.MaskCode(contribution.BatchCode)} chưa đúng số tiền",
+            await SendTemplateAsync(recipient, "Góp vốn", EmailTone.Warning, "Cần chuyển lại",
+                $"[CrabShare] Tiền góp Lô {Mask(contribution.BatchCode)} chưa đúng số tiền",
                 "Tiền góp vốn bạn chuyển chưa đúng số tiền", detail, "Xem khoản góp", $"{BaseUrl()}/investor/portfolio", ct);
         }
         catch (Exception ex)
@@ -194,29 +219,31 @@ public sealed class PaymentEmailNotifier(
         }
     }
 
-    private sealed record Recipient(string Email, string FullName);
+    private sealed record Recipient(long UserId, string Email, string FullName);
 
     private Task<Recipient?> OwnerEmailAsync(long operatorId, CancellationToken ct) =>
         db.OperatorMembers.AsNoTracking()
             .Where(m => m.OperatorId == operatorId && m.MemberRole == "Owner" && m.User.Status == "Active")
             .OrderBy(m => m.UserId)
-            .Select(m => new Recipient(m.User.Email, m.User.FullName))
+            .Select(m => new Recipient(m.User.UserId, m.User.Email, m.User.FullName))
             .FirstOrDefaultAsync(ct);
 
     private Task<Recipient?> UserEmailAsync(long userId, CancellationToken ct) =>
         db.AppUsers.AsNoTracking()
             .Where(u => u.UserId == userId && u.Status == "Active")
-            .Select(u => new Recipient(u.Email, u.FullName))
+            .Select(u => new Recipient(u.UserId, u.Email, u.FullName))
             .SingleOrDefaultAsync(ct);
 
     private string BaseUrl() => (options.Value.WebBaseUrl ?? "https://crabshare.vercel.app").TrimEnd('/');
     private static string FormatVnd(decimal amount) => $"{amount.ToString("N0", Vi)} đ";
     private static string FormatVnTime(DateTimeOffset at) => at.ToOffset(VietnamOffset).ToString("dd/MM/yyyy HH:mm", Vi) + " (UTC+7)";
 
-    private Task SendTemplateAsync(string to, string fullName, string category, EmailTone tone, string statusBadge,
+    private async Task SendTemplateAsync(Recipient to, string category, EmailTone tone, string statusBadge,
         string subject, string heading, string detail, string ctaLabel, string ctaUrl, CancellationToken ct)
     {
-        var (html, text) = EmailTemplateRenderer.Render(category, tone, statusBadge, fullName, heading, detail, ctaLabel, ctaUrl);
-        return email.SendAsync(new EmailMessage(to, subject, html, text), ct);
+        if (inbox is not null)
+            await inbox.PushAsync([to.UserId], new InboxMessage(category, Unmask(heading), Unmask(detail), ctaUrl[BaseUrl().Length..], tone), ct);
+        var (html, text) = EmailTemplateRenderer.Render(category, tone, statusBadge, to.FullName, heading, detail, ctaLabel, ctaUrl);
+        await email.SendAsync(new EmailMessage(to.Email, subject, html, text), ct);
     }
 }

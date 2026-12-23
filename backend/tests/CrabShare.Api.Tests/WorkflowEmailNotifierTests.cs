@@ -148,7 +148,7 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         await notifier.NotifyBatchFundingClosedAsync(s.BatchId, s.BatchCode, s.OperatorId, opened: true, 20_000_000m, 100, null, CancellationToken.None);
         await notifier.NotifyBatchFundingClosedAsync(s.BatchId, s.BatchCode, s.OperatorId, opened: false, 5_000_000m, 0, "Thiếu tỷ lệ đặt trước", CancellationToken.None);
         await notifier.NotifyDisbursementToInvestorsAsync(s.BatchId, s.BatchCode, 6_000_000m, "CHI00000010", CancellationToken.None);
-        await notifier.NotifySettlementProposedAsync(77, s.BatchId, s.BatchCode, s.OperatorId, 35_000_000m, DateTimeOffset.UtcNow.AddDays(3), CancellationToken.None);
+        await notifier.NotifySettlementProposedAsync(77, s.BatchId, s.BatchCode, s.OperatorId, 40_000_000m, 35_000_000m, DateTimeOffset.UtcNow.AddDays(3), CancellationToken.None);
         await notifier.NotifyBatchReviewedAsync(s.OperatorId, s.BatchCode, "request_revision", "NeedsRevision", "Cập nhật lại mật độ", CancellationToken.None);
         await notifier.NotifyOperatorReviewedAsync(s.OperatorId, "Trại Cua Thử Nghiệm", "approve", 500, null, CancellationToken.None);
         await notifier.NotifyPreorderDepositedToOperatorAsync(s.OrderId, s.BatchCode, 1_000_000, "COC001", CancellationToken.None);
@@ -167,6 +167,9 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.Equal(2, fake.Sent.Count(m => (m.To == s.Inv1Email || m.To == s.Inv2Email) && m.Subject.Contains("giải ngân")));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("bảng quyết toán"));
         Assert.Equal(2, fake.Sent.Count(m => (m.To == s.Inv1Email || m.To == s.Inv2Email) && m.Subject.Contains("góp ý quyết toán")));
+        // Doanh thu và phần còn lại là hai số khác nhau, thông báo phải nói rõ từng số.
+        Assert.All(fake.Sent.Where(m => m.Subject.Contains("quyết toán")),
+            m => Assert.Contains("40.000.000 đ, còn lại sau phí và chi phí 35.000.000 đ", m.TextBody));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("cần chỉnh sửa"));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("đã được duyệt"));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("Đơn đặt mua trước mới"));
@@ -174,7 +177,7 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("Hoàn tất kiểm đầu vào"));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("mở bán (Selling)"));
         Assert.Contains(fake.Sent, m => m.To == s.QcEmail && m.Subject.Contains("Kiểm lại lần 2"));
-        Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("đã xuất kho"));
+        Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("đã xuất kho") && m.TextBody.Contains("4,25 kg cân xuất"));
         Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("biên bản nghiệm thu"));
         Assert.Contains(fake.Sent, m => m.To == s.CustomerEmail && m.Subject.Contains("Kết quả xử lý khiếu nại"));
         Assert.Contains(fake.Sent, m => m.To == s.OwnerEmail && m.Subject.Contains("Quyết định Admin cho khiếu nại"));

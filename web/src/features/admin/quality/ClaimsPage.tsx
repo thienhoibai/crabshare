@@ -4,6 +4,7 @@ import { useState } from 'react'
 import type { ClaimResponse } from '../../../shared/api/api.gen'
 import { OpBadge, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
+import EscalatedReturns from './EscalatedReturns'
 import { Cell, formatKg, isPast, needsAdmin } from './shared'
 
 type Tab = 'waiting' | 'running' | 'closed' | 'all'
@@ -31,6 +32,7 @@ export default function ClaimsPage() {
   return (
     <>
       <OpHeading eyebrow="Chất lượng" title="Khiếu nại chờ quyết định" />
+      <EscalatedReturns />
       <OpTabs
         value={tab}
         onChange={setTab}

@@ -71,7 +71,7 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
         };
         mail.To.Add(new MailAddress(targetEmail));
         mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(textBody, Encoding.UTF8, MediaTypeNames.Text.Plain));
-        mail.AlternateViews.Add(AlternateView.CreateAlternateViewFromString(htmlBody, Encoding.UTF8, MediaTypeNames.Text.Html));
+        mail.AlternateViews.Add(CreateHtmlView(htmlBody));
 
         using var client = new SmtpClient(opt.SmtpHost.Trim(), opt.SmtpPort)
         {
@@ -83,6 +83,24 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
         };
         await client.SendMailAsync(mail, ct);
         log.LogInformation("Đã gửi email tới {To} (gốc: {OriginalTo}) — {Subject}", targetEmail, message.To, message.Subject);
+    }
+
+    /// <summary>Phần HTML kèm logo nhúng, nên logo vẫn hiện khi người nhận không tải được ảnh từ web.</summary>
+    internal static AlternateView CreateHtmlView(string htmlBody)
+    {
+        var view = AlternateView.CreateAlternateViewFromString(htmlBody, Encoding.UTF8, MediaTypeNames.Text.Html);
+        if (htmlBody.Contains($"cid:{EmailTemplateRenderer.LogoContentId}", StringComparison.Ordinal))
+        {
+            var image = typeof(SmtpEmailSender).Assembly.GetManifestResourceStream("CrabShare.Api.Email.crabshare-mark.png")
+                ?? throw new InvalidOperationException("Thiếu tệp logo nhúng cho email.");
+            view.LinkedResources.Add(new LinkedResource(image, MediaTypeNames.Image.Png)
+            {
+                ContentId = EmailTemplateRenderer.LogoContentId,
+                TransferEncoding = TransferEncoding.Base64,
+                ContentType = { Name = "crabshare-mark.png" },
+            });
+        }
+        return view;
     }
 
     internal static bool IsLocalTestAddress(string email)
@@ -105,10 +123,10 @@ public sealed class SmtpEmailSender(IOptions<EmailOptions> options, ILogger<Smtp
         var redirect = opt.OverrideRecipient.Trim();
         var masked = EmailTemplateRenderer.MaskEmail(originalTo);
         var noteText = $"\n[Chế độ thử nghiệm · chuyển hướng từ tài khoản mẫu {masked}]";
-        var noteHtml = $"<br><span style=\"color:#9a9385\">Chế độ thử nghiệm · chuyển hướng từ tài khoản mẫu: <b>{WebUtility.HtmlEncode(masked)}</b></span>";
+        var noteHtml = $"<br><span style=\"color:#7c8982\">Chế độ thử nghiệm · chuyển hướng từ tài khoản mẫu: <b>{WebUtility.HtmlEncode(masked)}</b></span>";
         var html = message.HtmlBody.Contains(EmailTemplateRenderer.SandboxNoteMarker, StringComparison.Ordinal)
             ? message.HtmlBody.Replace(EmailTemplateRenderer.SandboxNoteMarker, noteHtml, StringComparison.Ordinal)
-            : message.HtmlBody + $"<p style=\"margin:10px 0 0;font-size:12px;color:#8a8275\">{noteHtml[4..]}</p>";
+            : message.HtmlBody + $"<p style=\"margin:10px 0 0;font-size:12px;color:#7c8982\">{noteHtml[4..]}</p>";
         return (redirect, html, message.TextBody + noteText);
     }
 }

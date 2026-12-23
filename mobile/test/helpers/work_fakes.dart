@@ -163,6 +163,7 @@ Map<String, dynamic> acceptanceJson({String status = 'Pending'}) => {
 Map<String, dynamic> shipmentJson({
   String shipmentNo = 'CG1',
   String status = 'Scheduled',
+  bool arrived = true,
   Map<String, dynamic>? acceptance,
   String? traceCode = 'QRABC',
 }) {
@@ -175,6 +176,7 @@ Map<String, dynamic> shipmentJson({
     'status': status,
     'scheduledAt': '2026-11-12T08:00:00+00:00',
     'dispatchedAt': sent ? '2026-11-12T08:30:00+00:00' : null,
+    'arrivedAt': sent && arrived ? '2026-11-12T09:15:00+00:00' : null,
     'deliveredAt': null,
     'returnWindowEndsAt': null,
     'transportCondition': 'Thùng xốp',
@@ -340,6 +342,13 @@ class FakeDeliveryRepository implements DeliveryRepository {
   Future<Shipment> dispatch(String shipmentNo, List<DispatchLine> lines, {String? transportCondition}) async {
     calls.add('dispatch:$shipmentNo');
     dispatched = lines;
+    shipmentMap[shipmentNo] = shipmentJson(shipmentNo: shipmentNo, status: 'Dispatched', arrived: false);
+    return Shipment.fromJson(shipmentMap[shipmentNo]!);
+  }
+
+  @override
+  Future<Shipment> arrive(String shipmentNo) async {
+    calls.add('arrive:$shipmentNo');
     shipmentMap[shipmentNo] = shipmentJson(shipmentNo: shipmentNo, status: 'Dispatched');
     return Shipment.fromJson(shipmentMap[shipmentNo]!);
   }

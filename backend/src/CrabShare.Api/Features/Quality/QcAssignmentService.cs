@@ -452,6 +452,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
         {
             AssignmentKind = kind, BatchId = batchId, TargetType = targetType, TargetId = targetId,
             QcUserId = eligible[RandomNumberGenerator.GetInt32(eligible.Count)], AssignedAt = clock.GetUtcNow(), Status = "Assigned",
+            SampleSeed = kind == QcAssignmentKinds.SiteVisit ? SiteVisitSample.NewSeed() : null,
         };
         db.QcAssignments.Add(assignment);
         await db.SaveChangesAsync(ct);
@@ -553,6 +554,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             RespondedBy = sRespBy,
             LinkedPoId = sLinkedPo,
             LinkedReceiptId = sLinkedGr,
+            SampleSeed = kind == QcAssignmentKinds.SiteVisit ? SiteVisitSample.NewSeed() : null,
         };
         db.QcAssignments.Add(next);
         await db.SaveChangesAsync(ct);
@@ -585,6 +587,8 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 a.ResponseDueAt,
                 a.AttemptNo,
                 a.RespondedAt,
+                a.LinkedReceiptId,
+                a.SampleSeed,
             })
             .ToListAsync(ct);
 
@@ -717,6 +721,10 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 scheduleExpiresAt = sEnd;
             }
 
+            var visitBoxes = r.AssignmentKind == QcAssignmentKinds.SiteVisit
+                ? await SiteVisitSample.ForAssignmentAsync(db, r.QcRecordId, r.BatchId, r.TargetType, r.SchedulePurpose, r.LinkedReceiptId, r.SampleSeed, ct)
+                : null;
+
             result.Add(new QcTaskResponse(
                 r.QcRecordId,
                 r.AssignmentKind,
@@ -745,7 +753,9 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 attemptNo,
                 maxAutoAttempts,
                 checkInAvailableFrom,
-                scheduleExpiresAt));
+                scheduleExpiresAt,
+                visitBoxes?.Required,
+                visitBoxes?.Recheck));
         }
         return result;
     }
@@ -876,4 +886,8 @@ public sealed record QcTaskResponse(
     int? AttemptNo = null,
     int? MaxAutoAttempts = null,
     DateTimeOffset? CheckInAvailableFrom = null,
-    DateTimeOffset? ScheduleExpiresAt = null);
+    DateTimeOffset? ScheduleExpiresAt = null,
+    /// <summary>Hộp phải kiểm khi thăm trại giữa vụ; null với việc không cần chọn hộp.</summary>
+    IReadOnlyList<string>? RequiredBoxCodes = null,
+    /// <summary>Phần của RequiredBoxCodes phải kiểm lại vì lần trước không thấy cua.</summary>
+    IReadOnlyList<string>? RecheckBoxCodes = null);

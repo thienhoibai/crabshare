@@ -4,7 +4,7 @@ import { confirmDeliveryPin } from './support/deliveryPin'
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { depositRequest, mockCustomer, noDeliveries, orderDeposited, orderPending, sites } from './support/customer'
-import { detailRunning, mockInvestor, party, portfolioItems, portfolioPage } from './support/investor'
+import { detailRunning, overviewFunding, mockInvestor, party, portfolioItems, portfolioPage } from './support/investor'
 import { availabilityP, batchP } from './support/public'
 
 const URL = `/investor/offtake/${batchP.batchCode}`
@@ -18,6 +18,7 @@ function mockOfftake(api: Api) {
   const mine = { ...item, confirmedAmount: 20_000_000, batch: { ...item.batch, code: batchP.batchCode, title: batchP.title, status: 'Funding' } }
   api.get('/api/investor/portfolio', portfolioPage([mine]))
   api.get(`/api/investor/portfolio/${batchP.batchCode}`, { ...detailRunning, position: mine })
+  api.get(`/api/investor/portfolio/${batchP.batchCode}/overview`, overviewFunding)
 }
 const LOT_TAB = `/investor/portfolio/${batchP.batchCode}?tab=offtake`
 
@@ -159,7 +160,7 @@ test('trên điện thoại nhìn thấy nút đặt bao tiêu và nhập số l
   await expect(dispatch).toHaveJSProperty('open', false)
   await dispatch.locator('summary').focus()
   await page.keyboard.press('Enter')
-  await expect(dispatch.getByText(/Khoảng cách tính theo đường chim bay/)).toBeVisible()
+  await expect(dispatch.getByText(/Khoảng cách tính theo bán kính/)).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
   await dispatch.locator('summary').click()
   await expect(dispatch).toHaveJSProperty('open', false)
@@ -192,6 +193,7 @@ test('cổng khách hàng mở hồ sơ và thông báo ở góc phải', async 
   await mobileAvatar.click()
   await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
   await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Thông báo' }).click()
   await page.getByRole('link', { name: 'Cảnh báo và thông báo' }).click()
   await expect(page).toHaveURL(/\/customer\/notifications$/)
   await expect(page.getByRole('heading', { name: 'Thông báo', level: 1 })).toBeVisible()
@@ -457,6 +459,16 @@ test('máy chủ từ chối thì hiện lý do, không kèm số quy tắc, và
   await expect(page.getByText(/BR-\d+/)).toHaveCount(0)
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toHaveCount(0)
+})
+
+test('Lô đã chốt vốn mà tôi đã bao tiêu: nói rõ phần của tôi, không báo Lô ngừng nhận', async ({ page, api }) => {
+  mockOfftake(api)
+  const item = portfolioItems[1]
+  api.get(`/api/investor/portfolio/${batchP.batchCode}`, { ...detailRunning, position: { ...item, offtake: { crabs: 50, myCrabs: 50 }, batch: { ...item.batch, code: batchP.batchCode, status: 'Selling' } } })
+  await signIn(page, 'Investor')
+  await page.goto(`/investor/portfolio/${batchP.batchCode}?tab=offtake`)
+  await expect(page.getByText('Bạn đã bao tiêu 50 con của Lô này. Lô đã chốt vốn nên không nhận thêm đơn bao tiêu.')).toBeVisible()
+  await expect(page.getByText('Lô này hiện không nhận bao tiêu')).toHaveCount(0)
 })
 
 test('Lô không còn nhận đặt trước thì không có form, chỉ dẫn về danh sách Lô', async ({ page, api }) => {

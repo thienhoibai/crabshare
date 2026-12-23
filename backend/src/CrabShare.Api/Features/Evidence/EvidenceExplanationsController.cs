@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
@@ -29,6 +30,7 @@ public sealed class EvidenceExplanationsController(EvidenceExplanationService ev
 
     [EndpointSummary("Gửi giải trình của hộ nuôi")]
     [HttpPost("/api/evidence/{id:long:min(1)}/explanation")]
+    [Notifies(Notice.EvidenceExplained, "id")]
     public async Task<ActionResult<OperatorEvidenceItem>> Explain(long id, EvidenceExplanationRequest request, CancellationToken ct)
         => Ok(await evidence.ExplainAsync(id, request, ct));
 }

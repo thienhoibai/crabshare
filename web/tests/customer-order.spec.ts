@@ -1,8 +1,8 @@
 /* Cổng khách hàng: danh sách đơn (/customer) và chi tiết một đơn (/customer/orders/:orderNo) với đặt cọc, nghiệm thu, từ chối nhận, huỷ đơn. */
-import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, SplitTranchesRequest } from '../src/shared/api/api.gen'
-import { aside, dateFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
+import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, ShipmentResponse, SplitTranchesRequest } from '../src/shared/api/api.gen'
+import { aside, dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
-  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentToAccept,
+  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentAccepted, shipmentToAccept,
 } from './support/customer'
 import { trace } from './support/public'
 
@@ -114,6 +114,90 @@ test.describe('/customer', () => {
     await page.getByRole('dialog').getByRole('button', { name: 'Huỷ đơn và chịu mất cọc' }).click()
     await expect(page.getByRole('status').filter({ hasText: `Tiền cọc đã mất: ${vnd(150_000)}` })).toBeVisible()
     await expect(page.getByText(`Đơn đã mất cọc ${vnd(150_000)}.`, { exact: false })).toBeVisible()
+  })
+
+  /** Khách đã nhận hàng, còn thiếu 1.368.000 đ và quá hạn trả: đơn mất cọc, mã cũ bị huỷ. */
+  const inDebt: PreorderResponse = { ...orderDelivering, status: 'Forfeited', cancellationDepositLoss: 0, cancelReason: 'Quá hạn trả phần còn lại', unpaidDebt: 1_368_000 }
+  const debtTrip: ShipmentResponse = {
+    ...shipmentAccepted, acceptance: { ...shipmentAccepted.acceptance!, balanceDueAt: daysFromNow(-1), debtPayable: true },
+    balance: { ...shipmentAccepted.balance!, expiresAt: daysFromNow(-1), status: 'Cancelled' },
+  }
+
+  test('quá hạn trả sau khi đã nhận hàng: nói số còn nợ, lấy mã mới rồi trả được', async ({ page, api }) => {
+    mockCustomer(api)
+    const path = `/api/preorders/${inDebt.orderNo}`
+    const code = { ...debtTrip.balance!, paymentRequestId: 92, referenceCode: 'CSNOMOI', qrContent: 'VIETQR|SANDBOX|CSNOMOI|1368000', expiresAt: daysFromNow(1), status: 'Pending' }
+    let [order, trip, paid] = [inDebt, debtTrip, false]
+    api.get(path, () => order)
+    api.get(path + '/deliveries', () => ({ ...deliveriesAccepted, status: order.status, shipments: [trip] }))
+    api.get('/api/payment-requests/92', () => ({ ...code, status: paid ? 'Paid' : 'Pending' }))
+    api.post(`/api/shipments/${SHIP}/debt-payment`, () => { trip = { ...trip, balance: code }; return trip })
+    await signIn(page, 'Customer')
+    await page.goto(`/customer/orders/${inDebt.orderNo}`)
+    const card = panel(page, `Trả nợ · ${SHIP}`)
+    await expect(page.getByText(`Đã quá hạn trả. Bạn còn nợ ${vnd(1_368_000)}.`)).toHaveCount(1)
+    await expect(card).toContainText(`Còn nợ${vnd(1_368_000)}`)
+    await expect(page.locator('header.op-heading')).toContainText('Còn nợ')
+    await expect(page.getByText('mất cọc', { exact: false })).toHaveCount(0)
+    await expect(page.getByText('Sắp hết hạn trả', { exact: false })).toHaveCount(0)
+    await expect(card).not.toContainText(debtTrip.balance!.referenceCode)
+
+    await card.getByRole('button', { name: 'Lấy mã để trả nợ' }).click()
+    await expect(card.locator('.vq-info__ref')).toHaveText('CSNOMOI')
+    await expect(card.getByRole('button', { name: 'Lấy mã để trả nợ' })).toHaveCount(0)
+    expect(api.writes()).toEqual([`POST /api/shipments/${SHIP}/debt-payment`])
+
+    // Tiền về: hết nợ, đơn vẫn đóng.
+    trip = { ...trip, acceptance: { ...trip.acceptance!, balancePaidAt: daysFromNow(0), debtPayable: null }, balance: { ...code, status: 'Paid' } }
+    order = { ...order, unpaidDebt: null }
+    paid = true
+    await expect(page.getByText('Bạn đã trả đủ tiền của phần cua đã nhận. Đơn vẫn đóng vì trả quá hạn.')).toBeVisible()
+    await expect(card).toHaveCount(0)
+    await expect(page.locator('header.op-heading')).toContainText('Đã trả nợ')
+    await expect(page.getByText('mất cọc', { exact: false })).toHaveCount(0)
+  })
+
+  test('vừa quá hạn: chờ máy chủ đóng đơn rồi mới hiện nút lấy mã; Lô công bố quyết toán thì hết nhận', async ({ page, api }) => {
+    mockCustomer(api)
+    const path = `/api/preorders/${inDebt.orderNo}`
+    const state = (debtPayable: boolean | null): ShipmentResponse => ({ ...debtTrip, acceptance: { ...debtTrip.acceptance!, debtPayable } })
+    let trip = state(null)
+    api.get(path, () => (trip.acceptance!.debtPayable === null ? orderDelivering : inDebt))
+    api.get(path + '/deliveries', () => ({ ...deliveriesAccepted, shipments: [trip] }))
+    await signIn(page, 'Customer')
+    await page.goto(`/customer/orders/${inDebt.orderNo}`)
+    const card = panel(page, `Trả nợ · ${SHIP}`)
+    await expect(card).toContainText('Mã chuyển khoản cũ đã hết hạn')
+    await expect(card.getByRole('button', { name: 'Lấy mã để trả nợ' })).toHaveCount(0)
+    trip = state(true)
+    await expect(card.getByRole('button', { name: 'Lấy mã để trả nợ' })).toBeVisible({ timeout: 8_000 })
+    trip = state(false)
+    await page.reload()
+    await expect(card).toContainText('Lô đã công bố quyết toán nên không nhận trả nợ trên web nữa. Liên hệ Admin để trả khoản này.')
+    trip = { ...state(false), acceptance: { ...state(false).acceptance!, debtOffset: 1_368_000 } }
+    await page.reload()
+    await expect(card).toContainText(`${vnd(1_368_000)} tiền cua bạn còn nợ được trừ vào tiền chia của bạn ở Lô này.`)
+    await expect(card.getByRole('button', { name: 'Lấy mã để trả nợ' })).toHaveCount(0)
+    expect(api.writes()).toEqual([])
+  })
+
+  test('đơn còn nợ nằm ở mục đang xử lý và đứng trong việc cần làm', async ({ page, api }) => {
+    mockCustomer(api)
+    const settled = { ...inDebt, orderNo: 'PO2611000040', unpaidDebt: null, tranches: inDebt.tranches.map((t) => ({ ...t, status: 'Completed' })) }
+    api.get('/api/preorders', ordersPage([inDebt, settled]))
+    api.get(`/api/preorders/${inDebt.orderNo}/deliveries`, { ...deliveriesAccepted, shipments: [debtTrip] })
+    await signIn(page, 'Customer')
+    await page.goto('/customer')
+    const task = panel(page, 'Việc cần làm').getByRole('link', { name: `Trả nợ chuyến ${SHIP}` })
+    await expect(task).toHaveAttribute('href', `/customer/orders/${inDebt.orderNo}#shipment-${SHIP}`)
+    await expect(task).toContainText(`${vnd(1_368_000)}, đã quá hạn`)
+    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${inDebt.orderNo}`) })).toContainText(`Còn nợ${vnd(1_368_000)}`)
+    // Trả xong thì sang mục đã xong; cọc đã trừ vào tiền hàng nên không ghi là mất.
+    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${settled.orderNo}`) })).toHaveCount(0)
+    await page.getByRole('tab', { name: /Đã xong/ }).click()
+    const done = page.getByRole('link', { name: `Xem đơn ${settled.orderNo}, Đã trả nợ` })
+    await expect(done.locator('dl')).toContainText(`Tiền cọc${vnd(settled.depositAmount)}`)
+    await expect(done.locator('dl')).toContainText('Lịch giaoĐã giao')
   })
 
   test('đọc được trạng thái và đợt giao của đơn trên điện thoại mà không cần cuộn ngang', async ({ page, api }) => {
@@ -232,7 +316,7 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(facts).toContainText('Số lượng60 con')
     await expect(facts).toContainText(`Giá trị ước tính${vnd(7_560_000)}`)
     await expect(facts).toContainText(`Tiền cọc 30%${vnd(2_268_000)}`)
-    await expect(facts).toContainText(`Cọc chưa dùng${vnd(2_268_000)}`)
+    await expect(facts).toContainText(`Cọc còn để trừ tiền hàng${vnd(2_268_000)}`)
 
     const tranches = panel(page, 'Đợt giao')
     await expect(tranches.getByRole('row', { name: /Đợt 1/ })).toContainText('Đã xuất hàng')
@@ -267,7 +351,7 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(balance).toContainText(`Tiền cọc đã trừ${vnd(2_268_000)}`)
     await expect(balance).toContainText(`Còn phải trả${vnd(1_368_000)}`)
     await expect(balance.getByRole('img', { name: `Mã VietQR chuyển ${vnd(1_368_000)}, nội dung CSB7Q2K9` })).toBeVisible()
-    await expect(page.locator('main dl.op-facts').last()).toContainText(`Cọc chưa dùng${vnd(0)}`)
+    await expect(page.locator('main dl.op-facts').last()).toContainText(`Cọc còn để trừ tiền hàng${vnd(0)}`)
 
     await page.getByRole('tab', { name: /Hoá đơn/ }).click()
     const invoice = panel(page, 'Hoá đơn').getByRole('row', { name: /INV-2611-0007/ })
@@ -276,6 +360,95 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(invoice).toContainText(vnd(3_636_000))
     await expect(invoice).toContainText('Còn hiệu lực')
     await expect(page.getByRole('tab', { name: 'Khiếu nại, đánh giá' })).toBeVisible()
+  })
+
+  const arrived = { ...shipmentToAccept, arrivedAt: dateFromNow(0) + 'T01:00:00Z', acceptance: null,
+    lines: shipmentToAccept.lines.map((l) => ({ ...l, dispatchedCrabs: 3, dispatchedKg: 1.05, receivedCrabs: null, receivedKg: null, acceptedCrabs: null, acceptedKg: null, rejectedCrabs: null, transportLossKg: null, goodsValue: null })) }
+  const RECEIPT = `/api/shipments/${SHIP}/buyer-receipt`
+
+  test('đơn chia đợt: chuyến này chỉ trừ phần cọc của mình, không trừ hết cọc của cả đơn', async ({ page, api }) => {
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesToAccept, depositAmount: 100_000, shipments: [{ ...arrived, depositShare: 40_000 }] })
+    await page.reload()
+    const form = page.getByRole('form', { name: 'Nhập số cân nhận hàng' })
+    await form.getByLabel(/Số kg vừa cân/).fill('1')
+    await expect(form.locator('.op-dl')).toContainText(`Trừ tiền cọc${vnd(40_000)}`)
+    await expect(form.locator('.op-dl')).toContainText(`Còn phải trả${vnd(320_000)}`)
+  })
+
+  test('xe đã tới: khách chỉ nhập số kg, thấy ngay tiền giảm và số còn phải trả', async ({ page, api }) => {
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesToAccept, depositAmount: 100_000, shipments: [arrived] })
+    api.post(RECEIPT, arrived)
+    await page.reload()
+    const form = page.getByRole('form', { name: 'Nhập số cân nhận hàng' })
+    const kg = form.getByLabel(/Số kg vừa cân/)
+    await expect(kg).toHaveValue('') // không điền sẵn số trại xuất
+    await kg.fill('12')
+    await expect(form.getByText(/12 kg nhiều hơn số trại đã xuất 1,05 kg/)).toBeVisible()
+    await expect(form.getByRole('button', { name: 'Gửi số cân cho trại' })).toBeDisabled()
+    await kg.fill('1')
+    await expect(form.locator('.op-dl')).toHaveText(['Tiền hàng theo số vừa cân', vnd(360_000), 'Giảm so với lúc xuất', vnd(18_000), 'Trừ tiền cọc', vnd(100_000), 'Còn phải trả', vnd(260_000)].join(''))
+    await form.getByRole('button', { name: 'Gửi số cân cho trại' }).click()
+    await expect.poll(() => api.sent('POST', RECEIPT).map((c) => c.body)).toEqual([{ refuseTranche: false, receipt: {
+      lines: [{ lineId: 71, receivedCrabs: 3, receivedKg: 1, acceptedCrabs: 3, acceptedKg: 1 }], rejectedCrabCodes: [], missingCrabCodes: [], discrepancyReason: null } }])
+  })
+
+  test('có con chết hoặc thiếu: đánh dấu từng con, số con tự tính', async ({ page, api }) => {
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesToAccept, shipments: [arrived] })
+    api.get(`/api/shipments/${SHIP}/weight-report`, { reweighs: [], lines: arrived.lines, dispatchedAt: arrived.dispatchedAt, receiptAt: null,
+      crabs: ['C1', 'C2', 'C3'].map((crabCode) => ({ crabCode, lineId: 71, size: 'L', grade: 'G1', weightG: 350, measuredAt: null, source: 'Trạm cân' })) })
+    api.post(RECEIPT, arrived)
+    await page.reload()
+    const form = page.getByRole('form', { name: 'Nhập số cân nhận hàng' })
+    const submit = form.getByRole('button', { name: 'Gửi số cân cho trại' })
+    await form.getByLabel('Có con thiếu, chết hoặc muốn trả lại').check()
+    await form.getByLabel('C1 Trả lại').check()
+    await form.getByLabel('C2 Thiếu').check()
+    await form.getByLabel(/Số kg vừa cân.*2 con/).fill('0,7')
+    await expect(submit).toBeDisabled()
+    await form.getByLabel(/Số kg của 1 con bạn nhận/).fill('0,35')
+    await form.getByLabel('Lý do').fill('Một con chết, một con không thấy')
+    await submit.click()
+    await expect.poll(() => api.sent('POST', RECEIPT).map((c) => c.body)).toEqual([{ refuseTranche: false, receipt: {
+      lines: [{ lineId: 71, receivedCrabs: 2, receivedKg: 0.7, acceptedCrabs: 1, acceptedKg: 0.35 }], rejectedCrabCodes: ['C1'], missingCrabCodes: ['C2'],
+      discrepancyReason: 'Một con chết, một con không thấy' } }])
+  })
+
+  test('trả cả chuyến vì lỗi của trại: chọn lỗi, mô tả rồi gửi, báo trước là được hoàn cọc', async ({ page, api }) => {
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, { ...deliveriesToAccept, shipments: [arrived] })
+    api.post(RECEIPT, arrived)
+    await page.reload()
+    await page.getByRole('button', { name: 'Trả cả chuyến vì lỗi của trại' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Trả cả chuyến vì lỗi của trại' })
+    await expect(dialog).toContainText('bạn được hoàn tiền cọc')
+    const send = dialog.getByRole('button', { name: 'Gửi yêu cầu trả hàng' })
+    await expect(send).toBeDisabled()
+    await dialog.getByText('Sai loại', { exact: true }).click()
+    await dialog.getByLabel('Mô tả').fill('Đặt cua 300 g, nhận cua 250 g')
+    await send.click()
+    await expect.poll(() => api.sent('POST', RECEIPT).map((c) => c.body)).toEqual([{ refuseTranche: true, receipt: {
+      lines: [{ lineId: 71, receivedCrabs: 3, receivedKg: 1.05, acceptedCrabs: 0, acceptedKg: 0 }], rejectedCrabCodes: null, discrepancyReason: 'Sai loại: Đặt cua 300 g, nhận cua 250 g' } }])
+  })
+
+  test('quản trị viên không cho trả hàng: khách nhập số cân để nhận, hoặc bỏ hàng và mất cọc', async ({ page, api }) => {
+    const review = (status: string, extra = {}) => ({ stage: 'Receipt', status, submittedAt: '2026-12-05T15:00:00Z', replyAt: null, replyNote: null, shortagePct: null,
+      supportAmount: 0, refundDeposit: 0, dispatch: null, receipt: { refuseTranche: true, receipt: { lines: [], discrepancyReason: 'Cua chết: 2 con' } }, ...extra })
+    let reviews = [review('Escalated')]
+    await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, () => ({ ...deliveriesToAccept, shipments: [{ ...arrived, reviews }] }))
+    await page.reload()
+    await expect(page.getByText(/Quản trị viên sẽ xem xét và quyết định có hoàn cọc hay không/)).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Nhập số cân nhận hàng' })).toHaveCount(0)
+    reviews = [review('ReturnDenied', { replyNote: 'Cua còn sống khi giao', repliedByAdmin: true })]
+    await page.reload()
+    await expect(page.getByText('Trả lời của quản trị viên: Cua còn sống khi giao')).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Nhập số cân nhận hàng' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Trả cả chuyến vì lỗi của trại' })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Không nhận hàng, chịu mất cọc' }).click()
+    await expect(page.getByRole('dialog', { name: /Từ chối nhận chuyến/ })).toContainText('Bạn mất tiền cọc')
   })
 
   test('từ chối nhận hàng phải có lý do và báo trước là mất cọc', async ({ page, api }) => {
@@ -290,7 +463,7 @@ test.describe('/customer/orders/:orderNo', () => {
       return refusedShipment
     })
 
-    await panel(page, `Nghiệm thu chuyến ${SHIP}`).getByRole('button', { name: 'Từ chối nhận' }).click()
+    await panel(page, `Nghiệm thu chuyến ${SHIP}`).getByRole('button', { name: 'Từ chối nhận vì đổi kế hoạch' }).click()
     const dialog = page.getByRole('dialog', { name: `Từ chối nhận chuyến ${SHIP}` })
     await expect(dialog).toContainText(`Bạn mất tiền cọc chưa dùng (${vnd(2_268_000)}). Các đợt chưa giao bị huỷ. Không rút lại được.`)
     const confirm = dialog.getByRole('button', { name: 'Từ chối và chịu mất cọc' })

@@ -2,7 +2,7 @@
    xem điều kiện còn thiếu và tính bảng nháp lần đầu. Các bước sau bảng nháp nằm ở trang chi tiết. */
 import type { AdminSettlementSummary, CalculateSettlementRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Page } from './support/app'
-import { draftSettlement, mockAdmin, settlements, shownDateTime } from './support/admin'
+import { draftSettlement, mockAdmin, sellingReadiness, settlements, shownDateTime } from './support/admin'
 
 const [awaiting, proposed, selling, closed] = settlements
 const row = (page: Page, s: AdminSettlementSummary) => page.getByRole('row').filter({ hasText: s.batchCode })
@@ -116,6 +116,33 @@ test('Còn thiếu gì: mở các điều kiện chờ quyết toán của đún
   await expect(steps.nth(2)).toContainText('Không còn khiếu nại chưa xử lý')
   await expect(steps.nth(2)).not.toContainText('Còn 0 mục')
   expect(api.sent('GET', `/api/batches/${selling.batchCode}/settlement-readiness`)).toHaveLength(1)
+  expect(api.writes()).toEqual([])
+})
+
+test('người mua còn nợ: thấy ở điều kiện quyết toán và được nhắc trước khi công bố', async ({ page, api }) => {
+  const unpaidDebts = { orders: 1, amount: 1_743_750, payable: true }
+  api.get(/^\/api\/batches\/[^/]+\/settlement-readiness$/, { ...sellingReadiness, unpaidDebts })
+  await page.goto('/admin/settlements')
+  await row(page, selling).getByRole('button', { name: 'Còn thiếu gì' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('listitem')).toHaveCount(3) // khoản nợ không phải điều kiện thứ bảy
+  await expect(dialog).toContainText(`Người mua còn nợ ${vnd(1_743_750)} (1 đơn), chưa tính vào doanh thu Lô.`)
+
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, draftSettlement)
+  await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
+  await page.getByRole('button', { name: 'Công bố bảng' }).click()
+  await expect(dialog).toContainText(`Công bố rồi thì họ không trả được trên web nữa. Còn ${vnd(1_743_750)} không vào doanh thu Lô.`)
+  await expect(dialog.getByRole('button', { name: 'Công bố' })).toBeEnabled()
+
+  // Người mua góp vốn vào Lô: khoản nợ trừ vào tiền chia, hiện thành cột riêng.
+  const [first, ...rest] = draftSettlement.lines
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, { ...draftSettlement, lines: [{ ...first, debtOffset: 1_500_000 }, ...rest] })
+  await page.reload()
+  await page.getByRole('tab', { name: /^Nhà đầu tư/ }).click()
+  await expect(page.getByRole('columnheader', { name: 'Trừ tiền cua còn nợ' })).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: first.investorName })).toContainText(vnd(-1_500_000))
+  await page.getByRole('button', { name: 'Công bố bảng' }).click()
+  await expect(dialog).toContainText(`Bảng này đã trừ ${vnd(1_500_000)} vào tiền chia của họ. Còn ${vnd(243_750)} không vào doanh thu Lô.`)
   expect(api.writes()).toEqual([])
 })
 

@@ -1,13 +1,13 @@
 import type { PreorderResponse } from '../../shared/api/api.gen'
 import { OpError, OpLoading, OpMore, OpPanel, OpTodo, formatDateTime, formatVnd, type Todo } from '../../shared/ui/console'
-import { DELIVERY_ORDER, depositHoldExpired, orderHref, ordersHref, shipmentStage, useDeliveriesOf } from './customerData'
+import { DELIVERY_ORDER, balanceOverdue, depositHoldExpired, orderHref, ordersHref, shipmentStage, useDeliveriesOf } from './customerData'
 
 type CustomerTask = Todo & { dueAt?: string | null }
 const deadline = (task: CustomerTask) => (task.dueAt && Date.parse(task.dueAt)) || Number.MAX_SAFE_INTEGER
 
 /** Việc của khách lấy từ trạng thái đơn và chuyến giao, không dùng thông báo góp vốn. */
 export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderResponse[]; showEmpty?: boolean }) {
-  const deliveries = useDeliveriesOf(orders.filter((order) => DELIVERY_ORDER.includes(order.status)).map((order) => order.orderNo))
+  const deliveries = useDeliveriesOf(orders.filter((order) => DELIVERY_ORDER.includes(order.status) || !!order.unpaidDebt).map((order) => order.orderNo))
   const shipments = deliveries.flatMap((query) => query.data?.shipments ?? [])
   const waiting = deliveries.some((query) => query.isPending)
   const failed = deliveries.filter((query) => query.isError)
@@ -21,10 +21,17 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       tone: 'warn' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'reweigh').map((shipment) => ({
-      title: `Trại yêu cầu cân lại · Đơn ${shipment.orderNo}`,
+      title: `${shipment.reviews?.some((r) => r.status === 'ReturnDenied') ? 'Không được trả hàng, nhập số cân' : 'Trại yêu cầu cân lại'} · Đơn ${shipment.orderNo}`,
       sub: `Chuyến ${shipment.shipmentNo} · Đợt ${shipment.trancheSeq}`,
       href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       tone: 'warn' as const,
+    })),
+    ...shipments.filter((shipment) => shipmentStage(shipment) === 'weigh').map((shipment) => ({
+      title: `Xe đã tới, nhập số cân · Đơn ${shipment.orderNo}`,
+      sub: `Chuyến ${shipment.shipmentNo}, tới điểm hẹn lúc ${formatDateTime(shipment.arrivedAt)}`,
+      href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
+      dueAt: shipment.arrivedAt,
+      tone: 'danger' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'accept').map((shipment) => ({
       title: `Nghiệm thu chuyến ${shipment.shipmentNo}`,
@@ -32,9 +39,9 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       tone: 'gold' as const,
     })),
-    ...shipments.filter((shipment) => shipmentStage(shipment) === 'pay').map((shipment) => ({
-      title: `Trả phần còn lại của chuyến ${shipment.shipmentNo}`,
-      sub: `${formatVnd(shipment.acceptance?.balanceDue ?? 0)}${shipment.acceptance?.balanceDueAt ? `, hạn ${formatDateTime(shipment.acceptance.balanceDueAt)}` : ''}`,
+    ...shipments.filter((shipment) => shipmentStage(shipment) === 'pay' && shipment.acceptance?.debtPayable !== false).map((shipment) => ({
+      title: `${balanceOverdue(shipment) ? 'Trả nợ' : 'Trả phần còn lại của'} chuyến ${shipment.shipmentNo}`,
+      sub: `${formatVnd(shipment.acceptance?.balanceDue ?? 0)}${balanceOverdue(shipment) ? ', đã quá hạn' : shipment.acceptance?.balanceDueAt ? `, hạn ${formatDateTime(shipment.acceptance.balanceDueAt)}` : ''}`,
       href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       dueAt: shipment.acceptance?.balanceDueAt,
       tone: 'danger' as const,

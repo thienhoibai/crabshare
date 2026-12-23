@@ -110,6 +110,7 @@ export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDeta
 
 export function InvestorLines({ s }: { s: SettlementResponse }) {
   const paying = s.lines.some((l) => l.payoutStatus)
+  const debtTotal = sum(s.lines.map((l) => l.debtOffset ?? 0))
   return (
     <OpPanel title={`${s.investorCount} nhà đầu tư`} subtitle={s.taxNotice}>
       {s.reconciliationDifference !== 0 && (
@@ -123,6 +124,7 @@ export function InvestorLines({ s }: { s: SettlementResponse }) {
           { key: 'name', header: 'Nhà đầu tư', cell: (l) => l.investorName },
           { key: 'capital', header: 'Vốn đã chốt', num: true, cell: (l) => <Money value={l.capitalReturn} /> },
           { key: 'share', header: 'Phần chia', num: true, cell: (l) => <span className={l.profitShare < 0 ? 'op-danger' : undefined}><Money value={l.profitShare} /></span> },
+          ...(debtTotal > 0 ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
           { key: 'net', header: 'Thực nhận', num: true, cell: (l) => <b><Money value={l.netPayout} /></b> },
           ...(paying ? [{ key: 'pay', header: 'Chi trả', cell: (l: SettlementResponse['lines'][number]) => (l.payoutStatus ? <StatusBadge kind="instruction" value={l.payoutStatus} /> : '—') }] : []),
         ]}
@@ -131,6 +133,7 @@ export function InvestorLines({ s }: { s: SettlementResponse }) {
             <th scope="row">Tổng</th>
             <td className="is-num"><Money value={s.totalCapital} /></td>
             <td className="is-num"><Money value={sum(s.lines.map((l) => l.profitShare))} /></td>
+            {debtTotal > 0 && <td className="is-num"><Money value={-debtTotal} /></td>}
             <td className="is-num"><b><Money value={s.totalNetPayout} /></b></td>
             {paying && <td />}
           </tr>

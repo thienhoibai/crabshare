@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
@@ -32,6 +33,7 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
         => Ok(await preorders.ReplacementsAsync(orderNo, id, ct));
 
     [HttpPost("{orderNo}/cancel")]
+    [Notifies(Notice.OrderCancelled, "orderNo")]
     [EndpointSummary("Huỷ đơn: chưa cọc không mất gì; đã cọc mà Lô chưa mở thì hoàn đủ cọc; Lô đã mở thì mất cọc (BR-096, BR-097)")]
     public async Task<ActionResult<PreorderResponse>> Cancel(string orderNo, CancelPreorderRequest req, CancellationToken ct)
         => Ok(await preorders.CancelAsync(orderNo, req, ct));

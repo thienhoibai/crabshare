@@ -33,7 +33,20 @@ public partial class AppDbContext
         userRecord.Property<string>("record_type").HasMaxLength(30).IsUnicode(false);
         userRecord.HasDiscriminator<string>("record_type")
             .HasValue<AppUserRole>("Role").HasValue<CustomerAddress>("Address").HasValue<KycCheck>("KycCheck")
-            .HasValue<KycHandoff>("KycHandoff").HasValue<PayoutAccount>("PayoutAccount");
+            .HasValue<KycHandoff>("KycHandoff").HasValue<PayoutAccount>("PayoutAccount").HasValue<UserNotification>("Notification");
+        model.Entity<UserNotification>(e =>
+        {
+            e.HasIndex(n => new { n.UserId, n.UserRecordId }, "ix_notification_user");
+            e.Property(n => n.UserId).HasColumnName("user_id");
+            e.Property(n => n.Category).HasMaxLength(60).HasColumnName("notice_category");
+            e.Property(n => n.Title).HasMaxLength(250).HasColumnName("notice_title");
+            e.Property(n => n.Body).HasMaxLength(1500).HasColumnName("notice_body");
+            e.Property(n => n.Link).HasMaxLength(300).IsUnicode(false).HasColumnName("notice_link");
+            e.Property(n => n.Tone).HasMaxLength(12).IsUnicode(false).HasColumnName("notice_tone");
+            e.Property(n => n.DedupeKey).HasMaxLength(150).IsUnicode(false).HasColumnName("dedupe_key");
+            e.Property(n => n.CreatedAt).HasPrecision(3).HasColumnName("created_at");
+            e.Property(n => n.ReadAt).HasPrecision(3).HasColumnName("read_at");
+        });
         // party_record gộp giấy tờ, ảnh cơ sở nuôi (V060), vai trò, cơ sở và người liên quan của đối tác (V044).
         var partyRecord = model.Entity<PartyRecord>();
         partyRecord.Property<string>("record_type").HasMaxLength(30).IsUnicode(false);

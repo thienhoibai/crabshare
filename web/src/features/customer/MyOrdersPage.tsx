@@ -29,6 +29,11 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   const next = nextTranche(order)
   const expired = depositHoldExpired(order)
   const deposit = expired ? null : depositState(order)
+  // Đơn đóng sau khi đã nhận cua: cọc đã trừ vào tiền hàng, chỉ phần chưa dùng (nếu có) mới mất.
+  const lost = order.status === 'Forfeited' ? order.cancellationDepositLoss ?? order.depositAmount : null
+  const money = order.unpaidDebt ? { title: 'Còn nợ', value: order.unpaidDebt }
+    : lost ? { title: DEPOSIT_TITLE.Forfeited, value: lost }
+      : { title: lost === null && deposit ? DEPOSIT_TITLE[deposit] : 'Tiền cọc', value: order.depositAmount }
   const direct = order.isPrepaidResale
   const customStatus = expired ? 'Hết hạn đặt cọc' : customerOrderStatus(order)
   const status = customStatus ?? label('order', order.status)
@@ -45,7 +50,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {order.batchTitle && <small><span>Lô</span> {order.batchTitle}</small>}
           {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
           <div className="customer-order-row__state">
-            {customStatus ? <OpBadge tone={direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
+            {customStatus ? <OpBadge tone={order.unpaidDebt ? 'danger' : direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
             <small>{direct ? 'Mua trực tiếp' : order.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Mã đơn {order.orderNo}</small>
           </div>
         </div>
@@ -54,12 +59,12 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {direct ? (
             <div><dt>Thanh toán</dt><dd>{resalePaymentLabel(order)}</dd></div>
           ) : (
-            <div><dt>{(deposit && DEPOSIT_TITLE[deposit]) ?? 'Tiền cọc'}</dt><dd><Money value={order.depositAmount} /></dd></div>
+            <div><dt>{money.title}</dt><dd><Money value={money.value} /></dd></div>
           )}
           <div>
             <dt>{next ? `Giao đợt ${next.seq}` : 'Lịch giao'}</dt>
             <dd>
-              {next ? formatDate(next.dueDate) : 'Chưa có'}
+              {next ? formatDate(next.dueDate) : order.tranches.some((t) => t.status === 'Completed') ? 'Đã giao' : 'Chưa có'}
               {next && next.status !== 'Planned' && <small>{label('deliveryTranche', next.status)}</small>}
             </dd>
           </div>
@@ -82,7 +87,7 @@ export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?
           if (items.length === 0) {
             return empty ? <OpPanel>{empty}</OpPanel> : null
           }
-          const isOpen = (o: PreorderResponse) => OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o)
+          const isOpen = (o: PreorderResponse) => !!o.unpaidDebt || (OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o))
           const open = items.filter(isOpen)
           const closed = items.filter(o => !isOpen(o))
           const filter = picked ?? (open.length > 0 ? 'open' : 'all')

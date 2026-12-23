@@ -16,6 +16,22 @@ List<Override> _overrides(FakeSiteVisitRepository repo, {bool assigned = true}) 
   siteVisitRepositoryProvider.overrideWithValue(repo),
 ];
 
+/// Lần thăm giữa vụ: hệ thống giao sẵn hộp phải kiểm, hộp cuối phải kiểm lại vì lần trước không thấy cua.
+List<Override> _sampled(FakeSiteVisitRepository repo, FakeTaskRepository tasks) => [
+  qcTaskRepositoryProvider.overrideWithValue(tasks),
+  siteVisitRepositoryProvider.overrideWithValue(repo),
+];
+
+QcTask _sampledTask([List<String> required = const ['A-01-01', 'A-01-02', 'A-01-03'], List<String> recheck = const ['A-01-03']]) =>
+    QcTask.fromJson({...taskJson(12, 'SiteVisit'), 'requiredBoxCodes': required, 'recheckBoxCodes': recheck});
+
+Future<void> _mark(WidgetTester tester, String box, String answer) async {
+  final button = find.descendant(of: find.byKey(ValueKey('visit-box-$box')), matching: find.text(answer));
+  await tester.ensureVisible(button);
+  await tester.tap(button);
+  await tester.pump();
+}
+
 Future<void> _fill(WidgetTester tester) async {
   await tester.tap(find.text('Chụp ảnh tại trại'));
   await tester.pumpAndSettle();
@@ -137,6 +153,80 @@ void main() {
     await tester.pump();
     expect(find.text('B-57'), findsOneWidget);
     expect(find.text('Hộp đã xem · 1'), findsOneWidget);
+  });
+
+  test('repository: boxes without a crab are sent by code', () async {
+    final adapter = QcAdapter((o) => reportJson());
+    await ApiSiteVisitRepository(qcDio(adapter)).submit(
+      12,
+      SiteVisitInput(
+        photo: qcPhoto(),
+        boxCodes: const ['A-01-01', 'A-01-02'],
+        crabsSeen: 1,
+        findings: 'Thiếu một con.',
+        missingBoxCodes: const ['A-01-02'],
+      ),
+    );
+    expect(formFields(adapter.requests.single)['MissingBoxCodes'], 'A-01-02');
+  });
+
+  testWidgets('assigned boxes: each one is marked and the crab count is worked out', (tester) async {
+    final repo = FakeSiteVisitRepository();
+    await pumpQc(tester, _page, _sampled(repo, FakeTaskRepository([_sampledTask()])));
+
+    expect(find.text('Hộp phải kiểm · 0/3'), findsOneWidget);
+    expect(find.text('Kiểm lại'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Số cua đã thấy'), findsNothing);
+    expect(find.text('Còn thiếu: ảnh, 3 hộp chưa ghi, nhận xét'), findsOneWidget);
+
+    await tester.tap(find.text('Chụp ảnh tại trại'));
+    await tester.pumpAndSettle();
+    await _mark(tester, 'A-01-01', 'Có cua');
+    await _mark(tester, 'A-01-02', 'Không có');
+    await tester.enterText(find.widgetWithText(TextField, 'Nhận xét'), 'Thiếu một con.');
+    await tester.pump();
+    expect(find.text('Còn thiếu: 1 hộp chưa ghi'), findsOneWidget);
+    await _mark(tester, 'A-01-03', 'Có cua');
+
+    await tester.ensureVisible(find.text('Gửi biên bản'));
+    await tester.tap(find.text('Gửi biên bản'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 hộp · 2 con. Không thấy cua: A-01-02. Gửi rồi không sửa được.'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, 'Gửi biên bản').last);
+    await tester.pumpAndSettle();
+
+    final (_, input) = repo.submitted.single;
+    expect((input.boxCodesText, input.crabsSeen, input.missingBoxCodes.join(',')), ('A-01-01,A-01-02,A-01-03', 2, 'A-01-02'));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('assigned boxes changed during the visit: the list reloads and the marks stay', (tester) async {
+    final repo = FakeSiteVisitRepository()..fail = apiError('Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: A-01-09.', 422);
+    final list = [_sampledTask()];
+    await pumpQc(tester, _page, _sampled(repo, FakeTaskRepository(list)));
+    await tester.tap(find.text('Chụp ảnh tại trại'));
+    await tester.pumpAndSettle();
+    for (final box in ['A-01-01', 'A-01-02', 'A-01-03']) {
+      await _mark(tester, box, 'Có cua');
+    }
+    await tester.enterText(find.widgetWithText(TextField, 'Nhận xét'), 'Đủ cua.');
+    await tester.pump();
+    list[0] = _sampledTask(const ['A-01-01', 'A-01-02', 'A-01-09'], const []);
+    await tester.ensureVisible(find.text('Gửi biên bản'));
+    await tester.tap(find.text('Gửi biên bản'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, 'Gửi biên bản').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: A-01-09.'), findsOneWidget);
+    expect(find.text('Hộp phải kiểm · 2/3'), findsOneWidget);
+    expect(find.text('Còn thiếu: 1 hộp chưa ghi'), findsOneWidget);
+  });
+
+  testWidgets('small phone: assigned boxes lay out without overflow', (tester) async {
+    await pumpQc(tester, _page, _sampled(FakeSiteVisitRepository(), FakeTaskRepository([_sampledTask()])), size: smallPhone);
+    await _mark(tester, 'A-01-03', 'Không có');
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('small phone: the filled form lays out without overflow', (tester) async {

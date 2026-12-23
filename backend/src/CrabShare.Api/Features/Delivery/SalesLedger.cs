@@ -139,8 +139,8 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc. Cua chưa giao (còn phân bổ hoặc đang trên đường) được nhả về tồn
     /// để bán lại qua đơn có hoá đơn (ForfeitResale); các đợt chưa giao bị huỷ.
     /// Đợt đã nghiệm thu mà chưa trả phần còn lại vẫn là hàng đã giao: cua đang ở nhà hàng nên không quay về tồn, hoá đơn giữ nguyên.
-    /// Cọc chưa dùng được bù trừ vào khoản nợ đó trước; phần nợ còn lại ghi trên biên bản (BalanceDue chưa trả) để Admin thu, và không tính
-    /// vào doanh thu cho tới khi thu được. Phần cọc còn dư sau bù trừ mới là cọc bị mất.
+    /// Cọc chưa dùng được bù trừ vào khoản nợ đó trước; phần nợ còn lại ghi trên biên bản (BalanceDue chưa trả), khách trả tiếp được trên trang đơn
+    /// (<see cref="AcceptsDebtAsync"/>), và không tính vào doanh thu cho tới khi thu được. Phần cọc còn dư sau bù trừ mới là cọc bị mất.
     /// </summary>
     public async Task ForfeitAsync(SalesOrder order, string reason, DateTimeOffset now, CancellationToken ct)
     {
@@ -196,6 +196,19 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         await audit.WriteAsync("sales_order", order.OrderId, "forfeit", new { status = previous },
             new { order.Status, forfeited = Money(credit), debt = Money(outstanding), reason }, now, ct);
     }
+
+    /// <summary>Khoản nợ còn phải thu: chuyến đã giao mà người mua chưa trả đủ, đơn đã mất cọc.</summary>
+    public static IQueryable<DeliveryAcceptance> UnpaidDebts(AppDbContext db)
+        => db.DeliveryAcceptances.Where(a => a.Status == "Confirmed" && a.BalanceDue > 0 && a.BalancePaidAt == null
+            && db.SalesOrders.Any(o => o.OrderId == a.OrderId && o.Status == PreorderStatus.Forfeited));
+
+    /// <summary>
+    /// Lô còn nhận tiền trả nợ của đơn đã mất cọc: tài khoản Lô còn mở và bảng quyết toán chưa công bố.
+    /// Công bố rồi thì số liệu không đổi nữa, tiền vào thêm sẽ làm số dư lệch tổng cần chi (BR-199, BR-205).
+    /// </summary>
+    public static async Task<bool> AcceptsDebtAsync(AppDbContext db, long batchId, CancellationToken ct)
+        => await db.BatchAccounts.AnyAsync(a => a.BatchId == batchId && a.Status == "Open", ct)
+           && !await db.Settlements.AnyAsync(s => s.BatchId == batchId && s.Status != "Draft", ct);
 
     /// <summary>
     /// Sau mỗi thay đổi đợt giao: mọi đợt đã xong (nghiệm thu và trả đủ, hoặc huỷ) thì chốt đơn. Cọc chưa trừ hết vào tiền hàng được hoàn

@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Notifications;
 using System.ComponentModel.DataAnnotations;
 using System.Data;
 using CrabShare.Api.Common.Alerts;
@@ -117,6 +118,11 @@ public sealed class OfftakeShortageService(
         }, ct, IsolationLevel.Serializable);
     }
 
+    /// <summary>Giá trị ước tính của một số con thuộc dòng đơn. Chia theo số con của cả dòng, vì dòng có thể nằm ở nhiều đợt giao.</summary>
+    private static decimal EstimateOf(SalesOrderLine line, int crabs)
+        => line.EstimatedValue > 0 && line.ConvertedCrabs > 0 ? line.EstimatedValue * crabs / line.ConvertedCrabs
+            : line.PricePerKg * crabs * line.ConversionWeightG / 1000m;
+
     private async Task<bool> EvaluateLineCoreAsync(long trancheId, long lineId, CancellationToken ct)
     {
         var tl = await db.DeliveryTrancheLines.SingleOrDefaultAsync(x => x.TrancheId == trancheId && x.LineId == lineId, ct);
@@ -137,9 +143,8 @@ public sealed class OfftakeShortageService(
         var missing = ordered - allocated;
         var orderEst = order.EstimatedValue ?? order.TotalAmount;
         var origDeposit = order.DepositAmount ?? 0;
-        var lineEstPerCrab = ordered > 0 ? (line.EstimatedValue > 0 ? line.EstimatedValue / ordered : line.PricePerKg * line.ConversionWeightG / 1000m) : 0;
-        var missingEstValue = lineEstPerCrab * missing;
-        var cancelEstValue = lineEstPerCrab * ordered;
+        var missingEstValue = EstimateOf(line, missing);
+        var cancelEstValue = EstimateOf(line, ordered);
         var credit = await ledger.DepositCreditAsync(order, ct);
         var otherOpenLines = await db.DeliveryTrancheLines.AnyAsync(
             x => x.ConvertedCrabs > 0 && !(x.TrancheId == trancheId && x.LineId == lineId)
@@ -375,8 +380,7 @@ public sealed class OfftakeShortageService(
             var missingNow = Math.Max(0, tl.ConvertedCrabs - currentAllocated);
             var orderEst = order.EstimatedValue ?? order.TotalAmount;
             var origDeposit = order.DepositAmount ?? 0;
-            var lineEstPerCrab = tl.ConvertedCrabs > 0 ? (line.EstimatedValue > 0 ? line.EstimatedValue / tl.ConvertedCrabs : line.PricePerKg * line.ConversionWeightG / 1000m) : 0;
-            var refundAmount = SalesLedger.ProportionalDepositRefund(origDeposit, orderEst, lineEstPerCrab * missingNow, await ledger.DepositCreditAsync(order, ct), false);
+            var refundAmount = SalesLedger.ProportionalDepositRefund(origDeposit, orderEst, EstimateOf(line, missingNow), await ledger.DepositCreditAsync(order, ct), false);
 
             tl.ConvertedCrabs = currentAllocated;
             if (tl.QtyCrabs.HasValue) tl.QtyCrabs = currentAllocated;
@@ -460,7 +464,7 @@ public sealed class OfftakeShortageService(
                  && db.DeliveryTranches.Any(t => t.DeliveryRecordId == x.TrancheId && t.OrderId == order.OrderId && t.Status != "Cancelled"), ct);
         var orderEst = order.EstimatedValue ?? order.TotalAmount;
         var origDeposit = order.DepositAmount ?? 0;
-        var cancelEst = line.EstimatedValue > 0 ? line.EstimatedValue : line.PricePerKg * tl.ConvertedCrabs * line.ConversionWeightG / 1000m;
+        var cancelEst = EstimateOf(line, tl.ConvertedCrabs);
         var refundAmount = SalesLedger.ProportionalDepositRefund(origDeposit, orderEst, cancelEst, await ledger.DepositCreditAsync(order, ct), !otherOpenLines);
 
         long? instId = null;
@@ -526,6 +530,7 @@ public sealed class OfftakeShortageController(OfftakeShortageService shortages) 
         => shortages.ListForOrderAsync(orderNo, ct);
 
     [HttpPost("api/preorders/{orderNo}/shortages/{shortageId:long}/respond"), Authorize(Policy = Policies.Customer)]
+    [Notifies(Notice.OfftakeShortageAnswered, "orderNo")]
     [EndpointSummary("Nhà đầu tư chọn nhận phần có hoặc huỷ dòng bị thiếu (Việc 3A)")]
     public Task<ShortageResponseDto> Respond(string orderNo, long shortageId, ShortageRespondRequest req, CancellationToken ct)
         => shortages.RespondAsync(orderNo, shortageId, req, ct);

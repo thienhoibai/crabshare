@@ -84,6 +84,8 @@
 
 ### Task 8: Operator notifications
 
+> Superseded on merge with `develop`: the shared inbox (`Features/Notifications/Inbox.cs`) already tells the farm owner when an investor signs. Only a test in `NotificationTests.cs` remains.
+
 **Files:** `NotificationService.cs`, `NotificationsController.cs`, `features/operator/OperatorNotifications.tsx`, `ConsoleLayout.tsx`, `nav.ts`, routes; tests `NotificationTests.cs`, `notifications.spec.ts`.
 
 **Produces:** `GET /api/operators/me/notifications?after=&page=&pageSize=`.

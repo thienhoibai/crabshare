@@ -120,7 +120,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                       rows={g.bySpec}
                       rowKey={(s) => `${s.specCode}-${s.size}-${s.grade}`}
                       columns={[
-                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">Dưới chuẩn</OpBadge> : specName(s.specCode)) },
+                        { key: 'spec', header: 'Quy cách', cell: (s) => (s.specCode === 'SUBSTANDARD' ? <OpBadge tone="warn">{s.grade === 'BELOW' ? 'Loại 2' : 'Ngoài cỡ'}</OpBadge> : specName(s.specCode)) },
                         { key: 'size', header: 'Khoảng cân', cell: (s) => sizeName(s.size) || '—' },
                         { key: 'grade', header: 'Chất lượng', cell: (s) => (s.grade ? label('gradeCode', s.grade) : '—') },
                         { key: 'count', header: 'Số con', num: true, cell: (s) => <b>{s.count}</b> },

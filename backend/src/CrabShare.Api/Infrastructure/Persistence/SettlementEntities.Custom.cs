@@ -81,7 +81,9 @@ public sealed class SiteVisitReport : QcRecord
     [Column("latitude"), Precision(9, 6)] public decimal Latitude { get; set; }
     [Column("longitude"), Precision(9, 6)] public decimal Longitude { get; set; }
     [Column("distance_to_farm_m")] public int? DistanceToFarmM { get; set; }
-    [Column("box_codes"), MaxLength(400), Unicode(false)] public string BoxCodes { get; set; } = "";
+    [Column("box_codes"), MaxLength(4000), Unicode(false)] public string BoxCodes { get; set; } = "";
+    /// <summary>Hộp mở ra không thấy cua, cách nhau bằng dấu phẩy; null khi biên bản không ghi rõ hộp nào.</summary>
+    [Column("missing_box_codes"), MaxLength(4000), Unicode(false)] public string? MissingBoxCodes { get; set; }
     [Column("crabs_seen")] public int CrabsSeen { get; set; }
     [Column("findings"), MaxLength(1000)] public string Findings { get; set; } = "";
     [Column("photo_uri"), MaxLength(500)] public string PhotoUri { get; set; } = "";

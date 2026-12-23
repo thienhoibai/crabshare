@@ -100,7 +100,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                   { label: 'Chưa đo', value: g.notMeasured },
                   { label: 'Có mặt tại trại', value: g.qcArrivedAt ? formatDateTime(g.qcArrivedAt) : null },
                   { label: 'Loại bỏ', value: g.rejected },
-                  { label: 'Dưới chuẩn', value: g.substandard },
+                  { label: 'Loại 2 và ngoài cỡ', value: g.substandard },
                   { label: 'Bộ quy tắc phân hạng', value: g.ruleSetVersion !== null ? `Phiên bản ${g.ruleSetVersion}` : null },
                 ]} />
                 {g.bySpec.length > 0 && (
@@ -164,7 +164,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
       {dialog === 'visit' && (
         <OpConfirm
           title="Phân công thăm trại giữa vụ"
-          sub={`${batch.batchCode} · chọn ngẫu nhiên một Nhân viên kiểm phẩm`}
+          sub={`${batch.batchCode} · chọn ngẫu nhiên một Nhân viên kiểm phẩm và 20% số hộp đang nuôi, tối thiểu 5 hộp`}
           confirmLabel="Phân công ngẫu nhiên"
           pending={assignVisit.isPending}
           error={assignVisit.error}

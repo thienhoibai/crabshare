@@ -6,6 +6,7 @@ import type {
   DecisionResponse, MoneySummaryResponse, ProposeDecisionRequest, SettlementReadinessResponse, SettlementSummary, SiteVisitReportResponse,
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
+import { UnpaidDebtNote } from '../../../../shared/batch/UnpaidDebtNote'
 import {
   Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
   formatDateTime, formatVnd, useGet, useSend,
@@ -88,6 +89,8 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         </OpPanel>
       )}
 
+      <UnpaidDebtNote debt={readiness.data?.unpaidDebts} />
+
       {closing && conditions.length > 0 && (
         <OpPanel title="Chờ quyết toán" subtitle="Đủ cả sáu điều kiện thì Lô chuyển sang chờ quyết toán.">
           <OpMeter label="Điều kiện đã đạt" value={conditions.length - unmet.length} max={conditions.length} />
@@ -149,7 +152,7 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
       <p>{d.proposal}</p>
       {scope && (
         <small className="rd-muted">
-          Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} dưới chuẩn` : ''})
+          Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} con loại 2 và ngoài cỡ` : ''})
         </small>
       )}
       <OpMeter label="Đồng ý" value={d.yesCapital} max={d.eligibleCapital} display={`${fmtNum(d.yesPct)}%`} />

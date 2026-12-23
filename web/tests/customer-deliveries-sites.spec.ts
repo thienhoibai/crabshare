@@ -65,15 +65,14 @@ test.describe('/customer/deliveries', () => {
     }))
     await signIn(page, 'Customer')
     await page.goto('/customer/deliveries')
-    await expect(page.getByText('Đã gửi biên bản · Chờ trại phản hồi')).toBeVisible()
+    await expect(page.getByText('Đã gửi số cân, chờ trại đồng ý')).toBeVisible()
     disputed = true
     await expect(page.getByRole('tab', { name: /Cần xử lý/ })).toHaveAttribute('aria-selected', 'true', { timeout: 15000 })
     const row = page.getByRole('link', { name: new RegExp(SHIP) })
     await expect(row).toContainText('Trại yêu cầu cân lại')
     await expect(row).toContainText('Kiểm tra cân rổ')
     await row.click()
-    await page.getByRole('button', { name: 'Ghi lại số cân' }).click()
-    await expect(page.getByRole('heading', { name: 'Ghi nhận hàng thực nhận' })).toBeVisible()
+    await expect(page.getByRole('form', { name: 'Nhập số cân nhận hàng' })).toBeVisible()
   })
 
   test('chuyến chờ nghiệm thu nằm ở mục cần xử lý và dẫn thẳng tới chuyến đó trong đơn', async ({ page, api }) => {

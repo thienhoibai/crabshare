@@ -153,7 +153,10 @@ public static class DependencyInjection
                 loggerFactory.CreateLogger<EnsembleCrabDetector>());
         });
         services.Configure<EmailOptions>(config.GetSection(EmailOptions.Section));
-        services.AddSingleton<IEmailSender, SmtpEmailSender>();
+        services.AddSingleton<SmtpEmailSender>();
+        services.AddSingleton<EmailQueue>(); // gửi nền: người dùng không phải chờ SMTP
+        services.AddSingleton<IEmailSender>(sp => sp.GetRequiredService<EmailQueue>());
+        services.AddHostedService(sp => sp.GetRequiredService<EmailQueue>());
 
         return services;
     }

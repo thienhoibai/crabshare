@@ -18,8 +18,16 @@ thì nhả phân bổ và bù con khác. `GET /api/batches/{code}/allocations`, 
 
 Tiền hàng = Σ kg nghiệm thu × giá mỗi kg; cọc tính trên cả đơn và trừ dần; đợt cuối xong mà cọc còn dư thì tự hoàn (BR-167). Nhà hàng không xác nhận
 biên bản trại ghi trong `AcceptanceConfirmHours` (mặc định 12 giờ) và không gửi biên bản riêng thì hệ thống tự xác nhận theo biên bản đó.
+Khách đã nhập số cân mà trại không trả lời trong cùng hạn đó thì tính là trại đồng ý; yêu cầu trả cả chuyến vì lỗi trại thì chuyển Admin quyết
+(`GET /api/admin/shipment-returns`, `POST /api/admin/shipments/{no}/return-decision` `{accept, decision}`): chấp nhận thì hoàn cọc, không thì khách nhập số cân hoặc bỏ hàng và mất cọc.
 Quá hạn trả phần còn lại thì đơn mất cọc (BR-168, BR-169): cua chưa giao quay về tồn để bán lại; đợt đã nghiệm thu vẫn là hàng đã giao, giữ hoá đơn,
 cọc chưa dùng bù trừ vào khoản nợ, phần nợ còn lại nằm trên biên bản (`balanceDue` chưa trả) và không vào doanh thu tới khi thu được.
+Người mua trả nợ ở trang đơn: `POST /api/shipments/{no}/debt-payment` cấp mã chuyển khoản mới (mã còn hạn thì dùng lại), nhận tới khi Lô công bố
+quyết toán; sau đó mã bị huỷ và tiền tới muộn được hoàn. Trả xong đơn vẫn `Forfeited`, tiền hàng được cộng vào doanh thu `PreOrderDelivered` khi đọc
+(`SettlementService.CollectedDebtsAsync`), nên bảng nháp tính trước đó phải tính lại mới công bố được. Khoản nợ không chặn quyết toán; trại và Admin
+thấy số còn nợ ở `unpaidDebts` của `GET /api/batches/{code}/settlement-readiness`.
+Người nợ cũng góp vốn vào Lô (bao tiêu) mà không trả thì lúc tính quyết toán khoản nợ trừ vào tiền chia của họ, tối đa bằng tiền chia; phần
+tiền hàng đã trừ là doanh thu Lô (`SettlementService.OffsetDebts`, cột `debt_offset` và `settlement_offset`, V107). Phần không trừ hết vẫn là nợ.
 Khoản nợ trừ vào phụ phí giao xa trước: phần phí chưa thu ghi ở `uncollected_delivery_fee` của biên bản (V083), không vào doanh thu Lô và
 không trả cho người nuôi lúc quyết toán. Khiếu nại chấp nhận sau khi mất cọc chỉ bù vào phần tiền hàng còn nợ; phần hoàn bằng tiền đánh dấu
 `RefundsResaleGoods` nên trừ vào doanh thu `PreOrderDelivered` đã ghi.
@@ -42,3 +50,6 @@ Lost ghi chết. Còn con chưa đối soát thì Lô chưa quyết toán đư�
 
 ## Việc định kỳ
 `Delivery:Jobs:Enabled`: tự xác nhận biên bản quá hạn, mất cọc khi quá hạn phần còn lại, chuyển khiếu nại quá hạn cho Admin, hoàn tất đơn hết hạn đổi trả.
+
+- Đơn mua sỉ chia được tối đa `WholesaleMaxDeliveries` đợt (mặc định 2) ngay lúc đặt: mỗi đợt đủ `MinOrderCrabs`, khác giờ nhận, đợt cuối vẫn trong `WholesaleMaxReceiveHours`. 
+- Đơn sỉ và đơn bao tiêu nhiều đợt: mỗi đợt trừ phần cọc theo tỷ trọng giá trị ước tính (`depositShare` của chuyến), đợt cuối trừ hết phần còn lại; khách từ chối đợt sau thì mất phần cọc còn lại.

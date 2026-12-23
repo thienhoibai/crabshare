@@ -3,6 +3,7 @@ using System.Data;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Infrastructure.Persistence;
+using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Delivery;
@@ -13,6 +14,23 @@ public sealed record ScheduleReplyRequest(Guid Version, bool Accept);
 public sealed partial class DeliveryService
 {
     internal const int MinimumNoticeHours = 3;
+    internal const int DefaultMaxEarlyHours = 12;
+
+    /// <summary>Giờ khách hẹn nhận; đơn cũ chưa chốt giờ thì tính 10:00 ngày giao.</summary>
+    private static DateTimeOffset AppointmentOf(DeliveryTranche t) => t.PromisedAt ?? new DateTimeOffset(t.DueDate.ToDateTime(new TimeOnly(10, 0)), TimeSpan.FromHours(7));
+
+    private async Task<TimeSpan> MaxEarlyDispatchAsync(DateTimeOffset now, CancellationToken ct)
+        => TimeSpan.FromHours((double)await parameters.GetOrDefaultAsync(ParamKeys.DispatchMaxEarlyHours, DefaultMaxEarlyHours, now, ct));
+
+    /// <summary>Không xuất hàng quá sớm so với giờ hẹn. Muốn giao sớm hơn thì đề nghị đổi lịch và khách phải đồng ý.</summary>
+    private async Task RequireDepartureNotTooEarlyAsync(DateTimeOffset appointment, DateTimeOffset departure, DateTimeOffset now, CancellationToken ct)
+    {
+        var early = await MaxEarlyDispatchAsync(now, ct);
+        if (departure >= appointment - early) return;
+        static string Vn(DateTimeOffset at) => at.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM/yyyy", System.Globalization.CultureInfo.InvariantCulture);
+        throw new BusinessRuleException("delivery.too_early",
+            $"Khách hẹn nhận lúc {Vn(appointment)}. Chỉ được xuất hàng trong {early.TotalHours:0} giờ trước giờ hẹn, sớm nhất là {Vn(appointment - early)}. Muốn giao sớm hơn, hãy đề nghị đổi lịch và chờ khách đồng ý.");
+    }
 
     public async Task ProposeScheduleAsync(long id, ScheduleChangeRequest request, CancellationToken ct)
     {
@@ -24,11 +42,14 @@ public sealed partial class DeliveryService
             if (!OrderStatus.Allocatable.Contains(order.Status) || t.Status is not ("Planned" or "Allocated") ||
                 await db.Shipments.AnyAsync(s => s.TrancheId == id && s.Status == "Dispatched", ct))
                 throw new ConflictException("schedule.closed", "Đợt này không còn mở để đổi lịch.");
-            var old = t.PromisedAt ?? new DateTimeOffset(t.DueDate.ToDateTime(new TimeOnly(10,0)), TimeSpan.FromHours(7));
+            var old = AppointmentOf(t);
             if (request.ProposedAt < clock.GetUtcNow().AddHours(MinimumNoticeHours) || request.ProposedAt == old || string.IsNullOrWhiteSpace(request.Reason))
                 throw new BusinessRuleException("schedule.time", "Chọn giờ giao mới cách hiện tại ít nhất 3 giờ và ghi lý do.");
             if (SellingPolicy.IsWholesaleOrder(order))
             {
+                var window = await WholesaleReceiveWindowAsync(clock.GetUtcNow(), ct);
+                if (Wholesale.ReceiveTimeProblem(request.ProposedAt, window.OpenHour, window.CloseHour, window.MinuteStep) is { } timeProblem)
+                    throw new BusinessRuleException("wholesale.receive_window", timeProblem);
                 var maxHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, clock.GetUtcNow(), ct);
                 var maxReceiveAt = SellingPolicy.MaxWholesaleReceiveAt(order, maxHours);
                 if (request.ProposedAt > maxReceiveAt)
@@ -47,6 +68,11 @@ public sealed partial class DeliveryService
         if (emailNotifier != null)
             await emailNotifier.NotifyScheduleAsync(notice.CustomerId, notice.OrderNo, notice.Seq, request.ProposedAt, ct);
     }
+
+    private async Task<(int OpenHour, int CloseHour, int MinuteStep)> WholesaleReceiveWindowAsync(DateTimeOffset now, CancellationToken ct)
+        => ((int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveOpenHour, Wholesale.FallbackReceiveOpenHour, now, ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveCloseHour, Wholesale.FallbackReceiveCloseHour, now, ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveMinuteStep, Wholesale.FallbackReceiveMinuteStep, now, ct));
 
     private async Task RequireReadyForEarlyDeliveryAsync(long id, CancellationToken ct)
     {
@@ -67,7 +93,7 @@ public sealed partial class DeliveryService
         {
             await audit.LockAsync(ct);
             var (t, order, _) = await LoadTrancheAsync(id, ct);
-            if (order.CustomerId != me.UserId) throw new ForbiddenException("schedule.owner", "Chỉ nhà hàng đặt đơn được trả lời.");
+            if (order.CustomerId != me.UserId) throw new ForbiddenException("schedule.owner", "Chỉ người đặt đơn được trả lời.");
             if (t.ProposedAt is not { } proposed || t.ScheduleVersion != request.Version || t.Status is not ("Planned" or "Allocated") || !OrderStatus.Allocatable.Contains(order.Status))
                 throw new ConflictException("schedule.changed", "Đề nghị đã thay đổi hoặc đợt đã đóng. Hãy tải lại lịch.");
             var now = clock.GetUtcNow();
@@ -87,9 +113,11 @@ public sealed partial class DeliveryService
                 t.ScheduleCheckAt = null;
                 t.PromisedAt = proposed;
                 t.DueDate = DateOnly.FromDateTime(proposed.ToOffset(TimeSpan.FromHours(7)).DateTime);
+                var maxLead = await MaxEarlyDispatchAsync(now, ct);
                 foreach (var shipment in await db.Shipments.Where(s => s.TrancheId == id && s.Status == "Scheduled").ToListAsync(ct))
                 {
                     var lead = old > shipment.ScheduledAt ? old - shipment.ScheduledAt : proposed - now;
+                    if (lead > maxLead) lead = maxLead;
                     shipment.ScheduledAt = proposed - lead < now ? now : proposed - lead;
                 }
             }

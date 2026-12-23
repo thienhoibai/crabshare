@@ -21,13 +21,13 @@ Không làm: đổi cách tính tiền, thu hồi Lô đã duyệt, đổi luậ
 | D7 | Trang tạo Lô có thẻ "Chi phí nuôi 1 con cua", tách tiền cua, thức ăn, điện nước. Ba phần cộng lại đúng bằng tổng. |
 | D8 | Lịch giải ngân hiện đúng hai mốc. Mốc 1 = 100% tiền cua + phần đầu vụ của thức ăn, điện nước. Mốc 2 = phần còn lại. Trước Mốc 1 có dòng công nợ: người nuôi mua chịu của nhà cung cấp, hạn trả tính từ ngày nhận đủ cua. |
 | D9 | Khi trả Lô về hoặc từ chối, Admin chọn một hay nhiều phần sai (kế hoạch, chi phí, giá bán, chia lời, vấn đề khác) và ghi góp ý riêng từng phần. Người nuôi thấy phần đó tô đỏ kèm góp ý, bấm vào thì tới đúng chỗ. Gửi duyệt lại thì góp ý cũ được xoá. |
-| D10 | Người nuôi có chuông và trang thông báo khi nhà đầu tư ký hợp đồng. Bấm vào mở đúng hợp đồng. Số trên chuông đếm thông báo mới từ lần mở trang gần nhất trên thiết bị đó. |
+| D10 | Người nuôi nhận thông báo ở chuông khi nhà đầu tư ký hợp đồng. Bấm vào mở đúng hợp đồng. |
 
 ## Cách làm đã cân nhắc
 
 - **Tra dữ liệu Thuế.** Tự gọi trang tra cứu của Thuế thì vướng mã xác nhận. Gọi Casso thì ổn định nhưng cần tài khoản riêng để có dữ liệu thật. Chọn: Casso đặt sau một giao diện chung, kèm bản mô phỏng cho demo.
 - **Lưu góp ý từng phần của Lô.** Để trong nhật ký kiểm toán thì không cần thêm cột nhưng phải đọc ngược. Chọn: thêm cột `batch.review_issues` (V108); `rejection_reason` vẫn giữ câu tóm tắt cho email và danh sách.
-- **Thông báo.** Lập bảng thông báo riêng thì đánh dấu đã đọc được trên mọi thiết bị nhưng nhiều việc hơn. Chọn: đọc từ chữ ký hợp đồng như trang của nhà đầu tư, mốc đã xem lưu trên thiết bị. Nhánh `develop` sau đó có hộp thư chung cho mọi vai trò (`InboxBell`, V102 `user_notifications`) và đã báo chủ trại khi nhà đầu tư ký; khi gộp nhánh thì dùng hộp thư chung, bỏ chuông, trang `/operator/notifications` và `noticesSeen.ts` của bản này.
+- **Thông báo.** Lập chuông và trang riêng cho người nuôi thì trùng với hộp thư chung vừa có trên `develop` (`InboxBell`, bảng `user_notifications`). Chọn: dùng hộp thư chung, vốn đã báo chủ trại khi nhà đầu tư ký; bản này chỉ thêm test giữ hành vi đó.
 
 ## Mã thử của chế độ mô phỏng
 

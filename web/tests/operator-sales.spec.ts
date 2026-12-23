@@ -51,6 +51,19 @@ test('lô không có bên cam kết: đã có biểu quyết bán phần dư th�
   ])
 })
 
+test('Tổng quan chỉ hiện nút Bán có hoá đơn khi Lô có lý do lập đơn', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling', offtakeBuyer: null }))
+  await page.goto(`/operator/batches/${CODE}`)
+  const next = page.locator('.op-panel').filter({ has: page.getByRole('heading', { name: 'Bán và giao hàng' }) })
+  await expect(next.getByRole('link', { name: 'Giao hàng' })).toBeVisible()
+  await expect.poll(() => api.sent('GET', `/api/batches/${CODE}/sellable-crabs`).length).toBeGreaterThan(0)
+  await expect(next.getByRole('link', { name: 'Bán có hoá đơn' })).toHaveCount(0)
+
+  api.get(`/api/batches/${CODE}/decisions`, [passedSurplusDecision])
+  await page.reload()
+  await expect(next.getByRole('link', { name: 'Bán có hoá đơn' })).toHaveAttribute('href', `/operator/batches/${CODE}/sales`)
+})
+
 test('cua loại 2: máy tính sẵn giá, trại không gõ được và không bán chung trong phần dư', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling', offtakeBuyer: null }))
   api.get(`/api/batches/${CODE}/sellable-crabs`, [{ ...crab, finalGrade: 'BELOW', isSubstandard: true, weightG: 400, fixedPricePerKg: 382_500 }])
@@ -58,7 +71,7 @@ test('cua loại 2: máy tính sẵn giá, trại không gõ được và không
   await page.goto(`/operator/batches/${CODE}/sales`)
   await page.getByRole('button', { name: 'Lập đơn có hoá đơn' }).click()
   const dialog = page.getByRole('dialog', { name: 'Lập đơn có hoá đơn' })
-  await expect(dialog.getByRole('radio', { name: /Cua dưới chuẩn/ })).toBeChecked()
+  await expect(dialog.getByRole('radio', { name: /Cua loại 2 và ngoài cỡ/ })).toBeChecked()
   await expect(dialog.getByRole('radio', { name: /Phần dư/ })).toBeDisabled()
   await dialog.getByRole('checkbox', { name: /C-000101/ }).check()
   await dialog.getByLabel('Bên mua', { exact: false }).first().fill('Vựa Năm Căn')

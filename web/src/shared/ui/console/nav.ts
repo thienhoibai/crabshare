@@ -62,7 +62,7 @@ export const AREAS: Record<Area, AreaConfig> = {
     title: 'Người nuôi',
     menuLabel: 'Menu Người nuôi',
     roles: ['OperatorMember'],
-    bell: '/operator/notifications',
+    bell: '/operator/alerts',
     groups: [
       {
         label: 'Vận hành hằng ngày',

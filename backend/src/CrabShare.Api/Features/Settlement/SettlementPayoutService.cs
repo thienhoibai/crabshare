@@ -45,6 +45,12 @@ public sealed class SettlementPayoutService(
         }
         if (s.Batch.BatchAccount is not { Status: "Open" } account)
             throw new BusinessRuleException("payment.batch_account_unavailable", "Tài khoản chuyên dùng của lô không ở trạng thái mở.");
+        // Lô T, A duyệt thẳng từ bảng nháp nên chốt doanh thu và mã trả nợ ở đây; lô P đã chốt lúc công bố.
+        if (!isP)
+        {
+            await SettlementService.RequireCurrentRevenueAsync(db, s, ct);
+            await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);
+        }
 
         // 4B / GN18–GN19: chặn duyệt quyết toán khi còn lệnh giải ngân đang chờ/lỗi/tranh chấp hoặc còn tiền tiết kiệm mua cua chưa đối soát đủ.
         if (s.SettlementMode == "P" && s.Batch.IsSingleSupplierV2())
@@ -75,6 +81,8 @@ public sealed class SettlementPayoutService(
             throw new BusinessRuleException("settlement.not_ready", $"Chưa thể duyệt quyết toán. {string.Join(" ", reasons)}");
         }
 
+        // Nợ tiền cua của nhà đầu tư trừ vào tiền chia: ghi vào biên bản trước để phụ phí giao xa đã bù được tính là đã thu.
+        if (isP) await SettlementService.ApplyDebtOffsetsAsync(db, audit, s, now, ct);
         var collectedDeliveryFees = await CollectedDeliveryFeesAsync(s.BatchId, ct);
 
         // BR-196 / 4B: lỗ vượt tổng vốn do người nuôi chịu, trừ vào phần Chi phí chuẩn chưa giải ngân.

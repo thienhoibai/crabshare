@@ -112,8 +112,9 @@ function parseMultipart(buffer: Buffer | null): Record<string, string | string[]
 }
 
 export class Api {
-  /** Mọi lời gọi /api/** theo thứ tự gửi. */
+  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông: chuông có ở mọi trang nên không thuộc trang nào. */
   readonly calls: Call[] = []
+  private readonly bellCalls: Call[] = []
   /** Lời gọi không có dữ liệu giả lập: "GET /api/…". Test hỏng nếu danh sách này khác rỗng. */
   readonly unmocked: string[] = []
   private readonly routes: { method: Method; pattern: Pattern; handler: Handler<unknown> }[] = []
@@ -121,6 +122,9 @@ export class Api {
   constructor(private readonly page: Page) {}
 
   async start() {
+    // Chuông của khung cổng hỏi máy chủ ở mọi trang; mặc định chưa có thông báo nào.
+    this.get('/api/me/inbox/pulse', { latestId: 0, unread: 0 })
+    this.get('/api/me/inbox', { items: [], hasMore: false })
     await this.page.route((url) => url.pathname.startsWith('/api/'), (route) => this.handle(route))
   }
 
@@ -137,7 +141,7 @@ export class Api {
 
   /** Các lời gọi đã gửi tới một endpoint. */
   sent(method: Method, pattern: Pattern): Call[] {
-    return this.calls.filter((c) => c.method === method && matches(pattern, c.path))
+    return [...this.calls, ...this.bellCalls].filter((c) => c.method === method && matches(pattern, c.path))
   }
 
   /** Lời gọi ghi (POST, PUT, PATCH, DELETE) đã gửi, dạng "POST /api/…", để kiểm tra trang không ghi thừa. */
@@ -163,7 +167,8 @@ export class Api {
       auth: request.headers()['authorization'],
       multipart,
     }
-    this.calls.push(call)
+    if (call.method === 'GET' && call.path.startsWith('/api/me/inbox')) this.bellCalls.push(call)
+    else this.calls.push(call)
     const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path))
     if (!found) {
       this.unmocked.push(`${call.method} ${call.path}`)
@@ -255,8 +260,6 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     api.get('/api/payments/methods', { vnPay: false })
     // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
     api.get('/api/operators/me/alerts', [])
-    // Chuông cổng Người nuôi đếm nhà đầu tư vừa ký; mặc định chưa có ai.
-    api.get('/api/operators/me/notifications', { items: [], page: 1, pageSize: 1, total: 0, asOf: new Date().toISOString() })
     // Tên quy cách theo khoảng cân lấy từ bảng quy cách; mặc định rỗng thì trang giữ tên, mã gốc.
     api.get('/api/specs', [])
     api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })

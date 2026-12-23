@@ -6,14 +6,16 @@ using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Quality;
+using CrabShare.Api.Infrastructure.Detection;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>
-/// Bộ 20 ca kiểm thử nghiệm thu GN01–GN20 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
+/// Bộ ca kiểm thử nghiệm thu GN01–GN28 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
 /// </summary>
 [Trait("Category", "Database")]
 public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
@@ -390,13 +392,25 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
             await CreatePhotoAsync(batchId, i.ToString("D4"), operatorId, "CaptureResponse", at);
     }
 
-    private async Task<HttpResponseMessage> PostSiteVisitReportAsync(string code, string boxCodes, int crabsSeen)
+    private sealed record VisitTask(long AssignmentId, long QcUserId, string[] RequiredBoxes, string[] RecheckBoxes);
+
+    /// <summary>Admin phân việc thăm trại rồi QC mở danh sách việc để biết các hộp hệ thống giao kiểm.</summary>
+    private async Task<VisitTask> OpenVisitAsync(string code)
     {
         using var admin = f.Admin();
         var assigned = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{code}/site-visits", null));
         var assignmentId = assigned.GetProperty("assignmentId").GetInt64();
-        var qcId = await f.OpenDb().QcAssignments.Where(a => a.QcRecordId == assignmentId).Select(a => a.QcUserId).SingleAsync();
+        await using var db = f.OpenDb();
+        var qcId = await db.QcAssignments.Where(a => a.QcRecordId == assignmentId).Select(a => a.QcUserId).SingleAsync();
         using var qc = f.Client(qcId, Roles.QcInspector);
+        var task = (await Br15Fixture.Body(await qc.GetAsync("/api/qc/tasks"))).EnumerateArray().Single(t => t.GetProperty("assignmentId").GetInt64() == assignmentId);
+        string[] Codes(string name) => [.. task.GetProperty(name).EnumerateArray().Select(x => x.GetString()!)];
+        return new VisitTask(assignmentId, qcId, Codes("requiredBoxCodes"), Codes("recheckBoxCodes"));
+    }
+
+    private async Task<HttpResponseMessage> PostSiteVisitReportAsync(VisitTask visit, string boxCodes, int crabsSeen, string? missingBoxCodes = null)
+    {
+        using var qc = f.Client(visit.QcUserId, Roles.QcInspector);
         using var form = new MultipartFormDataContent
         {
             { new StringContent("8.7600"), "Latitude" },
@@ -405,10 +419,21 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
             { new StringContent(crabsSeen.ToString()), "CrabsSeen" },
             { new StringContent("Biên bản thăm trại kiểm thử GN"), "Findings" },
         };
+        if (missingBoxCodes is not null) form.Add(new StringContent(missingBoxCodes), "MissingBoxCodes");
         var img = new ByteArrayContent(UniqueJpeg());
         img.Headers.ContentType = MediaTypeHeaderValue.Parse("image/jpeg");
         form.Add(img, "Photo", "visit.jpg");
-        return await qc.PostAsync($"/api/qc/site-visits/{assignmentId}/report", form);
+        return await qc.PostAsync($"/api/qc/site-visits/{visit.AssignmentId}/report", form);
+    }
+
+    private async Task<HttpResponseMessage> PostSiteVisitReportAsync(string code, string boxCodes, int crabsSeen, string? missingBoxCodes = null)
+        => await PostSiteVisitReportAsync(await OpenVisitAsync(code), boxCodes, crabsSeen, missingBoxCodes);
+
+    /// <summary>QC kiểm đúng các hộp hệ thống giao và hộp nào cũng có cua.</summary>
+    private async Task<HttpResponseMessage> PostPassingSiteVisitAsync(string code)
+    {
+        var visit = await OpenVisitAsync(code);
+        return await PostSiteVisitReportAsync(visit, string.Join(',', visit.RequiredBoxes), visit.RequiredBoxes.Length);
     }
 
     private async Task<BatchCtx> PrepareMidCycleBatchAsync(int count = 10, int days = 30, long feedVnd = 500_000L, long utilitiesVnd = 500_000L)
@@ -596,7 +621,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         Assert.Equal("sitevisit.before_mid_cycle", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(ctx31.Code, "0001,0002", 2)));
         f.Clock.SetUtcNow(eligible);
         await SeedRecentBoxEvidenceAsync(ctx31.BatchId, ctx31.Farmer.OperatorId, 10, eligible.AddMinutes(-5));
-        (await PostSiteVisitReportAsync(ctx31.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await PostPassingSiteVisitAsync(ctx31.Code)).EnsureSuccessStatusCode();
         (await c31.PostAsync($"/api/batches/{ctx31.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
     }
 
@@ -610,7 +635,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
                 p.EffectiveDueDate = TodayVn().AddDays(10);
             await db.SaveChangesAsync();
         }
-        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await PostPassingSiteVisitAsync(ctx.Code)).EnsureSuccessStatusCode();
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
 
@@ -661,7 +686,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
             p.EffectiveDueDate = TodayVn(); // Đúng ngày đến hạn -> chưa quá hạn
             await db.SaveChangesAsync();
         }
-        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await PostPassingSiteVisitAsync(ctx.Code)).EnsureSuccessStatusCode();
         using var client = ctx.Farmer.Client(f);
         using var admin = f.Admin();
 
@@ -792,9 +817,13 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         (await PostSiteVisitReportAsync(ctx.Code, "0001,0002,0003,0004,0005,0006,0007,0008,0009,0010", 1)).EnsureSuccessStatusCode();
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
 
-        // Kiểm lại sau đó mẫu 2/2 thấy đủ 2 -> mở M2
+        // Kiểm lại chỉ 2 hộp tốt thì không xoá được bất thường: phải kiểm lại các hộp của lần trước
         f.Clock.Advance(TimeSpan.FromMinutes(30));
-        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        Assert.Equal("sitevisit.sample_incomplete", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)));
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+
+        // Kiểm lại đủ và hộp nào cũng có cua -> mở M2
+        (await PostPassingSiteVisitAsync(ctx.Code)).EnsureSuccessStatusCode();
         (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
     }
 
@@ -810,7 +839,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
                 p.EffectiveDueDate = TodayVn().AddDays(10);
             await db.SaveChangesAsync();
         }
-        (await PostSiteVisitReportAsync(ctx.Code, "0001,0002", 2)).EnsureSuccessStatusCode();
+        (await PostPassingSiteVisitAsync(ctx.Code)).EnsureSuccessStatusCode();
         using var client = ctx.Farmer.Client(f);
 
         // Bác một ảnh thả đã dùng ở M1 -> chặn M2 dù có ảnh mới giữa vụ
@@ -1055,5 +1084,229 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         Assert.Equal(3_040_000L, s2.GetProperty("breakdown").GetProperty("actualSeedObligationVnd").GetInt64());
         Assert.Equal(160_000L, s2.GetProperty("breakdown").GetProperty("seedSavingsVnd").GetInt64());
         Assert.Equal(s1.GetProperty("lockedStandardCost").GetInt64(), s2.GetProperty("lockedStandardCost").GetInt64());
+    }
+
+    // ==================== GN21–GN24: ẢNH HỘP TRỐNG & GHI LÙI GIỜ CHẾT KHÔNG MỞ ĐƯỢC M2 ====================
+
+    /// <summary>Lô đã đủ mọi điều kiện M2; mỗi ca chỉ làm hỏng đúng một điều kiện.</summary>
+    private async Task<BatchCtx> PrepareM2ReadyBatchAsync(bool siteVisit = true)
+    {
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
+        await using (var db = f.OpenDb())
+        {
+            foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
+                p.EffectiveDueDate = TodayVn().AddDays(10);
+            await db.SaveChangesAsync();
+        }
+        if (siteVisit) (await PostPassingSiteVisitAsync(ctx.Code)).EnsureSuccessStatusCode();
+        return ctx;
+    }
+
+    /// <summary>Xoá ảnh giữa vụ của hộp 0001 rồi nộp qua API một ảnh mà AI kết luận không có cua.</summary>
+    private async Task<long> ReplaceBox1PhotoWithEmptyBoxPhotoAsync(BatchCtx ctx)
+    {
+        await using (var db = f.OpenDb())
+        {
+            var slot1 = await db.PhysicalSlots.Where(s => s.OperatorId == ctx.Farmer.OperatorId && s.SlotCode == "0001").Select(s => s.SlotId).SingleAsync();
+            await db.Evidences.Where(e => e.BatchId == ctx.BatchId && e.SlotId == slot1 && e.EvidenceKind == "CaptureResponse").ExecuteDeleteAsync();
+        }
+        await using var app = f.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddScoped<ICrabDetector, NoCrabDetector>()));
+        using var client = app.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Test-User", ctx.Farmer.UserId.ToString());
+        client.DefaultRequestHeaders.Add("X-Test-Roles", Roles.OperatorMember);
+        client.DefaultRequestHeaders.Add("X-Test-Operator", ctx.Farmer.OperatorId.ToString());
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent(ctx.Code), "BatchCode" },
+            { new StringContent(f.Clock.GetUtcNow().ToString("O")), "CapturedAt" },
+            { new StringContent("8.7600"), "Latitude" },
+            { new StringContent("105.0500"), "Longitude" },
+            { new StringContent("0001"), "SlotCode" },
+        };
+        var img = new ByteArrayContent(UniqueJpeg());
+        img.Headers.ContentType = MediaTypeHeaderValue.Parse("image/jpeg");
+        form.Add(img, "Image", "empty-box.jpg");
+        var body = await Br15Fixture.Body(await client.PostAsync("/api/evidence", form));
+        Assert.False(body.GetProperty("detection").GetProperty("crabDetected").GetBoolean());
+        return body.GetProperty("id").GetInt64();
+    }
+
+    private async Task RecordDeathsAsync(BatchCtx ctx, int count, TimeSpan backdate)
+    {
+        using var client = ctx.Farmer.Client(f);
+        List<string> crabs;
+        await using (var db = f.OpenDb())
+            crabs = await db.BoxAssignments.Where(a => a.BatchId == ctx.BatchId && a.LeftAt == null).OrderBy(a => a.SlotId)
+                .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => c.CrabCode).Take(count).ToListAsync();
+        for (var i = 0; i < count; i++)
+        {
+            var ev = await CreatePhotoAsync(ctx.BatchId, (i + 1).ToString("D4"), ctx.Farmer.OperatorId, "Mortality");
+            await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/crab-units/{crabs[i]}/events", new
+            {
+                eventType = "Died",
+                evidenceId = ev,
+                occurredAt = f.Clock.GetUtcNow() - backdate,
+            }));
+        }
+    }
+
+    [Fact]
+    public async Task GN21_EmptyBoxPhotoDoesNotCountAsBoxPhotoForM2()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        await ReplaceBox1PhotoWithEmptyBoxPhotoAsync(ctx);
+        using var client = ctx.Farmer.Client(f);
+
+        var blocked = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        Assert.Contains("Còn 1 hộp chưa có ảnh", await blocked.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task GN22_EmptyBoxPhotoPassedByReviewerCountsForM2()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        var evidenceId = await ReplaceBox1PhotoWithEmptyBoxPhotoAsync(ctx);
+        // Ảnh camera thiết bị không thấy cua được gắn cờ; người thẩm định xem và xác nhận AI nhận sai.
+        await using (var db = f.OpenDb())
+            await db.Evidences.Where(e => e.EvidenceRecordId == evidenceId).ExecuteUpdateAsync(s => s.SetProperty(e => e.ReviewStatus, "Flagged"));
+        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"/api/review/evidence/{evidenceId}/verdict", new { verdict = "Pass", note = "Cua nấp góc hộp, AI nhận sai" }));
+        using var client = ctx.Farmer.Client(f);
+
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task GN23_BackdatedMassMortalityRaisesAlertAndHoldsM2UntilAdminContinues()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        using var client = ctx.Farmer.Client(f);
+        using var admin = f.Admin();
+
+        // Kiểm riêng cổng BR-122 trên Lô duyệt trước WF3; Lô có chính sách mới còn bị phiếu biểu quyết giữ (MortalityVoteHoldTests).
+        await SurvivalVoteScenario.DropSurvivalPolicyAsync(f, ctx.BatchId);
+        await RecordDeathsAsync(ctx, 9, backdate: TimeSpan.FromDays(3));
+
+        long alertId;
+        await using (var db = f.OpenDb())
+            alertId = await db.Alerts.Where(a => a.BatchId == ctx.BatchId && a.AlertType == "Mortality" && a.Severity == "Critical").Select(a => a.CareRecordId).SingleOrDefaultAsync();
+        Assert.NotEqual(0, alertId);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/alerts/{alertId}/resolve", new { note = "Đã ổn định nguồn nước", decision = "Continue" }));
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task GN24_BackdatedMassMortalityHoldsM2EvenBeforeAlertIsRaised()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        using var client = ctx.Farmer.Client(f);
+        // Kiểm riêng cổng BR-122 trên Lô duyệt trước WF3; Lô có chính sách mới còn bị phiếu biểu quyết giữ (MortalityVoteHoldTests).
+        await SurvivalVoteScenario.DropSurvivalPolicyAsync(f, ctx.BatchId);
+        await RecordDeathsAsync(ctx, 9, backdate: TimeSpan.FromDays(3));
+        // Khoảng giữa lúc ghi sự kiện chết và lúc phát cảnh báo: chỉ còn kiểm tra trực tiếp trên sự kiện.
+        await using (var db = f.OpenDb())
+            await db.Alerts.Where(a => a.BatchId == ctx.BatchId && a.AlertType == "Mortality").ExecuteDeleteAsync();
+
+        var blocked = await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, blocked.StatusCode);
+        Assert.Contains("con chết trong", await blocked.Content.ReadAsStringAsync());
+    }
+
+    // ==================== GN25–GN28: HỆ THỐNG CHỌN HỘP CHO QC THĂM TRẠI GIỮA VỤ ====================
+
+    [Fact]
+    public async Task GN25_QcMustCheckEverySampledBoxBeforeM2()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync(siteVisit: false);
+        using var client = ctx.Farmer.Client(f);
+
+        var visit = await OpenVisitAsync(ctx.Code);
+        Assert.Equal(5, visit.RequiredBoxes.Distinct().Count());
+        Assert.Empty(visit.RecheckBoxes);
+        // Chỉ QC được phân công thấy danh sách hộp, để không lộ cho trại trước buổi thăm.
+        using (var admin = f.Admin())
+        {
+            var seenByAdmin = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{ctx.Code}/site-visits", null));
+            Assert.False(seenByAdmin.TryGetProperty("requiredBoxCodes", out var boxes) && boxes.ValueKind != JsonValueKind.Null);
+        }
+        // Admin bấm phân lại khi việc còn mở thì không bốc được mẫu khác.
+        Assert.Equal(visit.RequiredBoxes, (await OpenVisitAsync(ctx.Code)).RequiredBoxes);
+
+        var oneBox = await PostSiteVisitReportAsync(visit, visit.RequiredBoxes[0], 1);
+        Assert.Equal("sitevisit.sample_incomplete", await Br15Fixture.ErrorCode(oneBox));
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+
+        // Danh sách hộp thiếu rỗng thì biên bản không ghi hộp thiếu nào.
+        var report = await Br15Fixture.Body(await PostSiteVisitReportAsync(visit, string.Join(',', visit.RequiredBoxes), 5, " , "));
+        Assert.Equal("Normal", report.GetProperty("visitOutcome").GetString());
+        Assert.False(report.TryGetProperty("missingBoxCodes", out var noBoxes) && noBoxes.ValueKind != JsonValueKind.Null);
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task GN26_RecheckFollowsTheMissingCrabEvenWhenFarmMovesItToAnotherBox()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync(siteVisit: false);
+        using var client = ctx.Farmer.Client(f);
+        var first = await OpenVisitAsync(ctx.Code);
+        var missing = first.RequiredBoxes[2];
+        (await PostSiteVisitReportAsync(first, string.Join(',', first.RequiredBoxes), 4, missing)).EnsureSuccessStatusCode();
+        f.Clock.Advance(TimeSpan.FromMinutes(10));
+        Assert.Equal([missing], (await OpenVisitAsync(ctx.Code)).RecheckBoxes);
+
+        string crab;
+        await using (var db = f.OpenDb())
+            crab = await db.BoxAssignments.Where(a => a.BatchId == ctx.BatchId && a.LeftAt == null)
+                .Where(a => db.PhysicalSlots.Any(s => s.SlotId == a.SlotId && s.SlotCode == missing))
+                .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => c.CrabCode).SingleAsync();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/crab-units/{crab}/move", new { slotCode = "0012", reason = "Đổi hộp" }));
+        await CreatePhotoAsync(ctx.BatchId, "0012", ctx.Farmer.OperatorId, "CaptureResponse");
+        f.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var second = await OpenVisitAsync(ctx.Code);
+        Assert.Equal(["0012"], second.RecheckBoxes);
+        Assert.Contains("0012", second.RequiredBoxes);
+        Assert.Equal(5, second.RequiredBoxes.Length);
+        var withoutRecheck = second.RequiredBoxes.Where(x => x != "0012").ToArray();
+        Assert.Equal("sitevisit.sample_incomplete", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(second, string.Join(',', withoutRecheck), 4)));
+
+        (await PostSiteVisitReportAsync(second, string.Join(',', second.RequiredBoxes), 5)).EnsureSuccessStatusCode();
+        (await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task GN27_MissingBoxesMustMatchTheCrabCount()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync(siteVisit: false);
+        var visit = await OpenVisitAsync(ctx.Code);
+        var all = string.Join(',', visit.RequiredBoxes);
+        var outside = Enumerable.Range(1, 10).Select(i => i.ToString("D4")).First(x => !visit.RequiredBoxes.Contains(x));
+
+        Assert.Equal("sitevisit.missing_boxes_mismatch", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(visit, all, 5, visit.RequiredBoxes[0])));
+        Assert.Equal("sitevisit.missing_boxes_mismatch", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(visit, all, 3, visit.RequiredBoxes[0])));
+        Assert.Equal("sitevisit.missing_boxes_mismatch", await Br15Fixture.ErrorCode(await PostSiteVisitReportAsync(visit, all, 4, outside)));
+
+        var report = await Br15Fixture.Body(await PostSiteVisitReportAsync(visit, all, 4, visit.RequiredBoxes[0]));
+        Assert.Equal("Anomaly", report.GetProperty("visitOutcome").GetString());
+        Assert.Equal([visit.RequiredBoxes[0]], report.GetProperty("missingBoxCodes").EnumerateArray().Select(x => x.GetString()));
+    }
+
+    [Fact]
+    public async Task GN28_AnomalyWithoutMissingListRechecksEveryBoxOfThatVisit()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync(siteVisit: false);
+        var first = await OpenVisitAsync(ctx.Code);
+        (await PostSiteVisitReportAsync(first, string.Join(',', first.RequiredBoxes), 3)).EnsureSuccessStatusCode();
+        f.Clock.Advance(TimeSpan.FromMinutes(10));
+
+        var second = await OpenVisitAsync(ctx.Code);
+
+        Assert.Equal(first.RequiredBoxes.Order(), second.RecheckBoxes.Order());
+        Assert.Equal(first.RequiredBoxes.Order(), second.RequiredBoxes.Order());
     }
 }
