@@ -1,6 +1,7 @@
 /* Thanh đầu trang công khai dùng chung cho Trang chủ và các trang ngoài (SiteShell). */
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router'
+import { useAuthStore } from '../auth/authStore'
 import { AccountAvatarMenu } from '../ui/AccountAvatarMenu'
 import './public-header.css'
 
@@ -15,6 +16,9 @@ export { AccountAvatarMenu as AccountMenu }
 export default function PublicHeader({ variant = 'sticky' }: { variant?: 'overlay' | 'sticky' }) {
   const { pathname, hash } = useLocation()
   const [scrolled, setScrolled] = useState(false)
+  const signedIn = useAuthStore((s) => !!s.user)
+  // Mục nằm trong trang giới thiệu: người đã đăng nhập không vào trang đó nữa.
+  const links = PUBLIC_NAV_LINKS.filter((link) => !signedIn || !link.href.startsWith('/#'))
 
   useEffect(() => {
     const update = () => setScrolled(window.scrollY > 12)
@@ -42,7 +46,7 @@ export default function PublicHeader({ variant = 'sticky' }: { variant?: 'overla
           <span>CrabShare</span>
         </a>
         <nav className="pub-nav__links" aria-label="Điều hướng chính">
-          {PUBLIC_NAV_LINKS.map((link) => (
+          {links.map((link) => (
             <a key={link.href} href={link.href} aria-current={isActive(link.href) ? 'page' : undefined}>
               {link.label}
             </a>

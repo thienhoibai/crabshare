@@ -461,19 +461,19 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   errors.assertClean()
 })
 
-test('EvidenceReviewer trên / thấy Cổng thẩm định bằng chứng trỏ tới /admin/evidence', async ({ page, api }) => {
+test('EvidenceReviewer trên trang công khai có Trang của tôi trỏ tới /admin/evidence', async ({ page, api }) => {
   const errors = trackRuntimeErrors(page)
   mockPublic(api)
   api.get('/api/public/farms', [])
   api.get('/api/batches', { items: [], page: 1, pageSize: 100, total: 0 })
   await signIn(page, 'EvidenceReviewer')
-  await page.goto('/')
+  await page.goto('/batches')
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
-  const reviewerMenuItem = page.getByRole('menuitem', { name: 'Cổng thẩm định bằng chứng' })
+  const reviewerMenuItem = page.getByRole('menuitem', { name: 'Trang của tôi' })
   await expect(reviewerMenuItem).toBeVisible()
   await expect(reviewerMenuItem).toHaveAttribute('href', '/admin/evidence')
   await expect(page.getByRole('menu')).toHaveCSS('border-radius', '8px')
-  await expect(page.getByRole('menuitem', { name: 'Cổng quản trị nền tảng' })).toHaveCount(0)
+  await expect(page.getByRole('menuitem', { name: /^Cổng/ })).toHaveCount(0)
   errors.assertClean()
 })
 
@@ -502,6 +502,6 @@ test('Investor truy cập /register-operator không thấy Đăng ký làm ngư�
   await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
   await expect(page.getByRole('menuitem', { name: /Hồ sơ cá nhân & bảo mật/ })).toBeVisible()
   await expect(page.getByRole('menuitem', { name: 'Đăng ký làm người nuôi' })).toHaveCount(0)
-  await expect(page.getByRole('menuitem', { name: 'Cổng nhà đầu tư' })).toHaveAttribute('href', '/investor')
+  await expect(page.getByRole('menuitem', { name: 'Trang của tôi' })).toHaveAttribute('href', '/investor')
   expect(pageErrors).toEqual([])
 })

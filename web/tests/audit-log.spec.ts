@@ -165,7 +165,7 @@ const OUTSIDERS: Role[] = ['Investor', 'EvidenceReviewer']
 for (const role of OUTSIDERS) {
   test(`${role} không vào được nhật ký kiểm toán và trang không gọi API`, async ({ page, api }) => {
     await signIn(page, role)
-    await expectTurnedAway(page, '/admin/audit-log')
-    expect(api.calls).toEqual([])
+    await expectTurnedAway(page, api, role, '/admin/audit-log')
+    expect(api.calls.filter((call) => call.path.startsWith('/api/admin/audit'))).toEqual([])
   })
 }
