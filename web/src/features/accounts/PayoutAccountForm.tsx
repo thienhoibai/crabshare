@@ -4,8 +4,9 @@ import { useState, type FormEvent } from 'react'
 import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { Field, Input, OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
-import { VN_BANKS, isSupportedVnBankCode, normalizeVnBankCode } from '../../shared/lib/vnBanks'
+import { OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
+import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
+import { BankAccountFields, bankAccountErrors, type BankAccountErrors } from './BankAccountFields'
 import { usePayoutProfile, useSavePayout, type PayoutOwner } from './paymentProfilesApi'
 
 const MATCH: Record<string, [string, Tone]> = {
@@ -13,7 +14,8 @@ const MATCH: Record<string, [string, Tone]> = {
   Matched: ['Tên khớp hồ sơ', 'ok'],
   Mismatched: ['Tên chưa khớp hồ sơ', 'danger'],
 }
-const ACCOUNT: Record<string, [string, Tone]> = {
+export const ACCOUNT: Record<string, [string, Tone]> = {
+  Pending: ['Chờ duyệt hồ sơ', 'warn'],
   Active: ['Đang nhận tiền', 'ok'],
   Locked: ['Đang khoá', 'danger'],
   Closed: ['Đã đóng', 'mute'],
@@ -22,26 +24,23 @@ const ACCOUNT: Record<string, [string, Tone]> = {
 function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: PayoutOwner }) {
   const account = profile.account
   const save = useSavePayout(owner)
-  const [bankCode, setBankCode] = useState(() => normalizeVnBankCode(account?.bankCode))
-  const [accountNo, setAccountNo] = useState(account?.accountNo ?? '')
-  const [holder, setHolder] = useState(account?.accountHolderName ?? profile.expectedHolderName)
+  const [value, setValue] = useState(() => ({
+    bankCode: normalizeVnBankCode(account?.bankCode),
+    accountNo: account?.accountNo ?? '',
+    accountHolderName: account?.accountHolderName ?? profile.expectedHolderName,
+  }))
   // Tài khoản khớp tên mà bị khoá là do Admin khoá: không tự mở lại bằng cách lưu.
   const adminLocked = account?.status === 'Locked' && account.nameMatchStatus === 'Matched'
   const verified = profile.recipientVerified !== false
   const disabled = adminLocked || !verified
 
-  const bankValid = isSupportedVnBankCode(bankCode)
-  const hasLegacyUnknownBank = Boolean(bankCode.trim()) && !bankValid
-  const accountDigits = accountNo.trim()
-  const accountValid = /^[0-9]{4,30}$/.test(accountDigits)
-  const accountError = accountDigits.length > 0 && !accountValid
-    ? 'Số tài khoản cần từ 4 đến 30 chữ số.'
-    : undefined
-  const bankError = hasLegacyUnknownBank
-    ? 'Mã ngân hàng không thuộc danh sách hỗ trợ NAPAS / VietQR (VD: VCB, BIDV, MB, TCB, ACB).'
-    : undefined
-  const holderValid = holder.trim().length > 0
-  const valid = bankValid && accountValid && holderValid
+  const errors = bankAccountErrors(value)
+  const valid = Object.keys(errors).length === 0
+  // Ô còn trống thì chưa báo lỗi, nút Lưu đang khoá đã nói lên điều đó.
+  const shownErrors: BankAccountErrors = {
+    bankCode: value.bankCode ? errors.bankCode : undefined,
+    accountNo: value.accountNo ? errors.accountNo : undefined,
+  }
 
   const holderHint = owner === 'Operator'
     ? `Phải khớp tên pháp lý của Hộ kinh doanh / Doanh nghiệp (${profile.expectedHolderName}) theo Thông tư 25/2025/TT-NHNN — không dùng tên cá nhân khác.`
@@ -50,13 +49,13 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
   const ids = {
     bankCode: `payout-${owner.toLowerCase()}-bank-code`,
     accountNo: `payout-${owner.toLowerCase()}-account-no`,
-    holder: `payout-${owner.toLowerCase()}-holder`,
+    accountHolderName: `payout-${owner.toLowerCase()}-holder`,
   }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!valid || disabled || save.isPending) return
-    save.mutate({ bankCode: bankCode.trim().toUpperCase(), accountNo: accountNo.trim(), accountHolderName: holder.trim() })
+    save.mutate({ ...value, accountHolderName: value.accountHolderName.trim() })
   }
 
   return (
@@ -72,7 +71,9 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
         ? (
           <OpNote>
             Hồ sơ chủ sở hữu cần được xác minh trước khi đăng ký tài khoản nhận tiền.{' '}
-            {owner === 'Investor' && <a className="op-link" href="/investor/profile?tab=verification">Mở mục xác minh eKYC</a>}
+            {owner === 'Investor'
+              ? <a className="op-link" href="/investor/profile?tab=verification">Mở mục xác minh eKYC</a>
+              : <a className="op-link" href="/operator/register">Mở hồ sơ hộ nuôi</a>}
           </OpNote>
         )
         : adminLocked
@@ -89,74 +90,14 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
           )}
 
       <form className="op-form" onSubmit={submit}>
-        <div className="op-form__row">
-          <Field
-            label="Mã ngân hàng"
-            required
-            htmlFor={ids.bankCode}
-            error={bankError}
-            hint="Chọn hoặc nhập mã ngân hàng NAPAS / VietQR (VD: VCB, BIDV, MB, TCB)"
-            descriptionId={`${ids.bankCode}-desc`}
-          >
-            <Input
-              id={ids.bankCode}
-              list={`${ids.bankCode}-list`}
-              value={bankCode}
-              onChange={(e) => setBankCode(normalizeVnBankCode(e.target.value))}
-              maxLength={20}
-              autoComplete="off"
-              placeholder="VD: VCB, BIDV, MB..."
-              aria-invalid={bankError ? true : undefined}
-              aria-describedby={`${ids.bankCode}-desc`}
-              disabled={disabled}
-            />
-            <datalist id={`${ids.bankCode}-list`}>
-              {VN_BANKS.map((bank) => (
-                <option key={bank.code} value={bank.code}>
-                  {bank.shortName} ({bank.fullName})
-                </option>
-              ))}
-            </datalist>
-          </Field>
-          <Field
-            label="Số tài khoản"
-            required
-            htmlFor={ids.accountNo}
-            error={accountError}
-            hint="Từ 4 đến 30 chữ số"
-            descriptionId={`${ids.accountNo}-desc`}
-          >
-            <Input
-              id={ids.accountNo}
-              value={accountNo}
-              onChange={(e) => setAccountNo(e.target.value.replace(/\D/g, ''))}
-              maxLength={30}
-              inputMode="numeric"
-              autoComplete="off"
-              aria-invalid={accountError ? true : undefined}
-              aria-describedby={`${ids.accountNo}-desc`}
-              disabled={disabled}
-            />
-          </Field>
-        </div>
-        <Field
-          label="Tên chủ tài khoản"
-          required
-          htmlFor={ids.holder}
-          hint={holderHint}
-          descriptionId={`${ids.holder}-desc`}
-        >
-          <Input
-            id={ids.holder}
-            value={holder}
-            onChange={(e) => setHolder(e.target.value)}
-            maxLength={150}
-            autoComplete="off"
-            aria-invalid={account?.nameMatchStatus === 'Mismatched' || undefined}
-            aria-describedby={`${ids.holder}-desc`}
-            disabled={disabled}
-          />
-        </Field>
+        <BankAccountFields
+          ids={ids}
+          value={value}
+          errors={shownErrors}
+          holderHint={holderHint}
+          disabled={disabled}
+          onChange={(patch) => setValue((old) => ({ ...old, ...patch }))}
+        />
         {save.isError && (
           <div role="alert">
             <OpNote tone="danger">{errorMessage(save.error)}</OpNote>

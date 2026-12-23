@@ -79,6 +79,13 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
 
             var now = clock.GetUtcNow();
             var requestedPhone = VnTaxRules.NormalizeBlankToNull(req.Phone);
+            // Số đã lưu từ trước mà không đổi thì để yên; số mới phải đúng đầu số Việt Nam.
+            if (!req.CompleteCustomerProfile && requestedPhone is not null && requestedPhone != user.Phone && requestedPhone != party.Phone)
+            {
+                if (!PhoneNumbers.TryNormalizeVietnam(requestedPhone, out var normalizedPhone))
+                    throw new BusinessRuleException("party.phone_invalid", "Nhập số điện thoại Việt Nam hợp lệ (10 số di động đầu 03, 05, 07, 08, 09 hoặc máy bàn đầu 02).");
+                requestedPhone = normalizedPhone;
+            }
             var effectivePhone = requestedPhone ?? VnTaxRules.NormalizeBlankToNull(user.Phone);
             if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
             {
@@ -418,6 +425,7 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
                         party.RegistrationNo = submittedOp.BusinessRegNo;
                     await parties.SetRoleAsync(partyId, PartnerRoleTypes.Farmer, "Active", ct);
                     await parties.EnsureDefaultFarmSiteAsync(partyId, submittedOp, now, ct);
+                    await parties.RematchFarmPayoutAsync(submittedOp, now, ct);
                 }
                 else
                 {

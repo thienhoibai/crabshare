@@ -1,0 +1,98 @@
+/* Ngân hàng, số tài khoản, tên chủ tài khoản kèm thẻ xem trước. Dùng chung cho hồ sơ đăng ký trại và trang Tài khoản nhận tiền. */
+import { Field, Input, OpBadge, type Tone } from '../../shared/ui/console'
+import { OptionPicker } from '../../shared/ui/OptionPicker'
+import { plainLegalName } from '../../shared/lib/legalNames'
+import { VN_BANKS, isSupportedVnBankCode } from '../../shared/lib/vnBanks'
+import './bankAccount.css'
+
+export type BankAccountValue = { bankCode: string; accountNo: string; accountHolderName: string }
+export type BankAccountErrors = Partial<Record<keyof BankAccountValue, string>>
+
+const BANK_OPTIONS = VN_BANKS.map((bank) => ({
+  value: bank.code,
+  label: bank.shortName === bank.code ? bank.code : `${bank.shortName} (${bank.code})`,
+  detail: bank.fullName,
+}))
+
+export const bankShortName = (code: string) => VN_BANKS.find((bank) => bank.code === code)?.shortName ?? code
+
+/** Lỗi định dạng; tên có khớp hồ sơ hay không do nơi gọi kiểm vì mỗi nơi so với một tên khác. */
+export function bankAccountErrors(value: BankAccountValue): BankAccountErrors {
+  const errors: BankAccountErrors = {}
+  if (!value.bankCode.trim()) errors.bankCode = 'Vui lòng chọn ngân hàng.'
+  else if (!isSupportedVnBankCode(value.bankCode)) errors.bankCode = 'Ngân hàng này không thuộc danh sách hỗ trợ. Vui lòng chọn lại.'
+  if (!value.accountNo) errors.accountNo = 'Vui lòng nhập số tài khoản.'
+  else if (!/^[0-9]{4,30}$/.test(value.accountNo)) errors.accountNo = 'Số tài khoản cần từ 4 đến 30 chữ số.'
+  if (!value.accountHolderName.trim()) errors.accountHolderName = 'Vui lòng nhập tên chủ tài khoản.'
+  return errors
+}
+
+export function BankAccountFields({ ids, value, errors, badge, holderHint, disabled, onChange, onBlur }: {
+  ids: Record<keyof BankAccountValue, string>
+  value: BankAccountValue
+  errors: BankAccountErrors
+  /** Trạng thái hiện trên thẻ xem trước. */
+  badge?: [text: string, tone: Tone]
+  holderHint: string
+  disabled?: boolean
+  onChange: (patch: Partial<BankAccountValue>) => void
+  onBlur?: (field: keyof BankAccountValue) => void
+}) {
+  const bank = VN_BANKS.find((item) => item.code === value.bankCode)
+  return (
+    <div className="bank-fields">
+      <div className="bank-fields__inputs">
+        <OptionPicker
+          id={ids.bankCode}
+          label="Ngân hàng"
+          noun="ngân hàng"
+          placeholder="Gõ tên hoặc mã, ví dụ Vietcombank"
+          options={BANK_OPTIONS}
+          selected={value.bankCode}
+          error={errors.bankCode}
+          disabled={disabled}
+          onChange={(bankCode) => onChange({ bankCode })}
+          onBlur={() => onBlur?.('bankCode')}
+        />
+        <Field label="Số tài khoản" required htmlFor={ids.accountNo} error={errors.accountNo} descriptionId={`${ids.accountNo}-desc`}>
+          <Input
+            id={ids.accountNo}
+            value={value.accountNo}
+            onChange={(e) => onChange({ accountNo: e.target.value.replace(/\D/g, '').slice(0, 30) })}
+            onBlur={() => onBlur?.('accountNo')}
+            inputMode="numeric"
+            autoComplete="off"
+            aria-invalid={errors.accountNo ? true : undefined}
+            aria-describedby={errors.accountNo ? `${ids.accountNo}-desc` : undefined}
+            disabled={disabled}
+          />
+        </Field>
+        <Field label="Tên chủ tài khoản" required htmlFor={ids.accountHolderName} error={errors.accountHolderName} hint={holderHint} descriptionId={`${ids.accountHolderName}-desc`}>
+          <Input
+            id={ids.accountHolderName}
+            value={value.accountHolderName}
+            onChange={(e) => onChange({ accountHolderName: e.target.value })}
+            onBlur={() => onBlur?.('accountHolderName')}
+            maxLength={150}
+            autoComplete="off"
+            aria-invalid={errors.accountHolderName ? true : undefined}
+            aria-describedby={`${ids.accountHolderName}-desc`}
+            disabled={disabled}
+          />
+        </Field>
+      </div>
+
+      <div className="bank-card">
+        <div className="bank-card__bank">
+          <b>{bank?.shortName ?? 'Ngân hàng'}</b>
+          <small>{bank?.fullName ?? 'Chưa chọn'}</small>
+        </div>
+        <span className="bank-card__no">{value.accountNo.replace(/(\d{4})(?=\d)/g, '$1 ') || '•••• •••• ••••'}</span>
+        <div className="bank-card__foot">
+          <span className="bank-card__holder">{plainLegalName(value.accountHolderName) || 'TÊN CHỦ TÀI KHOẢN'}</span>
+          {badge && <OpBadge tone={badge[1]}>{badge[0]}</OpBadge>}
+        </div>
+      </div>
+    </div>
+  )
+}

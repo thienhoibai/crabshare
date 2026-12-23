@@ -755,6 +755,14 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             return new WizardBoxesResponse(toAdd.Count, updatedSlots.Count, ComputeLayoutVersion(updatedSlots));
         }, ct);
 
+    /// <summary>Kệ dựng trước khi có giới hạn vẫn dùng hết khung cũ, nhưng không kệ nào được nới quá giới hạn.</summary>
+    private static void EnsureRackNotGrownPastLimit(short? tier, short? column, IReadOnlyList<PhysicalSlot> rack)
+    {
+        if ((tier > BoxLimits.MaxTiers && !rack.Any(s => s.TierNo >= tier)) || (column > BoxLimits.MaxColumns && !rack.Any(s => s.ColumnNo >= column)))
+            throw new BusinessRuleException("box.rack_too_large",
+                $"Mỗi kệ tối đa {BoxLimits.MaxTiers} tầng, mỗi tầng {BoxLimits.MaxColumns} hộp. Hãy đặt hộp sang kệ khác.");
+    }
+
     public Task<BulkUpdateBoxesResponse> AssignPositionAsync(long slotId, AssignBoxPositionRequest request, CancellationToken ct)
         => WriteAsync(async farm =>
         {
@@ -779,9 +787,10 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             if (taken is not null)
                 throw new ConflictException("box.coordinate_taken", $"Vị trí Kệ {request.RackNo} · Tầng {request.TierNo} · Cột {request.ColumnNo} đã có hộp {PublicSlotCode(taken.SlotCode) ?? "trống"}.");
 
-            var inheritedName = allSlots
-                .FirstOrDefault(s => string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase) && s.RackNo == request.RackNo && !string.IsNullOrWhiteSpace(s.RackName))
-                ?.RackName;
+            var rack = allSlots.Where(s => s.SlotId != slotId && s.RackNo == request.RackNo &&
+                string.Equals(s.RowCode, rowCode, StringComparison.OrdinalIgnoreCase)).ToList();
+            EnsureRackNotGrownPastLimit(request.TierNo, request.ColumnNo, rack);
+            var inheritedName = rack.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s.RackName))?.RackName;
 
             var now = clock.GetUtcNow();
             await db.PhysicalSlots
@@ -1006,6 +1015,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             if (rowCode is not null && request.RackNo is { } r && request.TierNo is { } t && request.ColumnNo is { } c &&
                 await db.PhysicalSlots.AnyAsync(b => b.OperatorId == farm.OperatorId && b.RowCode == rowCode && b.RackNo == r && b.TierNo == t && b.ColumnNo == c, ct))
                 throw new ConflictException("box.coordinate_taken", "Vị trí dãy/kệ/tầng/cột này đã có hộp.");
+            EnsureRackNotGrownPastLimit(request.TierNo, request.ColumnNo, await db.PhysicalSlots.AsNoTracking()
+                .Where(b => b.OperatorId == farm.OperatorId && b.RowCode == rowCode && b.RackNo == request.RackNo).ToListAsync(ct));
             await EnsureCapacityAsync(farm, 1, ct);
             var now = clock.GetUtcNow();
             // Nội suy SQL này được EF chuyển thành tham số; không ghép trực tiếp dữ liệu người dùng vào lệnh.

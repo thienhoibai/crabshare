@@ -2,6 +2,7 @@
    người dùng không bao giờ bị trả về form trống không lời giải thích, và gửi lại không tạo hồ sơ hay tệp trùng. */
 import type { OperatorResponse, PartyDocumentResponse } from '../src/shared/api/api.gen'
 import { expect, file, photo, PNG, reply, signIn, test, userOf, type Api, type Page } from './support/app'
+import { fillFarmBank, mockFarmBank } from './support/farmBank'
 import { party } from './support/investor'
 
 const LEGAL_NAME = 'Hộ kinh doanh Viên Nuôi Cua'
@@ -17,6 +18,7 @@ function mockServer(api: Api) {
   api.get('/api/me/party', household)
   api.put('/api/me/party', (call) => ({ ...household, ...(call.body as object) }))
   api.get('/api/me/party/documents', () => state.docs)
+  mockFarmBank(api)
   api.post('/api/me/party/documents', () => {
     const doc = { documentId: 500 + state.docs.length, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-23T02:59:00Z' }
     state.docs = [...state.docs, doc]
@@ -56,7 +58,7 @@ async function openFilledForm(page: Page, customer: ReturnType<typeof userOf>) {
   await page.addInitScript(([key, draft]) => localStorage.setItem(key, draft), [
     `crabshare:operator-reg-draft:${party.partyId}`,
     JSON.stringify({
-      partyType: 'Household', legalName: LEGAL_NAME, taxCode: '099000000099', businessRegNo: 'HKD-99-001',
+      partyType: 'Household', legalName: LEGAL_NAME, taxCode: '099000000099', businessRegNo: '61A8000991',
       representative: 'Nguyễn Văn Trại', phone: '0901234567',
       address: { provinceName: 'Tỉnh Cà Mau', wardName: 'Xã Năm Căn', streetLine: 'Ấp Kinh Tắc' },
       farmPin: { latitude: 8.76, longitude: 105 },
@@ -67,6 +69,7 @@ async function openFilledForm(page: Page, customer: ReturnType<typeof userOf>) {
   await page.locator('#op-reg-business-cert').setInputFiles(photo('dkhkd.png'))
   await page.locator('#op-reg-farm-photo').setInputFiles(photo('dan-nuoi.png'))
   await expect(page.getByText('Chờ lưu')).toBeVisible()
+  await fillFarmBank(page)
   await page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' }).click()
   const dialog = page.getByRole('dialog', { name: 'Gửi hồ sơ xét duyệt' })
   await expect(dialog).toBeVisible()
@@ -196,14 +199,22 @@ test('máy chủ trả lời chậm hơn 20 giây: vẫn chờ tới khi xong, k
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
 })
 
-test('không làm mới được phiên sau khi gửi: ở lại trang và báo hồ sơ đã gửi', async ({ page, api }) => {
+test('không làm mới được phiên: chưa lưu được tài khoản ngân hàng nên chưa gửi, bấm lại thì gửi tiếp', async ({ page, api }) => {
   const { customer } = mockServer(api)
-  api.post('/api/auth/refresh', () => reply(503, {}))
-  const { send } = await openFilledForm(page, customer)
+  let down = true
+  const operator = { ...customer, roles: ['Customer', 'OperatorMember'], operatorId: 21 }
+  api.post('/api/auth/refresh', () => (down ? reply(503, {}) : { accessToken: 'refreshed-operator-token', expiresAt: '2099-01-01T00:00:00Z', user: operator }))
+  const { dialog, send } = await openFilledForm(page, customer)
 
   await send.click()
-  await expect.poll(() => api.sent('POST', '/api/operators/me/submit').length).toBe(1)
-  await expect(page.getByText('Hồ sơ đã gửi, đang chờ Admin duyệt.')).toBeVisible()
-  await expect(page).toHaveURL(/\/register-operator$/)
-  await expect(page.getByRole('button', { name: 'Gửi hồ sơ xét duyệt' })).toHaveCount(0)
+  await expect(dialog.getByText(/Chưa làm mới được phiên đăng nhập\. Hồ sơ đã lưu, bấm lại để lưu tiếp\./)).toBeVisible()
+  expect(api.sent('PUT', '/api/me/payout-account')).toHaveLength(0)
+  expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(0)
+
+  down = false
+  await send.click()
+  await expect(page).toHaveURL(/\/operator$/)
+  expect(api.sent('PUT', '/api/me/payout-account').map((c) => c.auth)).toEqual(['Bearer refreshed-operator-token'])
+  expect(api.sent('POST', '/api/operators')).toHaveLength(1)
+  expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
 })

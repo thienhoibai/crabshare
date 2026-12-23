@@ -2,6 +2,13 @@ using System.ComponentModel.DataAnnotations;
 
 namespace CrabShare.Api.Features.Boxes;
 
+/// <summary>Khung lớn nhất của một kệ khi dựng mới, đổi kích thước hoặc nới thêm.</summary>
+public static class BoxLimits
+{
+    public const int MaxTiers = 6;
+    public const int MaxColumns = 10;
+}
+
 public sealed class BoxRangeRequest : IValidatableObject
 {
     [Range(1, int.MaxValue)] public int From { get; set; }
@@ -9,10 +16,12 @@ public sealed class BoxRangeRequest : IValidatableObject
     [Range(1, 30)] public int Width { get; set; } = 4;
     [MaxLength(10), RegularExpression(@"^[A-Za-z0-9 _-]+$")] public string? RowCode { get; set; }
     [Range(1, short.MaxValue)] public short? RackNo { get; set; }
-    [Range(1, 50)] public short? ColumnsPerTier { get; set; }
+    [Range(1, BoxLimits.MaxColumns)] public short? ColumnsPerTier { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (To < From) yield return new ValidationResult("Số cuối phải lớn hơn hoặc bằng số đầu.", [nameof(To)]);
+        else if (ColumnsPerTier is > 0 and var cols && (long)To - From + 1 > (long)cols * BoxLimits.MaxTiers)
+            yield return new ValidationResult($"Mỗi kệ tối đa {BoxLimits.MaxTiers} tầng, hãy chia dãy hộp sang kệ khác.", [nameof(To)]);
     }
 }
 
@@ -44,8 +53,8 @@ public sealed class WizardRowRequest
     public string RowCode { get; set; } = "";
     [Range(1, 50)] public int RackCount { get; set; } = 1;
     [Range(1, short.MaxValue)] public short StartRackNo { get; set; } = 1;
-    [Range(1, 15)] public short TiersPerRack { get; set; } = 5;
-    [Range(1, 50)] public short ColumnsPerTier { get; set; } = 5;
+    [Range(1, BoxLimits.MaxTiers)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, BoxLimits.MaxColumns)] public short ColumnsPerTier { get; set; } = 5;
     [MaxLength(60)] public string? RackName { get; set; }
 }
 
@@ -97,8 +106,8 @@ public sealed class ResizeRackRequest : IValidatableObject
 {
     [Required, MaxLength(10), RegularExpression(@"^[A-Za-z0-9_-]+$")] public string RowCode { get; set; } = "A";
     [Range(1, short.MaxValue)] public short RackNo { get; set; }
-    [Range(1, 15)] public short TiersPerRack { get; set; } = 5;
-    [Range(1, 50)] public short ColumnsPerTier { get; set; } = 10;
+    [Range(1, BoxLimits.MaxTiers)] public short TiersPerRack { get; set; } = 5;
+    [Range(1, BoxLimits.MaxColumns)] public short ColumnsPerTier { get; set; } = 10;
     [MaxLength(60)] public string? RackName { get; set; }
     public WizardAutoNumberRequest? AutoNumber { get; set; }
     [MaxLength(64)] public string? ExpectedLayoutVersion { get; set; }

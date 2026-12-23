@@ -1,7 +1,12 @@
 // Handwritten additions for V008; database-first generated files remain untouched.
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
-public partial class Batch { public string? RejectionReason { get; set; } }
+public partial class Batch
+{
+    public string? RejectionReason { get; set; }
+    /// <summary>V108: JSON các phần Admin chỉ ra là sai; trống khi Lô không bị trả về.</summary>
+    public string? ReviewIssuesJson { get; set; }
+}
 public partial class StandardCostVersion
 {
     public ICollection<StandardCostTranchePlan> TranchePlans { get; set; } = new List<StandardCostTranchePlan>();

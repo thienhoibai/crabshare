@@ -9,13 +9,14 @@ import type {
 } from '../src/shared/api/api.gen'
 import { expect, expectFlatDialog, file, paged, PNG, reply, signIn, test, userOf } from './support/app'
 import { mockAdmin } from './support/admin'
+import { BANK_INPUT, fillFarmBank, mockFarmBank } from './support/farmBank'
 import { party } from './support/investor'
 
 const draftApp: OperatorResponse = {
   operatorId: 21,
   legalName: 'Hộ kinh doanh Trại Cua Năm Căn Mới',
   taxCode: '096182000103',
-  businessRegNo: 'HKD-CDV-0214',
+  businessRegNo: '61A8000214',
   farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
   status: 'Draft',
   submittedAt: null,
@@ -28,6 +29,7 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   test.slow()
   let currentParty = { ...party, partyType: 'Household', registrationNo: null }
   let app: OperatorResponse | null = null
+  mockFarmBank(api)
   api.get('/api/me/party', () => currentParty)
   api.put('/api/me/party', (call) => {
     const body = call.body as { partyType: string; representative?: string | null; registrationNo?: string | null }
@@ -84,6 +86,8 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   await submitBtn.click()
   await expect(page.getByText('Vui lòng nhập tên trên giấy chứng nhận đăng ký.')).toBeVisible()
   await expect(page.getByText('Vui lòng nhập số giấy chứng nhận đăng ký kinh doanh.')).toBeVisible()
+  await expect(page.getByText('Vui lòng chọn ngân hàng.')).toBeVisible()
+  await expect(page.getByText('Vui lòng nhập số tài khoản.')).toBeVisible()
   await expect(page.getByText('Vui lòng chọn Tỉnh / Thành phố.')).toBeVisible()
 
   // Combobox tìm kiếm không dấu, tô đậm phần khớp, hiện "Không tìm thấy", kiểm tra Tỉnh Quảng Ninh / Bắc Ninh
@@ -158,6 +162,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: null })
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.get('/api/me/party/documents', () => docs)
+  mockFarmBank(api)
   api.post('/api/me/party/documents', () => {
     docs = [{ documentId: 500, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-06T00:00:00Z' }]
     return docs[0]
@@ -290,6 +295,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await page.locator('#op-reg-business-cert').setInputFiles({
     name: 'dkhkd.png', mimeType: 'image/png', buffer: PNG,
   })
+  await fillFarmBank(page)
   await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
     { name: 'farm-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
     { name: 'farm-2.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
@@ -301,6 +307,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   await expect(page).toHaveURL(/\/operator$/)
   expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(1)
   expect(api.sent('POST', '/api/operators/me/farm-photos')).toHaveLength(2)
+  expect(api.sent('PUT', '/api/me/payout-account').map((c) => [c.query.ownerType, c.body])).toEqual([['Operator', { ...BANK_INPUT, accountHolderName: draftApp.legalName }]])
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Đang chờ Admin xét duyệt')).toBeVisible()
   await expect(page.getByText(party.partyCode)).toBeVisible()
@@ -362,6 +369,7 @@ test('hồ sơ bị từ chối chỉ mở phần Admin góp ý rồi gửi lạ
   api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: draftApp.taxCode, legalName: draftApp.legalName, representative: 'Nguyễn Văn Trại', phone: '0901234567' })
   api.get('/api/operators/me', () => app)
   api.get('/api/operators/me/farm-photo', file(PNG, 'image/png'))
+  mockFarmBank(api, draftApp.legalName)
   api.get('/api/me/sites', [])
   api.get('/api/me/party/documents', [])
   api.get('/api/me/related-parties', [])
@@ -411,7 +419,7 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
     operatorId: 21,
     legalName: 'Hộ kinh doanh Trại Cua Năm Căn Mới',
     taxCode: '096182000103',
-    businessRegNo: 'HKD-CDV-0214',
+    businessRegNo: '61A8000214',
     farmAddress: 'Ấp Kinh Tắc, Xã Năm Căn, Tỉnh Cà Mau',
     status: 'Submitted',
     approvedSlotCapacity: null,
@@ -447,6 +455,10 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
   })
   api.get('/api/admin/parties/21/documents/7/file', file(PNG, 'image/png'))
   api.get('/api/admin/operators/21/farm-photo', file(PNG, 'image/png'))
+  api.get('/api/admin/operators/21/tax-check', {
+    status: 'Found', simulated: true, registeredName: pendingFarm.legalName.toUpperCase(), address: pendingFarm.farmAddress,
+    taxDepartment: 'Thuế cơ sở 3 tỉnh Cà Mau', registryStatus: 'NNT đang hoạt động', active: true, nameMatches: true,
+  })
   api.post('/api/admin/operators/21/approve', () => {
     approved = true
     return { ...pendingFarm, status: 'Approved', approvedSlotCapacity: 1_000_000, approvedAt: '2026-11-28T06:10:00Z' }
@@ -458,6 +470,17 @@ test('admin duyệt hộ nuôi xác nhận pháp lý thay vì nhập số hộp 
   const row = page.getByRole('row').filter({ hasText: pendingFarm.legalName })
   await row.getByRole('link', { name: /Xét duyệt/ }).click()
   await expect(page).toHaveURL('/admin/operators/21')
+
+  // Đối chiếu dữ liệu Thuế tự chạy và chỉ để tham khảo: không tự tích ô nào, không khoá nút duyệt.
+  const tax = page.getByRole('region', { name: 'Đối chiếu dữ liệu Thuế' })
+  await expect(tax.getByText('Khớp dữ liệu Thuế')).toBeVisible()
+  await expect(tax.getByText('Dữ liệu mô phỏng')).toBeVisible()
+  await expect(tax.getByText('Thuế cơ sở 3 tỉnh Cà Mau')).toBeVisible()
+  await expect(tax.getByRole('link', { name: 'Mở trang tra cứu Thuế' })).toHaveAttribute('href', /^https:\/\/tracuunnt\.gdt\.gov\.vn\//)
+  api.get('/api/admin/operators/21/tax-check', { status: 'Found', simulated: true, registeredName: 'TRẦN VĂN KHÁC', registryStatus: 'NNT đang hoạt động', active: true, nameMatches: false })
+  await tax.getByRole('button', { name: 'Tra lại' }).click()
+  await expect(tax.getByText('Tên khác hồ sơ')).toBeVisible()
+  await expect(tax.getByText(/Hồ sơ khai tên “Hộ kinh doanh Trại Cua Năm Căn Mới”/)).toBeVisible()
 
   await expect(page.getByLabel(/Số hộp/)).toHaveCount(0)
   await expect(page.getByText('Đỗ Quang Huy').first()).toBeVisible()
@@ -557,6 +580,7 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
   api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: null })
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.get('/api/me/party/documents', () => docs)
+  mockFarmBank(api)
   api.post('/api/me/party/documents', () => {
     docs = [{ documentId: 500, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-06T00:00:00Z' }]
     return docs[0]
@@ -592,7 +616,7 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ').fill('099000000099')
-  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('HKD-99-001')
+  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('61A8000991')
   await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
   await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
   await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
@@ -605,6 +629,7 @@ test('điền mới trên /register-operator bấm Gửi hồ sơ xét duyệt l
   await page.locator('#op-reg-business-cert').setInputFiles({
     name: 'dkhkd.png', mimeType: 'image/png', buffer: PNG,
   })
+  await fillFarmBank(page)
   await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
     { name: 'farm-1.png', mimeType: 'image/png', buffer: Buffer.from([137, 80, 78, 71]) },
   ])
@@ -640,6 +665,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   api.get('/api/me/party', { ...party, partyType: 'Household', registrationNo: null })
   api.put('/api/me/party', (call) => ({ ...party, ...(call.body as Record<string, unknown>) }))
   api.get('/api/me/party/documents', () => docs)
+  mockFarmBank(api)
   api.post('/api/me/party/documents', () => {
     docs = [{ documentId: 500, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-06T00:00:00Z' }]
     return docs[0]
@@ -680,7 +706,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
 
   await page.getByLabel('Tên hộ kinh doanh').fill('Hộ kinh doanh Viên Nuôi Cua')
   await page.getByLabel('Mã số thuế hoặc số CCCD chủ hộ').fill('099000000099')
-  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('HKD-99-001')
+  await page.getByLabel('Số giấy chứng nhận đăng ký kinh doanh').fill('61A8000991')
   await page.getByRole('combobox', { name: 'Tỉnh / Thành phố' }).click()
   await page.getByPlaceholder(/Tìm tỉnh, thành phố/).fill('ca mau')
   await page.getByRole('option', { name: 'Tỉnh Cà Mau' }).click()
@@ -693,6 +719,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
   await page.locator('#op-reg-business-cert').setInputFiles({
     name: 'dkhkd.png', mimeType: 'image/png', buffer: PNG,
   })
+  await fillFarmBank(page)
   await page.getByLabel(/^Ảnh dàn nuôi và hộp có số/).setInputFiles([
     { name: 'farm-1.png', mimeType: 'image/png', buffer: PNG },
   ])
@@ -743,6 +770,7 @@ test('gửi hồ sơ xét duyệt: giữ trạng thái đang gửi suốt lúc t
 })
 
 test('hồ sơ nháp mở lại khi danh mục địa chỉ tải chậm không tìm bản đồ với locality rỗng', async ({ page, api }) => {
+  mockFarmBank(api)
   let releaseDirectory!: () => void
   const directoryGate = new Promise<void>((resolve) => { releaseDirectory = resolve })
 

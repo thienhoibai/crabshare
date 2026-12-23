@@ -13,7 +13,12 @@ namespace CrabShare.Api.Features.Accounts;
 public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBankNameMatcher matcher, TimeProvider clock,
     PayoutRecipientService recipients)
 {
-    private sealed record Owner(string Type, long Id, string Name, bool Verified, string VerificationMethod);
+    private sealed record Owner(string Type, long Id, string Name, bool Verified, string VerificationMethod, string? FarmStatus = null)
+    {
+        /// <summary>Tài khoản khai lúc đăng ký trại: đã lưu nhưng chưa nhận tiền được cho tới khi Admin duyệt hồ sơ.</summary>
+        public bool AwaitingApproval => FarmStatus is "Draft" or "Submitted" or "Rejected";
+        public bool CanRegister => Verified || FarmStatus is "Draft" or "Rejected";
+    }
 
     public async Task<PayoutProfileResponse> GetPayoutAsync(string? ownerType, CancellationToken ct)
     {
@@ -26,7 +31,7 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
     public async Task<PayoutProfileResponse> SavePayoutAsync(string? ownerType, PayoutAccountRequest req, CancellationToken ct)
     {
         var owner = await RequireOwnerAsync(ownerType, false, ct);
-        if (!owner.Verified)
+        if (!owner.CanRegister)
             throw new BusinessRuleException("payout.recipient_unverified",
                 "Cần xác minh hồ sơ chủ sở hữu trước khi đăng ký tài khoản nhận tiền.");
         var result = await matcher.MatchAsync(owner.Name, req.AccountHolderName.Trim(), ct);
@@ -42,7 +47,15 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
             var digest = db.PayoutProtection.Digest(bankCode, req.AccountNo);
             var existing = await db.PayoutAccounts.SingleOrDefaultAsync(a => a.AccountNoDigest == digest, ct);
             if (existing is not null && !accounts.Contains(existing))
-                throw new ConflictException("payout.account_taken", "Tài khoản ngân hàng này đã được đăng ký cho chủ sở hữu khác.");
+            {
+                // Hồ sơ trại chưa duyệt không được giữ chỗ số tài khoản của chủ sở hữu đã xác minh.
+                var heldByUnapprovedFarm = owner.Verified && result.Matched && existing.OwnerOperatorId is { } holderId &&
+                    await db.Operators.AnyAsync(o => o.OperatorId == holderId && (o.Status == "Draft" || o.Status == "Submitted" || o.Status == "Rejected"), ct);
+                if (!heldByUnapprovedFarm)
+                    throw new ConflictException("payout.account_taken", "Tài khoản ngân hàng này đã được đăng ký cho chủ sở hữu khác.");
+                db.PayoutAccounts.Remove(existing);
+                existing = null;
+            }
             if (existing is not null && existing.AccountHolderName != req.AccountHolderName.Trim()
                 && await db.PaymentInstructions.AnyAsync(p => p.PayoutAccountId == existing.UserRecordId, ct))
                 throw new ConflictException("payout.holder_immutable", "Tài khoản đã có lệnh chi, không thể thay đổi tên người nhận.");
@@ -158,7 +171,9 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
         var operators = forWrite ? db.Operators.FromSqlInterpolated($"SELECT * FROM dbo.operator WITH (UPDLOCK, HOLDLOCK) WHERE operator_id = {member.OperatorId}") : db.Operators.AsQueryable();
         var op = await operators.AsNoTracking().SingleAsync(o => o.OperatorId == member.OperatorId, ct);
         var farmRecipient = await recipients.ForOperatorAsync(op.OperatorId, ct);
-        return new Owner(type, op.OperatorId, farmRecipient.LegalName, farmRecipient.Verified, farmRecipient.VerificationMethod);
+        var owner = new Owner(type, op.OperatorId, farmRecipient.LegalName, farmRecipient.Verified, farmRecipient.VerificationMethod, op.Status);
+        // Hồ sơ chưa duyệt thì so với tên đang khai trong hồ sơ, vì đó là tên Admin sẽ duyệt.
+        return owner.AwaitingApproval ? owner with { Name = op.LegalName } : owner;
     }
 
     private async Task<long> RequireCustomerAsync(bool forWrite, CancellationToken ct)
@@ -199,7 +214,9 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
         {
             var match = account.NameMatchStatus == "Matched" && !LegalNames.Match(owner.Name, account.AccountHolderName)
                 ? "Pending" : account.NameMatchStatus;
-            var status = account.Status == "Active" && (!owner.Verified || match != "Matched") ? "Locked" : account.Status;
+            var status = account.Status == "Active" && (!owner.Verified || match != "Matched")
+                ? owner.AwaitingApproval && match == "Matched" ? "Pending" : "Locked"
+                : account.Status;
             response = new(account.UserRecordId, account.BankCode, account.AccountNo, account.AccountHolderName,
                 match, status, account.UpdatedAt);
         }
