@@ -1,8 +1,10 @@
 /* Ngân hàng, số tài khoản, tên chủ tài khoản kèm thẻ xem trước. Dùng chung cho hồ sơ đăng ký trại và trang Tài khoản nhận tiền. */
+import type { CSSProperties } from 'react'
 import { Field, Input, OpBadge, type Tone } from '../../shared/ui/console'
 import { OptionPicker } from '../../shared/ui/OptionPicker'
 import { plainLegalName } from '../../shared/lib/legalNames'
 import { VN_BANKS, isSupportedVnBankCode } from '../../shared/lib/vnBanks'
+import { BANK_BRANDS } from './bankBrands'
 import './bankAccount.css'
 
 export type BankAccountValue = { bankCode: string; accountNo: string; accountHolderName: string }
@@ -39,6 +41,9 @@ export function BankAccountFields({ ids, value, errors, badge, holderHint, disab
   onBlur?: (field: keyof BankAccountValue) => void
 }) {
   const bank = VN_BANKS.find((item) => item.code === value.bankCode)
+  const holder = plainLegalName(value.accountHolderName)
+  const brand = bank && BANK_BRANDS[bank.code]
+  const brandStyle = { '--bank-color': brand?.color, '--bank-digits': value.accountNo.length || 1 } as CSSProperties
   return (
     <div className="bank-fields">
       <div className="bank-fields__inputs">
@@ -82,16 +87,27 @@ export function BankAccountFields({ ids, value, errors, badge, holderHint, disab
         </Field>
       </div>
 
-      <div className="bank-card">
-        <div className="bank-card__bank">
-          <b>{bank?.shortName ?? 'Ngân hàng'}</b>
-          <small>{bank?.fullName ?? 'Chưa chọn'}</small>
-        </div>
-        <span className="bank-card__no">{value.accountNo.replace(/(\d{4})(?=\d)/g, '$1 ') || '•••• •••• ••••'}</span>
-        <div className="bank-card__foot">
-          <span className="bank-card__holder">{plainLegalName(value.accountHolderName) || 'TÊN CHỦ TÀI KHOẢN'}</span>
-          {badge && <OpBadge tone={badge[1]}>{badge[0]}</OpBadge>}
-        </div>
+      {/* Nhãn cùng kiểu với nhãn ô nhập nên mép trên của thẻ luôn thẳng với ô Ngân hàng. */}
+      <div className="op-field bank-preview">
+        <span className="op-label">Xem trước</span>
+        <dl className="bank-card" style={brandStyle}>
+          <div className="bank-card__row bank-card__bank">
+            <dt className="sr-only">Ngân hàng</dt>
+            {bank
+              ? <dd><img src={brand?.logo} alt={bank.shortName} /><small>{bank.fullName}</small></dd>
+              : <dd className="bank-card__empty">Chưa chọn ngân hàng</dd>}
+          </div>
+          <div className="bank-card__row bank-card__account">
+            <dt>Số tài khoản</dt>
+            {/* Viết liền, không tách nhóm 4 số để khỏi nhầm với số thẻ. */}
+            {value.accountNo ? <dd className="bank-card__no">{value.accountNo}</dd> : <dd className="bank-card__empty">Chưa nhập</dd>}
+          </div>
+          <div className="bank-card__row bank-card__holder">
+            <dt>Tên chủ tài khoản</dt>
+            <dd className={holder ? undefined : 'bank-card__empty'}>{holder || 'Chưa nhập'}</dd>
+            {badge && <dd className="bank-card__badge"><OpBadge tone={badge[1]}>{badge[0]}</OpBadge></dd>}
+          </div>
+        </dl>
       </div>
     </div>
   )

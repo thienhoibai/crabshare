@@ -1,4 +1,5 @@
 /* Hồ sơ hộ nuôi (/register-operator): kiểm số giấy chứng nhận, số điện thoại và tài khoản nhận giải ngân ngay tại ô. */
+import type { Locator } from '@playwright/test'
 import type { OperatorResponse, UpdatePartyRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, userOf } from './support/app'
 import { BANK_INPUT, fillFarmBank, mockFarmBank } from './support/farmBank'
@@ -72,6 +73,46 @@ test('tài khoản nhận giải ngân: tên chủ tài khoản đi theo tên ph
   expect(api.writes()).toEqual([])
   // Số tài khoản không nằm lại trên máy.
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain(BANK_INPUT.accountNo)
+})
+
+test('thẻ xem trước tài khoản: có nhãn, số viết liền, thẳng hàng và rộng bằng cột', async ({ page }) => {
+  await page.getByLabel('Tên hộ kinh doanh').fill('')
+  const card = page.locator('.bank-card')
+  const row = (label: string) => card.locator('.bank-card__row').filter({ has: page.getByText(label, { exact: true }) })
+  await expect(row('Ngân hàng')).toContainText('Chưa chọn')
+  await expect(row('Số tài khoản')).toContainText('Chưa nhập')
+  await expect(row('Tên chủ tài khoản')).toContainText('Chưa nhập')
+  const left = async (label: string) => (await row(label).getByText('Chưa nhập').boundingBox())!.x
+  expect(await left('Tên chủ tài khoản'), 'giá trị nằm ngay dưới nhãn').toBeCloseTo(await left('Số tài khoản'), 0)
+  await page.getByLabel('Tên hộ kinh doanh').fill(LEGAL_NAME)
+  await fillFarmBank(page)
+  const logo = row('Ngân hàng').getByRole('img', { name: 'Vietcombank' })
+  await expect(logo).toBeVisible()
+  await expect.poll(() => logo.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+  await expect(row('Ngân hàng')).toContainText('Ngân hàng TMCP Ngoại thương Việt Nam')
+  // Viết liền như số tài khoản, không tách nhóm 4 số như số thẻ.
+  const accountNo = row('Số tài khoản').getByText(BANK_INPUT.accountNo, { exact: true })
+  await expect(accountNo).toBeVisible()
+  await expect(accountNo).toHaveCSS('color', 'rgb(0, 80, 44)') // màu của ngân hàng đang chọn
+  await expect(row('Tên chủ tài khoản')).toContainText('HO KINH DOANH CUA DAT MUI')
+
+  const box = async (target: Locator) => (await target.boundingBox())!
+  const right = (b: { x: number; width: number }) => b.x + b.width
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const section = await box(page.locator('.op-reg__bank'))
+  const bank = await box(page.getByRole('combobox', { name: 'Ngân hàng' }))
+  const holder = await box(page.getByLabel('Tên chủ tài khoản'))
+  const wide = await box(card)
+  expect(Math.abs(wide.y - bank.y)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wide.y + wide.height - holder.y - holder.height)).toBeLessThanOrEqual(1)
+  expect(Math.abs(wide.width - bank.width)).toBeLessThanOrEqual(1)
+  expect(Math.abs(right(wide) - right(section))).toBeLessThanOrEqual(1)
+
+  await page.setViewportSize({ width: 320, height: 800 })
+  const narrow = await box(card)
+  expect((await box(accountNo)).height, 'số tài khoản phải nằm trên một dòng').toBeLessThan(45)
+  expect(Math.abs(narrow.width - (await box(page.getByLabel('Số tài khoản'))).width)).toBeLessThanOrEqual(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
 
 test('máy chủ báo trùng thì lỗi hiện đúng ô, dữ liệu vừa gõ còn nguyên', async ({ page, api }) => {
