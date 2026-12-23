@@ -54,18 +54,21 @@ public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged,
 
 /// <summary>Số liệu cho màn "Số tiền & giữ chỗ": tối thiểu, còn lại trước trần, hạn gọi vốn.</summary>
 /// <param name="MaxPerInvestor">Trần góp của mỗi người ở Lô; null với Lô theo quy tắc cũ.</param>
-/// <param name="MyMin">Số tiền ít nhất người đang đăng nhập giữ chỗ được lúc này; 0 khi có <paramref name="AmountBlock"/>.</param>
+/// <param name="MyMin">Số tiền ít nhất người đang đăng nhập giữ chỗ được lúc này; 0 khi có <paramref name="AmountBlock"/>.
+/// Lô theo quy tắc cũ: mức góp tối thiểu, chưa xét điều kiện không để lại phần lẻ (<c>funding.remainder_below_min</c>).</param>
 /// <param name="MyMax">Số tiền nhiều nhất người đang đăng nhập giữ chỗ được lúc này; 0 khi có <paramref name="AmountBlock"/>.</param>
 /// <param name="AmountBlock">null, <c>WaitingForHolds</c>, <c>InvestorLimit</c> hoặc <c>Full</c> (xem <see cref="FundingRoom"/>).</param>
 /// <param name="WaitUntil">Lúc khoản giữ chỗ sớm nhất của Lô hết hạn, chỉ có khi <paramref name="AmountBlock"/> là <c>WaitingForHolds</c>.</param>
 /// <param name="SignFirst">Lô ký hợp đồng trước, trả tiền sau.</param>
+/// <param name="ReserveBlockedUntil">Tôi đã giữ chỗ nhiều lần ở Lô này mà không chuyển tiền: tới thời điểm này mới giữ chỗ lại được. Null là được giữ chỗ, hoặc tôi đang có khoản giữ chỗ.</param>
 public sealed record FundingBatchResponse(
     string BatchCode, string Title, string CrabType, string Status, string OperatorName,
     long MinContribution, long MinViableCapital, long TargetCapital, long MaxCapital,
     long ConfirmedCapital, long ReservedCapital, long RemainingCapacity, int InvestorCount,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, bool IsOpen, int ReservationMinutes,
     FundingEligibility Me, ContributionResponse? MyActiveReservation,
-    long? MaxPerInvestor, long MyMin, long MyMax, string? AmountBlock, DateTimeOffset? WaitUntil, bool SignFirst);
+    long? MaxPerInvestor, long MyMin, long MyMax, string? AmountBlock, DateTimeOffset? WaitUntil, bool SignFirst,
+    DateTimeOffset? ReserveBlockedUntil = null);
 
 /// <summary>Một dòng trong danh sách lô đang mở gọi vốn.</summary>
 public sealed record FundingBatchSummary(

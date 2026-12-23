@@ -517,7 +517,9 @@ public sealed class ContractService(
         var code = batchCode.Trim().ToUpperInvariant();
         var batch = await db.Batches.AsNoTracking().Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchCode == code, ct)
             ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
-        if (!me.IsInRole(Roles.PlatformAdmin)
+        // Nhà đầu tư xem được hợp đồng mẫu của Lô đang gọi vốn, trước khi giữ chỗ và chuyển tiền.
+        var investorPreview = me.IsInRole(Roles.Investor) && batch.Status == "Funding";
+        if (!me.IsInRole(Roles.PlatformAdmin) && !investorPreview
             && !await db.OperatorMembers.AnyAsync(m => m.OperatorId == batch.OperatorId && m.UserId == me.UserId, ct))
             throw new ForbiddenException("batch.not_owner", "Lô này không thuộc hộ nuôi của bạn.");
         if (batch.BatchMode != "P")
@@ -527,7 +529,8 @@ public sealed class ContractService(
 
     /// <summary>
     /// Bản nháp hợp đồng của Lô khi chưa có nhà đầu tư: người nuôi xem ở bước Gửi duyệt, Admin xem khi duyệt Lô
-    /// (Business Rule v1.5: Admin duyệt Lô cùng hợp đồng mẫu trước khi mở gọi vốn). Điền từ form đăng ký Lô, hồ sơ trại,
+    /// (Business Rule v1.5: Admin duyệt Lô cùng hợp đồng mẫu trước khi mở gọi vốn), nhà đầu tư xem khi Lô đang gọi vốn,
+    /// trước khi giữ chỗ. Điền từ form đăng ký Lô, hồ sơ trại,
     /// kế hoạch chi phí mới nhất và tham số hiện hành; phần nhà đầu tư và số tiền góp để chấm. Không lưu gì, không ghi audit.
     /// </summary>
     public async Task<(byte[] Pdf, string FileName)> PreviewForBatchAsync(string batchCode, CancellationToken ct)

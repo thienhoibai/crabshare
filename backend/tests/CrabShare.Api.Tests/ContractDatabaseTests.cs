@@ -545,6 +545,29 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             Assert.Equal(contractsBefore, await db.InvestmentContracts.CountAsync());
     }
 
+    /// <summary>Nhà đầu tư xem được hợp đồng mẫu của Lô đang gọi vốn trước khi giữ chỗ; Lô chưa mở gọi vốn thì vẫn bị chặn. Không lưu hợp đồng nào.</summary>
+    [Fact]
+    public async Task Investor_opens_batch_contract_draft_only_while_the_lot_is_funding()
+    {
+        var code = await DraftBatchAsync();
+        var (investor, _) = await InvestorAsync("Nhà đầu tư xem mẫu");
+        Assert.Equal(HttpStatusCode.Forbidden, (await investor.GetAsync($"/api/batches/{code}/contract-preview")).StatusCode);
+
+        await using (var db = fixture.OpenDb())
+            await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Funding"));
+
+        var pdf = await investor.GetAsync($"/api/batches/{code}/contract-preview");
+        Assert.Equal(HttpStatusCode.OK, pdf.StatusCode);
+        Assert.Equal("application/pdf", pdf.Content.Headers.ContentType?.MediaType);
+        Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString((await pdf.Content.ReadAsByteArrayAsync())[..4]));
+        var content = (await investor.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content"))!;
+        Assert.Equal("BẢN NHÁP", content.ContractNo);
+        Assert.Contains("contribution.amount", content.InvestorPendingKeys);
+
+        await using (var db = fixture.OpenDb())
+            Assert.Equal(0, await db.InvestmentContracts.CountAsync(c => c.Contribution.Batch.BatchCode == code));
+    }
+
     /// <summary>Nội dung bản xem trước hợp đồng Lô P dạng JSON: trả đúng mẫu và giá trị đã điền, cùng quyền truy cập như bản PDF, không lưu hợp đồng.</summary>
     [Fact]
     public async Task Batch_contract_preview_content_returns_filled_values_and_enforces_access()

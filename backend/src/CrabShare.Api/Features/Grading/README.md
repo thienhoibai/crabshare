@@ -21,7 +21,7 @@ chiều dài mai CL (cm)³ (bảng 3.3), dải xuyên sáng viền mai cho cua g
 `GET /api/crab-units/{code}/grade-decisions`, `GET /api/grade-decisions/{no}` và `/photo`.
 
 ## Admin
-`GET /api/grading/standards` (công khai), `GET|POST /api/admin/grade-rule-sets`, `PUT /{id}/rules`, `POST /{id}/activate` (bộ đang dùng không sửa được),
+`GET /api/grading/standards` (công khai; `?includeRetired=true` thêm bộ đã ngừng áp dụng để đọc quy tắc của Lô khoá phiên bản cũ), `GET|POST /api/admin/grade-rule-sets`, `PUT /{id}/rules`, `POST /{id}/activate` (bộ đang dùng không sửa được),
 `POST /api/admin/batches/{code}/grading-qc` (phân công lại khi lúc đo pool trống).
 
 ## AI đo mai (`Grading:Ai`)

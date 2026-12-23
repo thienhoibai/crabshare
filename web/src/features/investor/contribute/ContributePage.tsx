@@ -112,14 +112,15 @@ function Flow({ f, failed, refresh }: {
   const countdown = useCountdown(until)
   const expired = until !== null && countdown.left === 0
 
-  // Tới hạn người nuôi ký (hiện nút rút lại) hoặc tới giờ có chỗ trống (amountBlock) thì hỏi lại máy chủ.
+  // Tới hạn người nuôi ký (hiện nút rút lại), tới giờ có chỗ trống (amountBlock) hoặc tới giờ tôi được giữ chỗ lại thì hỏi lại máy chủ.
+  const retryAt = f.waitUntil ?? f.reserveBlockedUntil
   const due = reservation?.operatorSignDueAt && !reservation.canWithdraw ? Date.parse(reservation.operatorSignDueAt)
-    : f.waitUntil ? Date.parse(f.waitUntil) : null
+    : retryAt ? Date.parse(retryAt) : null
   const dueIn = useCountdown(due)
   const overdue = due !== null && dueIn.left === 0
   const { refetch: refetchMine } = contributions
   const reload = (options?: RefetchOptions) => Promise.all([refresh(options), refetchMine(options)])
-  // Một đồng hồ vừa về 0 (hết giờ giữ chỗ, tới hạn ký, tới giờ có chỗ): hỏi lại. Đồng hồ máy có thể nhanh hơn máy chủ,
+  // Một đồng hồ vừa về 0 (hết giờ giữ chỗ, tới hạn ký, tới giờ có chỗ hoặc được giữ chỗ lại): hỏi lại. Đồng hồ máy có thể nhanh hơn máy chủ,
   // nên ở Lô ký trước trả sau còn thấy trạng thái cũ, hoặc lần hỏi Lô vừa rồi bị lỗi, thì vài giây hỏi lại một lần. Lô cũ chỉ hỏi lại một lần.
   // Nhịp hỏi không huỷ lời gọi còn đang chờ: máy chủ trả lời chậm hơn nhịp thì câu trả lời vẫn tới được.
   const timeUp = expired || overdue || failed

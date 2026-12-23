@@ -1,9 +1,10 @@
-/* Vì sao lúc này không góp được ở Lô có trần mỗi người. Câu chữ trùng với câu máy chủ trả khi từ chối giữ chỗ (FundingService). */
+/* Vì sao lúc này không góp được ở Lô có trần mỗi người. Câu chữ trùng với câu máy chủ trả khi từ chối giữ chỗ (FundingService).
+   Riêng retryTime dùng cho mọi Lô. */
 import type { FundingBatchResponse } from '../../../shared/api/api.gen'
 import { formatVnd } from '../../../shared/ui/console'
 
 /** "09:31 ngày 05/03/2099", giờ Việt Nam, làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa. */
-function retryTime(iso: string) {
+export function retryTime(iso: string) {
   const at = new Date(Math.ceil(Date.parse(iso) / 60_000) * 60_000)
   const part = (options: Intl.DateTimeFormatOptions) =>
     new Intl.DateTimeFormat('vi-VN', { ...options, timeZone: 'Asia/Ho_Chi_Minh' }).format(at)

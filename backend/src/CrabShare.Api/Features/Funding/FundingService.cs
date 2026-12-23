@@ -104,7 +104,7 @@ public sealed class FundingService(
         var mine = contributions.Where(c => c.Status == "Reserved" && c.InvestorId == investor.UserId).MaxBy(c => c.ReservedAt);
         var remaining = (long)Math.Max(0, batch.MaxCapital - confirmed - reserved);
 
-        // Lô theo quy tắc cũ: ai cũng góp được từ mức thấp nhất của Lô tới phần còn lại.
+        // Lô theo quy tắc cũ: ai cũng góp được từ mức thấp nhất của Lô tới phần còn lại, trừ số tiền để lại phần lẻ (CheckLegacyAmountAsync).
         var newPolicy = batch.FundingPolicyVersion is not null;
         var room = newPolicy
             ? RoomFor(batch, confirmed, reserved, own)
@@ -124,7 +124,8 @@ public sealed class FundingService(
             new FundingEligibility(investor.KycVerified && (!newPolicy || investor.HasIdNumber), await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
             mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct),
                 await ContributionConfirmation.IsInvestorSignedAsync(db, mine.ContributionId, ct)),
-            (long?)batch.MaxInvestorContribution, room.Min, room.Max, room.Block, waitUntil, SignFirst: newPolicy);
+            (long?)batch.MaxInvestorContribution, room.Min, room.Max, room.Block, waitUntil, SignFirst: newPolicy,
+            ReserveBlockedUntil: mine is null ? (await ReserveBlockAsync(batch, investor.UserId, now, ct))?.Until : null);
     }
 
     // ---------- Giữ chỗ ----------
@@ -188,16 +189,24 @@ public sealed class FundingService(
         takingRoom.Where(c => c.Status == "Reserved").Sum(c => c.Amount),
         takingRoom.Where(c => c.InvestorId == investorId).Sum(c => c.Amount));
 
-    /// <summary>Lô theo quy tắc cũ: đủ mức góp thấp nhất và không vượt vốn tối đa.</summary>
+    /// <summary>Lô theo quy tắc cũ: đủ mức góp thấp nhất, không vượt vốn tối đa và không để lại phần lẻ dưới mức thấp nhất.</summary>
     private async Task CheckLegacyAmountAsync(Batch batch, long investorId, long amount, DateTimeOffset now, CancellationToken ct)
     {
         if (amount < batch.MinContribution)
             throw new BusinessRuleException("funding.below_min_contribution", $"Số tiền góp tối thiểu là {Vnd(batch.MinContribution)}.");
         await EnsureNoActiveReservationAsync(batch.BatchId, investorId, now, ct);
+        await EnsureNotBlockedAsync(batch, investorId, now, ct);
         var committed = await TakingRoom(batch.BatchId, now).SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
         var remaining = batch.MaxCapital - committed;
         if (amount > remaining)
             throw new BusinessRuleException("funding.over_max_capital", remaining <= 0 ? BatchFullMessage : RemainingMessage(remaining));
+        // Không để lại phần lẻ nhỏ hơn mức góp tối thiểu: ở Lô cũ phần đó không ai góp được nữa và Lô không bao giờ đủ 100% vốn.
+        // Lô có giới hạn mỗi người thì người góp cuối được lấy phần lẻ (FundingPolicy.Room), nên không có điều kiện này.
+        var left = remaining - amount;
+        if (left > 0 && left < batch.MinContribution)
+            throw new BusinessRuleException("funding.remainder_below_min", remaining - batch.MinContribution >= batch.MinContribution
+                ? $"Góp tối đa {Vnd(remaining - batch.MinContribution)}, hoặc góp đủ {Vnd(remaining)}. Phần còn lại của Lô không được nhỏ hơn mức góp tối thiểu {Vnd(batch.MinContribution)}."
+                : $"Lô còn nhận {Vnd(remaining)}. Hãy góp đủ số này, vì phần còn lại sẽ nhỏ hơn mức góp tối thiểu {Vnd(batch.MinContribution)}.");
     }
 
     /// <summary>Lô có giới hạn mỗi người (<see cref="FundingPolicy.Room"/>). Trả về số tiền được giữ chỗ.</summary>
@@ -205,7 +214,7 @@ public sealed class FundingService(
         Batch batch, long investorId, long amount, bool byPct, DateTimeOffset now, CancellationToken ct)
     {
         await EnsureNoActiveReservationAsync(batch.BatchId, investorId, now, ct);
-        await EnsureNotAbandoningAsync(batch.BatchId, investorId, now, ct);
+        await EnsureNotBlockedAsync(batch, investorId, now, ct);
 
         var active = await TakingRoom(batch.BatchId, now).ToListAsync(ct);
         var (confirmed, reserved, mine) = Totals(active, investorId);
@@ -254,9 +263,51 @@ public sealed class FundingService(
             throw new ConflictException("funding.reservation_exists", "Bạn đang giữ chỗ ở lô này. Hoàn tất hoặc huỷ khoản đó trước khi giữ chỗ mới.");
     }
 
-    /// <summary>Giữ chỗ rồi bỏ quá <see cref="FundingPolicy.MaxAbandonedHolds"/> lần ở một lô thì chờ rồi mới giữ lại ở lô đó.
-    /// Huỷ sớm (để sửa số tiền) và khoản đã chuyển đủ tiền không tính.</summary>
-    private async Task EnsureNotAbandoningAsync(long batchId, long investorId, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Nhà đầu tư chưa được giữ chỗ lại ở Lô: tới <paramref name="Until"/> mới được, và lời từ chối nếu vẫn thử.</summary>
+    private sealed record ReserveBlock(DateTimeOffset Until, string Code, string Message);
+
+    /// <summary>
+    /// Giữ chỗ rồi không chuyển tiền nhiều lần thì phải chờ, để phần vốn không bị một người giữ mãi. Null là được giữ chỗ.
+    /// Giờ trang góp vốn báo trước và lời từ chối đều lấy từ đây nên luôn khớp nhau. Mỗi loại Lô có một cách đếm, không cộng dồn.
+    /// </summary>
+    private Task<ReserveBlock?> ReserveBlockAsync(Batch batch, long investorId, DateTimeOffset now, CancellationToken ct)
+        => batch.FundingPolicyVersion is null
+            ? UnpaidReservationBlockAsync(batch.BatchId, investorId, now, ct)
+            : AbandonedHoldBlockAsync(batch.BatchId, investorId, now, ct);
+
+    private async Task EnsureNotBlockedAsync(Batch batch, long investorId, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await ReserveBlockAsync(batch, investorId, now, ct) is { } block) throw new BusinessRuleException(block.Code, block.Message);
+    }
+
+    /// <summary>
+    /// Lô theo quy tắc cũ. Đếm các lượt giữ chỗ trong <see cref="FundingOptions.UnpaidReservationWindowHours"/> giờ gần nhất đã
+    /// hết hạn hoặc tự huỷ mà chưa từng nhận được tiền; đủ <see cref="FundingOptions.MaxUnpaidReservations"/> lượt thì chờ tới khi
+    /// lượt cũ nhất ra khỏi khoảng đó. Khoản đã trả tiền (kể cả sau đó hết hạn vì thiếu chữ ký và được hoàn) không tính.
+    /// </summary>
+    private async Task<ReserveBlock?> UnpaidReservationBlockAsync(long batchId, long investorId, DateTimeOffset now, CancellationToken ct)
+    {
+        var max = options.Value.MaxUnpaidReservations;
+        var window = TimeSpan.FromHours(options.Value.UnpaidReservationWindowHours);
+        if (max <= 0 || window <= TimeSpan.Zero) return null;
+        var since = now - window;
+        var unpaid = await db.Contributions.AsNoTracking()
+            .Where(c => c.BatchId == batchId && c.InvestorId == investorId && c.ReservedAt > since
+                        && (c.Status == "Expired" || (c.Status == "Reserved" && c.ExpiresAt <= now))
+                        && !db.PaymentRequests.Any(r => r.ContributionId == c.ContributionId
+                                                        && r.Purpose == PaymentPurposes.Contribution && r.Status == "Paid"))
+            .OrderBy(c => c.ReservedAt)
+            .Select(c => c.ReservedAt)
+            .ToListAsync(ct);
+        if (unpaid.Count < max) return null;
+        var until = unpaid[unpaid.Count - max] + window;
+        return new(until, "funding.reservation_limit",
+            $"Bạn đã giữ chỗ {max} lần ở Lô này mà chưa chuyển khoản. Bạn giữ chỗ lại được sau {VietnamTime(until)}.");
+    }
+
+    /// <summary>Lô ký trước trả sau. Giữ chỗ rồi bỏ quá <see cref="FundingPolicy.MaxAbandonedHolds"/> lần thì chờ
+    /// <see cref="FundingPolicy.AbandonedHoldWaitHours"/> giờ sau lần bỏ cuối. Huỷ sớm (để sửa số tiền) và khoản đã chuyển đủ tiền không tính.</summary>
+    private async Task<ReserveBlock?> AbandonedHoldBlockAsync(long batchId, long investorId, DateTimeOffset now, CancellationToken ct)
     {
         // Reserved đã quá hạn là khoản job hết hạn giữ chỗ chưa kịp đổi trạng thái.
         // paid_at chỉ ghi khi tiền về lúc còn giữ chỗ; tiền về trễ (được hoàn lại) nhận ra qua giao dịch chuyển đủ số tiền của mã.
@@ -269,11 +320,10 @@ public sealed class FundingService(
             .ToListAsync(ct);
         // Khi huỷ, expires_at được đặt bằng giờ huỷ, nên hiệu này là thời gian đã thực giữ chỗ.
         var abandoned = lapsed.Where(c => c.ExpiresAt - c.ReservedAt > TimeSpan.FromMinutes(FundingPolicy.ShortHoldMinutes)).ToList();
-        if (abandoned.Count <= FundingPolicy.MaxAbandonedHolds) return;
-        var retryAt = abandoned.Max(c => c.ExpiresAt).AddHours(FundingPolicy.AbandonedHoldWaitHours);
-        if (now < retryAt)
-            throw new BusinessRuleException("funding.too_many_abandoned_holds",
-                $"Bạn đã giữ chỗ rồi bỏ {abandoned.Count} lần ở lô này. Bạn giữ chỗ lại được sau {VietnamTime(retryAt)}.");
+        if (abandoned.Count <= FundingPolicy.MaxAbandonedHolds) return null;
+        var until = abandoned.Max(c => c.ExpiresAt).AddHours(FundingPolicy.AbandonedHoldWaitHours);
+        return now >= until ? null : new(until, "funding.too_many_abandoned_holds",
+            $"Bạn đã giữ chỗ rồi bỏ {abandoned.Count} lần ở lô này. Bạn giữ chỗ lại được sau {VietnamTime(until)}.");
     }
 
     public Task CancelAsync(long contributionId, CancellationToken ct)
@@ -445,7 +495,7 @@ public sealed class FundingService(
 
     private static string Vnd(decimal amount) => string.Format(Vi, "{0:N0} đ", amount);
 
-    /// <summary>Giờ được thử lại, làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa.</summary>
+    /// <summary>Giờ Việt Nam được thử lại, làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa.</summary>
     private static string VietnamTime(DateTimeOffset at)
         => at.AddTicks(TimeSpan.TicksPerMinute - 1).ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm 'ngày' dd/MM/yyyy", Vi);
 

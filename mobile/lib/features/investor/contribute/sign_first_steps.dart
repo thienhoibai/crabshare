@@ -10,7 +10,7 @@ import '../data/portfolio_models.dart';
 import '../widgets/investor_ui.dart';
 
 // Câu chữ và thẻ riêng của Lô ký trước trả sau: ký hợp đồng, chuyển khoản, rồi chờ người nuôi ký.
-// Lô cũ (tiền và chữ ký song song) không dùng tệp này.
+// Lô cũ (tiền và chữ ký song song) chỉ dùng [retryTime] của tệp này.
 
 /// Trần riêng của người này: còn được góp bao nhiêu sau khi trừ phần đã góp và đang giữ ([mine]).
 String ownLimitMessage(int maxPerInvestor, int mine) =>
@@ -28,7 +28,7 @@ String amountBlockMessage(
     const held = 'Phần còn trống của lô đang được người khác giữ chỗ.';
     return waitUntil == null
         ? held
-        : '$held Thử lại sau ${_retryTime(waitUntil)}.';
+        : '$held Thử lại sau ${retryTime(waitUntil)}.';
   }
   if (block == 'InvestorLimit' && maxPerInvestor != null) {
     final limit = ownLimitMessage(maxPerInvestor, mine);
@@ -40,7 +40,7 @@ String amountBlockMessage(
 }
 
 /// "09:31 ngày 05/03/2099", làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa.
-String _retryTime(DateTime at) {
+String retryTime(DateTime at) {
   const minute = Duration.millisecondsPerMinute;
   final up = DateTime.fromMillisecondsSinceEpoch(
     (at.millisecondsSinceEpoch / minute).ceil() * minute,

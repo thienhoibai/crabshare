@@ -5,6 +5,7 @@ using System.Text.Json;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Funding;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Tests.Br15;
 using Microsoft.EntityFrameworkCore;
@@ -719,6 +720,60 @@ public sealed class SignFirstDatabaseTests(Br15Fixture f) : IClassFixture<Br15Fi
             await Br15Fixture.Body(await admin.DeleteAsync($"/api/contracts/{contractId}/scan"));
         await RunJobAsync();
         Assert.Single(await OperatorNoticesAsync(hold, contractId));
+    }
+
+    // ---------- Báo chủ hộ nuôi khi tiền về ----------
+
+    /// <summary>Mọi thông báo chủ hộ nuôi đã nhận, cũ trước.</summary>
+    private async Task<List<UserNotification>> OwnerInboxAsync(Hold hold)
+    {
+        await using var db = f.OpenDb();
+        return await db.UserNotifications.AsNoTracking().Where(n => n.UserId == hold.Batch.Farmer.UserId).OrderBy(n => n.UserRecordId).ToListAsync();
+    }
+
+    /// <summary>Mỗi lần tiền về, chủ hộ nuôi nhận đúng một tin: Lô mới còn chờ họ ký thì job mời ký kèm hạn ký, còn lại webhook báo ngay.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    public async Task One_payment_gives_the_farm_owner_one_message(bool legacy, bool paperAccepted)
+    {
+        var hold = await HoldAsync(legacy);
+        var contractId = paperAccepted ? await DraftAsync(hold) : await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId);
+        if (paperAccepted) await AcceptPaperAsync(contractId);
+        var before = (await OwnerInboxAsync(hold)).Count;
+
+        Assert.Equal("Matched", await Br15Scenario.PayAsync(f, await Br15Scenario.PaymentReferenceAsync(hold.Investor, hold.ContributionId)));
+        await RunJobAsync();
+        await RunJobAsync();
+
+        var row = await RowAsync(hold);
+        Assert.Equal(paperAccepted ? "Confirmed" : "Reserved", row.Status);
+        var message = Assert.Single((await OwnerInboxAsync(hold)).Skip(before));
+        Assert.Contains("chuyển 12.000.000 đ", message.Title);
+        Assert.Equal(paperAccepted ? $"/operator/batches/{hold.Batch.Code}"
+            : legacy ? "/operator/contract" : $"/operator/contract?id={contractId}", message.Link);
+        if (!legacy && !paperAccepted)
+            Assert.Contains(row.PaidAt!.Value.AddHours(24).ToOffset(TimeSpan.FromHours(7)).ToString("dd/MM/yyyy HH:mm"), message.Body);
+    }
+
+    /// <summary>Webhook gửi thư chậm: job đã mời ký và người nuôi đã ký trước khi webhook kịp báo, thì webhook không báo lần nữa.</summary>
+    [Fact]
+    public async Task Slow_webhook_does_not_repeat_the_message_after_the_owner_was_invited_and_signed()
+    {
+        var hold = await HoldAsync();
+        var before = (await OwnerInboxAsync(hold)).Count;
+        var contractId = await SignAndPayAsync(hold);
+        await RunJobAsync();
+        await Br15Fixture.Body(await SignAsync(hold.Owner, contractId));
+        Assert.Equal("Confirmed", (await RowAsync(hold)).Status);
+
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<IPaymentEmailNotifier>()
+                .NotifyContributionPaidToOperatorAsync(hold.ContributionId, Amount, CancellationToken.None);
+
+        Assert.Single((await OwnerInboxAsync(hold)).Skip(before));
     }
 
     // ---------- Nhà đầu tư rút lại ----------

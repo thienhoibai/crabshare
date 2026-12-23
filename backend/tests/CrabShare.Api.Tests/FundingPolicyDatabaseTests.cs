@@ -123,11 +123,17 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
 
     // ---------- Giữ chỗ ----------
 
-    /// <summary>Lô 20 triệu đã duyệt, đang gọi vốn: mỗi người 2 đến 8 triệu.</summary>
-    private async Task<Batch> OpenBatchAsync()
+    /// <summary>Lô 20 triệu đã duyệt, đang gọi vốn: mỗi người 2 đến 8 triệu. <paramref name="legacy"/>: đưa về quy tắc cũ, vẫn góp ít nhất 2 triệu.</summary>
+    private async Task<Batch> OpenBatchAsync(bool legacy = false)
     {
         var code = await PendingBatchAsync(40);
         await Br15Fixture.Body(await ApproveAsync(code));
+        if (legacy)
+        {
+            await using var db = f.OpenDb();
+            await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.FundingPolicyVersion, (int?)null).SetProperty(b => b.MaxInvestorContribution, (decimal?)null));
+        }
         return await BatchAsync(code);
     }
 
@@ -237,6 +243,34 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         Assert.Contains("1.500.000 đ", message);
         await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.must_take_remainder");
         await ReservedAsync(await ReserveAsync(client, batch, 1_500_000));
+    }
+
+    /// <summary>Góp xong mà phần còn lại nhỏ hơn mức thấp nhất: Lô cũ từ chối, Lô mới nhận và người góp cuối lấy đúng phần lẻ đó.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Leaving_less_than_the_minimum_is_refused_only_on_a_legacy_batch(bool legacy)
+    {
+        var batch = await OpenBatchAsync(legacy);
+        foreach (var amount in new long[] { 8_000_000, 8_000_000 })
+            await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, amount);
+        var (_, client) = await InvestorAsync();
+
+        // Còn 4 triệu, góp ít nhất 2 triệu: góp 2,5 triệu để lại 1,5 triệu.
+        var partial = await ReserveAsync(client, batch, 2_500_000);
+        if (legacy)
+        {
+            Assert.Contains("Góp tối đa 2.000.000 đ, hoặc góp đủ 4.000.000 đ", await RejectedAsync(partial, "funding.remainder_below_min"));
+            return;
+        }
+        var id = (await ReservedAsync(partial)).GetProperty("contributionId").GetInt64();
+        await using (var db = f.OpenDb())
+            await db.Contributions.Where(c => c.ContributionId == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "Confirmed").SetProperty(c => c.ConfirmedAt, DateTimeOffset.UtcNow));
+
+        var (_, last) = await InvestorAsync();
+        await RejectedAsync(await ReserveAsync(last, batch, 1_000_000), "funding.must_take_remainder");
+        await ReservedAsync(await ReserveAsync(last, batch, 1_500_000));
     }
 
     [Fact]
@@ -416,6 +450,57 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
         await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
 
+        await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
+    }
+
+    /// <summary>Hai lần huỷ ngay để sửa số tiền: Lô cũ tính là hai lượt giữ chỗ không trả tiền nên phải chờ, Lô mới thì không tính.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_quick_cancels_block_only_a_legacy_batch(bool legacy)
+    {
+        var batch = await OpenBatchAsync(legacy);
+        var (_, client) = await InvestorAsync();
+        for (var i = 0; i < 2; i++) await HoldAndCancelAsync(client, batch, TimeSpan.Zero);
+
+        var blockedUntil = (await FundingViewAsync(client, batch)).GetProperty("reserveBlockedUntil");
+        var again = await ReserveAsync(client, batch, 2_000_000);
+
+        Assert.Equal(legacy ? JsonValueKind.String : JsonValueKind.Null, blockedUntil.ValueKind);
+        if (legacy) await RejectedAsync(again, "funding.reservation_limit");
+        else await ReservedAsync(again);
+    }
+
+    /// <summary>Trang báo trước giờ được giữ chỗ lại; câu từ chối nêu đúng giờ đó, làm tròn lên phút. Qua giờ đó thì hết báo và giữ chỗ được.</summary>
+    [Theory]
+    [InlineData(true, "funding.reservation_limit")]
+    [InlineData(false, "funding.too_many_abandoned_holds")]
+    public async Task Wait_shown_before_trying_is_the_wait_in_the_refusal(bool legacy, string code)
+    {
+        var batch = await OpenBatchAsync(legacy);
+        var (userId, client) = await InvestorAsync();
+        for (var i = 0; i < (legacy ? 2 : 3); i++) await HoldAndCancelAsync(client, batch, TimeSpan.FromMinutes(6));
+        // Các lượt cách nhau 10 phút, mỗi lượt giữ 6 phút, đều lẻ 30 giây để thấy rõ cách làm tròn.
+        var minute = DateTimeOffset.UtcNow.AddHours(-1);
+        var start = minute.AddTicks(-(minute.Ticks % TimeSpan.TicksPerMinute)).AddSeconds(30);
+        DateTimeOffset until;
+        await using (var db = f.OpenDb())
+        {
+            var holds = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.InvestorId == userId).OrderBy(c => c.ContributionId).ToListAsync();
+            for (var i = 0; i < holds.Count; i++)
+            {
+                holds[i].ReservedAt = start.AddMinutes(10 * i);
+                holds[i].ExpiresAt = holds[i].ReservedAt.AddMinutes(6);
+            }
+            await db.SaveChangesAsync();
+            until = (legacy ? holds[0].ReservedAt : holds[^1].ExpiresAt).AddHours(24);
+        }
+
+        Assert.Equal(until, (await FundingViewAsync(client, batch)).GetProperty("reserveBlockedUntil").GetDateTimeOffset());
+        Assert.Contains($"Bạn giữ chỗ lại được sau {Time(until)}.", await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), code));
+
+        await AgeAsync(batch, userId, until - DateTimeOffset.UtcNow);
+        Assert.Equal(JsonValueKind.Null, (await FundingViewAsync(client, batch)).GetProperty("reserveBlockedUntil").ValueKind);
         await ReservedAsync(await ReserveAsync(client, batch, 2_000_000));
     }
 

@@ -298,6 +298,56 @@ test('số tiền dưới mức tối thiểu hoặc quá phần còn nhận th�
   expect(api.writes()).toEqual([])
 })
 
+test('góp xong thì Lô phải vừa đủ vốn hoặc còn ít nhất bằng mức góp tối thiểu', { tag: '@smoke' }, async ({ page, api }) => {
+  serve(api, { funding: fundingNew, risk: riskDisclosure })
+  await page.goto(URL)
+  await expect(step(page, 3)).toBeVisible()
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
+
+  // Lô còn nhận 90 triệu, góp tối thiểu 2 triệu: góp 89 triệu sẽ để lại 1 triệu không ai góp được.
+  await amount.fill('89000000')
+  await expect(page.getByText(`Góp tối đa ${vnd(88_000_000)}, hoặc góp đủ ${vnd(90_000_000)}.`)).toBeVisible()
+  await expect(reserve).toBeDisabled()
+  await amount.fill('88000000')
+  await expect(reserve).toBeEnabled()
+  // Nút chọn nhanh có thêm mức góp hết phần còn lại.
+  await page.getByRole('button', { name: vnd(90_000_000), exact: true }).click()
+  await expect(amount).toHaveValue('90.000.000')
+  await expect(reserve).toBeEnabled()
+  expect(api.writes()).toEqual([])
+})
+
+test('Lô còn nhận chưa tới hai lần mức tối thiểu thì chỉ góp đủ phần còn lại', async ({ page, api }) => {
+  serve(api, { funding: { ...fundingNew, remainingCapacity: 3_000_000 }, risk: riskDisclosure })
+  await page.goto(URL)
+  await expect(step(page, 3)).toBeVisible()
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  await expect(amount).toHaveAccessibleName(new RegExp(`Góp đủ ${vndPattern(3_000_000)}`))
+  // Chỉ còn một nút chọn nhanh: đúng phần còn lại.
+  await expect(page.getByRole('button', { name: vnd(2_000_000), exact: true })).toHaveCount(0)
+  await amount.fill('2000000')
+  await expect(page.getByText(`Hãy góp đủ ${vnd(3_000_000)}.`)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeDisabled()
+  await page.getByRole('button', { name: vnd(3_000_000), exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeEnabled()
+  expect(api.writes()).toEqual([])
+})
+
+test('giữ chỗ nhiều lần mà không chuyển khoản thì phải chờ; hợp đồng mẫu mở được trước khi giữ chỗ', async ({ page, api }) => {
+  serve(api, { funding: { ...fundingNew, reserveBlockedUntil: daysFromNow(1) }, risk: riskDisclosure })
+  api.get(`/api/batches/${NEW}/contract-preview`, PDF)
+  await page.goto(URL)
+  await expect(step(page, 3)).toBeVisible()
+  await expect(page.getByText(/Bạn đã giữ chỗ nhiều lần ở Lô này mà chưa chuyển khoản\. Bạn giữ chỗ lại được sau /)).toBeVisible()
+  await page.getByRole('textbox', { name: /^Số tiền/ }).fill('5000000')
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeDisabled()
+
+  await page.getByRole('button', { name: 'Xem hợp đồng mẫu' }).click()
+  await expect.poll(() => api.sent('GET', `/api/batches/${NEW}/contract-preview`).length).toBe(1)
+  expect(api.writes()).toEqual([])
+})
+
 test('nhập theo tỷ lệ thì gửi tỷ lệ; máy chủ từ chối thì báo ngay trong hộp xác nhận và ở lại bước số tiền', async ({ page, api }) => {
   serve(api, { funding: fundingNew, risk: riskDisclosure })
   // Người khác vừa giữ hết chỗ: lần đầu máy chủ từ chối, câu báo lỗi của backend có kèm số quy tắc.
@@ -874,6 +924,53 @@ test('Lô mới: chỉ góp được đúng một số tiền thì ô điền s�
   await expect(amount).toBeDisabled()
   await expect(page.getByRole('textbox', { name: /^Tỷ lệ vốn mục tiêu/ })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeEnabled()
+})
+
+test('Lô mới: không áp luật phần lẻ và nút góp hết phần còn lại của Lô cũ', async ({ page, api }) => {
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
+  const quick = page.getByRole('button', { name: /^[\d.]+\s*đ$/ })
+  // Lô còn nhận 50 triệu, tôi góp được 3 đến 48 triệu: góp 48 triệu để lại 2 triệu vẫn được, không có nút 50 triệu vượt trần của tôi.
+  serveNew(api, null, {}, { minContribution: 3_000_000, remainingCapacity: 50_000_000 })
+  await page.goto(URL)
+  await expect(amount).toHaveAccessibleName(new RegExp(`Từ ${vndPattern(3_000_000)} đến ${vndPattern(48_000_000)}`))
+  await expect(quick).toHaveText([3_000_000, 5_000_000, 10_000_000, 20_000_000].map((v) => vnd(v)))
+  await amount.fill('48000000')
+  await expect(reserve).toBeEnabled()
+
+  // Lô còn 22 triệu: góp 20 triệu để lại 2 triệu, người góp cuối được lấy phần lẻ đó.
+  serveNew(api, null, {}, { minContribution: 3_000_000, remainingCapacity: 22_000_000, myMax: 22_000_000 })
+  await page.goto(URL)
+  await expect(quick).toHaveText([3_000_000, 5_000_000, 10_000_000, 20_000_000].map((v) => vnd(v)))
+  await page.getByRole('button', { name: vnd(20_000_000), exact: true }).click()
+  await expect(reserve).toBeEnabled()
+  expect(api.writes()).toEqual([])
+})
+
+test('Lô mới: giữ chỗ rồi bỏ nhiều lần thì trang báo giờ được giữ lại trước khi thử, như câu máy chủ từ chối', async ({ page, api }) => {
+  const wait = page.getByText('Bạn giữ chỗ lại được sau 09:31 ngày 05/03/2099.')
+  serveNew(api, null, {}, { reserveBlockedUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(wait).toBeVisible()
+  await page.getByRole('textbox', { name: /^Số tiền/ }).fill('5000000')
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeDisabled()
+
+  // Phần trống cũng đang được người khác giữ: giờ hết giữ chỗ của họ chưa phải giờ tôi được giữ chỗ.
+  serveNew(api, null, {}, { reserveBlockedUntil: '2099-03-05T02:30:01Z', myMin: 0, myMax: 0, amountBlock: 'WaitingForHolds', waitUntil: '2099-03-04T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Thử lại sau 09:31 ngày 04/03/2099.')).toBeVisible()
+  await expect(wait).toBeVisible()
+  expect(api.writes()).toEqual([])
+})
+
+test('Lô mới: tới giờ được giữ chỗ lại thì nút tự mở, không cần tải lại trang', async ({ page, api }) => {
+  const server = serveNew(api, null, {}, { reserveBlockedUntil: soon(4_000) })
+  await page.goto(URL)
+  const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
+  await page.getByRole('textbox', { name: /^Số tiền/ }).fill('5000000')
+  await expect(reserve).toBeDisabled()
+  server.funding = { ...server.funding, reserveBlockedUntil: null }
+  await expect(reserve).toBeEnabled({ timeout: 15_000 })
 })
 
 test('Lô mới: tỷ lệ quy đổi lệch 1 đồng so với mức cho phép vẫn giữ chỗ được', async ({ page, api }) => {

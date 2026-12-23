@@ -1,4 +1,4 @@
-import { PNG, expect, file, photo, signIn, test } from './support/app'
+import { PNG, daysFromNow, expect, file, photo, reply, signIn, test } from './support/app'
 import { fundingDetail, mockAdmin } from './support/admin'
 import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
 
@@ -901,4 +901,46 @@ test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm 
   await page.getByRole('button', { name: 'Trang sau' }).click()
   await expect(page.getByText('101–200 trong 1.000 hộp')).toBeVisible()
   await expect(page.locator('.op-boxes button')).toHaveCount(100)
+})
+
+test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI không thấy cua thì nói rõ chưa được tính', async ({ page, api, context }) => {
+  const boxed = crabOf('C-000101', '0101', {
+    boxes: [{ slotCode: '0101', reason: 'Stock', assignedAt: daysFromNow(-12), leftAt: null, leaveReason: null, evidenceId: 31 }],
+  })
+  api.get(`/api/batches/${CODE}/boxes`, [{
+    slotCode: '0101', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: daysFromNow(-12), evidenceId: 31,
+  }])
+  api.get(`/api/batches/${CODE}/crab-units`, [boxed])
+  api.get('/api/crab-units/C-000101', boxed)
+  api.get('/api/operators/me/evidence/31/image', file(PNG, 'image/png'))
+  api.get(`/api/batches/${CODE}/device-images/paged`, { items: [], page: 1, pageSize: 6, total: 0 })
+  let crabDetected = false
+  api.post('/api/evidence', () => reply(201, {
+    id: 610, batchCode: CODE, slotCode: '0101', capturedAt: daysFromNow(0), receivedAt: daysFromNow(0), latitude: 8.76, longitude: 105.05, sha256: 'd'.repeat(64), perceptualHash: 'd'.repeat(16),
+    riskScore: crabDetected ? 0 : 12, reviewStatus: 'Accepted', duplicateMatch: 'None', detection: { crabDetected, confidence: 0.8, modelVersion: 'box-0.2' }, captureRequestId: null, captureRequestStatus: null,
+  }))
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 8.76, longitude: 105.05 })
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  await page.getByRole('button', { name: /^0101/ }).click()
+  await page.getByRole('dialog', { name: 'Con cua C-000101' }).getByRole('button', { name: 'Thêm ảnh hộp hôm nay' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Thêm ảnh hộp hôm nay' })
+  await expect(dialog.getByRole('button', { name: 'Gửi ảnh' })).toBeDisabled()
+  await dialog.getByLabel('Chụp hộp 0101').setInputFiles(photo('hop-trong.png'))
+  await dialog.getByRole('button', { name: 'Gửi ảnh' }).click()
+  await expect(dialog.getByText(/AI không thấy cua trong ảnh nên ảnh chưa được tính/)).toBeVisible()
+
+  crabDetected = true
+  await dialog.getByRole('button', { name: 'Chụp ảnh khác' }).click()
+  await dialog.getByLabel('Chụp hộp 0101').setInputFiles(photo('hop-0101.png'))
+  await dialog.getByRole('button', { name: 'Gửi ảnh' }).click()
+  await expect(dialog.getByText('Ảnh đã vào hồ sơ của hộp.')).toBeVisible()
+  // Ảnh hằng ngày là ảnh thường: không kèm sự kiện thả cua, không gắn ảnh gốc.
+  expect(api.sent('POST', '/api/evidence').at(-1)!.body).toEqual({
+    BatchCode: CODE, SlotCode: '0101', CapturedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), Latitude: '8.760000', Longitude: '105.050000', Image: 'file:hop-0101.png',
+  })
+  await dialog.getByRole('button', { name: 'Xong' }).click()
+  await expect(page.getByRole('dialog', { name: 'Con cua C-000101' })).toBeVisible()
 })

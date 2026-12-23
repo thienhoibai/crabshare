@@ -12,6 +12,7 @@ namespace CrabShare.Api.Features.Funding;
 /// <summary>
 /// Lô ký trước trả sau: tiền của nhà đầu tư đã về thì mời người nuôi ký (mốc 1), sau 12 giờ nhắc lại (mốc 2), quá hạn ký thì cảnh báo Admin
 /// và báo nhà đầu tư được chọn chờ tiếp hoặc rút lại (mốc 3). Mỗi lượt chỉ gửi mốc mới nhất đã tới, mốc bị lỡ thì bỏ qua.
+/// Mốc 1 cũng là tin duy nhất báo tiền về cho người nuôi: webhook không báo riêng khoản còn chờ họ ký (PaymentEmailNotifier).
 /// Mốc được lưu trong transaction rồi mới gửi, nên chạy lại hoặc chạy trùng không gửi hai lần; thư gửi lỗi thì không gửi lại.
 /// </summary>
 public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit, TimeProvider clock, IAlertRaiser alerts,

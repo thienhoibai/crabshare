@@ -248,6 +248,30 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('Lô mới: không áp luật phần lẻ và nút góp hết phần còn lại của Lô cũ', (tester) async {
+    // Lô còn nhận 22 triệu, góp ít nhất 3 triệu: góp 20 triệu để lại 2 triệu, người góp cuối lấy được phần lẻ đó.
+    final server = _Server()
+      ..batch = {'minContribution': 3000000, 'myMin': 3000000, 'myMax': 22000000, 'remainingCapacity': 22000000};
+    await server.open(tester);
+    expect(find.widgetWithText(ChoiceChip, '3.000.000 đ'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, '22.000.000 đ'), findsNothing);
+    await tester.enterText(find.widgetWithText(TextField, 'Số tiền góp (VNĐ)'), '20000000');
+    await settle(tester);
+    expect(find.textContaining('hoặc góp đủ'), findsNothing);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Giữ chỗ 15 phút')).onPressed, isNotNull);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: giữ chỗ rồi bỏ nhiều lần thì báo giờ được giữ lại và khoá nút giữ chỗ', (tester) async {
+    final server = _Server()..batch = {'reserveBlockedUntil': '2099-03-05T02:30:10Z'};
+    await server.open(tester);
+    expect(find.textContaining('Bạn giữ chỗ lại được sau ${retryTime(DateTime.utc(2099, 3, 5, 2, 31))}.'), findsOneWidget);
+    await tester.enterText(find.widgetWithText(TextField, 'Số tiền góp (VNĐ)'), '5000000');
+    await settle(tester);
+    expect(tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Giữ chỗ 15 phút')).onPressed, isNull);
+    await _close(tester);
+  });
+
   test('mỗi lý do chưa góp được có một câu như máy chủ', () {
     expect(
       amountBlockMessage('WaitingForHolds', mine: 0, waitUntil: DateTime(2099, 3, 5, 9, 30, 10)),

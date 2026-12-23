@@ -1,12 +1,15 @@
 /* Bước 3 của luồng góp vốn (UC10, BR-057): hai ô cạnh nhau, số tiền "hoặc" tỷ lệ % vốn mục tiêu; gõ ô này thì ô kia tự tính, rồi giữ chỗ.
-   POST /api/batches/{code}/contributions { amount } hoặc { pct }. Giữ chỗ có hạn; quá hạn mà chưa chuyển khoản thì chỗ được trả lại. */
+   POST /api/batches/{code}/contributions { amount } hoặc { pct }. Giữ chỗ có hạn; quá hạn mà chưa chuyển khoản thì chỗ được trả lại.
+   Lô cũ: góp xong thì Lô phải vừa đủ vốn hoặc còn ít nhất bằng mức góp tối thiểu. Lô mới (signFirst): mỗi người một khoảng góp do máy chủ tính, người cuối lấy được phần lẻ.
+   Giữ chỗ nhiều lần mà không chuyển khoản thì phải chờ mới giữ lại được.
+   Hợp đồng mẫu của Lô xem được ngay ở bước này, trước khi giữ chỗ. */
 import { useState } from 'react'
 import type { ContributionResponse, FundingBatchResponse, ReserveContributionRequest } from '../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
+  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, openFile, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
-import { amountBlockMessage, ownLimitMessage } from './amountBlock'
+import { amountBlockMessage, ownLimitMessage, retryTime } from './amountBlock'
 import '../investorPages.css'
 
 export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
@@ -43,16 +46,27 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
     : typedAmount)
   const pctOk = pct === null || Math.round(pct * 100) / 100 === pct
   const pctProblem = byPct && !pctOk ? 'Tỷ lệ nhận tối đa hai chữ số thập phân.' : null
+  /** Lô cũ: số lớn nhất góp được mà chưa góp hết phần còn lại, vì phải chừa lại ít nhất một mức góp tối thiểu cho người sau. */
+  const maxPartial = room - f.minContribution
+  const leavesTooLittle = (value: number) => !f.signFirst && room - value > 0 && room - value < f.minContribution
   const amountProblem = amount === null || amount <= 0 || pctProblem ? null
     : amount < min ? `${f.signFirst ? 'Số tiền góp tối thiểu là' : 'Góp tối thiểu'} ${formatVnd(min)}.`
-      : amount <= max ? null
-        : !f.signFirst ? `Lô chỉ còn nhận ${formatVnd(room)}.`
+      : amount > max
+        ? !f.signFirst ? `Lô chỉ còn nhận ${formatVnd(room)}.`
           : mine === null ? `Bạn góp tối đa ${formatVnd(max)}.`
           : f.maxPerInvestor !== null && max === f.maxPerInvestor - mine ? `${ownLimitMessage(f.maxPerInvestor, mine)}.`
             : `Lô chỉ còn nhận tối đa ${formatVnd(max)}.`
+        : leavesTooLittle(amount)
+          ? maxPartial >= f.minContribution ? `Góp tối đa ${formatVnd(maxPartial)}, hoặc góp đủ ${formatVnd(room)}.` : `Hãy góp đủ ${formatVnd(room)}.`
+          : null
   const problem = pctProblem ?? amountProblem
-  const quick = fixed !== null ? [] : [min, 5_000_000, 10_000_000, 20_000_000, 50_000_000]
-    .filter((v, i, all) => v >= min && v <= max && all.indexOf(v) === i)
+  // Nút góp hết phần còn lại chỉ có ở Lô cũ: ở Lô mới số đó có thể vượt trần của tôi.
+  const quick = fixed !== null ? [] : [min, 5_000_000, 10_000_000, 20_000_000, 50_000_000, ...(f.signFirst ? [] : [room])]
+    .filter((v, i, all) => v >= min && v <= max && !leavesTooLittle(v) && all.indexOf(v) === i)
+  const blockedNote = f.reserveBlockedUntil && (
+    <OpNote tone="warn">Bạn đã giữ chỗ nhiều lần ở Lô này mà chưa chuyển khoản. Bạn giữ chỗ lại được sau {retryTime(f.reserveBlockedUntil)}.</OpNote>
+  )
+  const openContract = () => void openFile(`/api/batches/${enc(f.batchCode)}/contract-preview`)
   /** Gõ số tiền thì ô tỷ lệ tự hiện tỷ lệ tương ứng (làm tròn hai chữ số), vẫn gửi số tiền. */
   const typeAmount = (value: number | null) => {
     setAmount(value)
@@ -72,6 +86,8 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
     return (
       <OpPanel title="Số tiền góp">
         <OpNote tone="info">{closed}</OpNote>
+        {/* Hết giờ giữ chỗ của người khác mà tôi vẫn đang phải chờ thì nói luôn cả hai giờ. */}
+        {f.isOpen && f.amountBlock === 'WaitingForHolds' && blockedNote}
         <div className="op-formfoot">
           {hasConfirmed
             ? <OpBtn onClick={onContract}>Hợp đồng của khoản đã góp</OpBtn>
@@ -92,7 +108,8 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
       ]} />
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (amount && !problem) { reserve.reset(); setConfirming(true) } }}>
         <div className="inv-amount-or">
-          <Field label="Số tiền" required error={amountProblem} hint={`Từ ${formatVnd(min)} đến ${formatVnd(max)}`}>
+          <Field label="Số tiền" required error={amountProblem}
+            hint={f.signFirst || maxPartial >= f.minContribution ? `Từ ${formatVnd(min)} đến ${formatVnd(max)}` : `Góp đủ ${formatVnd(room)}`}>
             <MoneyInput value={fixed ?? typedAmount} onChange={typeAmount} max={f.maxCapital} disabled={fixed !== null} autoComplete="off" />
           </Field>
           <span className="inv-amount-or__word">hoặc</span>
@@ -105,9 +122,11 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
             {quick.map((q) => <OpBtn key={q} type="button" variant={amount === q ? 'selected' : 'ghost'} sm onClick={() => typeAmount(q)}>{formatVnd(q)}</OpBtn>)}
           </div>
         )}
+        {blockedNote}
         <div className="op-formfoot">
           {hasConfirmed && <OpBtn type="button" variant="ghost" onClick={onContract}>Hợp đồng đã có</OpBtn>}
-          <OpBtn type="submit" disabled={!amount || !!problem}>Giữ chỗ {f.reservationMinutes} phút</OpBtn>
+          <OpBtn type="button" variant="ghost" onClick={openContract}>Xem hợp đồng mẫu</OpBtn>
+          <OpBtn type="submit" disabled={!amount || !!problem || !!blockedNote}>Giữ chỗ {f.reservationMinutes} phút</OpBtn>
         </div>
       </form>
 

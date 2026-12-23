@@ -268,7 +268,7 @@ export const evidenceDetail: ReviewEvidenceDetail = {
   sha256: 'a'.repeat(64), perceptualHash: 'b'.repeat(16),
   explanation: 'Ảnh chụp bổ sung cho hộp 0014 sau khi thay nước', explainedAt: daysFromNow(-0.5),
   detections: [{ modelVersion: 'crab-det-1.2', crabDetected: null, confidence: null, bboxJson: null, detectedAt: daysFromNow(-1) }],
-  reviews: [], canReview: true,
+  reviews: [], canReview: true, replacesEvidenceId: null, replacements: [],
 }
 
 /** GET /api/review/evidence: Status rỗng là mọi trạng thái, không gửi Status thì máy chủ chỉ trả bằng chứng bị gắn cờ; Q tìm theo mã hộp, Lô, trại. */
