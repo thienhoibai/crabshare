@@ -14,12 +14,18 @@ namespace CrabShare.Api.Features.Evidence;
 public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess access, ICurrentUser me,
     EvidenceImageReader images, TimeProvider clock)
 {
-    private static readonly Expression<Func<EvidenceEntity, OperatorEvidenceItem>> Projection = e => new(
+    private Expression<Func<EvidenceEntity, OperatorEvidenceItem>> Projection => e => new(
         e.EvidenceRecordId, e.Batch.BatchCode, e.Slot == null ? null : e.Slot.SlotCode, e.MediaType, e.ReviewStatus,
         e.RiskScore, e.CapturedAt, e.ReceivedAt, e.Latitude, e.Longitude, e.Explanation, e.ExplainedAt,
         e.EvidenceReviews.OrderByDescending(r => r.ReviewedAt).ThenByDescending(r => r.EvidenceRecordId)
             .Select(r => new OperatorEvidenceReview(r.Verdict, r.Note, r.ReviewedAt)).FirstOrDefault(),
-        e.ReviewStatus == "Flagged");
+        e.ReviewStatus == "Flagged",
+        // Chỉ chụp thay được khi hộp còn nuôi cua của Lô, cùng điều kiện với lúc nhận ảnh ở EvidenceService.
+        EvidenceReplacements.Replaceable(db).Any(r => r.EvidenceRecordId == e.EvidenceRecordId)
+            && (e.Batch.Status == "Stocked" || e.Batch.Status == "InProduction" || e.Batch.Status == "Harvesting")
+            && e.Slot!.Status == "Occupied"
+            && db.SlotAllocations.Any(a => a.BatchId == e.BatchId && a.SlotId == e.SlotId && a.ReleasedAt == null),
+        e.EvidenceKind == null ? e.ParentEvidenceId : null, Array.Empty<EvidenceReplacement>());
 
     public async Task<PagedResult<OperatorEvidenceItem>> ListAsync(OperatorEvidenceQuery filter, PageQuery paging, CancellationToken ct)
     {
@@ -79,8 +85,12 @@ public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess a
             return result;
         });
     }
-    private async Task<OperatorEvidenceItem> ReadAsync(long id, long operatorId, CancellationToken ct) =>
-        await db.Evidences.AsNoTracking().Where(e => e.EvidenceRecordId == id && e.Batch.OperatorId == operatorId).Select(Projection).SingleOrDefaultAsync(ct)
-        ?? throw Missing();
+    /// <summary>Một ảnh kèm các ảnh đã gửi thay nó; danh sách phân trang để trống phần này.</summary>
+    private async Task<OperatorEvidenceItem> ReadAsync(long id, long operatorId, CancellationToken ct)
+    {
+        var item = await db.Evidences.AsNoTracking().Where(e => e.EvidenceRecordId == id && e.Batch.OperatorId == operatorId).Select(Projection).SingleOrDefaultAsync(ct)
+            ?? throw Missing();
+        return item with { Replacements = await EvidenceReplacements.OfAsync(db, id, ct) };
+    }
     private static NotFoundException Missing() => new("evidence.not_found", "Không tìm thấy bằng chứng của hộ nuôi.");
 }

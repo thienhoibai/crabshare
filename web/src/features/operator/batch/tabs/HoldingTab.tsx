@@ -9,6 +9,7 @@ import {
   Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
+import { acceptsBoxPhoto } from '../../BoxPhotoForm'
 import Pager from '../../Pager'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
@@ -338,7 +339,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
       <OpPanel
         title="Hộp của Lô"
-        subtitle={`Chọn hộp để xem cua, ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết${legacyRestock ? ' chưa thả bù' : ''}.`}
+        subtitle={`Chọn hộp để xem cua, ${acceptsBoxPhoto(b.status) ? 'thêm ảnh hằng ngày, ' : ''}ghi sự kiện, chuyển hộp hoặc xếp cua. Hộp đỏ có cua chết${legacyRestock ? ' chưa thả bù' : ''}.`}
         action={canBox && waiting > 0 && <OpBtn sm onClick={() => setAssigning({})}><PackagePlus size={15} /> Xếp cua vào hộp</OpBtn>}
       >
         {canBox && (rackScans.length > 0 || scanningRack || scanDoneMsg || scanError) && (
@@ -543,6 +544,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
           boxes={boxes.data ?? []}
           replaced={replacedCodes.has(viewing)}
           canRestock={canBox && legacyRestock}
+          canAddPhoto={acceptsBoxPhoto(b.status)}
           onRestock={(dead) => { setViewing(null); setAssigning({ replaces: dead }) }}
           onClose={() => setViewing(null)}
         />
