@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.Json;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -171,7 +172,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             b.TargetCapital = b.MaxCapital = perCrab * b.SeedQuantity;
             b.ApprovedAt = b.UpdatedAt = now;
             b.ApprovedBy = me.UserId;
-            b.RejectionReason = null;
+            b.RejectionReason = b.ReviewIssuesJson = null;
             if (b.IsSingleSupplierV2())
             {
                 if (b.SupplierPriceValidUntil is { } validUntil && b.ExpectedReceiptDate is { } expDate && expDate > validUntil)
@@ -236,6 +237,21 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
         return result.Response;
     }
 
+    /// <summary>Ghi góp ý vào Lô và trả về bản đầy đủ cho email; cột rejection_reason chỉ chứa được 300 ký tự nên là câu tóm tắt.</summary>
+    private static string ApplyFeedback(Batch b, RejectBatchRequest req)
+    {
+        var issues = (req.Issues ?? []).Select(i => i with { Note = i.Note.Trim() }).ToList();
+        var full = string.Join("; ", issues.Select(i => $"{SectionName(i.Section)}: {i.Note}").Append(req.Reason?.Trim()).Where(s => !string.IsNullOrEmpty(s)));
+        b.ReviewIssuesJson = issues.Count > 0 ? JsonSerializer.Serialize(issues) : null;
+        b.RejectionReason = full.Length > 300 ? full[..299] + "…" : full;
+        return full;
+    }
+
+    private static string SectionName(string section) => section switch
+    {
+        "Plan" => "Kế hoạch nuôi", "Costs" => "Chi phí", "Prices" => "Giá bán", "Share" => "Chia lời", _ => "Vấn đề khác",
+    };
+
     /// <summary>BR-052: Lô bị từ chối không mở lại được; người nuôi tạo Lô mới.</summary>
     public async Task<AdminBatchResponse> RejectAsync(string code, RejectBatchRequest req, CancellationToken ct)
     {
@@ -244,16 +260,16 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             BatchService.Validate(req);
             var before = await DetailAsync(b, ct);
             b.Status = "Rejected";
-            b.RejectionReason = req.Reason.Trim();
+            var feedback = ApplyFeedback(b, req);
             b.UpdatedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
             var after = await DetailAsync(b, ct);
             await audit.WriteAsync("batch", b.BatchId, "reject", before, after, ct);
-            return (Response: after, b.OperatorId, b.BatchCode, b.Status, b.RejectionReason);
+            return (Response: after, b.OperatorId, b.BatchCode, b.Status, Feedback: feedback);
         }, ct);
 
         if (emailNotifier is not null)
-            await emailNotifier.NotifyBatchReviewedAsync(result.OperatorId, result.BatchCode, "reject", result.Status, result.RejectionReason, ct);
+            await emailNotifier.NotifyBatchReviewedAsync(result.OperatorId, result.BatchCode, "reject", result.Status, result.Feedback, ct);
         return result.Response;
     }
 
@@ -265,16 +281,16 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             BatchService.Validate(req);
             var before = await DetailAsync(b, ct);
             b.Status = "NeedsRevision";
-            b.RejectionReason = req.Reason.Trim();
+            var feedback = ApplyFeedback(b, req);
             b.UpdatedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
             var after = await DetailAsync(b, ct);
             await audit.WriteAsync("batch", b.BatchId, "request_revision", before, after, ct);
-            return (Response: after, b.OperatorId, b.BatchCode, b.Status, b.RejectionReason);
+            return (Response: after, b.OperatorId, b.BatchCode, b.Status, Feedback: feedback);
         }, ct);
 
         if (emailNotifier is not null)
-            await emailNotifier.NotifyBatchReviewedAsync(result.OperatorId, result.BatchCode, "request_revision", result.Status, result.RejectionReason, ct);
+            await emailNotifier.NotifyBatchReviewedAsync(result.OperatorId, result.BatchCode, "request_revision", result.Status, result.Feedback, ct);
         return result.Response;
     }
 

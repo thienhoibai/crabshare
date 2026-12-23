@@ -69,7 +69,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
 
       {batch.sourcingPolicy === 'CreditA1' && (
         <OpNote tone="info">
-          Tiền giải ngân các mốc của Lô luôn chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
+          <b>Cua đầu vào mua chịu của nhà cung cấp</b>, trả trong {batch.supplierTerms?.creditDays ?? 7} ngày từ khi nhận đủ cua. Tiền giải ngân chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
           <a className="op-link" href={`/operator/batches/${enc(code)}/sourcing`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.
         </OpNote>
       )}

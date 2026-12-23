@@ -1151,7 +1151,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (batch.HasHolding) await EnsureUnreservedBoxesAsync(batch, includePending: true, ct);
             var before = await ResponseAsync(batch, ct);
             batch.Status = "PendingApproval";
-            batch.RejectionReason = null;
+            batch.RejectionReason = batch.ReviewIssuesJson = null;
             batch.UpdatedAt = now;
             if (batch.IsSingleSupplierV2())
             {
@@ -1861,7 +1861,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             b.MinPreorderRatioPct, b.SourcingLeadDays, plannedSupplier,
             b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms,
             b.MinPlannedQuantity, (long)b.ContingencyBudgetVnd, b.SeedPayoutMode, capitalPlanSummary,
-            await Grade2Pricing.DiscountOfAsync(b, parameters, ct));
+            await Grade2Pricing.DiscountOfAsync(b, parameters, ct),
+            b.ReviewIssuesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<BatchReviewIssue>>(b.ReviewIssuesJson));
     }
 
     /// <summary>Kiểm tra tên và SĐT nhà cung cấp cua đầu vào do người nuôi khai khi soạn Lô.</summary>

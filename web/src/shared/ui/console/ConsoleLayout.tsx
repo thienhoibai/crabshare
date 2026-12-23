@@ -6,6 +6,7 @@ import { Outlet, useLocation } from 'react-router'
 import { Bell, Menu, X } from '../icons'
 import { useGet } from '../../api/hooks'
 import { useAuthStore } from '../../auth/authStore'
+import { readNoticesSeen } from '../../lib/noticesSeen'
 import { AccountAvatarMenu } from '../AccountAvatarMenu'
 import { PageTransition } from '../PageTransition'
 import { Logo, Shell } from '../kit/kit'
@@ -67,6 +68,10 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
   const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 30_000, retry: false })
+  // Đang mở trang thông báo thì coi như đã xem, không đếm nữa.
+  const userId = useAuthStore((s) => s.user?.userId)
+  const notices = useGet<{ total: number }>(canOperate && pathname !== bellHref ? '/api/operators/me/notifications' : null,
+    { after: readNoticesSeen(userId), pageSize: 1 }, { refetchInterval: 60_000, retry: false })
 
   const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
   const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 30_000, retry: false })
@@ -77,7 +82,10 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   if (area === 'operator') {
     const operatorDashboard = pathname.replace(/\/+$/, '') === home
     const count = (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
-    return !operatorDashboard && bellHref && count > 0 ? { [bellHref]: count } : undefined
+    return {
+      ...(!operatorDashboard && count > 0 && { '/operator/alerts': count }),
+      ...(bellHref && pathname !== bellHref && notices.data?.total && { [bellHref]: notices.data.total }),
+    }
   }
   if (isAdmin) {
     const map: Record<string, number> = {}
@@ -90,8 +98,8 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   return undefined
 }
 
-/** Trang tài khoản của người nuôi mở từ menu avatar, không thuộc mục nào của menu trái. */
-const OPERATOR_ACCOUNT_PATHS = ['/operator/profile', '/operator/register', '/operator/payout-account']
+/** Trang của người nuôi mở từ menu avatar hoặc chuông, không thuộc mục nào của menu trái. */
+const OPERATOR_ACCOUNT_PATHS = ['/operator/profile', '/operator/register', '/operator/payout-account', '/operator/notifications']
 
 /** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi; bấm vào thì mở hồ sơ hộ nuôi. */
 function OperatorCard({ current }: { current: boolean }) {
@@ -130,9 +138,10 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
 
   const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
-  const bell = (area === 'customer' || area === 'investor') && config.bell ? (
-    <a href={config.bell} className="rd-iconbtn o2-bell" aria-label="Cảnh báo và thông báo"
-      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" /></a>
+  const unread = area === 'operator' && config.bell ? badges?.[config.bell] : undefined
+  const bell = (area === 'customer' || area === 'investor' || area === 'operator') && config.bell ? (
+    <a href={config.bell} className="rd-iconbtn o2-bell" aria-label={area !== 'operator' ? 'Cảnh báo và thông báo' : unread ? `Thông báo, ${unread} mới` : 'Thông báo'}
+      aria-current={location.pathname === config.bell ? 'page' : undefined}><Bell size={18} weight={location.pathname === config.bell ? 'fill' : 'regular'} aria-hidden="true" />{unread ? <span className="o2-bell__count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span> : null}</a>
   ) : null
   const card = area === 'operator' ? <OperatorCard current={navPath === '/operator/register'} /> : (
     <div className="o2-farm">

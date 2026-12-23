@@ -5,7 +5,7 @@ namespace CrabShare.Api.Common;
 /// <summary>Số điện thoại Việt Nam viết theo nhiều cách ("0767201075", "+84767201075", "84 767 201 075") vẫn là một số.</summary>
 public static partial class PhoneNumbers
 {
-    [GeneratedRegex(@"^0(?:3[2-9]|5[2689]|7[06-9]|8[1-9]|9[0-4689])\d{7}$")]
+    [GeneratedRegex(@"^0(?:3[2-9]|5[25689]|7[06-9]|8[1-9]|9[0-46-9])\d{7}$")]
     private static partial Regex VnMobileRegex();
 
     [GeneratedRegex(@"^02\d{8,9}$")]

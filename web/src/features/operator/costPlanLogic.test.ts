@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test'
 import assert from 'node:assert/strict'
-import { computeCostPlanMetrics, costPlanDraftToRequest, initialCostPlanDraft, restoreCostDraft } from './costPlanLogic.ts'
+import { computeCostPlanMetrics, costPerCrabParts, costPlanDraftToRequest, initialCostPlanDraft, restoreCostDraft } from './costPlanLogic.ts'
 import type { RasCostPlanDraft } from './costPlanLogic.ts'
 import {
   addDaysIso,
@@ -17,7 +17,7 @@ const norms: CostNormConfig = {
   utilitiesRateDefaultVnd: 350, utilitiesRateHardMaxVnd: 5_000,
   deviationYellowPct: 20, deviationRedPct: 40, saleDays: 14, investorSaleDays: 7,
 }
-const metricsOf = (d: RasCostPlanDraft, qty = 40, days = 25, n: CostNormConfig | null = norms) => computeCostPlanMetrics(d, qty, days, n)
+const metricsOf = (d: RasCostPlanDraft, qty = 40, days: number | null = 25, n: CostNormConfig | null = norms) => computeCostPlanMetrics(d, qty, days, n)
 
 const empty = initialCostPlanDraft(null)
 const draft = { ...empty, seedPricePerKg: 320_000, feedPricePerKg: 30_000, utilitiesAmount: 448_000 }
@@ -31,6 +31,25 @@ describe('Chi phí cả vụ', () => {
     assert.equal(metricsOf({ ...draft, feedPricePerKg: null }).feed.error, 'Nhập giá một kg thức ăn.')
     assert.ok(metricsOf({ ...draft, utilitiesAmount: 999 }).utilities.error?.includes('1.000'))
     assert.ok(metricsOf({ ...draft, feedPricePerKg: 3 }).feed.error?.includes('thiếu số 0'))
+  })
+
+  it('splits the cost of one crab into three parts that add up exactly', () => {
+    for (const [d, qty, days] of [[draft, 40, 25], [draft, 33, 30], [{ ...draft, utilitiesAmount: 1_000 }, 2_000, 30], [{ ...draft, seedPricePerKg: 123_457 }, 7, 19]] as const) {
+      const m = metricsOf(d, qty, days)
+      const parts = costPerCrabParts(m, qty)
+      assert.ok(m.costPerCrab > 0)
+      assert.equal(parts.seed + parts.feed + parts.utilities, m.costPerCrab)
+      assert.ok(Object.values(parts).every((n) => n >= 0))
+    }
+    // Số ngày nuôi sai thì chưa biết tiền thức ăn: không được báo tổng thiếu khoản này.
+    const noDays = metricsOf(draft, 40, null)
+    assert.equal(noDays.costPerCrab, 0)
+    assert.equal(noDays.targetCapital, 0)
+    // Mới nhập giá cua thì đã thấy phần tiền cua, chưa có tổng.
+    const partial = metricsOf({ ...empty, seedPricePerKg: 320_000 })
+    assert.equal(partial.costPerCrab, 0)
+    assert.deepEqual(costPerCrabParts(partial, 40), { seed: 72_000, feed: 0, utilities: 0 })
+    assert.deepEqual(costPerCrabParts(partial, 0), { seed: 0, feed: 0, utilities: 0 })
   })
 
   it('computes feed kg, money and per-crab cost from effective feed days and supports custom kg override', () => {

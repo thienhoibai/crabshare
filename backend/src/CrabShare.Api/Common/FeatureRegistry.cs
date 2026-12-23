@@ -191,6 +191,21 @@ public static class FeatureRegistry
                 "Simulated" => new CrabShare.Api.Features.Grading.SimulatedCarapaceAi(),
                 _ => new CrabShare.Api.Features.Grading.UnconfiguredCarapaceAi(),
             });
+        // UC05 đối chiếu mã số thuế khi duyệt hộ nuôi
+        services.AddOptions<TaxRegistryOptions>().BindConfiguration(TaxRegistryOptions.Section)
+            .Validate(o => o.Mode is "None" or "Simulated" || (o.Mode == "Casso" && !string.IsNullOrWhiteSpace(o.AppId) && !string.IsNullOrWhiteSpace(o.AppSecret) &&
+                    Uri.TryCreate(o.BaseUrl, UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps),
+                "TaxRegistry:Mode phải là None, Simulated hoặc Casso (Casso cần BaseUrl https, AppId và AppSecret).").ValidateOnStart();
+        services.AddSingleton<CassoTaxCache>();
+        // Địa chỉ gọi có mã số thuế (12 số là CCCD chủ hộ) nên tắt log mặc định của HttpClient.
+        services.AddHttpClient<CassoTaxRegistry>(c => c.Timeout = TimeSpan.FromSeconds(10)).RemoveAllLoggers();
+        services.AddScoped<ITaxRegistry>(sp =>
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<TaxRegistryOptions>>().Value.Mode switch
+            {
+                "Casso" => sp.GetRequiredService<CassoTaxRegistry>(),
+                "Simulated" => new SimulatedTaxRegistry(),
+                _ => new UnconfiguredTaxRegistry(),
+            });
 
         return services;
     }

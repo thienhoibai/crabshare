@@ -3,6 +3,7 @@
    Mở Lô sớm khi đạt đủ 100% vốn mục tiêu qua POST /api/batches/{code}/open-early.
    Huỷ Lô trước khi mở qua POST /api/batches/{code}/cancel. */
 import { useState } from 'react'
+import { BatchReviewFeedback } from '../../../../shared/batch/batchReviewSections'
 import { Ban, ExternalLink, Pencil, Zap } from '../../../../shared/ui/icons'
 import type {
   BatchCloseOutcome,
@@ -181,7 +182,9 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
           lead={problem ? undefined : `Giai đoạn ${Math.max(next.stage, 1)} trên 5`}
         >
           {next.stage > 0 && <OpSteps step={next.stage} />}
-          {problem && <OpNote tone="danger">{problem}</OpNote>}
+          {b.status === 'Cancelled'
+            ? problem && <OpNote tone="danger">{problem}</OpNote>
+            : problem && <BatchReviewFeedback issues={b.reviewIssues} reason={problem} lead={b.status === 'Rejected' ? 'Admin từ chối' : 'Admin yêu cầu sửa'} />}
           {b.batchMode === 'P' && b.status === 'Funding' && !canOpenEarly && (
             <OpNote tone="info">
               Đủ 100% vốn mục tiêu ({formatVnd(b.targetCapital)}) nút Mở Lô sớm sẽ hiện tại đây. Tới hạn góp vốn, đạt từ vốn tối thiểu ({formatVnd(b.minViableCapital)}) hệ thống tự chạy lô; không đủ sẽ tự huỷ và hoàn 100% tiền.

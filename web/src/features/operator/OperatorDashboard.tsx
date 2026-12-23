@@ -227,7 +227,7 @@ export default function OperatorDashboard() {
                   },
                   {
                     title: 'Mở khoá vận hành',
-                    sub: `Đánh số hộp, khai tài khoản nhận tiền đứng tên ${op.legalName}, rồi tạo Lô đầu tiên.`,
+                    sub: 'Đánh số hộp rồi tạo Lô đầu tiên. Tài khoản nhận giải ngân dùng số bạn đã khai trong hồ sơ.',
                     state: 'todo',
                   },
                 ]}

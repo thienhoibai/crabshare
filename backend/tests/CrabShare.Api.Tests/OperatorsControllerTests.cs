@@ -34,12 +34,12 @@ public class OperatorsAuthenticationTests(WebApplicationFactory<Program> factory
 [Trait("Category", "Database")]
 public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassFixture<OperatorDatabaseFixture>
 {
-    private static object Profile(string? taxCode = null, string partyType = "Household", string? businessRegNo = "HKD-2026-0001") => new
+    private static object Profile(string? taxCode = null, string partyType = "Household", string? businessRegNo = null) => new
     {
         partyType,
         legalName = "  HTX Cua Việt  ",
         taxCode = taxCode ?? Random.Shared.NextInt64(100000000000, 999999999999).ToString(),
-        businessRegNo,
+        businessRegNo = businessRegNo ?? $"61A8{Random.Shared.Next(100000, 999999)}",
         farmAddress = "  Năm Căn, Cà Mau  ",
         farmLatitude = 8.758123m,
         farmLongitude = 104.996456m,
@@ -81,6 +81,9 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     [InlineData("Individual", "07900000001", null)]
     [InlineData("Individual", "079000000001", "DK-123")]
     [InlineData("Household", "079000000001", null)]
+    [InlineData("Household", "079000000001", "HKD-2026-0001")]
+    [InlineData("Household", "079000000001", "61A7000214")]
+    [InlineData("Household", "079000000001", "079000000002")]
     [InlineData("Household", "1234567890", "DK-123")]
     [InlineData("Company", "1234567890-001", "DK-123")]
     [InlineData("Company", "1234567890", "9999999999")]
@@ -93,6 +96,38 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
         var response = await client.PostAsJsonAsync("/api/operators", new
         { legalName = "Trại thử", taxCode, businessRegNo, farmAddress = "Cà Mau" });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("61a8 000301", "61A8000301")]
+    [InlineData("2001234301", "2001234301")]
+    [InlineData("079000000301", "079000000301")]
+    public async Task Household_registration_number_is_normalized_and_unique(string typed, string stored)
+    {
+        var (first, _, _) = await UserAsync();
+        var created = await CreateAsync(first, Profile("079000000301", businessRegNo: typed));
+        Assert.Equal(stored, created.GetProperty("businessRegNo").GetString());
+        await using var db = fixture.OpenDb();
+        // Trả lại mã số thuế để các dòng dữ liệu khác của ca kiểm tra này dùng tiếp; số giấy vẫn giữ.
+        var id = created.GetProperty("operatorId").GetInt64();
+        await db.Operators.Where(o => o.OperatorId == id).ExecuteUpdateAsync(s => s.SetProperty(o => o.TaxCode, $"T{id}"));
+        var (second, _, _) = await UserAsync();
+        var duplicate = await second.PostAsJsonAsync("/api/operators", Profile("079000000301", businessRegNo: typed));
+        Assert.Equal(HttpStatusCode.Conflict, duplicate.StatusCode);
+        Assert.Equal("operator.business_reg_taken", (await duplicate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("code").GetString());
+    }
+
+    [Theory]
+    [InlineData("0123456789", HttpStatusCode.UnprocessableEntity, null)]
+    [InlineData("0972 345 678", HttpStatusCode.OK, "0972345678")]
+    public async Task Contact_phone_must_be_a_vietnam_number(string typed, HttpStatusCode expected, string? stored)
+    {
+        var (client, auth, _) = await UserAsync();
+        var response = await client.PutAsJsonAsync("/api/me/party", new { partyType = "Household", legalName = "Trại thử", representative = "Chủ trại", phone = typed });
+        Assert.Equal(expected, response.StatusCode);
+        if (stored is null) return;
+        await using var db = fixture.OpenDb();
+        Assert.Equal(stored, (await db.AppUsers.SingleAsync(u => u.UserId == auth.User.UserId)).Phone);
     }
 
     [Fact]
@@ -258,7 +293,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     {
         var (client, _, _) = await UserAsync();
         var taxCode = Random.Shared.NextInt64(100000000000, 999999999999).ToString();
-        await CreateAsync(client, new { partyType = "Household", legalName = "Trại ảnh nhiều", taxCode, businessRegNo = "HKD-PHOTOS-01", farmAddress = "Năm Căn, Cà Mau" });
+        await CreateAsync(client, new { partyType = "Household", legalName = "Trại ảnh nhiều", taxCode, businessRegNo = "61A8000501", farmAddress = "Năm Căn, Cà Mau" });
 
         using var bitmap = new SkiaSharp.SKBitmap(12, 12);
         using var png = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
@@ -308,7 +343,7 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
             partyType = "Household",
             legalName = "Trại ảnh nhiều",
             taxCode,
-            businessRegNo = "HKD-PHOTOS-01",
+            businessRegNo = "61A8000501",
             farmAddress = "Năm Căn, Cà Mau",
             farmLatitude = 8.758123m,
             farmLongitude = 104.996456m,

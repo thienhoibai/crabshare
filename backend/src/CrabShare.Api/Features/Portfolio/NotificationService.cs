@@ -12,13 +12,47 @@ public sealed class NotificationService(AppDbContext db, ICurrentUser me, TimePr
 {
     private sealed record EventRow(int Kind, long Id, DateTimeOffset At, long BatchId, string Code, decimal? Amount);
 
-    public Task<NotificationPage> ListAsync(NotificationQuery filter, PageQuery paging, CancellationToken ct)
+    private DateTimeOffset AsOf(NotificationQuery filter)
     {
         // The server's millisecond boundary is reused for every page; clients never acknowledge their device clock.
         var now = DateTimeOffset.FromUnixTimeMilliseconds(clock.GetUtcNow().ToUnixTimeMilliseconds());
         var asOf = filter.Until ?? now;
         if (asOf > now || filter.After > asOf)
             throw new AppException(StatusCodes.Status400BadRequest, "notifications.invalid_window", "Mốc thời gian thông báo không hợp lệ.");
+        return asOf;
+    }
+
+    /// <summary>
+    /// Nhà đầu tư ký hợp đồng vào Lô của hộ nuôi, mới nhất trước.
+    /// shortcut: hợp đồng ký tay do Admin tải bản scan lên không có dòng chữ ký nên không vào đây; thêm khi trại cần theo dõi cả loại đó.
+    /// </summary>
+    public async Task<OperatorNotificationPage> ListForOperatorAsync(NotificationQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var asOf = AsOf(filter);
+        var farmId = me.RequireOperatorId();
+        if (!await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == farmId && m.User.Status == "Active"
+            && m.User.AppUserRoles.Any(r => r.RoleCode == Roles.OperatorMember), ct))
+            throw new ForbiddenException("notifications.operator_required", "Bạn cần quyền người nuôi để xem thông báo.");
+        var page = await db.ContractSignatures.AsNoTracking()
+            .Where(s => s.SignerRole == "Investor" && s.Contract.Contribution.Batch.OperatorId == farmId
+                && s.SignedAt <= asOf && (filter.After == null || s.SignedAt > filter.After))
+            .OrderByDescending(s => s.SignedAt).ThenByDescending(s => s.ContractRecordId)
+            .Select(s => new
+            {
+                Id = s.ContractRecordId, s.SignedAt, s.ContractId, s.Contract.Status, Investor = s.SignerUser.FullName,
+                s.Contract.Contribution.Amount, s.Contract.Contribution.Batch.BatchCode,
+            }).ToPagedAsync(paging, ct);
+        return new(page.Items.Select(e => new OperatorNotification($"InvestorSigned:{e.Id}", "Nhà đầu tư đã ký hợp đồng",
+            $"{e.Investor} đã ký hợp đồng góp {Money(e.Amount)} vào lô {e.BatchCode}."
+                + (e.Status == "InvestorSigned" ? " Hợp đồng đang chờ chủ trại ký." : ""),
+            e.SignedAt, e.BatchCode, e.ContractId, e.Status == "InvestorSigned")).ToList(), page.Page, page.PageSize, page.Total, asOf);
+    }
+
+    private static string Money(decimal amount) => checked((long)amount).ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) + " đ";
+
+    public Task<NotificationPage> ListAsync(NotificationQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var asOf = AsOf(filter);
         return db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
@@ -64,7 +98,7 @@ public sealed class NotificationService(AppDbContext db, ICurrentUser me, TimePr
     private static InvestorNotification Describe(EventRow e, bool canOpen)
     {
         var amount = e.Amount is { } value ? checked((long)value) : (long?)null;
-        var money = amount?.ToString("N0", CultureInfo.GetCultureInfo("vi-VN")) + " đ";
+        var money = amount is { } vnd ? Money(vnd) : "";
         var (type, title, body) = e.Kind switch
         {
             1 => ("PaymentConfirmed", "Đã nhận tiền", $"Khoản góp {money} cho lô {e.Code} đã được xác nhận."),

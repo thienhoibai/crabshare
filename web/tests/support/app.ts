@@ -255,6 +255,8 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     api.get('/api/payments/methods', { vnPay: false })
     // Thanh menu hỏi số cảnh báo đang mở của cổng Người nuôi / Quản trị; spec nào kiểm cảnh báo sẽ ghi đè.
     api.get('/api/operators/me/alerts', [])
+    // Chuông cổng Người nuôi đếm nhà đầu tư vừa ký; mặc định chưa có ai.
+    api.get('/api/operators/me/notifications', { items: [], page: 1, pageSize: 1, total: 0, asOf: new Date().toISOString() })
     // Tên quy cách theo khoảng cân lấy từ bảng quy cách; mặc định rỗng thì trang giữ tên, mã gốc.
     api.get('/api/specs', [])
     api.get('/api/admin/alerts', { items: [], page: 1, pageSize: 1, totalCount: 0 })

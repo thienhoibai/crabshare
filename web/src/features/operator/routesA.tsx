@@ -16,6 +16,7 @@ const OperatorBoxes = lazy(() => import('./OperatorBoxes'))
 const OperatorDailyLog = lazy(() => import('./OperatorDailyLog'))
 const OperatorDevices = lazy(() => import('./OperatorDevices'))
 const OperatorAlerts = lazy(() => import('./OperatorAlerts'))
+const OperatorNotifications = lazy(() => import('./OperatorNotifications'))
 const OperatorEvidence = lazy(() => import('./OperatorEvidence'))
 const OperatorEvidenceDetail = lazy(() => import('./OperatorEvidenceDetail'))
 
@@ -33,6 +34,7 @@ export const operatorRoutesA: RouteObject[] = [
   { path: '/operator/boxes', element: <OperatorBoxes /> },
   { path: '/operator/log', element: <OperatorDailyLog /> },
   { path: '/operator/devices', element: <OperatorDevices /> },
+  { path: '/operator/notifications', element: <OperatorNotifications /> },
   { path: '/operator/alerts', element: <OperatorHub hub="actions"><OperatorAlerts /></OperatorHub> },
   { path: '/operator/evidence', element: <OperatorHub hub="actions"><OperatorEvidence /></OperatorHub> },
   { path: '/operator/evidence/:id', element: <OperatorEvidenceDetail /> },

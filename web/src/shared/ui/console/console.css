@@ -19,7 +19,7 @@
   grid-template-columns: 272px minmax(0, 1fr);
   min-height: 100vh;
 }
-@media (max-width: 900px) { .o2 { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .o2 { grid-template-columns: minmax(0, 1fr); align-content: start; } }
 
 /* ---------- menu trái ---------- */
 .o2-side { position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: 22px; padding: 26px 18px 20px; border-right: 1px solid var(--line); background: var(--surface); overflow-x: hidden; overflow-y: auto; scrollbar-width: thin; }
@@ -50,6 +50,7 @@
 .o2-top__where b { color: var(--fg); font-weight: 600; }
 .o2-top__right { display: flex; align-items: center; gap: 10px; }
 .o2-bell { position: relative; }
+.o2-bell__count { position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center; font-size: 11px; font-weight: 700; line-height: 1; background: var(--danger); color: #fff; box-shadow: 0 0 0 2px var(--bg); }
 .o2-account-link { width: 44px; height: 44px; transition: box-shadow 0.2s; }
 .o2-account-link:hover, .o2-account-link[aria-current="page"] { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 24%, transparent); }
 .o2-bell i { position: absolute; top: 8px; right: 9px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg); }
@@ -109,6 +110,7 @@
 .op-panel--dark { background: var(--dark); color: var(--on-dark); border-color: transparent; --fg: #f3efe7; --muted: rgba(243, 239, 231, 0.62); --faint: rgba(243, 239, 231, 0.4); --line: rgba(243, 239, 231, 0.14); --input: rgba(255, 255, 255, 0.06); --surface: #1e1b16; }
 .op-panel__head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .op-panel__head > div { display: grid; gap: 4px; }
+.op-panel__head > .op-link { flex: none; white-space: nowrap; }
 .op-panel__head p { font-size: 14px; color: var(--muted); }
 .op-link { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--muted); transition: color 0.2s; }
 .op-link:hover { color: var(--fg); }

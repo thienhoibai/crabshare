@@ -87,6 +87,27 @@
   }
 }
 
+.op-reg__bank {
+  display: grid;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.op-reg__bank h3 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.op-reg__bank p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
 /* Thanh trên và thanh nút dính ở đáy không che ô đang nhập khi chuyển bằng phím Tab. */
 .op-reg .op-form :is(input, button, summary, a, [tabindex]) {
   scroll-margin-block: 96px;

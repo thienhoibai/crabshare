@@ -217,6 +217,11 @@ export interface AdminReceiptActionRequest {
   reason: string
 }
 
+export interface AdminReconcileDirectSaleRequest {
+  action: string
+  note: string
+}
+
 export interface AdminReopenShortageRequest {
   reason: string
   lateDeliveryDueAt?: string | null
@@ -243,40 +248,8 @@ export interface AdminSettlementSummary {
   updatedAt: string | null
 }
 
-export interface PaymentAllocationItem {
-  paymentId: number
-  payableId: number
-  payableNo: string
-  receiptNo: string
-  amountVnd: number
-}
-
-export interface SupplierPaymentReportResponse {
-  reportId: number
-  paymentNo: string
-  batchCode: string
-  supplierPartyId: number
-  supplierName: string
-  amountVnd: number
-  paidAt: string
-  paymentMethod: string
-  paymentReference: string | null
-  proofKind: string
-  proofLabel: string
-  isOperatorAdvance: boolean
-  reviewStatus: string
-  reviewNote: string | null
-  submittedBy: number
-  submittedByName: string
-  reviewedBy: number | null
-  reviewedByName: string | null
-  reviewedAt: string | null
-  rowVersion: number
-  createdAt: string
-  documentId: number | null
-  documentUrl: string | null
-  note: string | null
-  allocations: PaymentAllocationItem[]
+export interface AdminShortClosePoRequest {
+  reason: string
 }
 
 export interface AdminSupplierPaymentQueueItem {
@@ -359,6 +332,7 @@ export interface AlertResponse {
   responseNote: string | null
   escalatedAt: string | null
   resolutionNote?: string | null
+  resolutionDecision?: string | null
 }
 
 export interface AllocationResponse {
@@ -500,13 +474,8 @@ export interface BatchGradingSummary {
   substandard: number
   bySpec: SpecCount[]
   assignedQcUserId: number | null
-  qcStage: string
-  qcArrivedAt: string | null
-}
-
-export interface GradingCheckInResponse {
-  batchCode: string
-  arrivedAt: string
+  qcStage?: string
+  qcArrivedAt?: string | null
 }
 
 export interface BatchProgressResponse {
@@ -541,6 +510,8 @@ export interface BatchRequest {
   dispatchSiteId?: number | null
   expectedReceiptDate?: string | null
   fundingDeadline?: string | null
+  minPlannedQuantity?: number | null
+  seedPayoutMode?: string | null
   minViableCapital?: number | null
   minViableBasis?: string | null
   minPreorderRatioPct?: number | null
@@ -587,7 +558,6 @@ export interface BatchResponse {
   baseRemunerationPct: number | null
   remunerationTiers: RemunerationTierResponse[]
   floorPricePerKg: number | null
-  grade2DiscountPct?: number | null
   offtakeBuyer: PartyRefResponse | null
   settlementBasis: string
   platformFeeRatePct: number | null
@@ -610,6 +580,17 @@ export interface BatchResponse {
   allowRestock?: boolean
   sourcingTermsVersion?: number
   supplierTerms?: SupplierTermsSummaryResponse | null
+  minPlannedQuantity?: number | null
+  contingencyBudgetVnd?: number
+  seedPayoutMode?: string | null
+  capitalPlanSummary?: CapitalPlanSummaryResponse | null
+  grade2DiscountPct?: number | null
+  reviewIssues?: BatchReviewIssue[] | null
+}
+
+export interface BatchReviewIssue {
+  section: string
+  note: string
 }
 
 export interface BatchSupplierPayablesResponse {
@@ -785,6 +766,59 @@ export interface CapitalDay {
   count: number
 }
 
+export interface CapitalPlanSummaryResponse {
+  policyId: number
+  minPlannedQuantity: number
+  plannedQuantity: number
+  seedPayoutMode: string
+  opsM1SharePct: number
+  contingencyAmountVnd: number
+  targetScenario: CapitalScenarioSummary
+  minViableScenario: CapitalScenarioSummary
+  disbursementRules: DisbursementRuleSummaryResponse[]
+  sourcingPlans: SourcingPlanResponse[]
+  warnings: CapitalPlanWarningResponse[]
+  offtakeDepositRule: string
+  operatorSkinInGameNote: string
+  feedPlan?: FeedPlanSummaryResponse | null
+  supplierCreditDays?: number | null
+}
+
+export interface CapitalPlanWarningResponse {
+  code: string
+  level: string
+  message: string
+}
+
+export interface CapitalPolicyResponse {
+  policyId: number
+  crabType: string
+  minViableRatioMinPct: number
+  minViableRatioDefaultPct: number
+  minViableRatioMaxPct: number
+  opsM1SharePct: number
+  allowDirectSupplierPayout: boolean
+  allowCreditReimbursePayout: boolean
+  maxSourcingLots: number
+  feedPctDefaultPerDay: number
+  feedPctHardCapPerDay: number
+  feedUnitPriceRefVnd: number
+  feedUnitPriceHardMaxVnd: number
+  utilitiesRateDefaultVnd: number
+  utilitiesRateHardMaxVnd: number
+  effectiveFrom: string
+}
+
+export interface CapitalScenarioSummary {
+  crabs: number
+  totalCapital: number
+  seedAmount: number
+  feedAmount: number
+  utilitiesAmount: number
+  contingencyAmount: number
+  costPerCrab: number
+}
+
 export interface CaptureRequestResponse {
   id: number
   batchCode: string
@@ -845,6 +879,7 @@ export interface ConcurrentBatchUtilitiesResponse {
 }
 
 export interface ConfirmProcurementOrderRequest {
+  delayReason?: string | null
   termsVersion?: number
   idempotencyKey?: string | null
   scheduledSlotCode?: string | null
@@ -998,6 +1033,9 @@ export interface CostPlanRequest {
   items: CostItemRequest[]
   milestones?: MilestoneRequest[] | null
   inputWeightBracketId?: string | null
+  contingencyAmountVnd?: number | null
+  seedPayoutMode?: string | null
+  sourcingPlans?: SourcingPlanRequest[] | null
 }
 
 export interface CostPlanResponse {
@@ -1111,6 +1149,10 @@ export interface DecisionResponse {
   extendedAt: string | null
   scopeVersion?: number | null
   scopeSummaryJson?: string | null
+  source?: string | null
+  triggerThresholdPct?: number | null
+  closeReason?: string | null
+  survival?: SurvivalVoteView | null
 }
 
 export interface DeliveryAreaResponse {
@@ -1233,6 +1275,20 @@ export interface DirectSaleResponse {
   deliveredRecordedAt?: string | null
 }
 
+export interface DisbursementRuleSummaryResponse {
+  code: string
+  title: string
+  costBehavior: string
+  targetAmount: number
+  minViableAmount: number
+  beneficiaryLabel: string
+  drawdownMode: string
+  drawdownModeLabel: string
+  evidenceRequirements: string[]
+  protectionNote: string
+  unusedFundsRule: string
+}
+
 export interface DispatchLineRequest {
   lineId?: number
   dispatchedCrabs?: number
@@ -1317,7 +1373,6 @@ export interface ExploreBatchResponse {
   standardCostPerCrab: number | null
   offers: ExploreOffer[]
   floorPricePerKg: number | null
-  grade2DiscountPct?: number | null
   offtakeBuyerName: string | null
   platformFeeRatePct: number | null
   settlementBasis: string
@@ -1343,6 +1398,8 @@ export interface ExploreBatchResponse {
   peerMedianCostPerCrab?: number | null
   peerBatchCount?: number
   costNotes?: ExploreCostNote[] | null
+  capitalPlanSummary?: CapitalPlanSummaryResponse | null
+  grade2DiscountPct?: number | null
 }
 
 export interface ExploreCostCategory {
@@ -1399,6 +1456,17 @@ export interface FarmUtilitiesOverlapResponse {
   deviationPct: number | null
   message: string | null
   concurrentBatches: ConcurrentBatchUtilitiesResponse[]
+}
+
+export interface FeedPlanSummaryResponse {
+  quantityKg: number
+  unitPriceVnd: number
+  perCrabPerDayVnd: number
+  dailyPct: number
+  fundedDays: number
+  investorSaleDays: number
+  peerMedianPriceVnd: number | null
+  peerBatchCount: number
 }
 
 export interface FinalOrderRequest {
@@ -1607,6 +1675,11 @@ export interface GradeRuleSetResponse {
   note: string | null
   approvedAt: string | null
   rules: GradeRuleResponse[]
+}
+
+export interface GradingCheckInResponse {
+  batchCode: string
+  arrivedAt: string
 }
 
 export interface GradingStandardResponse {
@@ -2103,6 +2176,24 @@ export interface OperatorMemberResponse {
   joinedAt: string
 }
 
+export interface OperatorNotification {
+  id: string
+  title: string
+  body: string
+  at: string
+  batchCode: string
+  contractId: number
+  awaitsFarm: boolean
+}
+
+export interface OperatorNotificationPage {
+  items: OperatorNotification[]
+  page: number
+  pageSize: number
+  total: number
+  asOf: string
+}
+
 export interface OperatorProfileRequest {
   legalName: string
   taxCode: string
@@ -2132,7 +2223,28 @@ export interface OperatorResponse {
   farmLatitude?: number | null
   farmLongitude?: number | null
   farmPhotos?: OperatorFarmPhotoResponse[] | null
-  rejectedSections: string[] | null
+  rejectedSections?: string[] | null
+}
+
+export interface OperatorRestrictionItem {
+  restrictionId: number
+  operatorId: number
+  batchCode: string
+  poNo: string
+  status: string
+  faultCategory: string
+  reason: string
+  evidenceId: number | null
+  decidedBy: number
+  decidedAt: string
+  reviewedBy: number | null
+  reviewedAt: string | null
+  reviewNote: string | null
+}
+
+export interface OperatorRestrictionReviewRequest {
+  decision: string
+  reason: string
 }
 
 export interface OrderDeliveriesResponse {
@@ -2433,6 +2545,14 @@ export interface PayableInspectionUnitResponse {
   inspectedAt: string
 }
 
+export interface PaymentAllocationItem {
+  paymentId: number
+  payableId: number
+  payableNo: string
+  receiptNo: string
+  amountVnd: number
+}
+
 export interface PaymentInstructionResponse {
   instructionId: number
   type: string
@@ -2536,22 +2656,6 @@ export interface PortfolioContribution {
   fullySignedAt: string | null
 }
 
-export interface PortfolioProcurementSummary {
-  waitingFor: string | null
-  caseStatus: string | null
-  effectiveDeliveryDueAt: string | null
-  expectedDeliveryDate: string | null
-  publicMessage: string
-  capitalCollected: number
-  capitalRefunded: number
-  capitalRemaining: number
-  capitalRefundStatus: string
-  depositCollected: number
-  depositRefunded: number
-  depositRemaining: number
-  depositRefundStatus: string
-}
-
 export interface PortfolioDetail {
   position: PortfolioItem
   contributions: PortfolioContribution[]
@@ -2575,6 +2679,22 @@ export interface PortfolioPage {
   pageSize: number
   total: number
   summary: PortfolioSummary
+}
+
+export interface PortfolioProcurementSummary {
+  waitingFor: string | null
+  caseStatus: string | null
+  effectiveDeliveryDueAt: string | null
+  expectedDeliveryDate: string | null
+  publicMessage: string
+  capitalCollected: number
+  capitalRefunded: number
+  capitalRemaining: number
+  capitalRefundStatus: string
+  depositCollected: number
+  depositRefunded: number
+  depositRemaining: number
+  depositRefundStatus: string
 }
 
 export interface PortfolioProduction {
@@ -2682,6 +2802,87 @@ export interface PreorderResponse {
   isWholesale?: boolean
 }
 
+export interface ProcurementCaseDetailDto {
+  summary: ProcurementCaseSummaryDto
+  evaluation: ProcurementEvaluation
+  termsHistory: ProcurementTermsHistoryItem[]
+  restrictions: OperatorRestrictionItem[]
+  reconciliationPreview: ProcurementReconciliationPreview | null
+}
+
+export interface ProcurementCaseRequest {
+  kind: string
+  reason: string
+  version: number
+  supplierId?: number | null
+  pricePerKg?: number | null
+  validUntil?: string | null
+  evidenceId?: number | null
+  acceptOverrun?: boolean
+  extend?: boolean
+  creditDays?: number | null
+  replacementWindowHours?: number | null
+  minWeightG?: number | null
+  maxWeightG?: number | null
+  idempotencyKey?: string | null
+}
+
+export interface ProcurementCaseSummaryDto {
+  batchCode: string
+  poNo: string
+  procurementCaseStatus: string | null
+  procurementCaseAt: string | null
+  procurementReviewDueAt: string | null
+  procurementEscalatedAt: string | null
+  procurementCaseOwnerId: number | null
+  procurementBlockedReason: string | null
+  procurementRequest: string | null
+  scheduleDueAt: string | null
+  schedulingOverdueAt: string | null
+  originalInitialDeliveryDueAt: string | null
+  initialDeliveryDueAt: string | null
+  extensionLimitAt: string | null
+  firstDeliveryEvidenceAt: string | null
+  caseVersion: number
+  supplierChangedAt: string | null
+  extensionApprovedAt: string | null
+  farmRestricted: boolean
+  waitingFor: string
+  allowedActions: string[]
+  blockedReasons: string[]
+}
+
+export interface ProcurementDecision {
+  action: string
+  version: number
+  reason: string
+  evidenceId?: number | null
+  faultCategory?: string | null
+  expectedReconciliationVersion?: number | null
+  idempotencyKey?: string | null
+}
+
+export interface ProcurementEvaluation {
+  serverNow: string
+  scheduleDueAt: string | null
+  schedulingOverdueAt: string | null
+  originalInitialDeliveryDueAt: string | null
+  effectiveDeliveryDueAt: string | null
+  extensionLimitAt: string | null
+  reviewDueAt: string | null
+  escalateAt: string | null
+  fallbackAt: string | null
+  scheduleOverdue: boolean
+  deliveryOverdue: boolean
+  extensionUsed: boolean
+  supplierChangeUsed: boolean
+  caseStatus: string | null
+  waitingFor: string
+  allowedActions: string[]
+  blockedReasons: string[]
+  version: number
+}
+
 export interface ProcurementOrderRequest {
   supplierPartyId?: number
   orderedOn?: string
@@ -2698,23 +2899,6 @@ export interface ProcurementOrderRequest {
 }
 
 export interface ProcurementOrderResponse {
-  scheduleDueAt?: string | null
-  initialDeliveryDueAt?: string | null
-  originalInitialDeliveryDueAt?: string | null
-  extensionLimitAt?: string | null
-  schedulingOverdueAt?: string | null
-  firstDeliveryEvidenceAt?: string | null
-  reviewDueAt?: string | null
-  serverNow?: string | null
-  extensionUsed?: boolean
-  supplierChangeUsed?: boolean
-  procurementCaseStatus?: string | null
-  procurementRequest?: string | null
-  waitingFor?: string | null
-  allowedActions?: string[] | null
-  blockedReasons?: string[] | null
-  farmRestricted?: boolean
-  caseVersion?: number
   poNo: string
   batchCode: string
   supplierPartyId: number
@@ -2786,6 +2970,72 @@ export interface ProcurementOrderResponse {
   originalExpectedDeliveryDate?: string | null
   checkInAvailableFrom?: string | null
   scheduleExpiresAt?: string | null
+  scheduleDueAt?: string | null
+  initialDeliveryDueAt?: string | null
+  extensionLimitAt?: string | null
+  procurementCaseStatus?: string | null
+  caseVersion?: number
+  serverNow?: string | null
+  originalInitialDeliveryDueAt?: string | null
+  schedulingOverdueAt?: string | null
+  firstDeliveryEvidenceAt?: string | null
+  reviewDueAt?: string | null
+  extensionUsed?: boolean
+  supplierChangeUsed?: boolean
+  waitingFor?: string | null
+  allowedActions?: string[] | null
+  blockedReasons?: string[] | null
+  procurementRequest?: string | null
+  farmRestricted?: boolean
+}
+
+export interface ProcurementReconciliationPreview {
+  batchCode: string
+  poNo: string
+  reconciliationVersion: number
+  canApproveRefunds: boolean
+  totalCollectedA: number
+  totalRefundedB: number
+  totalInFlightC: number
+  totalCanCreateMore: number
+  obligations: ProcurementRefundObligationRow[]
+  blockers: string[]
+}
+
+export interface ProcurementRefundObligationRow {
+  obligationKind: string
+  sourceRecordId: number
+  beneficiaryUserId: number
+  collectedA: number
+  refundedConfirmedB: number
+  inFlightC: number
+  remainingToReceive: number
+  canCreateMore: number
+  hasVerifiedPayoutAccount: boolean
+}
+
+export interface ProcurementSupplementRequest {
+  action: string
+  reason: string
+  version: number
+  evidenceId?: number | null
+  idempotencyKey?: string | null
+}
+
+export interface ProcurementTermsHistoryItem {
+  termsVersionNo: number
+  supplierPartyId: number
+  supplierName: string
+  unitPrice: number
+  creditDays: number
+  replacementWindowHours: number
+  minWeightG: number | null
+  maxWeightG: number | null
+  priceValidUntil: string | null
+  agreementDocId: number | null
+  reason: string | null
+  effectiveAt: string
+  isActive: boolean
 }
 
 export interface ProductionBatchResponse {
@@ -2863,6 +3113,9 @@ export interface ProposeDecisionRequest {
   kind: string
   proposal: string
   votingHours?: number
+  incidentAlertId?: number | null
+  incidentEvidenceId?: number | null
+  idempotencyKey?: string | null
 }
 
 export interface ProposeSettlementRequest {
@@ -2888,6 +3141,24 @@ export interface PublicFarmProfile {
   deliveredKg?: number | null
   ownerPhotoUrl?: string | null
   address?: string | null
+}
+
+export interface PublishCapitalPolicyRequest {
+  crabType: string
+  minViableRatioMinPct?: number
+  minViableRatioDefaultPct?: number
+  minViableRatioMaxPct?: number
+  opsM1SharePct?: number
+  allowDirectSupplierPayout?: boolean
+  allowCreditReimbursePayout?: boolean
+  maxSourcingLots?: number
+  feedPctDefaultPerDay?: number
+  feedPctHardCapPerDay?: number
+  feedUnitPriceRefVnd?: number
+  feedUnitPriceHardMaxVnd?: number
+  utilitiesRateDefaultVnd?: number
+  utilitiesRateHardMaxVnd?: number
+  effectiveFrom?: string | null
 }
 
 export interface QcInspectorResponse {
@@ -3028,6 +3299,18 @@ export interface ReceiptRequest {
   discrepancyReason?: string | null
 }
 
+export interface ReconcileSeedRecoveryRequest {
+  providerTransactionId?: number | null
+  authorizedOffsetVnd?: number | null
+  note?: string | null
+}
+
+export interface RecordDeliveryEvidenceRequest {
+  deliveryEvidenceId: number
+  weighingEvidenceId?: number | null
+  note?: string | null
+}
+
 export interface RefuseDeliveryRequest {
   reason: string
 }
@@ -3060,7 +3343,8 @@ export interface RegisterRequest {
 }
 
 export interface RejectBatchRequest {
-  reason: string
+  reason?: string | null
+  issues?: BatchReviewIssue[] | null
 }
 
 export interface RelatedPartyRequest {
@@ -3243,6 +3527,10 @@ export interface ResolveShortageIncidentRequest {
   lateDeliveryDueAt?: string | null
 }
 
+export interface ResolveSurplusCaseRequest {
+  note: string
+}
+
 export interface RespondClaimRequest {
   accept?: boolean
   response: string
@@ -3417,7 +3705,15 @@ export interface SellableCrab {
   isSubstandard: boolean
   weightG: number | null
   inventoryStatus: string
-  fixedPricePerKg: number | null
+  fixedPricePerKg?: number | null
+}
+
+export interface SellingPermissionSummary {
+  canOfftake: boolean
+  canWholesale: boolean
+  canDirectOffPlatformSale: boolean
+  salesCloseAt: string | null
+  blockedReason: string | null
 }
 
 export interface SessionMeasurementsResponse {
@@ -3674,6 +3970,37 @@ export interface ShipmentWeightReport {
   reweighs: ReweighResult[]
 }
 
+export interface ShortageRespondRequest {
+  action: string
+  version?: number
+  note?: string | null
+  idempotencyKey?: string | null
+}
+
+export interface ShortageResponseDto {
+  shortageId: number
+  batchCode: string
+  orderNo: string
+  trancheId: number
+  trancheSeq: number
+  lineId: number
+  specCode: string
+  specName: string
+  version: number
+  orderedCrabs: number
+  allocatedCrabs: number
+  missingCrabs: number
+  estimatedRefundAccept: number
+  estimatedRefundCancel: number
+  status: string
+  issuedAt: string
+  expiresAt: string
+  respondedAt: string | null
+  note: string | null
+  refundAmount: number
+  refundInstructionId: number | null
+}
+
 export interface SimulatePaymentRequest {
   referenceCode: string
   amount?: number | null
@@ -3719,21 +4046,6 @@ export interface SiteVisitReportResponse {
 }
 
 export interface SourcingConfirmPreviewResponse {
-  scheduleDueAt?: string | null
-  initialDeliveryDueAt?: string | null
-  originalInitialDeliveryDueAt?: string | null
-  extensionLimitAt?: string | null
-  schedulingOverdueAt?: string | null
-  reviewDueAt?: string | null
-  serverNow?: string | null
-  scheduleOverdue?: boolean
-  extensionUsed?: boolean
-  supplierChangeUsed?: boolean
-  procurementCaseStatus?: string | null
-  waitingFor?: string | null
-  allowedActions?: string[] | null
-  blockedReasons?: string[] | null
-  caseVersion?: number
   termsVersion: number
   sourcingTermsVersion: number
   supplierPartyId: number | null
@@ -3776,6 +4088,48 @@ export interface SourcingConfirmPreviewResponse {
   canRecoverExpiredSchedule?: boolean
   scheduleRecoveryRequiresAdmin?: boolean
   originalExpectedDeliveryDate?: string | null
+  scheduleDueAt?: string | null
+  initialDeliveryDueAt?: string | null
+  scheduleOverdue?: boolean
+  serverNow?: string | null
+  originalInitialDeliveryDueAt?: string | null
+  extensionLimitAt?: string | null
+  schedulingOverdueAt?: string | null
+  reviewDueAt?: string | null
+  extensionUsed?: boolean
+  supplierChangeUsed?: boolean
+  procurementCaseStatus?: string | null
+  waitingFor?: string | null
+  allowedActions?: string[] | null
+  blockedReasons?: string[] | null
+  caseVersion?: number
+}
+
+export interface SourcingPlanRequest {
+  supplierPartyId?: number | null
+  supplierName: string
+  supplierPhone: string
+  inputWeightBracketId: string
+  plannedQuantity?: number
+  unitPricePerKg?: number
+  expectedOffsetDays?: number
+  payoutMode: string
+  note?: string | null
+}
+
+export interface SourcingPlanResponse {
+  sequenceNo: number
+  supplierPartyId: number | null
+  supplierName: string
+  supplierPhone: string
+  inputWeightBracketId: string
+  plannedQuantity: number
+  plannedWeightKg: number
+  unitPricePerKg: number
+  plannedAmountVnd: number
+  expectedOffsetDays: number
+  payoutMode: string
+  note: string | null
 }
 
 export interface SpecAvailability {
@@ -3995,6 +4349,34 @@ export interface SupplierPayableSummaryResponse {
   hasSufficientIntakeEvidence?: boolean
 }
 
+export interface SupplierPaymentReportResponse {
+  reportId: number
+  paymentNo: string
+  batchCode: string
+  supplierPartyId: number
+  supplierName: string
+  amountVnd: number
+  paidAt: string
+  paymentMethod: string
+  paymentReference: string | null
+  proofKind: string
+  proofLabel: string
+  isOperatorAdvance: boolean
+  reviewStatus: string
+  reviewNote: string | null
+  submittedBy: number
+  submittedByName: string
+  reviewedBy: number | null
+  reviewedByName: string | null
+  reviewedAt: string | null
+  rowVersion: number
+  createdAt: string
+  documentId: number | null
+  documentUrl: string | null
+  note: string | null
+  allocations: PaymentAllocationItem[]
+}
+
 export interface SupplierPaymentResponse {
   paymentId: number
   paymentNo: string
@@ -4049,6 +4431,67 @@ export interface SupplierTermsSummaryResponse {
   agreementNote: string | null
   agreedAt: string | null
   verifiedAt: string | null
+}
+
+export interface SurplusAdminCaseResponse {
+  batchCode: string
+  batchTitle: string
+  status: string
+  caseStatus: string | null
+  caseAt: string | null
+  dueAt: string | null
+  ownerId: number | null
+  note: string | null
+  decisionId: number | null
+  unsoldApprovedCrabs: number
+}
+
+export interface SurvivalIncidentOption {
+  kind: string
+  id: number
+  label: string
+  at: string
+}
+
+export interface SurvivalStatusResponse {
+  batchCode: string
+  applies: boolean
+  baseCount: number | null
+  dead: number | null
+  alive: number | null
+  survivalPct: number | null
+  thresholds: number[]
+  passedThresholds: number[]
+  nextThreshold: number | null
+  openDecisionNo: string | null
+  depleted: boolean
+  canPropose: boolean
+  proposeBlockedReason: string | null
+  needsNewIncident: boolean
+  incidents: SurvivalIncidentOption[]
+  disbursementHold: string | null
+}
+
+export interface SurvivalVoteView {
+  baseCount: number | null
+  deadAtOpen: number | null
+  deadLatest: number | null
+  remainingDays: number | null
+  disbursedCapital: number
+  undisbursedCapital: number
+  myCapital: number | null
+  myWeightPct: number | null
+}
+
+export interface TaxCheckResponse {
+  status: string
+  simulated?: boolean
+  registeredName?: string | null
+  address?: string | null
+  taxDepartment?: string | null
+  registryStatus?: string | null
+  active?: boolean | null
+  nameMatches?: boolean | null
 }
 
 export interface TimelineAlert {
@@ -4165,6 +4608,11 @@ export interface TrancheRequest {
   dueDate?: string
   receiveTime?: string | null
   lines: TrancheLineRequest[]
+}
+
+export interface TrancheRequestPayload {
+  explanationNote?: string | null
+  explanationEvidenceId?: number | null
 }
 
 export interface TrancheResponse {
@@ -4358,51 +4806,6 @@ export interface WholesaleLot {
   receiveMinuteStep: number
   salesCloseAt?: string | null
   maxReceiveAt?: string | null
-}
-
-export interface SellingPermissionSummary {
-  canOfftake: boolean
-  canWholesale: boolean
-  canDirectOffPlatformSale: boolean
-  salesCloseAt: string | null
-  blockedReason: string | null
-}
-
-export interface ShortageResponseDto {
-  shortageId: number
-  batchCode: string
-  orderNo: string
-  trancheId: number
-  trancheSeq: number
-  lineId: number
-  specCode: string
-  specName: string
-  version: number
-  orderedCrabs: number
-  allocatedCrabs: number
-  missingCrabs: number
-  estimatedRefundAccept: number
-  estimatedRefundCancel: number
-  status: string
-  issuedAt: string
-  expiresAt: string
-  respondedAt: string | null
-  note: string | null
-  refundAmount: number
-  refundInstructionId: number | null
-}
-
-export interface SurplusAdminCaseResponse {
-  batchCode: string
-  batchTitle: string
-  status: string
-  caseStatus: string | null
-  caseAt: string | null
-  dueAt: string | null
-  ownerId: number | null
-  note: string | null
-  decisionId: number | null
-  unsoldApprovedCrabs: number
 }
 
 export interface WholesaleOrderLine {

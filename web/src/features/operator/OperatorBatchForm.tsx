@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
@@ -27,6 +27,7 @@ import {
   useSend,
   type FlowStep,
 } from '../../shared/ui/console'
+import { BatchReviewFeedback } from '../../shared/batch/batchReviewSections'
 import BatchContractPreview from './BatchContractPreview'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
@@ -285,8 +286,18 @@ export default function OperatorBatchForm() {
   const go = (next: WizardStep) => {
     if (code) setParams({ step: next }, { replace: true })
   }
+  // Bấm góp ý của Admin ở bước nào cũng tới đúng phần cần sửa của bước 1.
+  const pendingJump = useRef<string | null>(null)
+  const scrollToSection = (anchor: string) => document.getElementById(anchor)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const jumpTo = (anchor: string) => {
+    if (step === 'setup') return scrollToSection(anchor)
+    pendingJump.current = anchor
+    go('setup')
+  }
   useEffect(() => {
-    window.scrollTo({ top: 0 })
+    if (pendingJump.current) scrollToSection(pendingJump.current)
+    else window.scrollTo({ top: 0 })
+    pendingJump.current = null
   }, [step])
 
   const b = batch.data
@@ -373,11 +384,7 @@ export default function OperatorBatchForm() {
   return (
     <div className="bf-page">
       <div className="bf-header">{heading}<StepNav step={step} canJump onSelect={go} /></div>
-      {b.rejectionReason && (
-        <OpNote tone="danger">
-          <b>Admin yêu cầu sửa:</b> {b.rejectionReason}
-        </OpNote>
-      )}
+      <BatchReviewFeedback issues={b.reviewIssues} reason={b.rejectionReason} lead="Admin yêu cầu sửa" onJump={jumpTo} />
       {/* Giữ form Bước 1 trong cây khi sang Bước 2 để không mất số đang chỉnh dở nếu quay lại. */}
       <div hidden={!onSetup}>
         <BatchTermsForm

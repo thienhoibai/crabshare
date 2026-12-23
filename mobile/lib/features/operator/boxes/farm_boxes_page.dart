@@ -313,9 +313,9 @@ class _FarmBoxesPageState extends ConsumerState<FarmBoxesPage> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Expanded(child: TextField(controller: tiersCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tầng / kệ'))),
+                      Expanded(child: TextField(controller: tiersCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Tầng / kệ (tối đa 6)'))),
                       const SizedBox(width: 8),
-                      Expanded(child: TextField(controller: colsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Cột / tầng'))),
+                      Expanded(child: TextField(controller: colsCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hộp / tầng (tối đa 10)'))),
                     ],
                   ),
                   const SizedBox(height: 8),
