@@ -3,18 +3,18 @@
    Mỗi hộp chỉ hiện ô bắt buộc; ô tuỳ chọn nằm trong phần gấp lại. Lỗi quy tắc từ API hiện ngay trong hộp. */
 import { useState, type ReactNode } from 'react'
 import type {
-  ApproveDecisionRequest, GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
+  GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, useGet, useSend,
+  DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, useSend,
 } from '../../shared/ui/console'
+import { ApproveFields, useApproveForm } from './ApproveForm'
+import { SendNote, closeOrRecheck, useDecisionSend } from './decisionSend'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
-import { RoeSign } from '../../shared/ui/RoeSign'
 import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
 } from './qc'
-import { belowReason } from '../../shared/harvest/quality'
 import { useSizeName } from '../../shared/api/useSizeName'
 
 export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 'caliper'
@@ -22,130 +22,49 @@ export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 
 interface DialogProps {
   decision: GradeDecisionResponse
   crabType?: string
+  /** Chỉ đóng hộp; bấm Đóng, huỷ chụp ảnh hay máy chủ từ chối đều không phải là đã xử lý xong. */
   onClose: () => void
+  /** Máy chủ đã ghi nhận duyệt, giữ lại hoặc loại bỏ. */
+  onCommitted?: (decision: GradeDecisionResponse) => void
+  /** Máy chủ từ chối hoặc quyết định đã đổi: nơi gọi tải lại bản mới. */
+  onRefused?: () => void
   /** Sau khi nhập thước kẹp, hệ thống tạo phiên bản đề xuất mới; trả mã quyết định mới để trang bám theo. */
   onRemeasured?: (decisionNo: string | null) => void
 }
 
 const url = (d: GradeDecisionResponse, action: string) => `/api/grade-decisions/${encodeURIComponent(d.decisionNo)}/${action}`
 
-function RoeReferenceGuide() {
-  return (
-    <OpMore label="Tiêu chí tham chiếu gạch cua (Fishes 2026 & Animals 2026)">
-      <div className="op-stack" style={{ gap: 6, fontSize: 13 }}>
-        <p style={{ margin: 0 }}>
-          Tham chiếu thang phát triển buồng trứng cua bùn cái <i>Scylla paramamosain</i> theo Huang và cs. (<i>Fishes</i> 2026,
-          10.3390/fishes11070388; <i>Animals</i> 2026, 10.3390/ani16223674):
-        </p>
-        <ul style={{ margin: 0, paddingLeft: 18 }}>
-          <li><b>Không có gạch (Gđ I–II):</b> Buồng trứng chưa phát triển, không thấy vùng gạch rõ dưới đèn soi → không có gạch, Chưa đạt.</li>
-          <li><b>Gạch ít (Gđ III–IV):</b> Đang phát triển, vùng gạch hẹp/mờ (chưa thành thục thương mại) → tính là không có gạch, Chưa đạt.</li>
-          <li><b>Gạch nhiều / Đầy gạch (Gđ V):</b> Thành thục, mảng gạch rộng, đặc, tương phản cao, dải viền hẹp → có gạch, Đạt.</li>
-        </ul>
-        <p className="rd-muted" style={{ margin: 0 }}>
-          Ảnh soi một vùng có thể gợi ý dấu hiệu gạch tại vùng đó. QC kiểm cảm quan trước khi xác nhận mức gạch của cả con.
-        </p>
-      </div>
-    </OpMore>
-  )
-}
-
-/** Duyệt: hạng cuối chỉ bằng hoặc thấp hơn đề xuất; hạ hạng phải có lý do. Size theo cân, không đổi ở bước này. */
-function ApproveDialog({ decision: d, crabType, onClose }: DialogProps) {
+/** Duyệt: trường nhập, điều kiện và payload nằm trong ApproveForm, dùng chung với thẻ cân tay. */
+function ApproveDialog({ decision: d, crabType, onClose, onCommitted, onRefused }: DialogProps) {
   const sizeName = useSizeName(crabType)
-  const gradeText = (size?: string | null, grade?: string | null) => [sizeName(size), grade && label('gradeCode', grade)].filter(Boolean).join(' · ')
-  const roeRequired = requiresRoeAssessment(crabType)
-  const sessionPath = `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}`
-  const measured = useGet<SessionMeasurementsResponse>(`${sessionPath}/measurements`)
-  const hasRoeImage = measured.data?.session.hasRedImage
-  const roeProminent = showsRoeAssessment(crabType) || hasRoeImage
-  const [roe, setRoe] = useState<string | null>(null)
-  const [grade, setGrade] = useState<string | null>(d.proposedGrade)
-  const [sensory, setSensory] = useState('')
-  const [reason, setReason] = useState('')
-  const allowed = gradesAllowed(d.proposedGrade, crabType, roe)
-  const lowered = d.proposedGrade !== null && grade !== null && grade !== d.proposedGrade
-
-  const onRoeChange = (next: string) => {
-    setRoe(next)
-    const nextAllowed = gradesAllowed(d.proposedGrade, crabType, next)
-    if (!grade || !nextAllowed.includes(grade)) setGrade(nextAllowed[0] ?? null)
-  }
-
-  const send = useSend<GradeDecisionResponse, ApproveDecisionRequest>('post', url(d, 'approve'), {
-    quietError: true,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${gradeText(res.finalSize, res.finalGrade)}.`,
-    onSuccess: onClose,
+  const form = useApproveForm({
+    decision: d, crabType, onRefused,
+    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.`,
+    onCommitted: (res) => { onCommitted?.(res); onClose() },
   })
-
-  const roeField = (
-    <Group title="Phán quyết gạch cua (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
-      {hasRoeImage && <RoeSign value={measured.data?.session.roeSign} />}
-      {hasRoeImage && <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} zoom={false} />}
-      <RadioCards<string>
-        value={roe}
-        onChange={onRoeChange}
-        options={ROE_ASSESSMENTS.map((o) => ({ value: o.value, label: o.label, hint: o.hint }))}
-      />
-    </Group>
-  )
-
   return (
     <OpConfirm
       title={`Duyệt ${d.crabCode}`}
       sub={sizeName(d.proposedSize)}
       confirmLabel="Duyệt hạng"
-      pending={send.isPending}
-      error={send.error}
-      disabled={!grade || !allowed.includes(grade) || (roeRequired && !roe) || (lowered && !reason.trim())}
-      onConfirm={() => send.mutate({
-        finalGrade: grade,
-        ...(roe ? { roeAssessment: roe } : {}),
-        sensoryNote: sensory.trim() || null,
-        reason: reason.trim() || null,
-      })}
-      onClose={onClose}
+      pending={form.send.busy}
+      error={form.send.error}
+      disabled={!form.ready || form.send.locked}
+      onConfirm={form.submit}
+      onClose={closeOrRecheck(form.send, onClose)}
     >
-      {roeProminent && roeField}
-      <Group title="Hạng cuối" source={<GradingSource topic="grade" passMark={d.cPassMark} />}>
-        <RadioCards<string>
-          value={grade}
-          onChange={setGrade}
-          options={allowed.map((g) => ({
-            value: g,
-            label: label('gradeCode', g),
-            hint: g === d.proposedGrade ? `Hệ thống đề xuất${g === 'BELOW' && belowReason(d) ? `: ${belowReason(d)}` : ''}` : undefined,
-          }))}
-        />
-      </Group>
-      {d.proposedGrade === 'BELOW' && (
-        <OpNote tone="info">
-          QC chỉ giữ hoặc hạ hạng so với số đo, không nâng lên Đạt được. Nếu thấy số đo sai, đóng hộp này và nhờ người nuôi đo lại.
-        </OpNote>
-      )}
-      {lowered && (
-        <Field label="Lý do hạ hạng" required>
-          <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
-        </Field>
-      )}
-      {isSubstandard(d.proposedSize, grade) && <OpNote>Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được qua mục Bán có hoá đơn, không giao cho đơn đặt trước.</OpNote>}
-      {roeProminent && <RoeReferenceGuide />}
-      <OpMore label={roeProminent ? 'Ghi chú cảm quan' : 'Ghi chú cảm quan và gạch (tuỳ chọn)'}>
-        <div className="op-stack" style={{ gap: 10 }}>
-          {!roeProminent && roeField}
-          <TextArea rows={2} maxLength={300} aria-label="Ghi chú cảm quan" value={sensory} onChange={(e) => setSensory(e.target.value)} />
-        </div>
-      </OpMore>
+      <ApproveFields form={form} />
+      <SendNote send={form.send} />
     </OpConfirm>
   )
 }
 
-function HoldDialog({ decision: d, onClose }: DialogProps) {
+function HoldDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProps) {
   const [reason, setReason] = useState('')
-  const send = useSend<GradeDecisionResponse, HoldDecisionRequest>('post', url(d, 'hold'), {
-    quietError: true,
+  const send = useDecisionSend<HoldDecisionRequest>(d, 'hold', {
     success: 'Đã giữ lại, chờ người kiểm thứ hai.',
-    onSuccess: onClose,
+    onCommitted: (res) => { onCommitted?.(res); onClose() },
+    onRefused,
   })
   return (
     <OpConfirm
@@ -153,15 +72,16 @@ function HoldDialog({ decision: d, onClose }: DialogProps) {
       sub="Người kiểm thứ hai sẽ quyết định con này."
       confirmLabel="Giữ lại"
       variant="primary"
-      pending={send.isPending}
+      pending={send.busy}
       error={send.error}
-      disabled={reason.trim().length < 3}
-      onConfirm={() => send.mutate({ reason: reason.trim() })}
-      onClose={onClose}
+      disabled={reason.trim().length < 3 || send.locked}
+      onConfirm={() => send.run({ reason: reason.trim() })}
+      onClose={closeOrRecheck(send, onClose)}
     >
       <Field label="Lý do" required>
         <TextArea rows={3} maxLength={300} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
+      <SendNote send={send} />
     </OpConfirm>
   )
 }
@@ -187,17 +107,17 @@ function ConfirmHoldDialog({ decision: d, onClose }: DialogProps) {
   )
 }
 
-function RejectDialog({ decision: d, onClose }: DialogProps) {
+function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProps) {
   const [live, setLive] = useState<string | null>(null)
   const [safety, setSafety] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const healthy = live === 'Alive' && safety === 'Pass'
-  const send = useSend<GradeDecisionResponse, { LiveStatus: string; FoodSafety: string; Reason: string; Photo: File }>('post', url(d, 'reject'), {
+  const send = useDecisionSend<{ LiveStatus: string; FoodSafety: string; Reason: string; Photo: File }>(d, 'reject', {
     form: true,
-    quietError: true,
     success: (res) => `Đã loại bỏ ${res.crabCode}.`,
-    onSuccess: onClose,
+    onCommitted: (res) => { onCommitted?.(res); onClose() },
+    onRefused,
   })
   return (
     <OpConfirm
@@ -205,11 +125,11 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
       sub="Cua bị loại sẽ tiêu huỷ, không hoàn lại được."
       confirmLabel="Loại bỏ"
       variant="danger"
-      pending={send.isPending}
+      pending={send.busy}
       error={send.error}
-      disabled={!live || !safety || healthy || reason.trim().length < 3 || !photo}
-      onConfirm={() => { if (live && safety && photo) send.mutate({ LiveStatus: live, FoodSafety: safety, Reason: reason.trim(), Photo: photo }) }}
-      onClose={onClose}
+      disabled={!live || !safety || healthy || reason.trim().length < 3 || !photo || send.locked}
+      onConfirm={() => { if (live && safety && photo) send.run({ LiveStatus: live, FoodSafety: safety, Reason: reason.trim(), Photo: photo }) }}
+      onClose={closeOrRecheck(send, onClose)}
     >
       <Group title="Tình trạng" required>
         <RadioCards<string> value={live} onChange={setLive} options={['Dead', 'Weak', 'Alive'].map((v) => ({
@@ -226,6 +146,7 @@ function RejectDialog({ decision: d, onClose }: DialogProps) {
       <Field label="Ảnh con cua" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
+      <SendNote send={send} />
     </OpConfirm>
   )
 }

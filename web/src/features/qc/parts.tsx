@@ -1,8 +1,8 @@
 /* Mảnh giao diện nhỏ dùng chung trong cổng Nhân viên kiểm phẩm. */
-import type { ReactNode } from 'react'
-import { ExternalLink, MapPin } from '../../shared/ui/icons'
-import type { QcTaskLocationResponse } from '../../shared/api/api.gen'
-import { OpKv, OpNote } from '../../shared/ui/console'
+import { useEffect, useState, type ReactNode } from 'react'
+import { Check, ExternalLink, MapPin } from '../../shared/ui/icons'
+import type { BatchGradingSummary, QcTaskLocationResponse } from '../../shared/api/api.gen'
+import { OpEmpty, OpFacts, OpKv, OpNote, StatusBadge } from '../../shared/ui/console'
 
 /**
  * Nhóm lựa chọn có nhãn (bọc RadioCards). Không dùng <label> bao ngoài như Field,
@@ -57,5 +57,29 @@ export function QcLocationCard({ location, kind, heading = true }: {
         <OpNote tone="info">Chỉ xác nhận khi đã đến gần trại, để việc kiểm tra là đột xuất (hệ thống kiểm GPS trong bán kính 2 km).</OpNote>
       )}
     </div>
+  )
+}
+
+/** Khi nội dung thẻ vừa đổi, nút chính mới chờ một nhịp để cú nhấn đúp vào nút cũ không rơi vào nút mới. */
+export function useArmed(ms = 600) {
+  const [armed, setArmed] = useState(false)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setArmed(true), ms)
+    return () => window.clearTimeout(timer)
+  }, [ms])
+  return armed
+}
+
+/** Kết quả khi không còn con nào phải phân hạng. Trạng thái lô lấy từ máy chủ, web không tự suy ra lô đã mở bán. */
+export function BatchOutcome({ summary: s }: { summary: BatchGradingSummary }) {
+  return (
+    <>
+      <OpEmpty title="Đã phân hạng hết cua hiện có" icon={<Check size={26} />} />
+      <OpFacts items={[
+        { label: 'Đã duyệt', value: s.approved, tone: 'ok' },
+        { label: 'Loại bỏ', value: s.rejected, tone: s.rejected > 0 ? 'danger' : undefined },
+        { label: 'Trạng thái lô', value: <StatusBadge kind="batch" value={s.batchStatus} /> },
+      ]} />
+    </>
   )
 }
