@@ -16,11 +16,12 @@ public sealed class GradingStandardService(AppDbContext db, ICurrentUser me, Tim
 {
     private static readonly string[] CTypes = ["FatteningMudCrab", "YoungFemaleCrab"];
 
-    public async Task<IReadOnlyList<GradingStandardResponse>> StandardsAsync(bool includeDrafts, CancellationToken ct)
+    /// <summary>Bộ đang áp dụng; thêm bộ đã ngừng áp dụng khi cần đọc quy tắc của Lô đã khoá phiên bản cũ (BR-038). Bản nháp chỉ dành cho quản trị.</summary>
+    public async Task<IReadOnlyList<GradingStandardResponse>> StandardsAsync(bool includeRetired, bool includeDrafts, CancellationToken ct)
     {
         var standards = await db.GradingStandards.AsNoTracking().OrderBy(s => s.GradingRuleId).ToListAsync(ct);
         var sets = await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules)
-            .Where(s => includeDrafts || s.Status == "Active").OrderBy(s => s.CrabType).ThenBy(s => s.VersionNo).ToListAsync(ct);
+            .Where(s => s.Status == "Active" || includeRetired && s.Status == "Retired" || includeDrafts && s.Status == "Draft").OrderBy(s => s.CrabType).ThenBy(s => s.VersionNo).ToListAsync(ct);
         return standards.Select(s => new GradingStandardResponse(s.StandardCode, s.Revision, s.Issuer, s.Scope, s.EffectiveFrom, s.Note,
             sets.Where(x => x.StandardId == s.GradingRuleId).Select(Response).ToList())).ToList();
     }

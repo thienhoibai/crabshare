@@ -278,6 +278,92 @@ public class FundingDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtur
         Assert.Equal("funding.reservation_exists", await ErrorCode(second));
     }
 
+    /// <summary>Góp xong thì Lô phải vừa đủ vốn hoặc còn ít nhất bằng mức góp tối thiểu, để không còn phần lẻ không ai góp được.</summary>
+    [Fact]
+    public async Task Khong_de_lai_phan_le_duoi_muc_gop_toi_thieu()
+    {
+        var code = await FundingBatchAsync(maxCapital: 10_000_000, minContribution: 1_000_000);
+        var (first, _) = await InvestorAsync();
+        var (second, _) = await InvestorAsync();
+
+        var leftover = await Reserve(first, code, 9_500_000);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, leftover.StatusCode);
+        Assert.Equal("funding.remainder_below_min", await ErrorCode(leftover));
+
+        // Còn lại đúng bằng mức tối thiểu thì được; người sau chỉ còn một lựa chọn là góp đủ phần đó.
+        await ReservedAsync(first, code, 9_000_000);
+        await ReservedAsync(second, code, 1_000_000);
+        var funding = (await second.GetFromJsonAsync<FundingBatchResponse>($"/api/funding/batches/{code}"))!;
+        Assert.Equal(0, funding.RemainingCapacity);
+    }
+
+    [Fact]
+    public async Task Gop_du_toan_bo_phan_con_lai_thi_duoc()
+    {
+        var code = await FundingBatchAsync(maxCapital: 10_000_000, minContribution: 1_000_000);
+        var (first, _) = await InvestorAsync();
+        var (second, _) = await InvestorAsync();
+        await ReservedAsync(first, code, 8_500_000);
+
+        // Còn 1.500.000 đ: góp 1.000.000 đ sẽ để lại 500.000 đ nên bị chặn, góp đủ 1.500.000 đ thì được.
+        var partial = await Reserve(second, code, 1_000_000);
+        Assert.Equal("funding.remainder_below_min", await ErrorCode(partial));
+        await ReservedAsync(second, code, 1_500_000);
+    }
+
+    /// <summary>Giữ chỗ rồi không chuyển tiền hai lần trong 24 giờ ở một Lô thì phải chờ; Lô khác không bị ảnh hưởng.</summary>
+    [Fact]
+    public async Task Giu_cho_hai_lan_khong_chuyen_tien_thi_phai_cho_het_24_gio()
+    {
+        var code = await FundingBatchAsync();
+        var other = await FundingBatchAsync();
+        var (client, _) = await InvestorAsync();
+        var firstTry = await ReservedAsync(client, code, 2_000_000);
+        (await client.DeleteAsync($"/api/contributions/{firstTry.ContributionId}")).EnsureSuccessStatusCode();
+        var secondTry = await ReservedAsync(client, code, 2_000_000);
+        (await client.DeleteAsync($"/api/contributions/{secondTry.ContributionId}")).EnsureSuccessStatusCode();
+
+        var third = await Reserve(client, code, 2_000_000);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, third.StatusCode);
+        Assert.Equal("funding.reservation_limit", await ErrorCode(third));
+        var funding = (await client.GetFromJsonAsync<FundingBatchResponse>($"/api/funding/batches/{code}"))!;
+        Assert.Equal(firstTry.ReservedAt.AddHours(24), funding.ReserveBlockedUntil);
+        Assert.Equal(0, funding.ReservedCapital);
+        await ReservedAsync(client, other, 2_000_000);
+
+        // Lượt cũ nhất ra khỏi 24 giờ thì giữ chỗ lại được.
+        await using (var db = fixture.OpenDb())
+            await db.Contributions.Where(c => c.ContributionId == firstTry.ContributionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.ReservedAt, DateTimeOffset.UtcNow.AddHours(-25))
+                    .SetProperty(c => c.ExpiresAt, DateTimeOffset.UtcNow.AddHours(-24.5)));
+        funding = (await client.GetFromJsonAsync<FundingBatchResponse>($"/api/funding/batches/{code}"))!;
+        Assert.Null(funding.ReserveBlockedUntil);
+        await ReservedAsync(client, code, 2_000_000);
+    }
+
+    /// <summary>Khoản đã chuyển tiền rồi hết hạn (thiếu chữ ký, được hoàn) không tính là giữ chỗ không chuyển tiền.</summary>
+    [Fact]
+    public async Task Khoan_da_chuyen_tien_khong_tinh_vao_so_luot_giu_cho()
+    {
+        var code = await FundingBatchAsync();
+        var (client, _) = await InvestorAsync();
+        var paid = await ReservedAsync(client, code, 2_000_000);
+        (await RequestPayment(client, paid.ContributionId)).EnsureSuccessStatusCode();
+        await using (var db = fixture.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            await db.PaymentRequests.Where(r => r.ContributionId == paid.ContributionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(r => r.Status, "Paid").SetProperty(r => r.UpdatedAt, now));
+            await db.Contributions.Where(c => c.ContributionId == paid.ContributionId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.Status, "Expired").SetProperty(c => c.ExpiresAt, now).SetProperty(c => c.UpdatedAt, now));
+        }
+        var unpaid = await ReservedAsync(client, code, 2_000_000);
+        (await client.DeleteAsync($"/api/contributions/{unpaid.ContributionId}")).EnsureSuccessStatusCode();
+
+        await ReservedAsync(client, code, 2_000_000);
+    }
+
     [Fact]
     public async Task Lo_dang_mo_goi_von_co_trong_danh_sach()
     {

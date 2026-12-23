@@ -48,12 +48,13 @@ public sealed record ContributionResponse(
 public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged, bool? LegalDossierVerified = null, bool BlockedByOperatorRole = false);
 
 /// <summary>Số liệu cho màn "Số tiền & giữ chỗ": tối thiểu, còn lại trước trần, hạn gọi vốn.</summary>
+/// <param name="ReserveBlockedUntil">Tôi đã giữ chỗ nhiều lần ở Lô này mà không chuyển tiền: tới thời điểm này mới giữ chỗ lại được. Null là được giữ chỗ.</param>
 public sealed record FundingBatchResponse(
     string BatchCode, string Title, string CrabType, string Status, string OperatorName,
     long MinContribution, long MinViableCapital, long TargetCapital, long MaxCapital,
     long ConfirmedCapital, long ReservedCapital, long RemainingCapacity, int InvestorCount,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, bool IsOpen, int ReservationMinutes,
-    FundingEligibility Me, ContributionResponse? MyActiveReservation);
+    FundingEligibility Me, ContributionResponse? MyActiveReservation, DateTimeOffset? ReserveBlockedUntil = null);
 
 /// <summary>Một dòng trong danh sách lô đang mở gọi vốn.</summary>
 public sealed record FundingBatchSummary(

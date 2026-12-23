@@ -15,7 +15,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>
-/// Bộ ca kiểm thử nghiệm thu GN01–GN28 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
+/// Bộ ca kiểm thử nghiệm thu GN01–GN35 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
 /// </summary>
 [Trait("Category", "Database")]
 public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
@@ -1308,5 +1308,237 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
 
         Assert.Equal(first.RequiredBoxes.Order(), second.RecheckBoxes.Order());
         Assert.Equal(first.RequiredBoxes.Order(), second.RequiredBoxes.Order());
+    }
+    // ==================== GN29–GN35: ẢNH BỊ GẮN CỜ, ẢNH HẰNG NGÀY VÀ THU HOẠCH (WF-03) ====================
+
+    /// <summary>Hộ nuôi nộp ảnh hộp qua đúng API mà trang Quản lý lô gọi.</summary>
+    private async Task<HttpResponseMessage> UploadBoxPhotoAsync(BatchCtx ctx, string slotCode, byte[] image, DateTimeOffset? capturedAt = null, long? replaces = null)
+    {
+        using var client = ctx.Farmer.Client(f);
+        using var form = new MultipartFormDataContent
+        {
+            { new StringContent(ctx.Code), "BatchCode" },
+            { new StringContent(slotCode), "SlotCode" },
+            { new StringContent((capturedAt ?? f.Clock.GetUtcNow()).ToString("O")), "CapturedAt" },
+            { new StringContent("8.7600"), "Latitude" },
+            { new StringContent("105.0500"), "Longitude" },
+        };
+        if (replaces is { } parent) form.Add(new StringContent(parent.ToString()), "ParentEvidenceId");
+        var img = new ByteArrayContent(image);
+        img.Headers.ContentType = MediaTypeHeaderValue.Parse("image/jpeg");
+        form.Add(img, "Image", "box.jpg");
+        return await client.PostAsync("/api/evidence", form);
+    }
+
+    /// <summary>Đúng tình huống bằng chứng 502 của demo: ảnh đã từng dùng ở nơi khác, giờ chụp trước cả lúc thả cua.</summary>
+    private async Task<long> UploadReusedPhotoTakenBeforeStockingAsync(BatchCtx ctx, string slotCode)
+    {
+        var reused = UniqueJpeg();
+        (await UploadBoxPhotoAsync(ctx, "0002", reused)).EnsureSuccessStatusCode();
+        await using var db = f.OpenDb();
+        var stockedAt = await db.HoldingOperations.Where(h => h.BatchId == ctx.BatchId).Select(h => h.StockedAt).SingleAsync();
+        var body = await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, slotCode, reused, stockedAt.AddDays(-9)));
+        Assert.Equal("Flagged", body.GetProperty("reviewStatus").GetString());
+        Assert.Equal(100m, body.GetProperty("riskScore").GetDecimal());
+        return body.GetProperty("id").GetInt64();
+    }
+
+    private async Task<JsonElement> M2Async(BatchCtx ctx)
+    {
+        using var client = ctx.Farmer.Client(f);
+        return (await Br15Fixture.Body(await client.GetAsync("/api/operator/tranches"))).EnumerateArray()
+            .Single(t => t.GetProperty("batchCode").GetString() == ctx.Code && t.GetProperty("trancheNo").GetInt32() == 2).Clone();
+    }
+
+    private async Task AssertM2BlockedAsync(BatchCtx ctx, string blockerCode, string reason)
+    {
+        var m2 = await M2Async(ctx);
+        Assert.Contains(reason, m2.GetProperty("blockedReason").GetString());
+        Assert.Equal(blockerCode, m2.GetProperty("blockerCode").GetString());
+        Assert.False(m2.GetProperty("canRequest").GetBoolean());
+        using var client = ctx.Farmer.Client(f);
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await client.PostAsync($"/api/batches/{ctx.Code}/tranches/2/request", null)));
+    }
+
+    /// <summary>Ghi nhật ký tiếp tới khi đủ số ngày nuôi tối thiểu (ảnh hộp giữa vụ vẫn trong 7 ngày) rồi bắt đầu thu hoạch qua API.</summary>
+    private async Task StartHarvestAsync(BatchCtx ctx)
+    {
+        using (var farmer = ctx.Farmer.Client(f))
+            for (var day = 0; day < 6; day++)
+            {
+                f.Clock.Advance(TimeSpan.FromDays(1));
+                await RecordLogAsync(farmer, ctx.Code);
+            }
+        await using var db = f.OpenDb();
+        var photo = await db.Evidences.Where(e => e.BatchId == ctx.BatchId && e.ReviewStatus == "Accepted" && e.EvidenceKind == "CaptureResponse")
+            .Select(e => e.EvidenceRecordId).FirstAsync();
+        using var client = ctx.Farmer.Client(f);
+        var started = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{ctx.Code}/start-harvest", new { reasonCode = "SizeReached", evidenceId = photo }));
+        Assert.Equal("Harvesting", started.GetProperty("status").GetString());
+    }
+
+    private async Task ReviewAsync(long evidenceId, string verdict)
+    {
+        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"/api/review/evidence/{evidenceId}/verdict", new { verdict, note = "Ảnh trang đặt hàng, không thấy cua" }));
+    }
+
+    [Fact]
+    public async Task GN29_StartingHarvestDoesNotReleaseTheFlaggedEvidenceBlock()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());
+        var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
+        await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");
+
+        await StartHarvestAsync(ctx);
+        await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");
+
+        // Bắt con cua của hộp đó ra phân hạng xong thì cờ vẫn chặn: cờ tính theo cả Lô, không theo hộp đang nuôi.
+        await GradeOutAsync(ctx, "0001");
+        await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");
+        await using var db = f.OpenDb();
+        Assert.Equal("Flagged", await db.Evidences.Where(e => e.EvidenceRecordId == flagged).Select(e => e.ReviewStatus).SingleAsync());
+        Assert.Null(await db.Evidences.Where(e => e.EvidenceRecordId == flagged).Select(e => e.ExplainedAt).SingleAsync());
+    }
+
+    [Fact]
+    public async Task GN30_OnlyAReviewerVerdictReleasesTheFlagAndEveryBoxStillNeedsItsOwnPhoto()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
+        await StartHarvestAsync(ctx);
+
+        // Kiểm định viên bác ảnh khi hộ nuôi chưa giải trình: hết cờ, các hộp đã có ảnh hợp lệ khác nên mốc 2 mở.
+        await ReviewAsync(flagged, "Fail");
+
+        var m2 = await M2Async(ctx);
+        Assert.True(m2.GetProperty("canRequest").GetBoolean(), m2.GetRawText());
+    }
+
+    [Theory]
+    [InlineData("Pass")]
+    [InlineData("Fail")]
+    public async Task GN31_PhotoTakenBeforeStockingNeverCountsAsTheBoxPhoto(string verdict)
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        await RemoveMidCyclePhotoAsync(ctx, "0001");
+        var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
+        await ReviewAsync(flagged, verdict);
+
+        await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "Còn 1 hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145): 0001.");
+    }
+
+    [Fact]
+    public async Task GN32_ManualDailyPhotoOfTheBoxCountsForM2()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        await RemoveMidCyclePhotoAsync(ctx, "0001");
+        await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "0001");
+
+        (await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg())).EnsureSuccessStatusCode();
+
+        Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());
+    }
+
+    private async Task RemoveMidCyclePhotoAsync(BatchCtx ctx, string slotCode)
+    {
+        var slot = await SlotIdAsync(ctx, slotCode);
+        await using var db = f.OpenDb();
+        await db.Evidences.Where(e => e.BatchId == ctx.BatchId && e.SlotId == slot && e.EvidenceKind == "CaptureResponse").ExecuteDeleteAsync();
+    }
+
+    private async Task<long> SlotIdAsync(BatchCtx ctx, string slotCode)
+    {
+        await using var db = f.OpenDb();
+        return await db.PhysicalSlots.Where(s => s.OperatorId == ctx.Farmer.OperatorId && s.SlotCode == slotCode).Select(s => s.SlotId).SingleAsync();
+    }
+
+    /// <summary>Kiểm phẩm cân đo rồi duyệt hạng con cua của hộp: con cua rời hộp.</summary>
+    private async Task GradeOutAsync(BatchCtx ctx, string slotCode)
+    {
+        var slot = await SlotIdAsync(ctx, slotCode);
+        await using var db = f.OpenDb();
+        var crab = await db.BoxAssignments.Where(a => a.SlotId == slot && a.LeftAt == null)
+            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => c.CrabCode).SingleAsync();
+        using var weigher = await Br15Scenario.WeigherAsync(f, ctx.Code);
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = crab, procedure = "Manual" }));
+        var no = session.GetProperty("sessionNo").GetString()!;
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{no}/values", new { weightG = 412m, carapaceLengthCm = 8.3m }));
+        var decision = (await Br15Fixture.Body(await weigher.GetAsync($"/api/measurement-sessions/{no}/measurements"))).GetProperty("decision").GetProperty("decisionNo").GetString();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/grade-decisions/{decision}/approve", new { sensoryNote = "Chắc" }));
+        Assert.False(await db.BoxAssignments.AnyAsync(a => a.SlotId == slot && a.LeftAt == null));
+    }
+
+    [Fact]
+    public async Task GN33_OnlyBoxesStillHoldingCrabsNeedAPhotoOnceHarvestStarts()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        await RemoveMidCyclePhotoAsync(ctx, "0001");
+        await StartHarvestAsync(ctx);
+        await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "0001");
+
+        // BR-145 tính theo "hộp đang nuôi": con cua đã được kiểm phẩm cân tận tay và rời hộp thì hộp đó không cần ảnh nữa.
+        await GradeOutAsync(ctx, "0001");
+
+        Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());
+    }
+
+    [Fact]
+    public async Task GN34_ReplacementPhotoIsLinkedAndOpensM2OnlyAfterTheReviewerDecides()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        await RemoveMidCyclePhotoAsync(ctx, "0001");
+        var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
+        using var farmer = ctx.Farmer.Client(f);
+        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        var review = $"/api/review/evidence/{flagged}";
+        await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"{review}/verdict", new { verdict = "NeedMoreEvidence", note = "Ảnh trang đặt hàng, chụp lại hộp 0001" }));
+        Assert.False((await Br15Fixture.Body(await reviewer.GetAsync(review))).GetProperty("canReview").GetBoolean());
+        await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "0001");
+        Assert.True((await Br15Fixture.Body(await farmer.GetAsync($"/api/operators/me/evidence/{flagged}"))).GetProperty("canReplace").GetBoolean());
+
+        f.Clock.Advance(TimeSpan.FromMinutes(20));
+        var replacement = (await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg(), replaces: flagged))).GetProperty("id").GetInt64();
+
+        // Hộp đã có ảnh hợp lệ nhưng ảnh gốc vẫn bị cờ cho tới khi Kiểm định viên kết luận.
+        await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");
+        var mine = await Br15Fixture.Body(await farmer.GetAsync($"/api/operators/me/evidence/{flagged}"));
+        Assert.Equal("Flagged", mine.GetProperty("reviewStatus").GetString());
+        Assert.Equal(replacement, Assert.Single(mine.GetProperty("replacements").EnumerateArray()).GetProperty("id").GetInt64());
+        Assert.Equal(flagged, (await Br15Fixture.Body(await farmer.GetAsync($"/api/operators/me/evidence/{replacement}"))).GetProperty("replacesEvidenceId").GetInt64());
+        var seen = await Br15Fixture.Body(await reviewer.GetAsync(review));
+        Assert.True(seen.GetProperty("canReview").GetBoolean());
+        Assert.Equal(replacement, Assert.Single(seen.GetProperty("replacements").EnumerateArray()).GetProperty("id").GetInt64());
+
+        await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"{review}/verdict", new { verdict = "Fail", note = "Dùng ảnh thay thế" }));
+
+        Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());
+        await using var db = f.OpenDb();
+        Assert.Equal("Rejected", await db.Evidences.Where(e => e.EvidenceRecordId == flagged).Select(e => e.ReviewStatus).SingleAsync());
+    }
+
+    [Fact]
+    public async Task GN35_ReplacementMustBeANewPhotoOfTheSameBoxAndOnlyForAFlaggedOrRejectedPhoto()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
+        var accepted = (await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg()))).GetProperty("id").GetInt64();
+        var sentAt = f.Clock.GetUtcNow();
+        f.Clock.Advance(TimeSpan.FromHours(1));
+        await using var db = f.OpenDb();
+        var before = await db.Evidences.CountAsync(e => e.BatchId == ctx.BatchId);
+
+        Assert.Equal("evidence.replacement_too_old", await Br15Fixture.ErrorCode(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg(), sentAt.AddHours(-2), flagged)));
+        Assert.Equal("evidence.parent_not_found", await Br15Fixture.ErrorCode(await UploadBoxPhotoAsync(ctx, "0002", UniqueJpeg(), replaces: flagged)));
+        Assert.Equal("evidence.replacement_not_allowed", await Br15Fixture.ErrorCode(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg(), replaces: accepted)));
+        Assert.Equal(before, await db.Evidences.CountAsync(e => e.BatchId == ctx.BatchId));
+
+        // Gửi lại đúng ảnh cũ thì chính ảnh thay thế cũng bị gắn cờ, không được coi là hợp lệ.
+        var reused = UniqueJpeg();
+        (await UploadBoxPhotoAsync(ctx, "0003", reused)).EnsureSuccessStatusCode();
+        var again = await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", reused, replaces: flagged));
+        Assert.Equal("Flagged", again.GetProperty("reviewStatus").GetString());
+        await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", "2 bằng chứng bị gắn cờ");
     }
 }

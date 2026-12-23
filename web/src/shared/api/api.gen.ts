@@ -1360,6 +1360,15 @@ export interface EvidenceExplanationRequest {
   text: string
 }
 
+export interface EvidenceReplacement {
+  id: number
+  reviewStatus: string
+  riskScore: number | null
+  capturedAt: string | null
+  receivedAt: string
+  crabDetected: boolean | null
+}
+
 export interface EvidenceResponse {
   id: number
   batchCode: string
@@ -1538,6 +1547,7 @@ export interface FundingBatchResponse {
   reservationMinutes: number
   me: FundingEligibility
   myActiveReservation: ContributionResponse | null
+  reserveBlockedUntil?: string | null
 }
 
 export interface FundingBatchSummary {
@@ -2218,6 +2228,9 @@ export interface OperatorEvidenceItem {
   explainedAt: string | null
   latestReview: OperatorEvidenceReview | null
   canExplain: boolean
+  canReplace: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface OperatorEvidenceReview {
@@ -3718,6 +3731,8 @@ export interface ReviewEvidenceDetail {
   detections: ReviewDetection[]
   reviews: ReviewDecision[]
   canReview: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface ReviewEvidenceSummary {

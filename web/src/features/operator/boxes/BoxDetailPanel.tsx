@@ -11,6 +11,7 @@ import {
   LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
 } from '../opA'
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
+import { acceptsBoxPhoto } from '../BoxPhotoForm'
 import { PHASE_STYLES } from './boxPalette'
 import type { BoxLayoutItem, BulkBoxItemPatch } from './boxTypes'
 import { findDuplicateSlotCode, isValidSlotCode } from './numberingEngine'
@@ -599,6 +600,7 @@ export default function BoxDetailPanel({
           boxes={[]}
           replaced={false}
           canRestock={false}
+          canAddPhoto={acceptsBoxPhoto(batches.find((b) => b.batchCode === box.batchCode)?.status)}
           onRestock={() => setShowCrabModal(false)}
           onClose={() => setShowCrabModal(false)}
         />

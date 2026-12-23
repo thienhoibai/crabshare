@@ -110,7 +110,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 }
                 await db.SaveChangesAsync(ct);
                 AppendAudit("Evidence", evidence.EvidenceRecordId, "UploadEvidence", null,
-                    AuditChain.Snapshot(new { evidence.BatchId, evidence.SlotId, evidence.CrabItemId, evidence.CaptureRequestId, evidence.Source,
+                    AuditChain.Snapshot(new { evidence.BatchId, evidence.SlotId, evidence.CrabItemId, evidence.CaptureRequestId, evidence.ParentEvidenceId, evidence.Source,
                         evidence.Sha256, evidence.PerceptualHash, evidence.CapturedAt, evidence.ReceivedAt,
                         evidence.Latitude, evidence.Longitude, evidence.RiskScore, evidence.ReviewStatus,
                         DuplicateMatch = match, Detection = detection }), previous, receivedAt);
@@ -258,6 +258,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         var slot = await db.PhysicalSlots.AsNoTracking().SingleOrDefaultAsync(s => s.OperatorId == operatorId && s.SlotCode == request.SlotCode!.Trim(), ct)
             ?? throw new NotFoundException("evidence.slot_not_found", "Không tìm thấy hộp nuôi của bạn.");
         long? resolvedBoxingCrabId = null;
+        long? replacedEvidenceId = null;
         var isStockingSupplement = false;
         if (boxing)
         {
@@ -308,6 +309,11 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             }
             else if (slot.Status != "Occupied" || !await db.SlotAllocations.AnyAsync(a => a.BatchId == batch.BatchId && a.SlotId == slot.SlotId && a.ReleasedAt == null, ct))
                 throw new BusinessRuleException("evidence.slot_not_allocated", "Hộp không còn được gán cho lô này. Vui lòng tải lại danh sách hộp.");
+            else if (request.ParentEvidenceId is { } replacedId)
+            {
+                await RequireReplaceableAsync(replacedId, batch.BatchId, slot.SlotId, request.CapturedAt!.Value, ct);
+                replacedEvidenceId = replacedId;
+            }
         }
         if (request.CaptureRequestId is { } id)
         {
@@ -316,7 +322,20 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
             if (capture.Status != "Open" || capture.DueAt < receivedAt || request.CapturedAt < capture.RequestedAt || request.CapturedAt > capture.DueAt)
                 throw new BusinessRuleException("evidence.capture_request_invalid", "Yêu cầu đã hết hạn, hoàn thành hoặc ảnh được chụp ngoài thời hạn yêu cầu.");
         }
-        return new(batch.BatchId, slot.SlotId, batch.BatchCode, slot.SlotCode, CrabUnitId: resolvedBoxingCrabId);
+        return new(batch.BatchId, slot.SlotId, batch.BatchCode, slot.SlotCode, CrabUnitId: resolvedBoxingCrabId, ParentEvidenceId: replacedEvidenceId);
+    }
+
+    /// <summary>Ảnh thay thế phải cùng hộp với ảnh bị cờ và được chụp sau khi ảnh đó đã gửi, để không lấy lại một ảnh cũ khác.</summary>
+    private async Task RequireReplaceableAsync(long evidenceId, long batchId, long slotId, DateTimeOffset capturedAt, CancellationToken ct)
+    {
+        var original = await db.Evidences.AsNoTracking().Where(e => e.EvidenceRecordId == evidenceId && e.BatchId == batchId && e.SlotId == slotId)
+            .Select(e => new { e.ReceivedAt }).SingleOrDefaultAsync(ct)
+            ?? throw new NotFoundException("evidence.parent_not_found", "Không tìm thấy ảnh cần thay của hộp này.");
+        if (!await EvidenceReplacements.Replaceable(db).AnyAsync(e => e.EvidenceRecordId == evidenceId, ct))
+            throw new BusinessRuleException("evidence.replacement_not_allowed", "Chỉ thay được ảnh hộp hằng ngày đang bị gắn cờ hoặc không được chấp nhận.");
+        // Đồng hồ điện thoại có thể chậm vài phút so với máy chủ (cùng mức với kiểm tra giờ chụp ở tương lai).
+        if (capturedAt < original.ReceivedAt.AddMinutes(-5))
+            throw new BusinessRuleException("evidence.replacement_too_old", "Ảnh thay thế phải chụp mới, sau khi ảnh bị gắn cờ đã gửi. Hãy chụp lại hộp rồi gửi.");
     }
 
     private async Task<string> DuplicateAsync(EvidenceImage image, CancellationToken ct)

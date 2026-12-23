@@ -142,6 +142,31 @@
 /* đầu thẻ quyết định: mã cua bên trái, trạng thái bên phải */
 .qc-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 10px 16px; }
 .qc-head > div { display: grid; gap: 4px; min-width: 0; }
+
+/* một dòng tiến độ duy nhất của lô */
+.qc-progress { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.qc-progress b { color: var(--fg); }
+@media (max-width: 480px) { .qc-progress { gap: 2px 12px; font-size: 14.5px; } }
+
+/* thẻ cân tay: nhập số đo rồi duyệt tại chỗ */
+h2.qc-code { margin: 0; outline: none; }
+.qc-measure { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.qc-measure .op-input { min-height: 54px; font-size: 20px; font-weight: 600; }
+.qc-measured { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 0; font-size: 17px; font-variant-numeric: tabular-nums; }
+.qc-measured b { font-size: 26px; line-height: 1.1; }
+.qc-fields { display: grid; gap: 14px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.qc-verdict { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.qc-verdict .op-field > b { display: flex; align-items: center; min-height: 44px; font-size: 20px; }
+.qc-check { margin: 0; font-size: 15px; }
+/* nút chính rộng hơn để chữ không ngắt đôi trên điện thoại */
+.qc-acts--main { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); }
+.qc-acts--main > :only-child { grid-column: 1 / -1; }
+@media (max-width: 480px) { .qc-acts--main > .rd-btn:not(:only-child) > svg { display: none; } }
+@media (max-width: 375px) { .qc-acts--main > .rd-btn { padding-inline: 8px; } }
+/* chừa thanh đầu trang và thanh menu cố định của điện thoại khi cuộn tới thẻ */
+.op-panel:has(> .qc-head) { scroll-margin: 76px 0 96px; }
+.qc-acts--second { margin-top: 6px; padding-top: 14px; border-top: 1px solid var(--line); }
+
 .qc-proposal { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .qc-proposal .op-badge { padding: 8px 14px 8px 12px; font-size: var(--text-base, 15px); }
 
