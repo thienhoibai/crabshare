@@ -29,6 +29,9 @@ export default function OverviewPage() {
   const moneyMissing = money.filter((q) => q.isError).length
   const waiting = items.filter((p) => !isFrozen(p)).reduce((sum, p) => sum + p.confirmedAmount, 0)
 
+  const held = (contributions.data ?? []).filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
+  /** Hợp đồng chưa ký của khoản ở Lô ký trước trả sau: việc đầu tiên là ký, chuyển khoản sau. */
+  const unsigned = (contracts.data ?? []).filter((c) => c.status === 'Draft' && c.nextSigner === 'Investor' && c.contributionStatus === 'Reserved')
   const todoSources = [kyc, contributions, contracts, settlements, ...decisions]
   const todoPending = todoSources.some((q) => q.isPending)
   const todoFailed = todoSources.filter((q) => q.isError)
@@ -36,11 +39,18 @@ export default function OverviewPage() {
     ...(kyc.data && kyc.data.verificationStatus !== 'Verified'
       ? [{ title: 'Xác minh danh tính', sub: 'Cần có trước khi góp vốn', href: '/investor/profile', tone: 'danger' as const, deadline: 0 }]
       : []),
-    ...(contributions.data ?? [])
-      .filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
-      .map((c) => ({ title: `Chuyển khoản cho Lô ${c.batchCode}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
+    ...held
+      // Đã trả ở Lô ký trước trả sau thì chỉ còn chờ người nuôi ký; quá hạn mới có việc: rút lại nếu muốn.
+      .filter((c) => !c.operatorSignDueAt || c.canWithdraw)
+      .map((c) => ({
+        title: c.canWithdraw ? `Người nuôi chưa ký, Lô ${c.batchCode}`
+          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, Lô ${c.batchCode}` : `Chuyển khoản cho Lô ${c.batchCode}`,
+        sub: c.canWithdraw ? `${formatVnd(c.amount)}, bạn rút lại được và được hoàn đủ 100%` : `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`,
+        href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt),
+      })),
     ...(contracts.data ?? [])
-      .filter((c) => awaitsSignature(c, 'Investor'))
+      // Khoản chưa ký ở Lô ký trước trả sau đã có dòng giữ chỗ ở trên.
+      .filter((c) => awaitsSignature(c, 'Investor') && !(unsigned.includes(c) && held.some((h) => h.batchCode === c.batchCode)))
       .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
     ...decisions
       .flatMap((q) => q.data ?? [])

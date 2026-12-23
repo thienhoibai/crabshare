@@ -166,3 +166,11 @@ test('trang Lô: đã góp vốn mới có nút đặt bao tiêu, chưa góp th�
   await expect(buy.getByText('Lô này hiện không nhận bao tiêu.')).toBeVisible()
   await expect(buy.getByRole('link', { name: 'Đặt bao tiêu' })).toHaveCount(0)
 })
+
+test('Lô mới: chi tiết Lô nói ký hợp đồng trước rồi mới chuyển khoản', async ({ page, api }) => {
+  api.get(`/api/funding/batches/${NEW}`, { ...fundingNew, signFirst: true, myActiveReservation: reserved() })
+  await page.goto(`/investor/batches/${NEW}`)
+  await expect(page.getByText('Sau khi bạn ký hợp đồng')).toBeVisible()
+  await expect(page.getByText('Có thể ký trong lúc chờ chuyển khoản')).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Tiếp tục ký hợp đồng' })).toBeVisible()
+})

@@ -6,18 +6,21 @@ import {
   DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
+import { amountBlockMessage, ownLimitMessage } from './amountBlock'
 import '../investorPages.css'
 
-export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
+export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
   f: FundingBatchResponse
   hasConfirmed: boolean
+  /** Phần đã góp và đang giữ của tôi ở Lô. */
+  mine: number
   onReserved: () => void
   onContract: () => void
 }) {
-  const [amount, setAmount] = useState<number | null>(null)
-  const [pct, setPct] = useState<number | null>(null)
+  const [typedAmount, setAmount] = useState<number | null>(null)
+  const [typedPct, setPct] = useState<number | null>(null)
   /** Người dùng nhập tỷ lệ sau cùng thì gửi tỷ lệ, để máy chủ tự quy đổi. */
-  const [byPct, setByPct] = useState(false)
+  const [typedByPct, setByPct] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const reserve = useSend<ContributionResponse, ReserveContributionRequest>('post', `/api/batches/${enc(f.batchCode)}/contributions`, {
     success: (c) => `Đã giữ chỗ ${formatVnd(c.amount)} tới ${formatDateTime(c.expiresAt)}.`,
@@ -26,19 +29,34 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   })
 
   const room = f.remainingCapacity
+  // Lô mới có khoảng góp riêng cho từng người (máy chủ tính); Lô cũ từ mức góp tối thiểu tới phần còn nhận.
+  const min = f.signFirst ? f.myMin : f.minContribution
+  const max = f.signFirst ? f.myMax : room
+  const pctOf = (value: number) => f.targetCapital <= 0 ? null : Math.round((value / f.targetCapital) * 10_000) / 100
+  /** Chỉ góp được đúng một số tiền thì điền sẵn và khoá ô. */
+  const fixed = f.signFirst && !f.amountBlock && min === max ? min : null
+  const byPct = fixed === null && typedByPct
+  const pct = fixed === null ? typedPct : pctOf(fixed)
+  // Quy đổi tỷ lệ làm tròn tới đồng nên có thể lệch 1 đồng so với mức cho phép; máy chủ chỉnh về đúng mức.
+  const amount = fixed ?? (f.signFirst && byPct && typedAmount !== null
+    ? Math.abs(typedAmount - min) === 1 ? min : Math.abs(typedAmount - max) === 1 ? max : typedAmount
+    : typedAmount)
   const pctOk = pct === null || Math.round(pct * 100) / 100 === pct
   const pctProblem = byPct && !pctOk ? 'Tỷ lệ nhận tối đa hai chữ số thập phân.' : null
   const amountProblem = amount === null || amount <= 0 || pctProblem ? null
-    : amount < f.minContribution ? `Góp tối thiểu ${formatVnd(f.minContribution)}.`
-      : amount > room ? `Lô chỉ còn nhận ${formatVnd(room)}.` : null
+    : amount < min ? `${f.signFirst ? 'Số tiền góp tối thiểu là' : 'Góp tối thiểu'} ${formatVnd(min)}.`
+      : amount <= max ? null
+        : !f.signFirst ? `Lô chỉ còn nhận ${formatVnd(room)}.`
+          : f.maxPerInvestor !== null && max === f.maxPerInvestor - mine ? `${ownLimitMessage(f.maxPerInvestor, mine)}.`
+            : `Lô chỉ còn nhận tối đa ${formatVnd(max)}.`
   const problem = pctProblem ?? amountProblem
-  const quick = [f.minContribution, 5_000_000, 10_000_000, 20_000_000, 50_000_000]
-    .filter((v, i, all) => v >= f.minContribution && v <= room && all.indexOf(v) === i)
+  const quick = fixed !== null ? [] : [min, 5_000_000, 10_000_000, 20_000_000, 50_000_000]
+    .filter((v, i, all) => v >= min && v <= max && all.indexOf(v) === i)
   /** Gõ số tiền thì ô tỷ lệ tự hiện tỷ lệ tương ứng (làm tròn hai chữ số), vẫn gửi số tiền. */
   const typeAmount = (value: number | null) => {
     setAmount(value)
     setByPct(false)
-    setPct(value === null || f.targetCapital <= 0 ? null : Math.round((value / f.targetCapital) * 10_000) / 100)
+    setPct(value === null ? null : pctOf(value))
   }
   const typePct = (value: number | null) => {
     setPct(value)
@@ -46,10 +64,13 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
     setAmount(value === null ? null : Math.round((value / 100) * f.targetCapital))
   }
 
-  if (!f.isOpen || room < f.minContribution) {
+  const closed = !f.isOpen ? 'Lô đã hết hạn hoặc đã chốt vốn.'
+    : f.signFirst ? (f.amountBlock ? amountBlockMessage(f, mine) : null)
+      : room < f.minContribution ? 'Phần còn lại không đủ cho mức góp tối thiểu.' : null
+  if (closed) {
     return (
       <OpPanel title="Số tiền góp">
-        <OpNote tone="info">{!f.isOpen ? 'Lô đã hết hạn hoặc đã chốt vốn.' : 'Phần còn lại không đủ cho mức góp tối thiểu.'}</OpNote>
+        <OpNote tone="info">{closed}</OpNote>
         <div className="op-formfoot">
           {hasConfirmed
             ? <OpBtn onClick={onContract}>Hợp đồng của khoản đã góp</OpBtn>
@@ -60,21 +81,22 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   }
 
   return (
-    <OpPanel title="Số tiền góp" subtitle={`Giữ chỗ ${f.reservationMinutes} phút để chuyển khoản. Quá hạn mà tiền chưa về thì chỗ được trả lại.`}>
+    <OpPanel title="Số tiền góp" subtitle={`Giữ chỗ ${f.reservationMinutes} phút để ${f.signFirst ? 'ký hợp đồng và chuyển khoản' : 'chuyển khoản'}. Quá hạn mà tiền chưa về thì chỗ được trả lại.`}>
       {/* Lô còn nhận bao nhiêu: đã góp so với mục tiêu, phần đang có người giữ chỗ, phần còn góp được. */}
       <OpFundingMeter label="Đã góp" confirmed={f.confirmedCapital} reserved={f.reservedCapital} target={f.targetCapital} />
       <OpFacts items={[
         { label: 'Lô còn nhận', value: formatVnd(room) },
-        { label: 'Góp tối thiểu', value: formatVnd(f.minContribution) },
+        { label: 'Góp tối thiểu', value: formatVnd(min) },
+        ...(f.signFirst ? [{ label: 'Bạn góp tối đa', value: formatVnd(max) }] : []),
       ]} />
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (amount && !problem) { reserve.reset(); setConfirming(true) } }}>
         <div className="inv-amount-or">
-          <Field label="Số tiền" required error={amountProblem} hint={`Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)}`}>
-            <MoneyInput value={amount} onChange={typeAmount} max={f.maxCapital} autoComplete="off" />
+          <Field label="Số tiền" required error={amountProblem} hint={`Từ ${formatVnd(min)} đến ${formatVnd(max)}`}>
+            <MoneyInput value={fixed ?? typedAmount} onChange={typeAmount} max={f.maxCapital} disabled={fixed !== null} autoComplete="off" />
           </Field>
           <span className="inv-amount-or__word">hoặc</span>
           <Field label="Tỷ lệ vốn mục tiêu" error={pctProblem} hint={`Phần trăm của ${formatVnd(f.targetCapital)}`}>
-            <DecimalInput value={pct} onChange={typePct} unit="%" autoComplete="off" />
+            <DecimalInput value={pct} onChange={typePct} unit="%" disabled={fixed !== null} autoComplete="off" />
           </Field>
         </div>
         {quick.length > 0 && (

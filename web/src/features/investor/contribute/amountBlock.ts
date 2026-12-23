@@ -1,0 +1,26 @@
+/* Vì sao lúc này không góp được ở Lô có trần mỗi người. Câu chữ trùng với câu máy chủ trả khi từ chối giữ chỗ (FundingService). */
+import type { FundingBatchResponse } from '../../../shared/api/api.gen'
+import { formatVnd } from '../../../shared/ui/console'
+
+/** "09:31 ngày 05/03/2099", giờ Việt Nam, làm tròn lên phút để người quay lại đúng giờ này không bị từ chối lần nữa. */
+function retryTime(iso: string) {
+  const at = new Date(Math.ceil(Date.parse(iso) / 60_000) * 60_000)
+  const part = (options: Intl.DateTimeFormatOptions) =>
+    new Intl.DateTimeFormat('vi-VN', { ...options, timeZone: 'Asia/Ho_Chi_Minh' }).format(at)
+  return `${part({ hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })} ngày ${part({ day: '2-digit', month: '2-digit', year: 'numeric' })}`
+}
+
+/** Trần riêng của người này: còn được góp bao nhiêu, sau khi trừ phần đã góp và đang giữ (<paramref name="mine"/>). */
+export function ownLimitMessage(maxPerInvestor: number, mine: number) {
+  return `Mỗi nhà đầu tư góp tối đa ${formatVnd(maxPerInvestor)} ở lô này. Bạn còn được góp ${formatVnd(Math.max(0, maxPerInvestor - mine))}`
+}
+
+export function amountBlockMessage(f: FundingBatchResponse, mine: number) {
+  if (f.amountBlock === 'WaitingForHolds') {
+    return `Phần còn trống của lô đang được người khác giữ chỗ.${f.waitUntil ? ` Thử lại sau ${retryTime(f.waitUntil)}.` : ''}`
+  }
+  if (f.amountBlock === 'InvestorLimit' && f.maxPerInvestor !== null) {
+    return `${ownLimitMessage(f.maxPerInvestor, mine)}${f.maxPerInvestor > mine ? ', thấp hơn mức góp ít nhất của lô.' : '.'}`
+  }
+  return 'Lô đã nhận đủ vốn tối đa.'
+}

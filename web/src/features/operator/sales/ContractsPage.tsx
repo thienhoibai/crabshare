@@ -1,5 +1,6 @@
-/* /operator/contract — Hợp đồng góp vốn của các Lô của hộ nuôi tôi. Hai Bên ký số trên cùng một tệp PDF, bên nào ký trước cũng được:
-   nhà đầu tư đã ký thì chỉ còn chữ ký của chủ hộ nuôi (nằm đầu tab Chờ tôi ký).
+/* /operator/contract — Hợp đồng góp vốn của các Lô của hộ nuôi tôi. Hai Bên ký số trên cùng một tệp PDF.
+   Lô ký trước trả sau: nhà đầu tư ký rồi chuyển tiền, chủ hộ nuôi ký sau cùng. Lô cũ: bên nào ký trước cũng được.
+   Nhà đầu tư đã ký (và đã trả ở Lô mới) thì chỉ còn chữ ký của chủ hộ nuôi (nằm đầu tab Chờ tôi ký).
    GET /api/operator/contracts, GET /api/contracts/{id}, tệp /api/contracts/{id}/file, POST /api/contracts/{id}/sign.
    Tải bản ký ngoài hệ thống (offline-upload) là quyền của Admin nên không có ở trang này. */
 import { useState, type ReactNode } from 'react'
@@ -7,7 +8,7 @@ import { useSearchParams } from 'react-router'
 import { ArrowLeft, FileSignature, FileText } from '../../../shared/ui/icons'
 import type { ContractResponse, ContractSummary } from '../../../shared/api/api.gen'
 import {
-  Money, OpBack, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
+  Money, OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
   formatDateTime, formatVnd, openFile, useBlobUrl, useGet, useSend,
 } from '../../../shared/ui/console'
 import { awaitsSignature } from '../../../shared/contracts/contractsApi'
@@ -15,9 +16,19 @@ import './sales.css'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
 
+/** Lô ký trước trả sau, chưa tới lượt người nuôi: đang chờ việc gì ở nhà đầu tư. null là trạng thái thường. */
+const waitsForInvestor = (c: { status: string; nextSigner: string | null; awaitingPayment: boolean }) =>
+  c.awaitingPayment ? 'Chờ nhà đầu tư chuyển tiền'
+    : c.status === 'Draft' && c.nextSigner === 'Investor' ? 'Chờ nhà đầu tư ký' : null
+
+function ContractBadge({ c }: { c: ContractSummary | ContractResponse }) {
+  const waiting = waitsForInvestor(c)
+  return waiting ? <OpBadge tone="info">{waiting}</OpBadge> : <StatusBadge kind="contract" value={c.status} />
+}
+
 const FILTERS: Record<Tab, (c: ContractSummary) => boolean> = {
   mine: (c) => awaitsSignature(c, 'Operator'),
-  investor: (c) => c.status === 'OperatorSigned',
+  investor: (c) => c.status === 'OperatorSigned' || waitsForInvestor(c) !== null,
   done: (c) => c.status === 'FullySigned',
   all: () => true,
 }
@@ -35,7 +46,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
   const contracts = useGet<ContractSummary[]>('/api/operator/contracts')
   return (
     <>
-      <OpHeading eyebrow="Tiền" title="Hợp đồng góp vốn" description="Ai ký trước cũng được. Nhà đầu tư đã ký thì chỉ còn chữ ký của bạn." />
+      <OpHeading eyebrow="Tiền" title="Hợp đồng góp vốn" description="Lô mới: nhà đầu tư ký và chuyển tiền trước, bạn ký sau cùng. Lô cũ: ai ký trước cũng được." />
       <QueryView query={contracts}>
         {(rows) => {
           if (rows.length === 0) return <OpEmpty title="Chưa có hợp đồng góp vốn nào" />
@@ -61,10 +72,10 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                   empty="Không có hợp đồng nào ở mục này"
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
-                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
+                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && !c.awaitingPayment && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
                     { key: 'batch', header: 'Lô', cell: (c) => c.batchCode },
                     { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
-                    { key: 'status', header: 'Trạng thái', cell: (c) => <StatusBadge kind="contract" value={c.status} /> },
+                    { key: 'status', header: 'Trạng thái', cell: (c) => <ContractBadge c={c} /> },
                     { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsSignature(c, 'Operator') ? 'Xem và ký' : 'Xem'}</OpBtn> },
                   ]}
                 />
@@ -101,7 +112,7 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
   const farm = signed('Operator')
   const investor = signed('Investor')
   const live = c.status !== 'Void'
-  // Bên nào ký trước cũng được: bên chưa ký của hợp đồng ký số còn mở đều đang chờ ký.
+  // Hợp đồng ký số còn mở. Ở Lô ký trước trả sau người nuôi còn phải đợi nhà đầu tư ký và chuyển tiền (waitsForInvestor).
   const open = live && c.status !== 'FullySigned' && c.signingMethod === 'DigitalSignature'
 
   return (
@@ -110,27 +121,29 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
         crumb={crumb}
         eyebrow={`Lô ${c.batchCode} · ${c.contractNo}`}
         title={`Hợp đồng với ${c.investorName}`}
-        action={<StatusBadge kind="contract" value={c.status} />}
+        action={<ContractBadge c={c} />}
       />
       {/* Câu cảnh báo pháp lý do máy chủ trả về, phải thấy trước khi ký. */}
       <OpNote>{c.legalNotice}</OpNote>
 
       <OpPanel accent={c.canSign} title={`Vốn góp ${formatVnd(c.amount)}`}>
-        {investor && !farm && open && (
+        {c.awaitingPayment && <OpNote tone="info">Nhà đầu tư chưa chuyển tiền. Bạn ký được khi tiền đã về.</OpNote>}
+        {waitsForInvestor(c) && !investor && <OpNote tone="info">Nhà đầu tư chưa ký. Bạn ký sau khi họ ký và chuyển tiền.</OpNote>}
+        {investor && !farm && open && !c.awaitingPayment && (
           <OpNote tone="ok">Nhà đầu tư {investor.signerName} đã ký lúc {formatDateTime(investor.signedAt)}. Chỉ còn chữ ký của bạn.</OpNote>
         )}
         {c.status === 'FullySigned' && investor && (
           <OpNote tone="ok">Nhà đầu tư {investor.signerName} đã ký hợp đồng góp {formatVnd(c.amount)}. Hợp đồng đủ chữ ký hai Bên.</OpNote>
         )}
         <OpFlow steps={[
-          { title: 'Chủ hộ nuôi ký', sub: farm ? `${farm.signerName} · ${formatDateTime(farm.signedAt)}` : undefined, state: farm ? 'done' : open ? 'now' : live ? 'todo' : 'bad' },
+          { title: 'Chủ hộ nuôi ký', sub: farm ? `${farm.signerName} · ${formatDateTime(farm.signedAt)}` : undefined, state: farm ? 'done' : open && !waitsForInvestor(c) ? 'now' : live ? 'todo' : 'bad' },
           { title: 'Nhà đầu tư ký', sub: investor ? `${investor.signerName} · ${formatDateTime(investor.signedAt)}` : undefined, state: investor ? 'done' : open ? 'now' : 'todo' },
         ]} />
         <div className="op-inline">
           {c.canSign && <OpBtn onClick={() => { sign.reset(); setConfirm(true) }}><FileSignature size={17} /> Ký số hợp đồng</OpBtn>}
           <OpBtn variant="ghost" onClick={() => void openFile(filePath)}><FileText size={17} /> Mở tệp PDF</OpBtn>
         </div>
-        {!c.canSign && !farm && open && <small className="rd-muted">Chủ hộ nuôi mới ký được.</small>}
+        {!c.canSign && !farm && open && !waitsForInvestor(c) && <small className="rd-muted">Chủ hộ nuôi mới ký được.</small>}
       </OpPanel>
 
       {pdf.url && <iframe className="os-pdf" title={`Hợp đồng ${c.contractNo}`} src={pdf.url} />}

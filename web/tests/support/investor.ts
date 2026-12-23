@@ -191,7 +191,7 @@ export const decisionsRunning = [decisionPassed, decisionOpen]
 
 const contractOf = (extra: Partial<ContractSummary>): ContractSummary => ({
   contractId: 0, contractNo: '', status: 'FullySigned', signingMethod: 'DigitalSignature', batchCode: RUN, batchTitle: running.batch.title,
-  investorName: investor.fullName, amount: 0, contributionStatus: 'Confirmed', nextSigner: null, createdAt: daysFromNow(-23), fullySignedAt: daysFromNow(-22), ...extra,
+  investorName: investor.fullName, amount: 0, contributionStatus: 'Confirmed', nextSigner: null, awaitingPayment: false, createdAt: daysFromNow(-23), fullySignedAt: daysFromNow(-22), ...extra,
 })
 
 /** Hợp đồng ở Lô OPEN đang chờ tôi ký (người nuôi đã ký). */
@@ -223,7 +223,7 @@ export const contractDetail = (summary: ContractSummary, extra: Partial<Contract
       { role: 'Operator', order: 1, signerName: 'Nguyễn Văn Năm', signedAt: at, signedHash: 'b2'.repeat(32), providerReference: `SIG-OP-${summary.contractId}` },
       ...(signed ? [{ role: 'Investor', order: 2, signerName: summary.investorName, signedAt: at, signedHash: 'f6'.repeat(32), providerReference: `SIG-IV-${summary.contractId}` }] : []),
     ],
-    nextSigner: summary.nextSigner, canSign: summary.nextSigner === 'Investor', legalNotice: LEGAL_NOTICE, ...extra,
+    nextSigner: summary.nextSigner, awaitingPayment: summary.awaitingPayment, canSign: summary.nextSigner === 'Investor', legalNotice: LEGAL_NOTICE, ...extra,
   }
 }
 
@@ -263,6 +263,7 @@ export const settlementDone: SettlementResponse = {
 const contributionOf = (contributionId: number, item: PortfolioItem, amount: number, days: number): ContributionResponse => ({
   contributionId, batchCode: item.batch.code, batchTitle: item.batch.title, amount, status: 'Confirmed',
   reservedAt: daysFromNow(days), expiresAt: daysFromNow(days), confirmedAt: daysFromNow(days),
+  paid: true, investorSigned: true, paidAt: daysFromNow(days), operatorSignDueAt: null, canWithdraw: false,
 })
 
 /** Mọi khoản góp của tôi; không có khoản nào đang giữ chỗ. */
@@ -282,6 +283,7 @@ export const fundingNew: FundingBatchResponse = {
   confirmedCapital: 55_000_000, reservedCapital: 5_000_000, remainingCapacity: 90_000_000, investorCount: 6,
   fundingOpenAt: daysFromNow(-4), fundingDeadline: daysFromNow(10), isOpen: true, reservationMinutes: 15,
   me: { kycVerified: true, riskAcknowledged: true }, myActiveReservation: null,
+  signFirst: false, maxPerInvestor: null, myMin: 2_000_000, myMax: 90_000_000, amountBlock: null, waitUntil: null,
 }
 
 export const fundingOpen: FundingBatchResponse = {
@@ -341,7 +343,7 @@ export const riskDisclosure: RiskDisclosureResponse = {
 /** Khoản vừa giữ chỗ ở Lô NEW, còn 14 phút. Là hàm vì hạn tính bằng phút: phải tính lúc test chạy, không phải lúc nạp tệp. */
 export const reserved = (extra: Partial<ContributionResponse> = {}): ContributionResponse => ({
   contributionId: 905, batchCode: NEW, batchTitle: fundingNew.title, amount: 10_000_000, status: 'Reserved',
-  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, paid: false, ...extra,
+  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, paid: false, investorSigned: false, paidAt: null, operatorSignDueAt: null, canWithdraw: false, ...extra,
 })
 
 export const REFERENCE = 'CSG905K7M2'
@@ -419,9 +421,10 @@ export const notifications: NotificationPage = {
 export const kycVerified: KycStatusResponse = {
   verificationStatus: 'Verified', verifiedAt: daysFromNow(-40),
   lastCheck: { id: 12, checkType: 'EkycIdFace', result: 'Passed', providerReference: 'EKYC-7F3A21', consentAt: daysFromNow(-40), checkedAt: daysFromNow(-40), failureReason: null },
+  needsIdNumber: false,
 }
 
-export const kycUnverified: KycStatusResponse = { verificationStatus: 'Unverified', verifiedAt: null, lastCheck: null }
+export const kycUnverified: KycStatusResponse = { verificationStatus: 'Unverified', verifiedAt: null, lastCheck: null, needsIdNumber: false }
 
 export const party: PartyResponse = {
   partyId: 55, partyCode: 'PT-000055', legalName: investor.fullName, partyType: 'Individual', registrationNo: null, representative: null, phone: '0901234567',

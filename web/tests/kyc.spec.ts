@@ -111,7 +111,7 @@ test('eKYC không đạt: nêu lý do của nhà cung cấp và cho gửi lại 
   let kyc: KycStatusResponse = kycUnverified
   api.get('/api/me/kyc', () => kyc)
   api.post('/api/kyc/ekyc', () => (kyc = {
-    verificationStatus: 'Rejected', verifiedAt: null,
+    verificationStatus: 'Rejected', verifiedAt: null, needsIdNumber: false,
     lastCheck: { id: 13, checkType: 'EkycIdFace', result: 'Failed', providerReference: 'EKYC-00B1', consentAt: daysFromNow(0), checkedAt: daysFromNow(0), failureReason: 'Ảnh CCCD mờ, không đọc được số.' },
   }))
   await page.goto('/investor/profile?tab=verification')
@@ -178,4 +178,36 @@ test('phiên hết hạn rồi người khác đăng nhập trên cùng tab thì
   const kycPanel = panel(page, 'Xác minh danh tính')
   await expect(kycPanel.getByText('Chưa xác minh', { exact: true })).toBeVisible()
   await expect(kycPanel.getByText('Đã xác minh', { exact: true })).toHaveCount(0)
+})
+
+test('đã xác minh mà chưa có số CCCD: có lại biểu mẫu; lần kiểm không đạt thì không báo đã xác minh', async ({ page, api }) => {
+  let kyc: KycStatusResponse = { ...kycVerified, needsIdNumber: true }
+  api.get('/api/me/kyc', () => kyc)
+  api.post('/api/kyc/ekyc', () => (kyc = {
+    ...kyc, lastCheck: { ...kyc.lastCheck!, id: 14, result: 'Failed', failureReason: 'Không đọc được số CCCD 12 chữ số trên giấy tờ.' },
+  }))
+  await page.goto('/investor/profile?tab=verification')
+  const kycPanel = panel(page, 'Xác minh danh tính')
+  await expect(kycPanel.getByText('Cần xác minh lại một lần để góp vốn vào Lô mới.')).toBeVisible()
+  await choosePhotos(page)
+  await page.getByRole('checkbox', { name: 'Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống không lưu ảnh, chỉ lưu kết quả, 4 số cuối và mã hóa một chiều của số CCCD để phát hiện tài khoản trùng.' }).check()
+  await submit(page).click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Xác minh chưa đạt. Gửi lại ảnh rõ hơn.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã xác minh danh tính.' })).toHaveCount(0)
+  await expect(kycPanel.getByText('Không đọc được số CCCD 12 chữ số trên giấy tờ.')).toBeVisible()
+  await expect(submit(page)).toBeVisible()
+})
+
+test('giấy tờ đã dùng cho tài khoản khác: có nút đăng nhập tài khoản khác, bấm thì đăng xuất về trang đăng nhập', async ({ page, api }) => {
+  const message = 'Giấy tờ này đã được dùng cho một tài khoản nhà đầu tư. Hãy đăng nhập tài khoản đó hoặc liên hệ hỗ trợ.'
+  api.post('/api/kyc/ekyc', () => reply(409, { status: 409, code: 'kyc.id_already_used', detail: message }))
+  await page.goto('/investor/profile?tab=verification')
+  await choosePhotos(page)
+  await consent(page).check()
+  await submit(page).click()
+
+  await expect(page.getByRole('alert').filter({ hasText: message })).toBeVisible()
+  await page.getByRole('button', { name: 'Đăng nhập tài khoản khác' }).click()
+  await expect(page).toHaveURL(/\/login$/)
 })

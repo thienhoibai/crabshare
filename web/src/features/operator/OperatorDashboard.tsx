@@ -156,7 +156,8 @@ export default function OperatorDashboard() {
     action: 'Xin giải ngân',
   })
 
-  // Hợp đồng góp vốn: bên nào ký trước cũng được. Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
+  // Hợp đồng góp vốn: chỉ tính việc người nuôi ký được ngay (Lô ký trước trả sau chờ nhà đầu tư ký và chuyển tiền thì chưa).
+  // Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
   // chưa ai ký thì gom một dòng; nhà đầu tư vừa ký cho đủ chữ ký (7 ngày gần đây) thì báo tin.
   const contractRows = contracts.data ?? []
   const waitingMine = contractRows.filter((c) => awaitsSignature(c, 'Operator'))

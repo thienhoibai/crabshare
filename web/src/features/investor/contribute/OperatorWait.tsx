@@ -1,0 +1,50 @@
+/* Lô ký trước trả sau, đã trả tiền: chờ người nuôi ký. Quá hạn mà chưa ký thì nhà đầu tư rút lại được (POST /api/contributions/{id}/withdraw).
+   Hạn và quyền rút do máy chủ quyết định (operatorSignDueAt, canWithdraw). */
+import { useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import type { ContributionResponse } from '../../../shared/api/api.gen'
+import { OpBtn, OpConfirm, OpNote, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
+
+export function OperatorWait({ reservation, onWithdrawn }: {
+  reservation: ContributionResponse
+  onWithdrawn: (amount: number) => void
+}) {
+  const queryClient = useQueryClient()
+  const [confirming, setConfirming] = useState(false)
+  const withdraw = useSend('post', `/api/contributions/${reservation.contributionId}/withdraw`, {
+    quietError: true,
+    onSuccess: () => onWithdrawn(reservation.amount),
+  })
+  const due = formatDateTime(reservation.operatorSignDueAt)
+  return (
+    <>
+      <OpNote tone="ok">
+        {reservation.canWithdraw
+          ? `Đã nhận ${formatVnd(reservation.amount)}. Đã quá hạn ${due} mà người nuôi chưa ký. Bạn rút lại được và được hoàn đủ 100%.`
+          : `Đã nhận ${formatVnd(reservation.amount)}. Chờ người nuôi ký trước ${due}.`}
+      </OpNote>
+      {reservation.canWithdraw && (
+        <div className="op-formfoot">
+          <OpBtn variant="ghost" onClick={() => { withdraw.reset(); setConfirming(true) }}>Rút lại, hoàn đủ 100%</OpBtn>
+        </div>
+      )}
+      {confirming && (
+        <OpConfirm
+          title="Rút lại khoản góp"
+          sub={`${formatVnd(reservation.amount)} ở Lô ${reservation.batchCode}`}
+          confirmLabel="Rút lại, hoàn đủ 100%"
+          variant="danger"
+          pending={withdraw.isPending}
+          error={withdraw.error}
+          // Máy chủ từ chối (người nuôi vừa ký, hoặc chưa quá hạn) thì tải lại để trang đúng với dữ liệu mới.
+          onConfirm={() => withdraw.mutate(undefined, { onError: () => void queryClient.invalidateQueries() })}
+          onClose={() => setConfirming(false)}
+        >
+          <p className="rd-muted">
+            Bạn rút lại {formatVnd(reservation.amount)} ở Lô {reservation.batchCode}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.
+          </p>
+        </OpConfirm>
+      )}
+    </>
+  )
+}

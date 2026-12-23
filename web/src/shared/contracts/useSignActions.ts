@@ -5,18 +5,17 @@ import type { SignActions } from './ContractViewer'
 import { useSignContract, useWithdrawScan } from './contractsApi'
 
 export function useSignActions(contractId: number | null | undefined): SignActions & { reset: () => void } {
-  const sign = useSignContract()
+  const sign = useSignContract((c) => toast(c.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.'
+    : c.awaitingPayment ? 'Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.'
+      : c.status === 'InvestorSigned' ? 'Đã ký hợp đồng. Đã báo người nuôi ký.'
+        : c.status === 'OperatorSigned' ? 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.' : 'Đã ký hợp đồng.'))
   const withdraw = useWithdrawScan()
   const failed = sign.error ?? withdraw.error
   return {
     onSign: () => {
       if (contractId == null) return
       withdraw.reset()
-      sign.mutate(contractId, {
-        onSuccess: (c) => toast(c.status === 'FullySigned' ? 'Đã ký hợp đồng. Hợp đồng đủ chữ ký hai Bên.'
-          : c.status === 'InvestorSigned' ? 'Đã ký hợp đồng. Đã báo người nuôi ký.'
-            : c.status === 'OperatorSigned' ? 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.' : 'Đã ký hợp đồng.'),
-      })
+      sign.mutate(contractId)
     },
     onWithdrawScan: () => {
       if (contractId == null) return

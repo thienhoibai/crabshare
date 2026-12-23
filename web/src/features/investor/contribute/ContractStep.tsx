@@ -1,6 +1,7 @@
-/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
+/* Bước hợp đồng của luồng góp vốn (UC14; bước 5, Lô ký trước trả sau là bước 4): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
    POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
-   Bên nào ký trước cũng được: nhà đầu tư ký trước thì hệ thống báo người nuôi ký; người nuôi đã ký thì chữ ký của nhà đầu tư là chữ ký cuối.
+   Lô ký trước trả sau: nhà đầu tư ký, chuyển khoản, rồi người nuôi ký.
+   Lô cũ, bên nào ký trước cũng được: nhà đầu tư ký trước thì hệ thống báo người nuôi ký; người nuôi đã ký thì chữ ký của nhà đầu tư là chữ ký cuối.
    Không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký số, hoặc xem Lô. */
 import { useEffect, useState } from 'react'
@@ -11,9 +12,14 @@ import { contractDraftRequested, useContract, useCreateContract } from '../../..
 import { useSignActions } from '../../../shared/contracts/useSignActions'
 import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
+import { CancelHold } from './CancelHold'
+import { OperatorWait } from './OperatorWait'
 
-export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
+export function ContractStep({ batchCode, signFirst, reservation, confirmed, onPay, onCancelled, onWithdrawn }: {
   batchCode: string
+  signFirst: boolean
+  onCancelled: () => void
+  onWithdrawn: (amount: number) => void
   reservation: ContributionResponse | null
   confirmed: ContributionResponse[]
   onPay: () => void
@@ -62,7 +68,9 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   return (
     <OpPanel
       title="Hợp đồng"
-      lead="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token."
+      lead={signFirst && current.status === 'Reserved' && !current.investorSigned
+        ? 'Ký hợp đồng trước, rồi mới chuyển khoản. Không cần USB token.'
+        : 'Xem hợp đồng rồi bấm xác nhận ký, không cần USB token.'}
       accent={!!c?.canSign}
       action={rows.length > 1 ? (
         <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => { signer.reset(); setPickedId(Number(e.target.value)) }}>
@@ -76,7 +84,8 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
     >
       {/* Đã trả mà chưa đủ chữ ký (BR-072/073): khoản góp được giữ tới hạn gọi vốn của Lô (expiresAt); tới hạn mà chưa đủ chữ ký thì
           job gọi vốn cho khoản này hết hạn và lập lệnh hoàn đủ số đã trả. Ghi ở đầu để nhà đầu tư yên tâm trước khi ký. */}
-      {current.status === 'Reserved' && current.paid && (
+      {signFirst && current.operatorSignDueAt && <OperatorWait reservation={current} onWithdrawn={onWithdrawn} />}
+      {!signFirst && current.status === 'Reserved' && current.paid && (
         <OpNote tone="ok">
           Đã nhận {formatVnd(current.amount)}. Hạn ký hợp đồng: <strong>{formatDateTime(current.expiresAt)}</strong>.
           {' '}Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ {formatVnd(current.amount)}.
@@ -102,7 +111,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
       )}
 
       {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký (ghi chú ở đầu); đã xác nhận và đủ chữ ký thì xong. */}
-      {current.status === 'Reserved' ? !current.paid && (
+      {signFirst && current.status === 'Reserved' && !current.paid && !current.investorSigned && (
+        <CancelHold reservation={current} note="Hợp đồng chưa đủ chữ ký của khoản này sẽ bị huỷ và chỗ được trả lại." onCancelled={onCancelled} />
+      )}
+      {current.status === 'Reserved' ? !signFirst && !current.paid && (
         <div className="op-formfoot">
           <OpBtn variant={c?.status === 'FullySigned' ? 'primary' : 'ghost'} onClick={onPay}>Về bước chuyển khoản</OpBtn>
         </div>

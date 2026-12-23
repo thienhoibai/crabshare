@@ -3,7 +3,7 @@
 import type { ContractResponse, ContractSummary, DecisionResponse, SettlementFeedbackRequest, SettlementResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, LEGAL_NOTICE, OPEN, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
+  DONE, LEGAL_NOTICE, OPEN, PDF, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
   running, settlementDone, settlementPaid, viDateTime,
 } from './support/investor'
 
@@ -285,4 +285,19 @@ test.describe('quyết toán', () => {
     await expect(page.getByRole('alert')).toContainText('Không tìm thấy bảng quyết toán.')
     await expect(page.getByText('Tôi thực nhận')).toHaveCount(0)
   })
+})
+
+test('Lô mới: đã ký mà chưa trả thì trang hợp đồng nói bước tiếp theo là chuyển khoản', async ({ page, api }) => {
+  const mine: ContractSummary = { ...contractToSign, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
+  api.get('/api/me/contracts', [mine])
+  api.get(`/api/contracts/${mine.contractId}`, contractDetail(mine, {
+    canSign: false,
+    signatures: [{ role: 'Investor', order: 2, signerName: mine.investorName, signedAt: mine.createdAt, signedHash: 'b2'.repeat(32), providerReference: 'SIG-IV-1' }],
+  }))
+  api.get(`/api/contracts/${mine.contractId}/file`, PDF)
+  await page.goto(`/investor/contracts?id=${mine.contractId}`)
+  await expect(page.getByText('Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.')).toBeVisible()
+  await expect(page.getByText(/Chờ người nuôi ký/)).toHaveCount(0)
+  await expect(page.getByText('Chờ bạn chuyển khoản', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Chuyển khoản' })).toHaveAttribute('href', `/investor/contribute/${mine.batchCode}`)
 })

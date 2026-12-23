@@ -940,6 +940,7 @@ export interface ContractResponse {
   signatures: ContractSignatureResponse[]
   nextSigner: string | null
   canSign: boolean
+  awaitingPayment: boolean
   legalNotice: string
 }
 
@@ -963,6 +964,7 @@ export interface ContractSummary {
   amount: number
   contributionStatus: string
   nextSigner: string | null
+  awaitingPayment: boolean
   createdAt: string
   fullySignedAt: string | null
 }
@@ -977,6 +979,10 @@ export interface ContributionResponse {
   expiresAt: string
   confirmedAt: string | null
   paid: boolean
+  investorSigned: boolean
+  paidAt: string | null
+  operatorSignDueAt: string | null
+  canWithdraw: boolean
 }
 
 export interface CostActualRequest {

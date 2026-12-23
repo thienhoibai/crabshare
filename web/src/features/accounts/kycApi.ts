@@ -17,7 +17,8 @@ export function useKycStatus() {
   return useGet<KycStatusResponse>(isInvestor ? kycPath : null, undefined, {
     refetchInterval: (query) => {
       const status = query.state.data?.verificationStatus
-      return status === 'Verified' || status === 'Rejected' ? false : 3000
+      // Đã xác minh mà còn phải xác minh lại (chưa có số CCCD) thì vẫn chờ kết quả, ví dụ đang xác minh trên điện thoại.
+      return (status === 'Verified' && !query.state.data?.needsIdNumber) || status === 'Rejected' ? false : 3000
     },
   })
 }
