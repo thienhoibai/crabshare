@@ -147,6 +147,7 @@
 .auth-content .op-field__hint { color: var(--muted); }
 .auth-content .op-check { align-items: center; min-height: 32px; font-size: 15px; }
 .auth-content .op-check input { flex: 0 0 18px; margin-top: 0; accent-color: var(--auth-green-soft); }
+.auth-content .op-check input[aria-invalid="true"] { box-shadow: 0 0 0 2px var(--danger-ink); }
 .auth-content .auth-submit { min-height: 50px; border-radius: 4px; background: var(--auth-green); color: #fff; box-shadow: none; transition: background-color 150ms var(--ease); }
 .auth-content .auth-submit::before { content: none; }
 .auth-content .auth-submit:disabled { background: #8aa095; }

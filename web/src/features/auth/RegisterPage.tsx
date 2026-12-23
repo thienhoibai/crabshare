@@ -40,6 +40,8 @@ export default function RegisterPage() {
   const [terms, setTerms] = useState(false)
   const [termsRead, setTermsRead] = useState(false)
   const [termsOpen, setTermsOpen] = useState(false)
+  // Đã bấm ô đồng ý khi chưa đọc điều khoản: ô vẫn trống nên phải báo lý do.
+  const [termsBlocked, setTermsBlocked] = useState(false)
   const [message, setMessage] = useState('')
   const [attempted, setAttempted] = useState(false)
 
@@ -63,6 +65,7 @@ export default function RegisterPage() {
   const pickRole = (picked: SignupRole) => {
     setMessage('')
     setAttempted(false)
+    setTermsBlocked(false)
     const nextParams = new URLSearchParams(params)
     nextParams.set('role', roleMetaFor(picked).slug)
     setParams(nextParams)
@@ -71,6 +74,7 @@ export default function RegisterPage() {
   const clearRole = () => {
     setMessage('')
     setAttempted(false)
+    setTermsBlocked(false)
     const nextParams = new URLSearchParams(params)
     nextParams.delete('role')
     setParams(nextParams)
@@ -94,7 +98,9 @@ export default function RegisterPage() {
     phone: !trimmedPhone ? 'Nhập số điện thoại liên hệ.' : phoneValid ? '' : 'Nhập số điện thoại Việt Nam hợp lệ (VD: 0901234567 hoặc +84901234567).',
     email: /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) ? '' : 'Nhập địa chỉ email hợp lệ.',
     password: password.length >= 8 ? '' : 'Mật khẩu cần ít nhất 8 ký tự.',
-    terms: terms ? '' : 'Bạn cần đồng ý điều khoản sử dụng.',
+    terms: terms ? '' : termsRead
+      ? 'Bạn cần đồng ý điều khoản sử dụng.'
+      : 'Bạn chưa đọc điều khoản. Bấm vào "điều khoản sử dụng" ở trên để mở đọc, sau đó mới đánh dấu đồng ý được.',
   }
 
   const fieldDetails = (name: keyof typeof errors, hint?: string) => {
@@ -109,7 +115,7 @@ export default function RegisterPage() {
   const nameInput = fieldDetails('fullName')
   const emailInput = fieldDetails('email')
   const passwordInput = fieldDetails('password', 'Từ 8 ký tự')
-  const termsError = attempted ? errors.terms : ''
+  const termsError = attempted || termsBlocked ? errors.terms : ''
   const phoneError = trimmedPhone === rejectedPhone ? PHONE_TAKEN : (attempted ? errors.phone : '')
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -183,12 +189,12 @@ export default function RegisterPage() {
         </div>
 
         <div className="auth-consent">
-          <Checkbox name="terms" checked={terms} onChange={setTerms} required disabled={!termsRead}
+          <Checkbox name="terms" checked={terms} onChange={(checked) => (termsRead ? setTerms(checked) : setTermsBlocked(true))} required
             aria-invalid={termsError ? true : undefined} aria-describedby={termsError ? 'register-terms-description' : undefined}>
             Tôi đồng ý <button type="button" className="auth-consent__link" onClick={(e) => { e.preventDefault(); setTermsOpen(true) }}>điều khoản sử dụng</button>
           </Checkbox>
-          {!termsRead && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý.</p>}
-          {termsError && <p id="register-terms-description" className="op-field__error">{termsError}</p>}
+          {!termsRead && !termsError && <p className="auth-consent__hint">Bấm vào điều khoản sử dụng để mở xem trước khi đánh dấu đồng ý.</p>}
+          {termsError && <p id="register-terms-description" className="op-field__error" role={termsBlocked ? 'alert' : undefined}>{termsError}</p>}
         </div>
 
         {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
@@ -197,7 +203,7 @@ export default function RegisterPage() {
           <ArrowRight size={18} aria-hidden="true" />
         </OpBtn>
       </form>
-      <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} onRead={() => { setTermsRead(true); setTerms(true); setTermsOpen(false) }} />
+      <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} onRead={() => { setTermsRead(true); setTerms(true); setTermsBlocked(false); setTermsOpen(false) }} />
     </AuthLayout>
   )
 }
