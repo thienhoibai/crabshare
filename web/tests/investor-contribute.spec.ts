@@ -1067,3 +1067,52 @@ test('Lô cũ: ký bị từ chối thì chỉ báo lỗi, không tải lại tr
   await page.waitForTimeout(1_000)
   expect(fundingCalls(api)).toBe(before)
 })
+
+test('Lô cũ: đồng hồ máy nhanh hơn máy chủ thì không hỏi lại liên tục', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const spot = reserved({ expiresAt: soon(3_000) })
+  serve(api, { ...holdingSpot(), mine: [spot], funding: { ...fundingNew, myActiveReservation: spot } })
+  await page.goto(URL)
+  await expect(step(page, 4)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  const calls = () => [fundingCalls(api), api.sent('GET', '/api/me/contributions').length]
+  const before = calls()
+  await page.waitForTimeout(9_000)
+  expect(calls()).toEqual(before)
+})
+
+test('Lô mới: tải khoản góp lỗi đúng lúc hết giữ chỗ thì trang tự hỏi lại cho tới khi được', async ({ page, api }) => {
+  const server = serveNew(api, 'signed', { expiresAt: soon(4_000) })
+  let down = false
+  api.get('/api/me/contributions', () => (down ? reply(500, { status: 500, detail: 'Lỗi máy chủ.' }) : server.mine))
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  down = true
+  lapse(server)
+  await expect(newStep(page, 4)).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(5_000)
+  down = false
+  await expect(newStep(page, 3)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+})
+
+test('Lô mới: một lần hỏi lại bị 503 thì vẫn giữ trang và hỏi tiếp', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const server = serveNew(api, 'paid', { operatorSignDueAt: soon(5_000) })
+  let failNext = false
+  api.get(`/api/funding/batches/${NEW}`, () => {
+    if (!failNext) return server.funding
+    failNext = false
+    return reply(503, { status: 503, detail: 'Máy chủ đang bận.' })
+  })
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  failNext = true
+  await expect.poll(() => failNext, { timeout: 10_000 }).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(page.getByText('Không tải được dữ liệu')).toHaveCount(0)
+  server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, canWithdraw: true } }
+  await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toBeVisible({ timeout: 10_000 })
+})

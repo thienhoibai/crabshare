@@ -57,7 +57,9 @@ export default function ContributePage() {
     )
   }
 
-  return <QueryView query={funding}>{(f) => <Flow f={f} refresh={() => refetch()} />}</QueryView>
+  // Đã có dữ liệu thì một lần hỏi lại bị lỗi không thay cả trang bằng màn hình lỗi: giữ trang, lần hỏi sau vẫn chạy.
+  const flow = (f: FundingBatchResponse) => <Flow f={f} refresh={() => refetch()} />
+  return funding.data ? flow(funding.data) : <QueryView query={funding}>{flow}</QueryView>
 }
 
 /** Chưa xác minh, hoặc (Lô mới) đã xác minh trước đây nhưng phải xác minh lại một lần để ghi nhận số CCCD. */
@@ -79,7 +81,7 @@ function SignFirstKycNote() {
   return <OpNote tone="danger">{kyc.data?.needsIdNumber ? 'Cần xác minh lại một lần để góp vốn vào Lô mới.' : 'Bạn chưa xác minh danh tính.'}</OpNote>
 }
 
-function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<unknown> }) {
+function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<{ isError: boolean }> }) {
   const user = useAuthStore((s) => s.user)
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions')
   const [params] = useSearchParams()
@@ -112,10 +114,14 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
   const { refetch: refetchMine } = contributions
   const reload = () => Promise.all([refresh(), refetchMine()])
   // Một đồng hồ vừa về 0 (hết giờ giữ chỗ, tới hạn ký, tới giờ có chỗ): hỏi lại. Đồng hồ máy có thể nhanh hơn máy chủ,
-  // nên còn thấy trạng thái cũ thì vài giây hỏi lại một lần.
+  // nên ở Lô ký trước trả sau còn thấy trạng thái cũ thì vài giây hỏi lại một lần. Lô cũ chỉ hỏi lại một lần.
   const timeUp = expired || overdue
   useEffect(() => {
     if (!timeUp) return
+    if (!signFirst) {
+      void refresh()
+      return
+    }
     void reload()
     const t = window.setInterval(() => void reload(), 4000)
     return () => window.clearInterval(t)
@@ -156,11 +162,17 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
   const releasedRow = released ? inBatch.find((c) => c.contributionId === released.contributionId) : undefined
   const releasedConfirmed = releasedRow?.status === 'Confirmed'
   /** Giữ chỗ vừa mất mà danh sách khoản góp còn là bản cũ: chưa biết đã được xác nhận hay hết hạn. */
-  const releasing = !!released && !releasedConfirmed && (releasedRow ? releasedRow.status === 'Reserved' : contributions.isFetching)
-  const releasedId = released?.contributionId
+  const releasing = signFirst && !!released && !releasedConfirmed && (releasedRow ? releasedRow.status === 'Reserved' : contributions.isFetching)
+  const releasedId = signFirst ? released?.contributionId : undefined
   useEffect(() => {
     if (releasedId !== undefined) void refetchMine()
   }, [releasedId, refetchMine])
+  // Tải lại có thể lỗi: còn chưa biết thì hỏi tiếp, để trang tự ra khỏi trạng thái đang tải.
+  useEffect(() => {
+    if (!releasing) return
+    const t = window.setInterval(() => void refetchMine(), 4000)
+    return () => window.clearInterval(t)
+  }, [releasing, refetchMine])
   const lapsed = signFirst && !!released && !released.paid && !releasedConfirmed && !releasing
   /** Tiền đã chuyển cho khoản không còn được giữ hay xác nhận (đóng Lô mà chưa đủ chữ ký): đang chờ hoàn; hoàn xong máy chủ ghi Refunded. */
   const refunding = !signFirst ? 0 : inBatch
@@ -266,7 +278,8 @@ function Flow({ f, refresh }: { f: FundingBatchResponse; refresh: () => Promise<
             onContract={() => setPicked('contract')}
             // Lô mới: bước đang mở suy từ dữ liệu máy chủ, nên tải lại rồi mới bỏ mã cũ.
             onReserveAgain={() => {
-              if (signFirst) void reload().then(() => setPaymentId(null))
+              // Tải lại Lô bị lỗi thì giữ mã cũ và nút, để không xin mã cho chỗ có thể đã mất.
+              if (signFirst) void reload().then(([batch]) => { if (!batch.isError) setPaymentId(null) })
               else { setPaymentId(null); setPicked('amount') }
             }}
           />
