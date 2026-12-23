@@ -2,24 +2,32 @@
 .bank-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 20px 24px; }
 .bank-fields__inputs { display: grid; gap: 16px; align-content: start; min-width: 0; }
 
-.bank-card {
-  display: grid;
-  gap: 20px;
-  align-content: space-between;
-  align-self: start;
-  width: 100%;
-  max-width: 420px;
-  min-width: 0;
-  min-height: 210px;
-  padding: 20px;
-  border-radius: 8px;
-  background: #123a2d;
-  color: #fff;
+/* Thẻ xem trước: logo ngân hàng, số tài khoản in to bằng màu của ngân hàng, rồi tới tên chủ tài khoản. */
+.bank-preview { container-type: inline-size; align-content: start; }
+.bank-card { display: grid; align-content: space-between; gap: 14px; margin: 0; padding: 16px; border: 1px solid #c9cfc6; border-radius: 4px; background: #fff; color: #14241d; }
+.bank-card__row { display: grid; min-width: 0; }
+.bank-card__row dt { font-size: 13px; line-height: 1.45; color: #4c5a52; }
+.bank-card__row dd { min-width: 0; margin: 0; font-size: 15px; font-weight: 600; line-height: 1.4; overflow-wrap: anywhere; }
+.bank-card__row .bank-card__empty { font-weight: 400; color: #4c5a52; }
+
+.bank-card__bank { align-items: center; min-height: 38px; }
+.bank-card__bank dd { display: grid; gap: 8px; }
+.bank-card__bank img { height: 34px; max-width: 170px; object-fit: contain; object-position: left center; }
+.bank-card__bank small { font-size: 13px; font-weight: 400; line-height: 1.45; color: #4c5a52; text-wrap: balance; }
+
+/* Số dài thì chữ nhỏ dần để vẫn nằm gọn một dòng. */
+.bank-card__row .bank-card__no { font-size: clamp(18px, calc((100cqi - 44px) / var(--bank-digits) / 0.68), 34px); font-weight: 700; line-height: 1.2; font-variant-numeric: tabular-nums; color: var(--bank-color, inherit); }
+
+.bank-card__holder { padding-top: 12px; border-top: 1px solid #dfe4dc; }
+.bank-card__row .bank-card__badge { margin-top: 8px; line-height: 1; }
+
+@container (min-width: 380px) {
+  /* Cao bằng ba ô nhập bên cạnh, từ ô Ngân hàng tới ô Tên chủ tài khoản; hồ sơ trại có nhãn ô cao hơn. */
+  .bank-card { min-height: 227px; gap: 10px; padding: 18px 20px 16px; }
+  .op-reg .bank-card { min-height: 231px; }
+  .bank-card__bank dd:not(.bank-card__empty) { grid-template-columns: auto minmax(0, 240px); align-items: center; justify-content: space-between; gap: 20px; }
+  .bank-card__bank small { text-align: right; }
+  .bank-card__holder { grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+  .bank-card__holder > * { grid-column: 1; }
+  .bank-card__row .bank-card__badge { grid-area: 1 / 2 / 3; align-self: end; margin-top: 0; }
 }
-.bank-card .bank-card__foot .op-badge { padding: 3px 8px; background: var(--surface); color: var(--fg); }
-.bank-card__bank { display: grid; gap: 2px; min-width: 0; }
-.bank-card__bank b { font-size: 18px; line-height: 1.3; }
-.bank-card__bank small { font-size: 13px; line-height: 1.45; opacity: 0.8; }
-.bank-card__no { font-size: 22px; font-weight: 600; line-height: 1.3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.bank-card__foot { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; justify-content: space-between; }
-.bank-card__holder { min-width: 0; font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
