@@ -11,6 +11,8 @@ import { SessionView } from '../../sales/SessionPanel'
 import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
 import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './HarvestSchedule'
+import { HarvestVisitPanel } from './HarvestVisitPanel'
+import { useHarvestVisit } from '../../../../shared/harvest/visit'
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
@@ -35,10 +37,16 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
 
   const summary = useGet<BatchGradingSummary>(`${base}/grading`, undefined, { refetchInterval: 20_000 })
   const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`, undefined, { refetchInterval: 20_000 })
-  const canStart = batch.hasHolding && batch.status === 'InProduction'
-  const harvestWindow = useHarvestWindow(code, canStart)
+  const visit = useHarvestVisit(code, batch.hasHolding)
+  const v = visit.data?.applies ? visit.data : undefined
+  const inProduction = batch.hasHolding && batch.status === 'InProduction'
+  const liquidating = batch.hasHolding && batch.status === 'Liquidating'
+  const canStart = inProduction || liquidating && !!v && !v.harvestStartedAt
+  const harvestWindow = useHarvestWindow(code, inProduction)
   // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua (BR-151).
-  const weighing = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
+  const weighing = batch.hasHolding
+    ? batch.status === 'Harvesting' || liquidating && !!v?.harvestStartedAt
+    : batch.status === 'Sourcing' || batch.status === 'Selling'
   const roe = batch.crabType.includes('Roe')
   const openSession = (no: string | null) => setParams(no ? { luot: no } : {}, { replace: true })
 
@@ -52,12 +60,24 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
           <>
             {canStart && (harvestWindow.data ? (
               <HarvestSchedulePanel code={code} window={harvestWindow.data}
-                action={<OpBtn disabled={harvestWindow.data.tooEarly} onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn>} />
+                action={(
+                  <OpBtn disabled={harvestWindow.data.tooEarly || !!v && !v.canStartHarvest} onClick={() => setStarting(true)}>
+                    <Sprout size={17} /> Bắt đầu thu hoạch
+                  </OpBtn>
+                )}>
+                {v && <HarvestVisitPanel view={v} />}
+              </HarvestSchedulePanel>
             ) : (
               <OpPanel accent title="Thu hoạch">
-                <div><OpBtn onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn></div>
+                <div>
+                  <OpBtn disabled={!!v && !v.canStartHarvest} onClick={() => setStarting(true)}><Sprout size={17} /> Bắt đầu thu hoạch</OpBtn>
+                </div>
+                {v && <HarvestVisitPanel view={v} />}
               </OpPanel>
             ))}
+            {!canStart && v && (weighing || v.incidents.length > 0) && (
+              <OpPanel title="Buổi kiểm thu hoạch"><HarvestVisitPanel view={v} /></OpPanel>
+            )}
 
             {weighing && g && g.received > 0 && g.notMeasured + g.draft + g.hold > 0 && WEIGHER_NOTE[g.qcStage ?? ''] && (
               <OpNote tone={g.qcStage === 'Unassigned' ? 'warn' : 'info'}>{WEIGHER_NOTE[g.qcStage ?? '']}</OpNote>
@@ -71,6 +91,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                 { label: 'Chờ kiểm phẩm duyệt', value: g.draft + g.hold, tone: g.draft + g.hold ? 'info' : undefined },
                 { label: 'Đã duyệt hạng', value: g.approved, tone: 'ok' },
                 { label: 'Loại bỏ', value: g.rejected, tone: g.rejected ? 'danger' : undefined },
+                ...(g.verifying ? [{ label: 'Chờ xác minh', value: g.verifying, tone: 'warn' as const }] : []),
+                ...(g.lost ? [{ label: 'Thất thoát', value: g.lost, tone: 'danger' as const }] : []),
               ]} />
             )}
 
@@ -131,7 +153,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
               </OpPanel>
             )}
 
-            {starting && <StartHarvestDialog code={code} window={harvestWindow.data} onClose={() => setStarting(false)} />}
+            {starting && <StartHarvestDialog code={code} window={harvestWindow.data} liquidating={liquidating} onClose={() => setStarting(false)} />}
           </>
         )
       }}

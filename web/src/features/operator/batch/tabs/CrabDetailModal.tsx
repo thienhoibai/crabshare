@@ -20,7 +20,7 @@ import BoxPhotoForm from '../../BoxPhotoForm'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
-const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold']
+const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold', 'Lost']
 const evidenceImage = (id: number) => `/api/operators/me/evidence/${id}/image`
 
 function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => void }) {

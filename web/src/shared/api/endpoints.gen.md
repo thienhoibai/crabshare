@@ -261,9 +261,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
-| POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ thì trại mới giao cua (BR-166 – BR-171) |
-| POST | `/api/shipments/{shipmentNo}/handover/take-back` |  |  | ShipmentResponse | Khách quá hạn chưa trả: trại mang cua về, khách mất cọc |
-| POST | `/api/shipments/{shipmentNo}/handover/wait` |  |  | ShipmentResponse | Khách quá hạn chưa trả: trại chờ thêm một hạn nữa |
+| POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ mới giao cua và xuất hoá đơn (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
 | POST | `/api/shipments/{shipmentNo}/arrive` |  |  | ShipmentResponse | Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
@@ -271,6 +269,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/shipments/{shipmentNo}/debt-payment` |  |  | ShipmentResponse | Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
 | POST | `/api/shipments/{shipmentNo}/excluded-crabs/resolve` |  | ResolveExcludedCrabsRequest | ShipmentResponse | Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost) |
+| POST | `/api/shipments/{shipmentNo}/handover/take-back` |  |  | ShipmentResponse | Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc |
+| POST | `/api/shipments/{shipmentNo}/handover/wait` |  |  | ShipmentResponse | Khách chưa trả tiền tại điểm hẹn: người nuôi chờ thêm một lượt |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
 | POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
 | POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
@@ -401,7 +401,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/grade-decisions/{decisionNo}` |  |  | GradeDecisionResponse | Xem quyết định phân hạng theo mã |
 | GET | `/api/measurement-sessions/{sessionNo}/images/{kind}` |  |  |  | Ảnh lượt đo: white (đèn trắng) hoặc red (soi đỏ) |
 | GET | `/api/measurement-sessions/{sessionNo}/measurements` |  |  | SessionMeasurementsResponse | Số đo, kết quả AI và quyết định hiện hành của lượt đo |
-| POST | `/api/admin/batches/{code}/grading-qc` |  |  | BatchGradingSummary | Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi lúc bắt đầu thu hoạch pool còn trống (BR-017) |
+| POST | `/api/admin/batches/{code}/grading-qc` |  |  | BatchGradingSummary | Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi chưa có người (BR-017); đã có thì giữ nguyên |
 | POST | `/api/grade-decisions/{decisionNo}/approve` |  | ApproveDecisionRequest | GradeDecisionResponse | Nhân viên kiểm phẩm duyệt hạng cuối sau kiểm cảm quan (BR-155) |
 | POST | `/api/grade-decisions/{decisionNo}/confirm-hold` |  |  | GradeDecisionResponse | Xác nhận kết quả kiểm tra lại đối với cua tạm giữ |
 | POST | `/api/grade-decisions/{decisionNo}/hold` |  | HoldDecisionRequest | GradeDecisionResponse | Giữ lại để kiểm thêm; cần Nhân viên kiểm phẩm thứ hai xác nhận (BR-017) |
@@ -419,6 +419,24 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/grade-rule-sets/{id}/activate` |  |  | GradeRuleSetResponse | Áp dụng bản nháp; bộ cũ chuyển Retired, Lô đã duyệt vẫn dùng bộ cũ (BR-038) |
 | POST | `/api/admin/grade-rule-sets` |  | CreateRuleSetRequest | GradeRuleSetResponse | Tạo bản nháp bộ quy tắc mới (chép bộ đang áp dụng nếu không gửi quy tắc) |
 | PUT | `/api/admin/grade-rule-sets/{id}/rules` |  | ReplaceRulesRequest | GradeRuleSetResponse | Cập nhật quy tắc trong bộ phân hạng |
+
+## HarvestQc
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/harvest-incidents` | filter, batchCode, kind |  | AdminHarvestIncident[] | Sự cố buổi thu hoạch: lọc đang mở, khẩn, quá hạn, theo Lô và loại |
+| GET | `/api/batches/{batchCode}/harvest-visit` |  |  | HarvestVisitView | Lịch QC thu hoạch của Lô, quyền thao tác của người xem và sự cố đang mở |
+| GET | `/api/harvest-incidents/{id}/photo` | which |  |  | Ảnh hộp trống (which=report) hoặc ảnh giải trình (which=explanation) |
+| POST | `/api/admin/batches/{batchCode}/grading-qc/replace` |  | HarvestReplaceQcRequest | HarvestVisitView | Đổi người kiểm của buổi thu hoạch, bắt buộc có lý do và phân công đang thấy |
+| POST | `/api/admin/batches/{batchCode}/grading/pause` |  | HarvestPauseRequest | HarvestVisitView | Admin tạm khoá buổi kiểm sau khi xác minh có gián đoạn |
+| POST | `/api/admin/batches/{batchCode}/harvest-visit/reschedule` |  | HarvestRescheduleRequest | HarvestVisitView | Dời lịch buổi thu hoạch và mời lại người kiểm |
+| POST | `/api/admin/harvest-incidents/{id}/resolve` |  | HarvestResolveRequest | HarvestIncidentView | Admin xử lý một sự cố buổi thu hoạch |
+| POST | `/api/batches/{batchCode}/harvest-incidents` |  | HarvestReportRequest | HarvestIncidentView | Báo sự cố buổi thu hoạch: người kiểm chưa đến, gián đoạn, xin đổi lịch, trại chưa sẵn sàng |
+| POST | `/api/harvest-incidents/{id}/explanation` |  | { Choice?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người nuôi giải trình sự cố hộp trống |
+| POST | `/api/qc/batches/{batchCode}/grading/pause` |  | HarvestPauseRequest | HarvestVisitView | Người kiểm tạm dừng buổi kiểm hoặc xin bàn giao |
+| POST | `/api/qc/batches/{batchCode}/grading/resume` |  |  | HarvestVisitView | Người kiểm đang được phân tiếp tục buổi kiểm đang tạm dừng |
+| POST | `/api/qc/batches/{batchCode}/harvest-incidents/missing-crab` |  | { CrabCode?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người kiểm báo không tìm thấy cua trong hộp, kèm ảnh |
+| POST | `/api/qc/harvest-assignments/{id}/respond` |  | HarvestRespondRequest | HarvestVisitView | Nhân viên kiểm phẩm nhận, từ chối hoặc trả lại lịch kiểm thu hoạch |
 
 ## HarvestSchedule
 
@@ -644,7 +662,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/qc/batches/{batchCode}/devices` |  |  | DeviceResponse[] | Trạm cân của trại mà Nhân viên kiểm phẩm được dùng cho Lô đang phân hạng |
-| POST | `/api/qc/batches/{batchCode}/grading/check-in` |  |  | GradingCheckInResponse | Nhân viên kiểm phẩm điểm danh có mặt tại trại trước khi cân phân hạng |
+| POST | `/api/qc/batches/{batchCode}/grading/check-in` |  | HarvestCheckInRequest | null | GradingCheckInResult | Nhân viên kiểm phẩm điểm danh có mặt tại trại trước khi cân phân hạng |
 
 ## QcRegions
 

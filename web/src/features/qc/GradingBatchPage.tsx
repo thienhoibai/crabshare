@@ -16,9 +16,11 @@ import {
 } from '../../shared/ui/console'
 import { BatchWeighingHistory } from '../operator/devices/BatchWeighingHistory'
 import { SessionView } from '../operator/sales/SessionPanel'
+import { useHarvestVisit } from '../../shared/harvest/visit'
 import { DecisionCard } from './DecisionCard'
 import { DecisionDialog, type DialogKind } from './DecisionDialogs'
 import { HandledDecisions } from './HandledDecisions'
+import { HarvestVisitCard } from './HarvestVisitCard'
 import { NoneLeft, type ManualRole } from './ManualGradingFlow'
 import { measurementsPath } from './ManualMeasureForm'
 import { progressOf, readLock, writeLock, type ManualLock } from './manualGrading'
@@ -30,12 +32,14 @@ type Tab = 'weigh' | 'waiting' | 'handled'
 const ROLE_ORDER: Record<ManualRole, number> = { session: 0, second: 0, holder: 1, none: 2 }
 
 /** Thẻ một con đang chờ kèm nút thao tác theo vai của tôi. checking: chưa biết tôi có được phân hay không. */
-function WaitingCard({ decision: d, crabType, role, ruleSet, checking, onRemeasured, onManual, onCommitted }: {
+function WaitingCard({ decision: d, crabType, role, ruleSet, checking, blocked, onRemeasured, onManual, onCommitted }: {
   decision: GradeDecisionResponse
   crabType?: string
   role: ManualRole
   ruleSet: GradeRuleSetResponse | undefined
   checking: boolean
+  /** Buổi kiểm đang tạm dừng hoặc chưa điểm danh hôm nay: chỉ xem, chưa chốt được. */
+  blocked?: boolean
   onRemeasured: (decisionNo: string | null) => void
   /** Mở lại đúng lượt cân tay của con này để đo lại; chỉ có khi tôi đang được cân lô này. */
   onManual?: () => void
@@ -55,6 +59,8 @@ function WaitingCard({ decision: d, crabType, role, ruleSet, checking, onRemeasu
           <OpNote tone="info">Bạn đã giữ lại con này. Chờ người kiểm thứ hai.</OpNote>
         ) : role === 'none' ? (
           <OpNote tone="info">Con này không phân cho bạn.</OpNote>
+        ) : blocked && role === 'session' ? (
+          <OpNote tone="info">Buổi kiểm đang tạm dừng hoặc bạn chưa điểm danh hôm nay, nên chưa chốt được con này.</OpNote>
         ) : (
           <>
             {/* Lý do giữ lại đã hiện trên thẻ (DecisionCard) cho mọi con bị giữ, không lặp lại ở đây. */}
@@ -149,6 +155,14 @@ function BatchPage({ batchCode }: { batchCode: string }) {
     if (d.heldBy === me) return 'holder'
     return secondReviews.has(d.crabUnitId) ? 'second' : 'none'
   }
+  // Buổi thu hoạch của lô lưu nuôi; lô không lưu nuôi trả applies = false và giữ cách điểm danh cũ.
+  const visit = useHarvestVisit(batchCode, hasSession)
+  const v = visit.data?.applies ? visit.data : undefined
+  const arrived = v ? v.arrivedToday : !!session?.arrivedAt
+  const underCheck = new Set((v?.incidents ?? []).filter((i) => i.kind === 'MissingCrab' && (i.status === 'Open' || i.status === 'AwaitingDeathRecord'))
+    .flatMap((i) => (i.crabCode ? [i.crabCode] : [])))
+  const locked = !!v && !v.canMeasure
+  useEffect(() => { if (locked) setDirty(false) }, [locked])
   const s = summary.data
   const p = s && progressOf(s)
   const location = mine.find((t) => t.location)?.location
@@ -163,8 +177,9 @@ function BatchPage({ batchCode }: { batchCode: string }) {
     const index = pinnedIndex >= 0 ? pinnedIndex : Math.min(pos, queue.length - 1)
     const current = queue[index]
     // Lô thử trạm do người nuôi tự cân; lô bán thì người được phân cân tới khi hết cua.
-    const canWeigh = !!session && !!s && (s.batchStatus === 'Harvesting' || s.batchStatus === 'Sourcing' || s.batchStatus === 'Selling')
-    const shown = tab ?? (canWeigh && (lock || (queue.length === 0 && (s.notMeasured > 0 || !session.arrivedAt))) ? 'weigh' : 'waiting')
+    const canWeigh = !!session && !!s && (s.batchStatus === 'Harvesting' || s.batchStatus === 'Sourcing' || s.batchStatus === 'Selling' ||
+      s.batchStatus === 'Liquidating' && !!v?.harvestStartedAt)
+    const shown = tab ?? (canWeigh && (lock || (queue.length === 0 && (s.notMeasured > 0 || !arrived))) ? 'weigh' : 'waiting')
     const go = (next: number) => { setPinned(null); setPos(next) }
     const openQueue = (decisionNo?: string) => { setPinned(decisionNo ?? null); setTab('waiting') }
     return (
@@ -185,10 +200,13 @@ function BatchPage({ batchCode }: { batchCode: string }) {
         />
         {shown === 'weigh' && canWeigh && (
           <WeighTab
-            batch={{ batchCode, hasHolding: s.batchStatus === 'Harvesting' }}
+            batch={{ batchCode, hasHolding: !!v || s.batchStatus === 'Harvesting' }}
             task={session}
+            visit={v}
+            checking={visit.isLoading}
             manual={{
               summary: s, decisions: all, standards, roleOf, lock, onLock: changeLock, done, onDone: commit, synced, onDirty: setDirty, onSending: setSending, onQueue: openQueue,
+              underCheck, canReportMissing: !!v?.canReportMissingCrab,
             }}
             measured={new Set(all.map((d) => d.crabCode))}
             onWeighed={reload}
@@ -223,8 +241,9 @@ function BatchPage({ batchCode }: { batchCode: string }) {
               role={roleOf(current)}
               ruleSet={ruleSetOf(standards.data, s?.crabType, current.ruleSetVersion)}
               checking={tasks.isPending}
+              blocked={!!v && !v.canDecide}
               onRemeasured={setPinned}
-              onManual={canWeigh && session.arrivedAt
+              onManual={canWeigh && (v ? v.canMeasure : !!session.arrivedAt)
                 ? () => { changeLock({ batchCode, crabCode: current.crabCode, sessionNo: current.sessionNo, slotCode: null }); setTab('weigh') }
                 : undefined}
               onCommitted={commit}
@@ -248,6 +267,8 @@ function BatchPage({ batchCode }: { batchCode: string }) {
           <span>Đã chốt <b>{p.decided}/{p.total}</b></span>
           <span>Chưa cân <b>{p.notMeasured}</b></span>
           <span>Chờ duyệt <b>{p.waiting}</b></span>
+          {p.verifying > 0 && <span>Chờ xác minh <b>{p.verifying}</b></span>}
+          {p.lost > 0 && <span>Thất thoát <b>{p.lost}</b> · Đã xử lý <b>{p.decided + p.lost}/{p.total}</b></span>}
         </p>
       )}
       {s && (
@@ -257,9 +278,10 @@ function BatchPage({ batchCode }: { batchCode: string }) {
             { label: 'Loại bỏ', value: s.rejected, tone: s.rejected > 0 ? 'danger' : undefined },
             { label: 'Điểm danh', value: formatDateTime(session?.arrivedAt ?? s.qcArrivedAt) || 'Chưa điểm danh' },
           ]} />
-          {location && <QcLocationCard location={location} kind="GradingSession" heading={false} />}
+          {location && !v && <QcLocationCard location={location} kind="GradingSession" heading={false} />}
         </OpMore>
       )}
+      {v && <HarvestVisitCard view={v} location={location} unsaved={dirty} />}
       {committedAt > 0 && !synced && (summary.isError || decisions.isError) && (
         <div role="alert" className="op-stack" style={{ gap: 10 }}>
           <OpNote tone="warn">Đã ghi nhận, đang tải lại danh sách. Số liệu bên dưới có thể chưa mới.</OpNote>

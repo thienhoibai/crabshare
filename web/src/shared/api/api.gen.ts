@@ -129,6 +129,18 @@ export interface AdminFundingBatch {
   refundOpenCount: number
 }
 
+export interface AdminHarvestIncident {
+  incident: HarvestIncidentView
+  batchTitle: string
+  batchStatus: string
+  qcName: string | null
+  assignmentId: number | null
+  scheduleVersion: number
+  scheduledDate: string | null
+  slotCode: string | null
+  progress: HarvestProgress
+}
+
 export interface AdminKycResponse {
   id: number
   userId: number
@@ -480,6 +492,8 @@ export interface BatchGradingSummary {
   assignedQcUserId: number | null
   qcStage?: string
   qcArrivedAt?: string | null
+  verifying?: number
+  lost?: number
 }
 
 export interface BatchProgressResponse {
@@ -1724,9 +1738,12 @@ export interface GradeRuleSetResponse {
   rules: GradeRuleResponse[]
 }
 
-export interface GradingCheckInResponse {
+export interface GradingCheckInResult {
   batchCode: string
-  arrivedAt: string
+  arrivedAt: string | null
+  status: string
+  distanceM: number | null
+  incidentId: number | null
 }
 
 export interface GradingStandardResponse {
@@ -1743,6 +1760,57 @@ export interface GrantQcRequest {
   userId?: number
 }
 
+export interface HarvestCheckInRequest {
+  assignmentId?: number | null
+  scheduleVersion?: number | null
+  latitude?: number | null
+  longitude?: number | null
+  accuracyM?: number | null
+  sampledAt?: string | null
+  requestVerification?: boolean
+  note?: string | null
+}
+
+export interface HarvestIncidentView {
+  id: number
+  batchCode: string
+  kind: string
+  kindLabel: string
+  status: string
+  severity: string
+  openedAt: string
+  dueAt: string | null
+  overdue: boolean
+  acknowledgedAt: string | null
+  reporterRole: string
+  note: string | null
+  crabCode: string | null
+  slotCode: string | null
+  hasPhoto: boolean
+  explanationChoice: string | null
+  explanationNote: string | null
+  hasExplanationPhoto: boolean
+  explainedAt: string | null
+  explanationDueAt: string | null
+  resolution: string | null
+  resolutionNote: string | null
+  cause: string | null
+  resolvedAt: string | null
+  requestedDate: string | null
+  requestedSlotCode: string | null
+  assignmentId: number | null
+  scheduleVersion: number
+  location: HarvestLocationInfo | null
+}
+
+export interface HarvestLocationInfo {
+  latitude: number | null
+  longitude: number | null
+  accuracyM: number | null
+  distanceM: number | null
+  reason: string | null
+}
+
 export interface HarvestNoticeResponse {
   batchCode: string
   kind: string
@@ -1750,6 +1818,107 @@ export interface HarvestNoticeResponse {
   dueDate: string | null
   days: number
   reason: string | null
+}
+
+export interface HarvestPauseRequest {
+  reason: string
+  note?: string | null
+}
+
+export interface HarvestProgress {
+  total: number
+  decided: number
+  awaitingReview: number
+  awaitingSecondQc: number
+  notMeasured: number
+  measuring: number
+  verifying: number
+  lost: number
+}
+
+export interface HarvestReplaceQcRequest {
+  expectedAssignmentId?: number
+  qcUserId?: number | null
+  reason: string
+}
+
+export interface HarvestReportRequest {
+  kind: string
+  note?: string | null
+  requestedDate?: string | null
+  requestedSlotCode?: string | null
+}
+
+export interface HarvestRescheduleRequest {
+  date?: string
+  slotCode?: string | null
+  reason: string
+  scheduleVersion?: number | null
+  siteId?: number | null
+  qcUserId?: number | null
+}
+
+export interface HarvestResolveRequest {
+  action: string
+  note?: string | null
+  cause?: string | null
+  expectedArrivalAt?: string | null
+  recheckAt?: string | null
+  qcUserId?: number | null
+  date?: string | null
+  slotCode?: string | null
+  siteId?: number | null
+  expectedAssignmentId?: number | null
+  followUpAt?: string | null
+}
+
+export interface HarvestRespondRequest {
+  action: string
+  reason?: string | null
+  scheduleVersion?: number | null
+}
+
+export interface HarvestVisitView {
+  batchCode: string
+  batchStatus: string
+  applies: boolean
+  scheduledDate: string | null
+  slotCode: string | null
+  slotLabel: string | null
+  startsAt: string | null
+  endsAt: string | null
+  siteName: string | null
+  scheduleVersion: number
+  assignmentId: number | null
+  qcName: string | null
+  responseStatus: string | null
+  responseDueAt: string | null
+  arrivedAt: string | null
+  arrivalMethod: string | null
+  arrivedToday: boolean
+  verificationPending: boolean
+  harvestStartedAt: string | null
+  paused: boolean
+  pauseReason: string | null
+  pauseNote: string | null
+  pausedAt: string | null
+  waitUntil: string | null
+  canRespond: boolean
+  canCheckIn: boolean
+  checkInOpensAt: string | null
+  canStartHarvest: boolean
+  startBlockedReason: string | null
+  canMeasure: boolean
+  canDecide: boolean
+  canPause: boolean
+  canResume: boolean
+  canReportQcMissing: boolean
+  canReportInterruption: boolean
+  canRequestReschedule: boolean
+  canReportMissingCrab: boolean
+  canReportSiteIssue: boolean
+  progress: HarvestProgress
+  incidents: HarvestIncidentView[]
 }
 
 export interface HarvestWindowResponse {
@@ -2136,7 +2305,6 @@ export interface MoneySummaryResponse {
   batch: MoneyFigures
   mine: MoneyFigures | null
   note: string
-  /** Tiền khách đã trả vào tài khoản của Lô cho các đơn (cọc và phần còn lại); không gồm tiền góp vốn. */
   salesReceived?: number
 }
 
