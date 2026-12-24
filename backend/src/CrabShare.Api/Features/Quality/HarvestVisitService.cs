@@ -98,7 +98,8 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
             assignment?.QcRecordId, qcName, assignment?.ResponseStatus, active?.ResponseDueAt, assignment?.ArrivedAt, assignment?.ArrivalMethod,
             arrivedToday, open.Contains(HarvestIncidentKinds.LocationCheck), visit?.StartedAt ?? batch.HarvestStartedAt,
             paused, visit?.PauseReason, visit?.PauseNote, visit?.PausedAt, visit?.WaitUntil,
-            CanRespond: mine && applies && active!.ResponseStatus == "Pending",
+            // Phân công tạo trước bản này chưa có trạng thái trả lời: coi như đang chờ nhận.
+            CanRespond: mine && applies && active!.ResponseStatus is "Pending" or null,
             CanCheckIn: mine && applies && accepted && !arrivedToday && inWindow,
             CheckInOpensAt: opens,
             CanStartHarvest: farmer && startable && blocker is null,
@@ -182,7 +183,7 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
                 }
                 else
                 {
-                    if (assignment.ResponseStatus != "Pending")
+                    if (assignment.ResponseStatus is not ("Pending" or null))
                         throw new BusinessRuleException("harvest.already_responded", "Lịch đã được trả lời. Muốn trả lịch đã nhận thì dùng Trả lịch.");
                     assignment.ResponseStatus = "Declined";
                     assignment.RespondedAt = now;

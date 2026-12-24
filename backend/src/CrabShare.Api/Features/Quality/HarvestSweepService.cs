@@ -100,7 +100,12 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
                 if (!await HasCrabAsync(batchId, ct)) return;
                 visit = await planner.EnsureVisitAsync(batch, HarvestQcRules.VnDay(now), null, now, ct);
             }
-            await planner.AutoAssignAsync(batch, visit, ct);
+            // Buổi đang cân mà chưa có người: để Admin chọn, không tự đưa người lạ vào giữa chừng.
+            if (batch.Status == "Harvesting" && await HarvestQcGate.CurrentAsync(db, batchId, ct) is null)
+                await planner.OpenAsync(batch, visit, HarvestIncidentKinds.NoConfirmedQc, urgent: true,
+                    "Lô đang thu hoạch nhưng chưa có người kiểm.", ct);
+            else
+                await planner.AutoAssignAsync(batch, visit, ct);
         }
 
         var current = await HarvestQcGate.CurrentAsync(db, batchId, ct);

@@ -22,11 +22,13 @@ public sealed partial class HarvestVisitService
         await WriteAsync(async () =>
         {
             var batch = await BatchAsync(batchCode, ct);
+            // Xét quyền trước trạng thái: người không được phân không được biết buổi đang ra sao.
+            var mine = byAdmin ? null : await MineAsync(batch, ct);
             var now = clock.GetUtcNow();
             var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct);
             if (!HarvestQcGate.Applies(batch) || batch.Status is not ("Harvesting" or "Liquidating") || visit?.StartedAt is null)
                 throw new BusinessRuleException("harvest.not_running", "Buổi kiểm chưa diễn ra.");
-            if (!byAdmin && !HarvestQcGate.ArrivedToday(await MineAsync(batch, ct), now))
+            if (mine is not null && !HarvestQcGate.ArrivedToday(mine, now))
                 throw new BusinessRuleException("grading.checkin_required", "Điểm danh có mặt tại trại trước khi tạm dừng buổi kiểm.");
             // Đang nghỉ vẫn chuyển được sang xin bàn giao; Admin khoá đè lên mọi kiểu nghỉ.
             var handover = byAdmin || req.Reason == "Handover";
