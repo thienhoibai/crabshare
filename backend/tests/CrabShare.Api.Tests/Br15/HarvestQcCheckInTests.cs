@@ -6,6 +6,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T01, T04, T10–T13: lập lịch, điểm danh có xác minh vị trí và điều kiện bắt đầu thu hoạch.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcCheckInTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     [Fact]

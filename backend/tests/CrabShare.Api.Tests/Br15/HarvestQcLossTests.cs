@@ -9,6 +9,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T20–T26, T29, T30: hộp trống, giải trình, xác minh, thất thoát và tiến độ đóng Lô.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     private async Task<Planned> RunningAsync(int crabs = 3, int inspectors = 2)

@@ -9,6 +9,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T15–T19: tạm dừng, tiếp tục và bàn giao phần việc còn lại của buổi kiểm đang diễn ra.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcHandoverTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     private async Task<Planned> RunningAsync(int crabs = 3, int inspectors = 2)

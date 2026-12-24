@@ -7,6 +7,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T30: người khác Lô không xem được sự cố, vị trí và không đổi được người kiểm.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcAccessTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     [Fact]

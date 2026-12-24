@@ -7,6 +7,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T02–T06: mời lại người kiểm, cảnh báo theo mốc và không tự thay người đã nhận lịch.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcSweepTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     private async Task<List<HarvestIncident>> IncidentsAsync(long batchId)

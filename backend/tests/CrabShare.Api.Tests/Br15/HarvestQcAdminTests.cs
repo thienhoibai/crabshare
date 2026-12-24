@@ -7,6 +7,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T07–T09, T13, T14: Admin chờ thêm, đổi người, dời lịch và xử lý sự cố tại trại.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcAdminTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     private static Task<HttpResponseMessage> ResolveAsync(HttpClient admin, long incidentId, object body)

@@ -11,6 +11,7 @@ using static CrabShare.Api.Tests.Br15.HarvestQcFixture;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>T28: chạy V111 trên CSDL đã có dữ liệu, và các Lô đang chạy trước bản này.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcMigrationTests
 {
     private const string Master = "Server=(localdb)\\MSSQLLocalDB;Database=master;Trusted_Connection=True;TrustServerCertificate=True";
@@ -94,6 +95,7 @@ public sealed class HarvestQcMigrationTests
 }
 
 /// <summary>T27, T28: Lô đang chạy trước bản này và các luồng không qua lịch thu hoạch.</summary>
+[Trait("Category", "Database")]
 public sealed class HarvestQcUpgradeTests(HarvestQcFixture f) : IClassFixture<HarvestQcFixture>
 {
     /// <summary>Lô như trước bản này: đúng trạng thái, chưa có kế hoạch buổi; phân công (nếu có) theo kiểu cũ.</summary>
