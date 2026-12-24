@@ -318,6 +318,7 @@ export default function BatchPublicPage() {
                   ...(progress.data.isParticipant
                     ? [
                         { label: 'Đã chết', value: progress.data.deadCrabs ?? 0, tone: 'danger' as const },
+                        ...(progress.data.lostCrabs ? [{ label: 'Thất thoát', value: progress.data.lostCrabs, tone: 'danger' as const }] : []),
                         { label: 'Đã phân hạng', value: progress.data.gradedCrabs ?? 0, tone: 'info' as const },
                       ]
                     : []),

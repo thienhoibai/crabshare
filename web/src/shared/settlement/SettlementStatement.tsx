@@ -1,5 +1,6 @@
 import type { SettlementLineResponse, SettlementResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
+import { lostText } from './lostText'
 import { Money, OpBadge, OpDl, OpFacts, OpMore, OpNote, OpTable, StatusBadge, type Column, type Fact, type KvItem } from '../ui/console'
 
 type Row = KvItem & { total?: boolean }
@@ -47,6 +48,7 @@ export function SettlementStatement({ s }: { s: SettlementResponse }) {
     b.mode === 'P' ? { label: 'Đã giải ngân theo mốc', value: formatVnd(b.disbursedTotal) } : { label: 'Đã hoàn cho khách', value: formatVnd(b.customerRefunds) },
     { label: 'Cua đã nhận', value: `${b.receivedCount} con` },
     { label: 'Cua chết', value: `${b.deadCount} con`, tone: b.deadCount > 0 ? 'danger' : undefined },
+    ...(b.lostCount ? [{ label: 'Cua thất thoát', value: lostText(b), tone: 'danger' as const }] : []),
     ...(b.survivalRatePct !== null ? [{ label: 'Tỷ lệ sống', value: `${b.survivalRatePct}%`, tone: 'ok' as const }] : []),
   ]
 

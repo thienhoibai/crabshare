@@ -7,6 +7,7 @@ import 'package:crabshare_mobile/features/operator/delivery/delivery_repository.
 import 'package:crabshare_mobile/features/operator/measure/measure_models.dart';
 import 'package:crabshare_mobile/features/operator/measure/measure_repository.dart';
 import 'package:crabshare_mobile/features/operator/measure/work_common.dart';
+import 'package:crabshare_mobile/features/qc/data/harvest_repository.dart';
 import 'package:crabshare_mobile/shared/widgets/app_parts.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'discovery_fakes.dart';
+import 'qc_fakes.dart' show FakeHarvestRepository;
 
 /// Dữ liệu mẫu và repository giả cho màn đo cua và giao hàng của người nuôi (hình dạng lấy từ API thật).
 
@@ -382,8 +384,9 @@ void usePhoneScreen(WidgetTester tester) {
 }
 
 /// Bọc một màn trong ProviderScope và MaterialApp với theme của app; ảnh cần đăng nhập trả về rỗng.
-Widget workApp(Widget home, {MeasureRepository? measure, DeliveryRepository? delivery}) => ProviderScope(
+Widget workApp(Widget home, {MeasureRepository? measure, DeliveryRepository? delivery, HarvestRepository? harvest}) => ProviderScope(
   overrides: [
+    harvestRepositoryProvider.overrideWithValue(harvest ?? FakeHarvestRepository()),
     if (measure != null) measureRepositoryProvider.overrideWithValue(measure),
     if (delivery != null) deliveryRepositoryProvider.overrideWithValue(delivery),
     authImageProvider.overrideWith((ref, path) async => Uint8List(0)),

@@ -3,7 +3,7 @@
 import type { DecisionResponse, PortfolioDetail, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, OPEN, RUN, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
+  DONE, OPEN, RUN, progressRunning, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
   settlementPaid, viDate, viDateTime, waterReadings,
 } from './support/investor'
 import { settlementSummaryListReply } from './support/lists'
@@ -79,6 +79,12 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
     `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
   ])
+})
+
+test('cua thất thoát hiện riêng trong tiến độ', async ({ page, api }) => {
+  api.get(`/api/batches/${RUN}/progress`, { ...progressRunning, lostCrabs: 4 })
+  await page.goto(lot(RUN, 'contributions'))
+  await expect(fact(panel(page, 'Tiến độ'), 'Thất thoát')).toContainText('4')
 })
 
 test('Lô còn gọi vốn: chưa có ba số tiền, khoản chưa có hợp đồng dẫn về bước hợp đồng của luồng góp vốn', async ({ page, api }) => {

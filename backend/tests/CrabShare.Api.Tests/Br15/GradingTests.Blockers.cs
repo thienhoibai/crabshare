@@ -45,6 +45,7 @@ public sealed partial class GradingTests
             await setup.Batches.Where(b => b.BatchId == set.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.Status, status));
         }
         var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         return (set, farmer, weigher, await AssignedQcAsync(set.Batch.BatchId));

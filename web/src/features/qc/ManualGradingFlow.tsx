@@ -15,6 +15,7 @@ import {
 import { RefreshCw, Scale } from '../../shared/ui/icons'
 import { ManualMeasureForm, measurementsPath } from './ManualMeasureForm'
 import { ManualReviewCard } from './ManualReviewCard'
+import { MissingCrabDialog } from './MissingCrabDialog'
 import { isUncertain } from './decisionSend'
 import {
   candidatesOf, isDecided, isLocked, isPending, latestValues, lockedDecision, newerOf, stockQuery, type Candidate, type ManualLock,
@@ -43,6 +44,10 @@ export interface ManualContext {
   onSending: (sending: boolean) => void
   /** Mở tab Chờ duyệt, bám theo quyết định nếu có. */
   onQueue: (decisionNo?: string) => void
+  /** Con đang chờ xác minh hộp trống. */
+  underCheck?: ReadonlySet<string>
+  /** Được báo không tìm thấy cua (người kiểm đang phân, đã điểm danh, lô lưu nuôi). */
+  canReportMissing?: boolean
 }
 
 const enc = encodeURIComponent
@@ -106,7 +111,7 @@ export function ManualGradingFlow({ batchCode, stock, switcher, ...ctx }: Manual
   const open = useUnfinished(batchCode)
   const { lock } = ctx
   const candidates = crabs.data && open.data
-    ? candidatesOf({ crabs: crabs.data, stock, decisions: ctx.decisions, done: ctx.done, open: open.data })
+    ? candidatesOf({ crabs: crabs.data, stock, decisions: ctx.decisions, done: ctx.done, open: open.data, excluded: ctx.underCheck })
     : null
   const reload = () => { void crabs.refetch(); void open.refetch() }
 
@@ -126,7 +131,7 @@ export function ManualGradingFlow({ batchCode, stock, switcher, ...ctx }: Manual
 
 /* ---------- chọn con và mở lượt ---------- */
 
-function PickCard({ batchCode, candidates, switcher, reload, summary, decisions, done, synced, onLock, onQueue }: ManualContext & {
+function PickCard({ batchCode, candidates, switcher, reload, summary, decisions, done, synced, onLock, onQueue, canReportMissing }: ManualContext & {
   batchCode: string
   candidates: NonNullable<ReturnType<typeof candidatesOf>>
   switcher?: ReactNode
@@ -139,6 +144,7 @@ function PickCard({ batchCode, candidates, switcher, reload, summary, decisions,
   const [chosen, setChosen] = useState<Candidate | null>(null)
   const [suggested, setSuggested] = useState<string | null>(null)
   const [changing, setChanging] = useState(resumable.length > 1)
+  const [missing, setMissing] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'sending' | 'checking' | 'unknown'>('idle')
   const [error, setError] = useState<string | null>(null)
   const gate = useRef(false)
@@ -273,7 +279,14 @@ function PickCard({ batchCode, candidates, switcher, reload, summary, decisions,
             </OpBtn>
           )}
         {!changing && all.length > 1 && <OpBtn key="change" type="button" variant="ghost" disabled={busy} onClick={() => setChanging(true)}>Đổi con</OpBtn>}
+        {canReportMissing && crab.slotCode && !crab.open && (
+          <OpBtn key="missing" type="button" variant="ghost" disabled={busy} onClick={() => setMissing(true)}>Báo không tìm thấy cua</OpBtn>
+        )}
       </div>
+      {missing && (
+        <MissingCrabDialog batchCode={batchCode} crabCode={crab.crabCode} slotCode={crab.slotCode} onClose={() => setMissing(false)}
+          onReported={() => { setChosen(null); setError(null); reload() }} />
+      )}
     </OpPanel>
   )
 }

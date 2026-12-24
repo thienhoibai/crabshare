@@ -109,7 +109,12 @@ test('lượt đo lỗi ghi rõ lý do và không còn nút huỷ', async ({ pag
   await expect(session.getByRole('button', { name: 'Ghi số đo' })).toHaveCount(0)
 })
 
-test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được phân tới cân', async ({ page, api }) => {
+test('Lô đang lưu nuôi: người kiểm đã điểm danh thì bắt đầu thu hoạch được và người kiểm cân', async ({ page, api }) => {
+  // Buổi thu hoạch: máy chủ chỉ mở nút bắt đầu khi người kiểm đã nhận lịch và có mặt (các ca bị khoá ở harvest-visit.spec.ts).
+  api.get(`/api/batches/${CODE}/harvest-visit`, {
+    batchCode: CODE, applies: true, scheduledDate: null, incidents: [], canStartHarvest: true, arrivedToday: true, arrivedAt: new Date().toISOString(),
+    assignmentId: 502, responseStatus: 'Accepted', progress: { total: 0, decided: 0, awaitingReview: 0, awaitingSecondQc: 0, notMeasured: 0, measuring: 0, verifying: 0, lost: 0 },
+  })
   let current: BatchResponse = batchOf({ status: 'InProduction' })
   api.get(`/api/operators/me/batches/${CODE}`, () => current)
   api.post(`/api/batches/${CODE}/start-harvest`, () => {
@@ -122,7 +127,7 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được
   await page.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
   const dialog = page.getByRole('dialog', { name: 'Bắt đầu thu hoạch' })
   await expect(dialog.getByText(`Lô ${CODE}`)).toBeVisible()
-  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.')).toBeVisible()
+  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Người kiểm phẩm đã có mặt sẽ cân từng con.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã bắt đầu thu hoạch.' })).toBeVisible()

@@ -50,7 +50,13 @@ export function useHarvestWindow(code: string, enabled: boolean) {
 }
 
 /** Hộp xác nhận bắt đầu thu hoạch, có kiểm tra lịch thu hoạch. */
-export function StartHarvestDialog({ code, window: w, onClose }: { code: string; window: HarvestWindow | undefined; onClose: () => void }) {
+export function StartHarvestDialog({ code, window: w, liquidating = false, onClose }: {
+  code: string
+  window: HarvestWindow | undefined
+  /** Lô đang thanh lý sớm: không có lịch nuôi để đối chiếu. */
+  liquidating?: boolean
+  onClose: () => void
+}) {
   const [reasonCode, setReasonCode] = useState('')
   const [reasonNote, setReasonNote] = useState('')
   const [slotCode, setSlotCode] = useState('')
@@ -73,7 +79,7 @@ export function StartHarvestDialog({ code, window: w, onClose }: { code: string;
       sub={`Lô ${code}`}
       confirmLabel="Bắt đầu thu hoạch"
       pending={start.isPending}
-      disabled={!w || w.tooEarly || missing}
+      disabled={!liquidating && (!w || w.tooEarly || missing)}
       onConfirm={() => start.mutate()}
       onClose={onClose}
       wide={needReason}
@@ -108,15 +114,16 @@ export function StartHarvestDialog({ code, window: w, onClose }: { code: string;
       ) : (
         <p>
           {w.daysToDue > 0 ? `Sớm ${w.daysToDue} ngày so với dự kiến (${formatDate(w.dueDate)}), trong mức cho phép. ` : ''}
-          Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.
+          Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Người kiểm phẩm đã có mặt sẽ cân từng con.
         </p>
       ))}
+      {liquidating && <p>Lô đang thanh lý sớm giữ nguyên trạng thái. Người kiểm phẩm đã có mặt sẽ cân từng con.</p>}
     </OpConfirm>
   )
 }
 
 /** Khung lịch thu hoạch trong tab Thu hoạch khi Lô đang lưu nuôi: ngày đến hạn, đề nghị gia hạn. */
-export function HarvestSchedulePanel({ code, window: w, action }: { code: string; window: HarvestWindow; action?: ReactNode }) {
+export function HarvestSchedulePanel({ code, window: w, action, children }: { code: string; window: HarvestWindow; action?: ReactNode; children?: ReactNode }) {
   const [asking, setAsking] = useState(false)
   const overdue = w.daysToDue < 0
   const ext = w.extension
@@ -137,6 +144,7 @@ export function HarvestSchedulePanel({ code, window: w, action }: { code: string
       )}
       {w.canRequestExtension && <div><OpBtn variant="ghost" onClick={() => setAsking(true)}>Xin gia hạn</OpBtn></div>}
       {asking && <ExtensionDialog code={code} window={w} onClose={() => setAsking(false)} />}
+      {children}
     </OpPanel>
   )
 }

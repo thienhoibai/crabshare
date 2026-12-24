@@ -182,6 +182,38 @@ public sealed class PartyListTests(ListFixture f) : IClassFixture<ListFixture>
         Assert.Equal(3, Int(await Get(anonymous, $"/api/batches?scope=all&q={q}"), "total"));
     }
 
+    /// <summary>Danh sách công khai nạp số cua hao hụt một lần cho cả trang; cua thất thoát cũng không còn để bán như cua chết.</summary>
+    [Fact]
+    public async Task Public_batches_leave_dead_and_lost_crabs_out_of_what_can_be_sold()
+    {
+        var farmer = await f.CreateFarmerAsync(1);
+        var word = f.Token("Hụt");
+        var now = DateTimeOffset.UtcNow;
+        async Task<Batch> New(params string[] crabs)
+        {
+            var batch = await f.BatchAsync(farmer.OperatorId, "InProduction", edit: b =>
+            {
+                b.BatchMode = "P";
+                b.Title = word;
+                b.ApprovedAt = now;
+                b.FundedQuantity = 10;
+            });
+            await f.SaveAsync([.. crabs.Select(status => new CrabUnit
+            {
+                CrabCode = f.Token("CU"), BatchId = batch.BatchId, InventoryStatus = status, CreatedAt = now, UpdatedAt = now,
+            })]);
+            return batch;
+        }
+        var full = await New("Holding");
+        var short3 = await New("Dead", "Lost", "Lost", "Holding");
+        using var anonymous = f.Factory.CreateClient();
+
+        var page = await Get(anonymous, $"/api/batches?scope=all&q={Uri.EscapeDataString(word)}");
+        var sellable = page.GetProperty("items").EnumerateArray().ToDictionary(i => i.GetProperty("batchCode").GetString()!, i => i.GetProperty("sellableCrabs").GetInt32());
+
+        Assert.Equal(new Dictionary<string, int> { [full.BatchCode] = 10, [short3.BatchCode] = 7 }, sellable);
+    }
+
     [Fact]
     public async Task Customer_orders_split_open_and_closed_over_every_page()
     {

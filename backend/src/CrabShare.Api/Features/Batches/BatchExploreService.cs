@@ -111,7 +111,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
                 .Select(c => new Capital(c.BatchId, c.Status, c.Amount, c.InvestorId)).ToListAsync(ct)).ToLookup(c => c.BatchId),
             await db.StandardCostVersions.AsNoTracking().Include(v => v.StandardCostItems)
                 .Where(v => ids.Contains(v.BatchId) && v.Status == "Locked").ToDictionaryAsync(v => v.BatchId, ct),
-            producing.Count == 0 ? [] : await db.CrabUnits.Where(c => producing.Contains(c.BatchId) && c.InventoryStatus == "Dead")
+            producing.Count == 0 ? [] : await db.CrabUnits.Where(c => producing.Contains(c.BatchId) && (c.InventoryStatus == "Dead" || c.InventoryStatus == "Lost"))
                 .GroupBy(c => c.BatchId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct),
             producing.Count == 0 ? [] : await db.BoxAssignments.Where(a => producing.Contains(a.BatchId) && a.Reason == "Restock")
                 .GroupBy(a => a.BatchId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct),

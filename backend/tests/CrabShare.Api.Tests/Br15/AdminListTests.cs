@@ -488,4 +488,52 @@ public sealed class AdminListTests(ListFixture f) : IClassFixture<ListFixture>
             Assert.Equal([contracts[0].Contract.ContractNo], ListFixture.Values(
                 await ListFixture.GetAsync(admin, $"/api/admin/batches/{batch.BatchCode}/contracts?q={Uri.EscapeDataString(term)}"), "contractNo"));
     }
+
+    // ---------- Sự cố buổi thu hoạch ----------
+
+    [Fact]
+    public async Task Harvest_incidents_are_filtered_by_task_searched_and_paged()
+    {
+        using var admin = f.Admin();
+        var farmer = await f.CreateFarmerAsync(1);
+        var now = DateTimeOffset.UtcNow;
+        var word = f.Token("Đầm Dơi ");
+        var batch = await f.BatchAsync(farmer.OperatorId, "Harvesting", edit: b => b.Title = word);
+        var other = await f.BatchAsync(farmer.OperatorId, "Harvesting", edit: b => b.Title = word);
+        var qcName = f.Token("Lê Thanh Tâm ");
+        var qcId = await f.CreateUserAsync(qcName);
+        var crab = new CrabUnit { CrabCode = f.Token("CU"), BatchId = batch.BatchId, InventoryStatus = "Lost", CreatedAt = now, UpdatedAt = now };
+        await f.SaveAsync(crab,
+            new HarvestVisit { BatchId = other.BatchId, ScheduledDate = CrabShare.Api.Features.Quality.HarvestQcRules.VnDay(now), CreatedAt = now, UpdatedAt = now },
+            new QcAssignment { AssignmentKind = "GradingSession", BatchId = other.BatchId, TargetType = "Batch", TargetId = other.BatchId, QcUserId = qcId, AssignedAt = now, Status = "Assigned" });
+        HarvestIncident New(Batch b, string kind, string status = "Open", DateTimeOffset? dueAt = null, string? resolution = null, long? crabId = null) => new()
+        {
+            BatchId = b.BatchId, Kind = kind, Status = status, Severity = "Normal", ReporterRole = "System", OpenedAt = now, UpdatedAt = now,
+            DueAt = dueAt, Resolution = resolution, CrabUnitId = crabId,
+        };
+        var late = New(batch, "QcNoShow", dueAt: now.AddHours(-1));
+        var gps = New(batch, "LocationCheck", dueAt: now.AddHours(5));
+        var handover = New(other, "Handover", dueAt: now.AddHours(6));
+        var lost = New(batch, "MissingCrab", "Resolved", resolution: "Lost", crabId: crab.CrabUnitId);
+        await f.SaveAsync(late, gps, handover, lost);
+
+        async Task<List<long>> Ids(string query)
+            => (await ListFixture.GetAsync(admin, "/api/admin/harvest-incidents?" + query)).GetProperty("items").EnumerateArray()
+                .Select(i => i.GetProperty("incident").GetProperty("id").GetInt64()).ToList();
+        var q = "q=" + Uri.EscapeDataString(word.Replace("Đầm Dơi", "dam doi"));
+        Assert.Equal([late.HarvestIncidentId, gps.HarvestIncidentId, handover.HarvestIncidentId], await Ids(q));
+        Assert.Equal([late.HarvestIncidentId], await Ids($"{q}&filter=late"));
+        Assert.Equal([gps.HarvestIncidentId], await Ids($"{q}&filter=gps"));
+        Assert.Equal([handover.HarvestIncidentId], await Ids($"{q}&filter=handover"));
+        Assert.Equal([handover.HarvestIncidentId], await Ids($"{q}&filter=today"));
+        Assert.Equal([late.HarvestIncidentId], await Ids($"{q}&filter=overdue"));
+        Assert.Equal([lost.HarvestIncidentId], await Ids($"{q}&filter=lost"));
+        Assert.Equal([lost.HarvestIncidentId], await Ids($"q={crab.CrabCode}&filter=all"));
+        Assert.Equal([handover.HarvestIncidentId], await Ids("q=" + Uri.EscapeDataString(qcName.Replace("Lê Thanh Tâm", "le thanh tam"))));
+        Assert.Equal([handover.HarvestIncidentId], await Ids($"batchCode={other.BatchCode}"));
+
+        var second = await ListFixture.GetAsync(admin, $"/api/admin/harvest-incidents?{q}&page=2&pageSize=2");
+        Assert.Equal((3, 2, 1), (Int(second, "total"), Int(second, "page"), second.GetProperty("items").GetArrayLength()));
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/harvest-incidents?filter=Unknown")).StatusCode);
+    }
 }

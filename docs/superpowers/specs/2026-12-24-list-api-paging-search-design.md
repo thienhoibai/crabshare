@@ -46,6 +46,7 @@ Dùng số trang thay vì con trỏ (keyset): các bảng ở mức nghìn dòng
 | `/api/admin/holding-extensions` | `status` | |
 | `/api/admin/devices` | `operatorId`, `type`, `status` | |
 | `/api/admin/batches/{code}/contracts` | | |
+| `/api/admin/harvest-incidents` | `filter` = open, today, unconfirmed, late, gps, handover, missing, urgent, overdue, lost, all; `batchCode`, `kind` | |
 
 Thêm `/paged` bên cạnh endpoint cũ (mobile vẫn đọc endpoint cũ), đều có `q`:
 
@@ -77,6 +78,7 @@ Giữ nguyên dạng mảng vì số dòng bị chặn bởi nghiệp vụ: danh
 | Danh sách thiết bị | 2 truy vấn mỗi thiết bị | nạp phạm vi theo cả danh sách, đọc tham số một lần |
 | Phiếu nhận, cua của Lô, đơn bán ngoài, hồ sơ mua nguồn, phần dư, công nợ vựa | 1–6 truy vấn mỗi dòng | nạp theo cả danh sách |
 | Job thiết bị mất kết nối | quét lại mọi thiết bị cho từng Lô | tính một lần cho mọi Lô |
+| Sự cố buổi thu hoạch | khoảng 9 truy vấn mỗi Lô, web tải lại mỗi 20 giây | nạp theo cả trang |
 | Số cảnh báo trên menu người nuôi | tải mọi cảnh báo mỗi phút chỉ để đếm | hỏi `alerts/paged?group=Open&pageSize=1` rồi đọc `total` |
 | Chỉ mục | hàng đợi quản trị và job quét theo trạng thái không có chỉ mục phù hợp | 15 chỉ mục trong `V110__list_query_indexes.sql` |
 

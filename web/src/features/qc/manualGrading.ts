@@ -66,7 +66,9 @@ export const progressOf = (s: BatchGradingSummary) => ({
   decided: s.approved + s.rejected,
   waiting: s.draft + s.hold,
   notMeasured: s.notMeasured,
-  total: s.notMeasured + s.draft + s.hold + s.approved + s.rejected,
+  verifying: s.verifying ?? 0,
+  lost: s.lost ?? 0,
+  total: s.notMeasured + s.draft + s.hold + s.approved + s.rejected + (s.verifying ?? 0) + (s.lost ?? 0),
 })
 
 /* ---------- con tiếp theo ---------- */
@@ -97,7 +99,7 @@ export interface Candidates {
   processing: Candidate[]
 }
 
-export function candidatesOf({ crabs, stock, decisions, done, open }: {
+export function candidatesOf({ crabs, stock, decisions, done, open, excluded }: {
   crabs: CrabUnitResponse[]
   /** Trạng thái tồn của con còn chờ cân (stockToWeigh). */
   stock: WaitingStock[]
@@ -107,6 +109,8 @@ export function candidatesOf({ crabs, stock, decisions, done, open }: {
   done: ReadonlySet<string>
   /** Mọi lượt chưa xong của Lô: Open và Received. */
   open: SessionResponse[]
+  /** Con đang chờ xác minh hộp trống: không gợi ý cân. */
+  excluded?: ReadonlySet<string>
 }): Candidates {
   const received = new Set(open.filter((s) => s.status === 'Received').map((s) => s.crabCode))
   const openOf = new Map(open.filter((s) => s.status === 'Open').map((s) => [s.crabCode, s]))
@@ -116,12 +120,12 @@ export function candidatesOf({ crabs, stock, decisions, done, open }: {
     byBox({ crabCode: a.crabCode, currentSlotCode: a.slotCode }, { crabCode: b.crabCode, currentSlotCode: b.slotCode })
 
   const waiting = crabs
-    .filter((c) => stock.includes(c.inventoryStatus as WaitingStock) && !done.has(c.crabCode) && !current.has(c.crabCode))
+    .filter((c) => stock.includes(c.inventoryStatus as WaitingStock) && !done.has(c.crabCode) && !current.has(c.crabCode) && !excluded?.has(c.crabCode))
     .map((c): Candidate => ({ crabCode: c.crabCode, slotCode: c.currentSlotCode, open: openOf.get(c.crabCode) ?? null }))
   return {
     // Lấy từ danh sách lượt mở chứ không từ danh sách cua, để lượt dở nào cũng quay lại được. Con đã có đề xuất (kể cả ở lượt khác)
     // thuộc tab Chờ duyệt, mời tiếp tục lượt cũ sẽ chồng số đo lên bản đang chờ.
-    resumable: [...openOf.values()].filter((s) => s.procedure === 'Manual' && !done.has(s.crabCode) && !current.has(s.crabCode))
+    resumable: [...openOf.values()].filter((s) => s.procedure === 'Manual' && !done.has(s.crabCode) && !current.has(s.crabCode) && !excluded?.has(s.crabCode))
       .map((s): Candidate => ({ crabCode: s.crabCode, slotCode: slotOf.get(s.crabCode) ?? null, open: s })).sort(order),
     fresh: waiting.filter((c) => !c.open && !received.has(c.crabCode)).sort(order),
     processing: waiting.filter((c) => !c.open && received.has(c.crabCode)).sort(order),

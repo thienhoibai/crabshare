@@ -1,7 +1,7 @@
 /* Giả lập các danh sách phân trang của máy chủ: lọc theo q và bộ lọc riêng, cắt theo page và pageSize, kèm số liệu của cả hàng đợi.
    Số liệu tổng (summary, statuses, waiting…) luôn tính trên mọi dòng, không theo bộ lọc, đúng như backend. */
 import type {
-  AdminFundingBatch, AdminFundingPage, AdminPayableAdjustmentPage, AdminPayableAdjustmentQueueItem, AdminSettlementPage, AdminSettlementSummary,
+  AdminFundingBatch, AdminFundingPage, AdminHarvestIncident, AdminPayableAdjustmentPage, AdminPayableAdjustmentQueueItem, AdminSettlementPage, AdminSettlementSummary,
   AdminSupplierPaymentPage, AdminSupplierPaymentQueueItem, AlertPage, AlertResponse, ClaimPage, ClaimResponse, ContractPage, ContractSummary,
   CustomerOrderPage, DevicePage, DeviceResponse, OperatorOrderPage, PaymentInstructionPage, PaymentInstructionResponse, PreorderResponse, SettlementSummary,
   StatusCount,
@@ -185,4 +185,17 @@ export const deviceListReply = (rows: Rows<DeviceResponse>): (call: Pick<Call, '
       calibrationDue: all.filter((d) => d.calibrationDue && d.status !== 'Removed' && d.status !== 'PendingPairing').length,
     },
   }),
+})
+
+const INCIDENT_FILTERS: Record<string, (x: AdminHarvestIncident) => boolean> = {
+  late: (x) => x.incident.kind === 'QcNoShow',
+  gps: (x) => x.incident.kind === 'LocationCheck',
+  handover: (x) => ['Handover', 'Interruption'].includes(x.incident.kind),
+  missing: (x) => x.incident.kind === 'MissingCrab',
+  lost: (x) => ['Lost', 'FoundAfterLost'].includes(x.incident.resolution ?? ''),
+}
+
+/** GET /api/admin/harvest-incidents: ngoài mục lost, máy chủ chỉ trả sự cố đang mở. */
+export const incidentListReply = (rows: Rows<AdminHarvestIncident>) => listReply(rows, {
+  where: (x, { filter }) => (filter === 'lost' || ['Open', 'AwaitingDeathRecord'].includes(x.incident.status)) && (INCIDENT_FILTERS[filter ?? '']?.(x) ?? true),
 })

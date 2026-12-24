@@ -216,7 +216,8 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     {
         if (batch.BatchMode == "P" && batch.FundedQuantity is { } funded)
         {
-            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == "Dead", ct);
+            // Cua thất thoát cũng không còn để bán; không tính vào tỷ lệ chết.
+            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Dead" || c.InventoryStatus == "Lost"), ct);
             var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.Reason == "Restock", ct);
             return Math.Max(0, funded - Math.Max(0, dead - restocked));
         }

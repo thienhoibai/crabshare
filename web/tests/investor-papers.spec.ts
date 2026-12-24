@@ -75,6 +75,22 @@ test.describe('biểu quyết', () => {
     await expect(card).toContainText('40%, 1 người')
   })
 
+  test('thanh lý sớm: cua thất thoát không được đếm là còn sống', async ({ page, api }) => {
+    const liquidation: DecisionResponse = {
+      ...decisionOpen,
+      facts: {
+        title: 'Lô thử', status: 'InProduction', crabType: 'MeatCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 50_000_000,
+        totalCrabs: 40, soldCrabs: 0, deadCrabs: 2, lostCrabs: 3, sellingStartedAt: null, salesCloseAt: null, adminReviewHours: 24, unsold: [],
+      },
+    }
+    api.get(`/api/batches/${RUN}/decisions`, () => [liquidation])
+    api.get('/api/specs', () => [])
+    await page.goto('/investor/decisions')
+    const card = panel(page, `Thanh lý sớm, Lô ${RUN}`)
+    await expect(card).toContainText('35/40 con')
+    await expect(card).toContainText('Cua thất thoát')
+  })
+
   test('một Lô không tải được biểu quyết thì báo số Lô lỗi; không có cuộc nào thì nói rõ', async ({ page, api }) => {
     api.get(`/api/batches/${RUN}/decisions`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
     await page.goto('/investor/decisions')

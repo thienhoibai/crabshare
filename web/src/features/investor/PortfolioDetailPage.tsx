@@ -72,6 +72,7 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
             { label: 'Cua đang nuôi', value: `${progress.data.crabsAlive} con`, tone: 'ok' },
             { label: 'Số ngày nuôi', value: progress.data.daysRaised ?? '—' },
             { label: 'Đã chết', value: progress.data.deadCrabs ?? '—', tone: 'danger' },
+            ...(progress.data.lostCrabs ? [{ label: 'Thất thoát', value: progress.data.lostCrabs, tone: 'danger' as const }] : []),
             { label: 'Đã giao hoặc bán', value: progress.data.deliveredOrSoldCrabs ?? '—' },
           ]} />
         </OpPanel>

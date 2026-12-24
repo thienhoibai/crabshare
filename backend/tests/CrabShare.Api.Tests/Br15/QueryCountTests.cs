@@ -43,6 +43,24 @@ public sealed class QueryCountTests(ListFixture f) : IClassFixture<ListFixture>
     }
 
     [Fact]
+    public async Task Harvest_incident_queue()
+    {
+        var farmer = await f.CreateFarmerAsync(1);
+        var word = f.Token("SC");
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 6; i++)
+        {
+            var batch = await f.BatchAsync(farmer.OperatorId, "Harvesting", edit: b => b.Title = word);
+            var qcId = await f.CreateUserAsync(f.Token("Kiểm "));
+            await f.SaveAsync(Crab(batch.BatchId, "Holding"),
+                new QcAssignment { AssignmentKind = "GradingSession", BatchId = batch.BatchId, TargetType = "Batch", TargetId = batch.BatchId, QcUserId = qcId, AssignedAt = now, Status = "Assigned" },
+                new HarvestIncident { BatchId = batch.BatchId, Kind = "QcNoShow", Status = "Open", Severity = "Normal", ReporterRole = "System", OpenedAt = now, UpdatedAt = now });
+        }
+        using var admin = f.Admin();
+        await f.AssertConstantAsync(admin, $"/api/admin/harvest-incidents?q={word}&pageSize=1", $"/api/admin/harvest-incidents?q={word}&pageSize=6", 6);
+    }
+
+    [Fact]
     public async Task Surplus_cases_and_their_batch_filter()
     {
         var farmer = await f.CreateFarmerAsync(1);

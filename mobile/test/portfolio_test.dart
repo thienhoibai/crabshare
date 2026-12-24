@@ -205,6 +205,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('lost crabs are shown apart from dead ones', (tester) async {
+    final api = _investorApi()..get('/api/batches/CS-P1/progress', {...progressJson(), 'lostCrabs': 3});
+    await pumpInvestor(tester, api, location: Routes.portfolioBatch('CS-P1'));
+
+    expect(find.textContaining('con thất thoát'), findsOneWidget);
+    expect(find.textContaining('con chết'), findsOneWidget);
+  });
+
   testWidgets('voting asks for confirmation, posts the choice and shows my recorded vote', (tester) async {
     final api = _investorApi()
       ..routes['POST /api/decisions/QD0001/votes'] = ((request) {
