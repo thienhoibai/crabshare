@@ -431,12 +431,12 @@ class FakeGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<GradeDecision> revise(String decisionNo, {required String finalSize, required String finalGrade, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
-    calls.add('revise $decisionNo $finalSize $finalGrade');
+  Future<GradeDecision> revise(String decisionNo, {required String finalGrade, double? weightG, double? carapaceLengthCm, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
+    calls.add('revise $decisionNo $finalGrade${weightG == null ? '' : ' ${weightG}g'}');
     final d = _find(decisionNo);
     return _store(
       GradeDecision.fromJson(
-        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
+        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: d.finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
       ),
     );
   }
