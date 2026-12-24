@@ -63,11 +63,13 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
 
     /// <summary>Mở lượt đo bằng trạm rồi cho trạm gửi bản tin; trả số lượt đo.</summary>
     private async Task<string> MeasureAtStationAsync(HttpClient weigher, Station station, string batchCode, string crabCode, decimal weight = 412.3m,
-        bool practice = false)
+        bool practice = false, bool assign = true)
     {
         var devices = practice ? "/api/operators/me/devices" : $"/api/qc/batches/{batchCode}/devices";
-        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"{devices}/{station.Code}/work",
-            new { mode = "Grading", reference = batchCode }));
+        // Trạm giao cho Lô một lần rồi cân lần lượt từng con, nên từ con thứ hai không giao lại.
+        if (assign)
+            await Br15Fixture.Body(await weigher.PutAsJsonAsync($"{devices}/{station.Code}/work",
+                new { mode = "Grading", reference = batchCode }));
         var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, stationCode = station.Code }));
         using var device = f.Factory.CreateClient();
         device.DefaultRequestHeaders.Add("X-Device-Key", station.Key);

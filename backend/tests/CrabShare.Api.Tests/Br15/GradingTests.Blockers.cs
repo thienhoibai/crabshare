@@ -92,6 +92,33 @@ public sealed partial class GradingTests
         return second;
     }
 
+    // ---------- Luồng thường ----------
+
+    /// <summary>Chặn hồi quy: ba con liên tiếp ở trạm GradeAI (AI giả), duyệt ngay từng con, không phải nhập thêm số nào.</summary>
+    [Theory]
+    [InlineData("InProduction")]
+    [InlineData("Liquidating")]
+    public async Task Three_crabs_in_a_row_at_the_station_need_no_extra_input(string status)
+    {
+        var (set, _, weigher, weigherId) = await HarvestingAsync(3, status);
+        var station = await StationAsync(set.Batch.Farmer);
+        (f.Ai.LengthCm, f.Ai.Confidence, f.Ai.Fail) = (8.3m, 0.95m, false);
+        using var qc = Qc(weigherId);
+        foreach (var crabCode in set.CrabCodes)
+        {
+            var session = await MeasureAtStationAsync(weigher, station, set.Batch.Code, crabCode, assign: crabCode == set.CrabCodes[0]);
+            var decision = await DecisionOfAsync(qc, session);
+            Assert.Equal("Draft", Text(decision, "status"));
+            Assert.Equal(1, decision.GetProperty("versionNo").GetInt32());
+            Assert.Empty(Reasons(decision));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{Text(decision, "decisionNo")}/approve", new { }));
+        }
+        await using var db = f.OpenDb();
+        var current = await db.GradeDecisions.Where(d => d.BatchId == set.Batch.BatchId && d.IsCurrent).Select(d => d.Status).ToListAsync();
+        Assert.Equal(["Approved", "Approved", "Approved"], current);
+        Assert.Equal(3, await db.MeasurementSessions.CountAsync(s => s.BatchId == set.Batch.BatchId));
+    }
+
     // ---------- L1 · thanh lý sớm ----------
 
     [Theory]
@@ -160,6 +187,28 @@ public sealed partial class GradingTests
         await using var db = f.OpenDb();
         Assert.Equal("Liquidating", await db.Batches.Where(b => b.BatchId == set.Batch.BatchId).Select(b => b.Status).SingleAsync());
         Assert.Equal("Completed", await db.QcAssignments.Where(a => a.BatchId == set.Batch.BatchId && a.AssignmentKind == "GradingSession").Select(a => a.Status).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Early_liquidation_without_holding_can_still_weigh_at_the_station()
+    {
+        await f.CreateUserAsync("Kiểm phẩm cân", Roles.QcInspector);
+        var set = await Br15Scenario.CrabsAsync(f, 2, boxed: false);
+        await using (var setup = f.OpenDb())
+            await setup.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.HasHolding, false).SetProperty(b => b.Status, "Liquidating"));
+        var station = await StationAsync(set.Batch.Farmer);
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        (f.Ai.LengthCm, f.Ai.Confidence, f.Ai.Fail) = (8.3m, 0.95m, false);
+        foreach (var crabCode in set.CrabCodes)
+        {
+            var session = await MeasureAtStationAsync(weigher, station, set.Batch.Code, crabCode, assign: crabCode == set.CrabCodes[0]);
+            var decisionNo = Text(await DecisionOfAsync(weigher, session), "decisionNo");
+            await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/grade-decisions/{decisionNo}/approve", new { }));
+        }
+        await using var db = f.OpenDb();
+        var current = await db.GradeDecisions.Where(d => d.BatchId == set.Batch.BatchId && d.IsCurrent).Select(d => d.Status).ToListAsync();
+        Assert.Equal(["Approved", "Approved"], current);
     }
 
     // ---------- L2 · giữ lại khi còn thiếu chiều dài mai ----------
