@@ -55,7 +55,14 @@ public sealed class RejectDecisionRequest
 
 public sealed class ReviseDecisionRequest
 {
-    [Required, RegularExpression("^(M|L|XL|XXL|OUT)$")] public string FinalSize { get; set; } = "";
+    /// <summary>
+    /// Không còn là lựa chọn: khoảng cân tính từ số gram. Client cũ còn gửi thì chỉ nhận đúng khoảng tính lại, khác thì từ chối.
+    /// </summary>
+    [RegularExpression("^(M|L|XL|XXL|OUT)$")] public string? FinalSize { get; set; }
+    /// <summary>Số cân lại (g). Có giá trị khác số đang lưu thì khoảng cân và đề xuất được tính lại.</summary>
+    [Range(typeof(decimal), "30", "1500", ErrorMessage = "Khối lượng phải từ 30 đến 1.500 g.")] public decimal? WeightG { get; set; }
+    /// <summary>Chiều dài mai đo lại bằng thước kẹp; bỏ trống thì dùng số đã đo.</summary>
+    [Range(typeof(decimal), "3", "20", ErrorMessage = "Chiều dài mai phải từ 3 đến 20 cm.")] public decimal? CarapaceLengthCm { get; set; }
     [Required, RegularExpression("^(G1|BELOW)$", ErrorMessage = "Hạng chỉ còn Đạt (G1) hoặc Chưa đạt (BELOW).")] public string FinalGrade { get; set; } = "";
     /// <summary>Phán quyết gạch của QC (None, Low, High); bỏ trống thì giữ nguyên giá trị của phiên bản trước.</summary>
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }

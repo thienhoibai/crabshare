@@ -224,8 +224,9 @@ public sealed partial class GradingService
     }
 
     /// <summary>
-    /// Đổi size hoặc hạng cuối (BR-157): tạo phiên bản quyết định mới kèm ảnh và lý do; quyết định cũ được giữ. Không đổi hạng cua thuộc đơn
-    /// đang có khiếu nại. Không nâng quá số đo: size không lớn hơn size theo cân, hạng không cao hơn hạng đề xuất.
+    /// Sửa quyết định đã duyệt (BR-157): tạo phiên bản quyết định mới kèm ảnh và lý do; quyết định cũ được giữ. Không sửa cua thuộc đơn
+    /// đang có khiếu nại. Khoảng cân luôn tính từ số gram theo bộ quy tắc của quyết định, nên muốn đổi khoảng thì gửi số cân lại.
+    /// Hạng không cao hơn hạng đề xuất từ số đo.
     /// </summary>
     public async Task<GradeDecisionResponse> ReviseAsync(string decisionNo, ReviseDecisionRequest req, CancellationToken ct)
     {
@@ -244,20 +245,33 @@ public sealed partial class GradingService
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == d.CrabUnitId, ct);
             if (crab.InventoryStatus is not ("Graded" or "Allocated"))
                 throw new BusinessRuleException("grading.crab_shipped", "Cua đã xuất kho hoặc ra khỏi tồn; không đổi hạng.");
-            if (GradeLabels.SizeRank(req.FinalSize) > GradeLabels.SizeRank(d.ProposedSize))
-                throw new BusinessRuleException("grading.upsize_not_allowed", "Size không được lớn hơn size theo khối lượng cân.");
-            if (d.ProposedGrade is { } proposed && GradeLabels.GradeRank(req.FinalGrade) > GradeLabels.GradeRank(proposed))
+            var measure = await RemeasureAsync(d, req, ct);
+            if (req.FinalSize is { } sent && sent != measure.Size)
+                throw new BusinessRuleException("grading.size_from_weight",
+                    "Khoảng cân tính từ số gram. Muốn đổi khoảng thì cân lại con cua rồi ghi số mới.");
+            if (measure.ProposedGrade is { } proposed && GradeLabels.GradeRank(req.FinalGrade) > GradeLabels.GradeRank(proposed))
                 throw new BusinessRuleException("grading.upgrade_not_allowed", "Hạng cuối không được cao hơn hạng đề xuất từ số đo.");
             var roe = ValidateRoeForGrade(batch.CrabType, Clean(req.RoeAssessment) ?? d.RoeAssessment, req.FinalGrade);
-            if (req.FinalSize == d.FinalSize && req.FinalGrade == d.FinalGrade && roe == d.RoeAssessment)
-                throw new BusinessRuleException("grading.no_change", "Size, hạng cuối và phán quyết gạch không đổi.");
+            if (!measure.Changed && measure.Size == d.FinalSize && req.FinalGrade == d.FinalGrade && roe == d.RoeAssessment)
+                throw new BusinessRuleException("grading.no_change", "Số đo, hạng cuối và phán quyết gạch không đổi.");
 
             var now = clock.GetUtcNow();
             var inspection = Inspection(batch, crab, d, "Accepted", CombineSensory(roe, $"Sửa hạng: {req.Reason.Trim()}"), null, now);
+            inspection.WeightG = measure.WeightG;
             db.QcInspections.Add(inspection);
             await db.SaveChangesAsync(ct);
             var next = await NewVersionAsync(d, now, ct);
-            await ApplyFinalAsync(next, batch, req.FinalSize, req.FinalGrade, ct);
+            if (measure.Changed)
+            {
+                next.WeightG = measure.WeightG;
+                next.CarapaceLengthCm = measure.CarapaceLengthCm;
+                next.CIndex = measure.CIndex;
+                next.ProposedSize = measure.Size;
+                next.ProposedCLevel = measure.ProposedCLevel;
+                next.ProposedGrade = measure.ProposedGrade;
+                RecordRemeasure(d, req, now);
+            }
+            await ApplyFinalAsync(next, batch, measure.Size, req.FinalGrade, ct);
             next.Status = "Approved";
             next.LiveStatus = "Alive";
             next.FoodSafety = "Pass";
@@ -269,16 +283,59 @@ public sealed partial class GradingService
             next.DecidedAt = next.UpdatedAt = now;
             next.QcInspectionId = inspection.QcRecordId;
             var lowered = GradeLabels.GradeRank(req.FinalGrade) < GradeLabels.GradeRank(d.FinalGrade) ||
-                          GradeLabels.SizeRank(req.FinalSize) < GradeLabels.SizeRank(d.FinalSize);
-            db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now, $"{d.FinalSize} {d.FinalGrade} → {req.FinalSize} {req.FinalGrade}: {req.Reason.Trim()}"));
+                          GradeLabels.SizeRank(measure.Size) < GradeLabels.SizeRank(d.FinalSize);
+            var weights = measure.Changed ? $" ({d.WeightG:0.#} → {measure.WeightG:0.#} g)" : "";
+            db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now,
+                $"{d.FinalSize} {d.FinalGrade} → {measure.Size} {req.FinalGrade}{weights}: {req.Reason.Trim()}"));
             await db.SaveChangesAsync(ct);
             if (batch.BatchMode != "X") await hooks.OnRevisedAsync(d, next, ct);
-            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise", new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId },
-                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, photo.Sha256 }, ct);
+            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise",
+                new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId, d.WeightG, d.CarapaceLengthCm },
+                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, next.WeightG,
+                    next.CarapaceLengthCm, next.RuleSetId, photo.Sha256 }, ct);
 
             resultNo = next.DecisionNo;
         }, ct, IsolationLevel.Serializable);
         return await DecisionAsync(resultNo, ct);
+    }
+
+    private sealed record Remeasure(bool Changed, decimal WeightG, decimal? CarapaceLengthCm, decimal? CIndex, string Size,
+        string? ProposedCLevel, string? ProposedGrade);
+
+    /// <summary>
+    /// Số đo dùng cho phiên bản sửa, theo đúng bộ quy tắc gắn với quyết định (kể cả bộ đã ngừng áp dụng cho Lô mới). Không cân lại thì
+    /// giữ nguyên đề xuất cũ; cân lại thì tính lại khoảng cân và chỉ số C. Cảm quan không đổi theo số cân.
+    /// </summary>
+    private async Task<Remeasure> RemeasureAsync(GradeDecision d, ReviseDecisionRequest req, CancellationToken ct)
+    {
+        var rules = await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules).SingleAsync(s => s.GradingRuleId == d.RuleSetId, ct);
+        var weight = req.WeightG is { } w ? decimal.Round(w, 1) : d.WeightG;
+        var length = req.CarapaceLengthCm is { } l ? decimal.Round(l, 2) : d.CarapaceLengthCm;
+        if (weight is not { } grams)
+            throw new BusinessRuleException("grading.weight_required", "Quyết định chưa có khối lượng; cần cân con cua.");
+        if (weight == d.WeightG && length == d.CarapaceLengthCm)
+            return new(false, grams, length, d.CIndex, GradeEngine.SizeOf(rules.Rules, grams), d.ProposedCLevel, d.ProposedGrade);
+        var proposal = GradeEngine.Propose(rules.Rules, rules.NearThresholdPct,
+            new GradeInput(grams, length, d.EdgeBandMm, null, null, true, 0m));
+        if (proposal.HoldReasons.Contains(HoldReasons.CaliperRequired))
+            throw new BusinessRuleException("grading.caliper_required", "Cần đo chiều dài mai bằng thước kẹp khi cân lại (BR-226).");
+        return new(true, grams, length, proposal.CIndex, proposal.Size, proposal.CLevel, proposal.Grade ?? d.ProposedGrade);
+    }
+
+    /// <summary>Số cân lại ghi thành một bản đo mới của lượt đo gốc, không ghi đè số trước.</summary>
+    private void RecordRemeasure(GradeDecision d, ReviseDecisionRequest req, DateTimeOffset now)
+    {
+        void Add(string metric, decimal? value, string unit, string method)
+        {
+            if (value is not { } v) return;
+            db.MeasurementValues.Add(new MeasurementValue
+            {
+                MeasurementSessionId = d.MeasurementSessionId, Metric = metric, Value = decimal.Round(v, 2), Unit = unit, Method = method,
+                RecordedBy = me.UserId, RecordedAt = now,
+            });
+        }
+        Add("WeightG", req.WeightG, "g", "ManualScale");
+        Add("CarapaceLengthCm", req.CarapaceLengthCm, "cm", "Caliper");
     }
 
     // ---------- Phần dùng chung ----------

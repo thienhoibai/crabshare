@@ -431,9 +431,9 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
         var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XXL"), ("FinalGrade", "G1"), ("Reason", "Giữ nguyên")));
         Assert.Equal("grading.no_change", await Br15Fixture.ErrorCode(upsize));
         var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{good}/revise",
-            PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));
+            PhotoForm(("WeightG", "380"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));
         Assert.Equal(2, revised.GetProperty("versionNo").GetInt32());
-        Assert.Equal("FAT-L-G1", revised.GetProperty("specCode").GetString());
+        Assert.Equal("FAT-XL-G1", revised.GetProperty("specCode").GetString());
         Assert.Equal("grading.decision_not_current",
             await Br15Fixture.ErrorCode(await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "M"), ("FinalGrade", "G1"), ("Reason", "x x x")))));
 
