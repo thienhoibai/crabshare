@@ -15,7 +15,7 @@ import { MEASUREMENT_CONFLICT, versionKeys } from './manualGrading'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
 import {
-  FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
+  FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, num, requiresRoeAssessment, showsRoeAssessment,
 } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
 
@@ -151,26 +151,40 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
   )
 }
 
-/** Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới, không nâng quá số đo (các ô chọn chỉ có giá trị được phép). */
+/** Sửa con đã duyệt: tạo phiên bản mới. Khoảng cân đi theo số gram (máy chủ tính theo bộ quy tắc của lô), muốn đổi thì cân lại. */
 function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const sizeName = useSizeName(crabType)
   const gradeText = (size?: string | null, grade?: string | null) => [sizeName(size), grade && label('gradeCode', grade)].filter(Boolean).join(' · ')
   const roeRequired = requiresRoeAssessment(crabType)
   const initialRoe = d.roeAssessment ?? null
   const roeProminent = showsRoeAssessment(crabType) || initialRoe !== null
-  const [size, setSize] = useState(d.finalSize ?? d.proposedSize ?? '')
   const [roe, setRoe] = useState<string | null>(initialRoe)
   const [grade, setGrade] = useState(d.finalGrade ?? '')
+  const [weight, setWeight] = useState<number | null>(null)
+  const [length, setLength] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
-  const allowed = gradesAllowed(d.proposedGrade, crabType, roe)
-  const same = size === d.finalSize && grade === d.finalGrade && roe === initialRoe
+  const errors = manualErrors({ weightG: weight, lengthCm: length, widthCm: null, bandMm: null })
+  const reweighed = (weight !== null && weight !== d.weightG) || (length !== null && length !== d.carapaceLengthCm)
+
+  /** Hạng được chọn: chưa cân lại thì theo đề xuất cũ; cân lại thì theo chỉ số C của số mới, máy chủ kiểm lại. */
+  const gradesFor = (nextRoe: string | null, nextWeight: number | null, nextLength: number | null) => {
+    const changed = (nextWeight !== null && nextWeight !== d.weightG) || (nextLength !== null && nextLength !== d.carapaceLengthCm)
+    if (!changed) return gradesAllowed(d.proposedGrade, crabType, nextRoe)
+    const w = nextWeight ?? d.weightG
+    const l = nextLength ?? d.carapaceLengthCm
+    const below = !!d.cPassMark && !!w && !!l && w / l ** 3 < d.cPassMark
+    return gradesAllowed(below ? 'BELOW' : 'G1', crabType, nextRoe)
+  }
+  const allowed = gradesFor(roe, weight, length)
+  const same = !reweighed && grade === d.finalGrade && roe === initialRoe
+  // Hạng đang chọn không còn hợp lệ (đổi gạch hoặc số cân) thì chuyển sang hạng cao nhất còn được chọn.
+  const keepGrade = (next: string[]) => { if (!next.includes(grade)) setGrade(next[0] ?? '') }
 
   const onRoeChange = (next: string) => {
     const value = next || null
     setRoe(value)
-    const nextAllowed = gradesAllowed(d.proposedGrade, crabType, value)
-    if (!nextAllowed.includes(grade)) setGrade(nextAllowed[0] ?? '')
+    keepGrade(gradesFor(value, weight, length))
   }
 
   const send = useSend<GradeDecisionResponse, Record<string, string | File>>('post', url(d, 'revise'), {
@@ -187,10 +201,15 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       variant="primary"
       pending={send.isPending}
       error={send.error}
-      disabled={!size || !grade || !allowed.includes(grade) || (roeRequired && !roe) || same || reason.trim().length < 3 || !photo}
+      disabled={!grade || !allowed.includes(grade) || (roeRequired && !roe) || same || !!errors.weightG || !!errors.lengthCm
+        || reason.trim().length < 3 || !photo}
       onConfirm={() => {
         if (!photo) return
-        const payload: Record<string, string | File> = { FinalSize: size, FinalGrade: grade, Reason: reason.trim(), Photo: photo }
+        const payload: Record<string, string | File> = {
+          ...(weight !== null && { WeightG: String(weight) }),
+          ...(length !== null && { CarapaceLengthCm: String(length) }),
+          FinalGrade: grade, Reason: reason.trim(), Photo: photo,
+        }
         if (roe) payload.RoeAssessment = roe
         send.mutate(payload)
       }}
@@ -205,19 +224,23 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
           </Select>
         </Group>
       )}
-      <div className="op-form__row">
-        <Field label="Size">
-          <Select value={size} onChange={(e) => setSize(e.target.value)}>
-            {sizesUpTo(d.proposedSize).map((s) => <option key={s} value={s}>{sizeName(s)}</option>)}
-          </Select>
-        </Field>
-        <Field label="Hạng">
-          <Select value={grade} onChange={(e) => setGrade(e.target.value)}>
-            {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
-          </Select>
-        </Field>
-      </div>
-      {!same && isSubstandard(size, grade) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
+      <Field label="Hạng">
+        <Select value={grade} onChange={(e) => setGrade(e.target.value)}>
+          {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
+        </Select>
+      </Field>
+      <OpNote>Khoảng cân tính từ số gram ({num(weight ?? d.weightG, 1)} g). Muốn đổi khoảng thì cân lại con cua.</OpNote>
+      <OpMore label="Cân lại">
+        <div className="op-form__row">
+          <Field label="Khối lượng cân lại" error={errors.weightG}>
+            <DecimalInput value={weight} onChange={(v) => { setWeight(v); keepGrade(gradesFor(roe, v, length)) }} unit="g" />
+          </Field>
+          <Field label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
+            <DecimalInput value={length} onChange={(v) => { setLength(v); keepGrade(gradesFor(roe, weight, v)) }} unit="cm" />
+          </Field>
+        </div>
+      </OpMore>
+      {!same && isSubstandard(reweighed ? null : d.finalSize, grade) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
