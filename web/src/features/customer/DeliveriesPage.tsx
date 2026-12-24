@@ -6,7 +6,8 @@ import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.ge
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
-import { DELIVERY_ORDER, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
+import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
+import { DELIVERY_ORDER, awaitingHandover, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
 
 type Tab = 'todo' | 'moving' | 'done'
 
@@ -37,7 +38,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
       sub={`Chuyến ${s.shipmentNo} · đợt ${s.trancheSeq}`}
       mid={
         <>
-          <span>{STAGE[stage].text}</span>
+          <span>{awaitingHandover(s) ? 'Trả tiền để nhận cua' : STAGE[stage].text}</span>
           <small>
             {stage === 'reweigh' ? (receiptReply?.replyNote || 'Mở chuyến để ghi số cân mới') : stage === 'pay' ? `Hạn trả ${formatDateTime(a?.balanceDueAt)}`
               : stage === 'done' && inReturnWindow(s) ? `Còn gửi được khiếu nại tới ${formatDateTime(s.returnWindowEndsAt)}`
@@ -47,7 +48,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
       }
       end={
         <>
-          <StatusBadge kind="shipment" value={s.status} />
+          <StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, awaitingHandover(s))} />
           <small>{stage === 'pay' ? `Còn phải trả ${formatVnd(a?.balanceDue ?? 0)}` : crabs > 0 ? `${crabs} con · ${fmtKg(kg)}` : 'Chưa cân'}</small>
         </>
       }

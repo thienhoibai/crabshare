@@ -1,12 +1,13 @@
 /* Tab "Cân cua" trong trang phân hạng một Lô: nhân viên kiểm phẩm được phân điểm danh tại trại, rồi cân từng con
    bằng trạm của trại hoặc cân tay. Trạm đi qua /api/qc/batches/{lô}/devices vì trạm thuộc hộ nuôi;
-   máy chủ chỉ cho người được phân của đúng Lô và đã điểm danh. Cân xong thì duyệt hạng ở tab "Chờ duyệt". */
-import { useEffect, useState } from 'react'
+   máy chủ chỉ cho người được phân của đúng Lô và đã điểm danh. Hai cách cân tách hẳn: cân bằng trạm xong thì duyệt ở tab
+   "Chờ duyệt"; cân tay thì duyệt ngay trên thẻ của con vừa cân (ManualGradingFlow), không kèm trạm hay lịch sử. */
+import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { MapPin, Scale } from '../../shared/ui/icons'
 import type { BatchGradingSummary, DeviceResponse, GradingCheckInResponse, QcTaskResponse, SessionResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBtn, OpEmpty, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, formatDateTime, useGet, useSend,
+  Field, OpBtn, OpEmpty, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
 } from '../../shared/ui/console'
 import { BatchWeighingHistory, type WeighingHistoryPage } from '../operator/devices/BatchWeighingHistory'
 import { GradeAiOpenSessionForm } from '../operator/devices/GradeAiOpenSessionForm'
@@ -15,11 +16,13 @@ import { StationRemeasure } from '../operator/devices/StationRemeasure'
 import { StationRuntime, type RuntimeResponse } from '../operator/devices/StationRuntime'
 import { StationStart } from '../operator/devices/StationStart'
 import type { StationWork } from '../operator/devices/StationWorkPicker'
-import { ManualSessionForm, SessionView } from '../operator/sales/SessionPanel'
+import { SessionView } from '../operator/sales/SessionPanel'
 import '../operator/devices/devices.css'
+import { ManualGradingFlow, type ManualContext } from './ManualGradingFlow'
+import { waitingStock } from './manualGrading'
 import { QcLocationCard } from './parts'
 
-type WeighBatch = { batchCode: string; hasHolding: boolean }
+type WeighBatch = { batchCode: string; hasHolding: boolean; status: string }
 
 /** Nút điểm danh; chưa điểm danh thì máy chủ từ chối mọi thao tác cân. */
 function CheckIn({ batchCode, task }: { batchCode: string; task: QcTaskResponse }) {
@@ -107,10 +110,11 @@ function StationWeigh({ batch, station, devicesPath, measured, activeOpen, onCha
   )
 }
 
-export function WeighTab({ batch, task, summary, measured, onWeighed, onOpen }: {
+export function WeighTab({ batch, task, manual, measured, onWeighed, onOpen }: {
   batch: WeighBatch
   task: QcTaskResponse
-  summary: BatchGradingSummary
+  /** Trạng thái và dữ liệu của luồng cân tay; trang giữ để đổi tab không mất con đang làm dở. */
+  manual: ManualContext
   /** Mã các con đã có đề xuất phân hạng hiện hành. */
   measured: Set<string>
   onWeighed: () => void
@@ -120,31 +124,60 @@ export function WeighTab({ batch, task, summary, measured, onWeighed, onOpen }: 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onOpen(), [])
   if (!task.arrivedAt) return <CheckIn batchCode={batch.batchCode} task={task} />
-  return <Weighing batch={batch} arrivedAt={task.arrivedAt} summary={summary} measured={measured} onWeighed={onWeighed} />
+  return <Weighing batch={batch} manual={manual} measured={measured} onWeighed={onWeighed} />
 }
 
-function Weighing({ batch, arrivedAt, summary, measured, onWeighed }: {
+/** Chọn cách cân. Đang dở một con cân tay thì luôn ở lại luồng tay, kể cả khi danh sách trạm chưa tải được. */
+function Weighing({ batch, manual, measured, onWeighed }: {
   batch: WeighBatch
-  arrivedAt: string
-  summary: BatchGradingSummary
+  manual: ManualContext
   measured: Set<string>
   onWeighed: () => void
 }) {
   const devicesPath = `/api/qc/batches/${encodeURIComponent(batch.batchCode)}/devices`
-  const sessionsPath = `/api/batches/${encodeURIComponent(batch.batchCode)}/measurement-sessions`
   const devices = useGet<DeviceResponse[]>(devicesPath, undefined, { refetchInterval: 30_000 })
   const [way, setWay] = useState<'station' | 'manual' | null>(null)
+  // Đã mở lượt tay thì giữ cách cân này, kể cả khi trại vừa được gắn trạm trong lúc QC đang nhập số.
+  if (manual.lock && way !== 'manual') setWay('manual')
+  const stations = devices.data ?? []
+  const mode = way ?? (stations.length > 0 ? 'station' : 'manual')
+  const switcher = stations.length > 0 ? (
+    <OpTabs
+      items={[{ key: 'station', label: 'Cân bằng trạm' }, { key: 'manual', label: 'Cân tay' }]}
+      value={mode} onChange={setWay} label="Cách cân"
+    />
+  ) : devices.data ? <OpNote>Trại chưa có trạm cân, dùng cân và thước kẹp.</OpNote> : null
+
+  if (mode === 'manual' && way === null && !devices.data) return <QueryView query={devices}>{() => null}</QueryView>
+  if (mode === 'manual' || (devices.data && stations.length === 0)) return (
+    <ManualGradingFlow {...manual} batchCode={batch.batchCode} stock={waitingStock(batch.status, batch.hasHolding)} switcher={switcher} />
+  )
+  return (
+    <StationWeighing batch={batch} stations={stations} devicesPath={devicesPath} summary={manual.summary} measured={measured}
+      switcher={switcher} onWeighed={onWeighed} />
+  )
+}
+
+/** Cân bằng trạm: điều khiển trạm, kết quả vừa gửi, lịch sử lượt cân và cân lại. */
+function StationWeighing({ batch, stations, devicesPath, summary, measured, switcher, onWeighed }: {
+  batch: WeighBatch
+  stations: DeviceResponse[]
+  devicesPath: string
+  summary: BatchGradingSummary
+  measured: Set<string>
+  switcher: ReactNode
+  onWeighed: () => void
+}) {
+  const sessionsPath = `/api/batches/${encodeURIComponent(batch.batchCode)}/measurement-sessions`
   const [stationCode, setStationCode] = useState('')
   const [sessionNo, setSessionNo] = useState('')
   const [remeasure, setRemeasure] = useState<SessionResponse | null>(null)
   const [runtime, setRuntime] = useState<RuntimeResponse | undefined>(undefined)
 
-  const stations = devices.data ?? []
   const station = stations.find((d) => d.deviceCode === stationCode) ?? stations[0]
-  const mode = way ?? (station ? 'station' : 'manual')
   const recent = useGet<WeighingHistoryPage>(sessionsPath, { page: 1, pageSize: 100 }, { refetchInterval: 4000 })
-  const open = useGet<WeighingHistoryPage>(station ? sessionsPath : null,
-    { page: 1, pageSize: 1, status: 'Open', stationCode: station?.deviceCode }, { refetchInterval: 3000 })
+  const open = useGet<WeighingHistoryPage>(sessionsPath,
+    { page: 1, pageSize: 1, status: 'Open', stationCode: station.deviceCode }, { refetchInterval: 3000 })
   const activeOpen = open.data?.items[0]
   // Trạm vừa gửi số cân thì con đó đã đo, dù đề xuất hạng còn đang tính.
   const done = new Set([...measured, ...(recent.data?.items ?? []).filter((s) => s.weightG != null).map((s) => s.crabCode)])
@@ -152,53 +185,35 @@ function Weighing({ batch, arrivedAt, summary, measured, onWeighed }: {
   const busy = !!activeOpen || !!runtime?.state?.busy
 
   return (
-    <QueryView query={devices}>
-      {() => (
-        <>
-          <p className="rd-muted">Đã điểm danh lúc {formatDateTime(arrivedAt)}. Người nuôi bắt cua đưa tới, bạn cân rồi duyệt hạng từng con.</p>
-          {summary.notMeasured === 0 && !activeOpen ? (
-            <OpEmpty title="Đã cân hết cua của lô" icon={<Scale size={26} />}>Sang tab Chờ duyệt để duyệt hạng các con còn lại.</OpEmpty>
-          ) : (
-            <OpPanel title="Cân cua" lead={`Còn ${summary.notMeasured} con chưa cân`}>
-              {station ? (
-                <OpTabs
-                  items={[{ key: 'station', label: 'Cân bằng trạm' }, { key: 'manual', label: 'Cân tay' }]}
-                  value={mode} onChange={setWay} label="Cách cân"
-                />
-              ) : <OpNote>Trại chưa có trạm cân, dùng cân và thước kẹp.</OpNote>}
-              {mode === 'station' && station && (
-                <>
-                  {stations.length > 1 && (
-                    <Field label="Trạm cân">
-                      <Select value={station.deviceCode} disabled={busy} onChange={(e) => { setStationCode(e.target.value); setRuntime(undefined) }}>
-                        {stations.map((d) => <option key={d.deviceCode}>{d.deviceCode}</option>)}
-                      </Select>
-                    </Field>
-                  )}
-                  <StationWeigh key={station.deviceCode} batch={batch} station={station} devicesPath={devicesPath} measured={done} activeOpen={activeOpen}
-                    onChanged={refresh} onInspect={setSessionNo} runtime={runtime} onRuntime={setRuntime} />
-                </>
-              )}
-              {mode === 'manual' && <ManualSessionForm batch={batch} measured={measured} onOpened={(no) => { setSessionNo(no); refresh() }} />}
-            </OpPanel>
+    <>
+      {summary.notMeasured === 0 && !activeOpen ? (
+        <OpEmpty title="Đã cân hết cua của lô" icon={<Scale size={26} />}>Sang tab Chờ duyệt để duyệt hạng các con còn lại.</OpEmpty>
+      ) : (
+        <OpPanel title="Cân cua" lead={`Còn ${summary.notMeasured} con chưa cân`}>
+          {switcher}
+          {stations.length > 1 && (
+            <Field label="Trạm cân">
+              <Select value={station.deviceCode} disabled={busy} onChange={(e) => { setStationCode(e.target.value); setRuntime(undefined) }}>
+                {stations.map((d) => <option key={d.deviceCode}>{d.deviceCode}</option>)}
+              </Select>
+            </Field>
           )}
-
-          {sessionNo && (
-            <SessionView key={sessionNo} sessionNo={sessionNo} roe={summary.crabType.includes('Roe')} crabType={summary.crabType}
-              onClose={() => { setSessionNo(''); refresh() }} />
-          )}
-          {station && (
-            <StationCompletion key={station.deviceCode} crabType={summary.crabType} sessions={recent.data?.items}
-              stationCode={station.deviceCode} onDetails={setSessionNo} />
-          )}
-          <BatchWeighingHistory code={batch.batchCode} onSelect={setSessionNo}
-            onRemeasure={mode === 'station' && station ? setRemeasure : undefined} remeasureDisabled={busy} />
-          {remeasure && station && (
-            <StationRemeasure session={remeasure} stationCode={station.deviceCode} disabled={busy}
-              onClose={() => setRemeasure(null)} onOpened={(no) => { setSessionNo(no); refresh() }} />
-          )}
-        </>
+          <StationWeigh key={station.deviceCode} batch={batch} station={station} devicesPath={devicesPath} measured={done} activeOpen={activeOpen}
+            onChanged={refresh} onInspect={setSessionNo} runtime={runtime} onRuntime={setRuntime} />
+        </OpPanel>
       )}
-    </QueryView>
+
+      {sessionNo && (
+        <SessionView key={sessionNo} sessionNo={sessionNo} roe={summary.crabType.includes('Roe')} crabType={summary.crabType}
+          onClose={() => { setSessionNo(''); refresh() }} />
+      )}
+      <StationCompletion key={station.deviceCode} crabType={summary.crabType} sessions={recent.data?.items}
+        stationCode={station.deviceCode} onDetails={setSessionNo} />
+      <BatchWeighingHistory code={batch.batchCode} onSelect={setSessionNo} onRemeasure={setRemeasure} remeasureDisabled={busy} />
+      {remeasure && (
+        <StationRemeasure session={remeasure} stationCode={station.deviceCode} disabled={busy}
+          onClose={() => setRemeasure(null)} onOpened={(no) => { setSessionNo(no); refresh() }} />
+      )}
+    </>
   )
 }

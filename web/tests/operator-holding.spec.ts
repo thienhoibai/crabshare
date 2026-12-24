@@ -1,4 +1,4 @@
-import { PNG, expect, file, photo, signIn, test } from './support/app'
+import { PNG, daysFromNow, expect, file, photo, reply, signIn, test } from './support/app'
 import { fundingDetail, mockAdmin } from './support/admin'
 import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
 
@@ -682,7 +682,7 @@ test('Admin đổi QC và đóng phiếu sự cố trên tab Kiểm phẩm của
   }
   api.get(`/api/batches/${adminCode}/grading`, {
     batchCode: adminCode, batchStatus: fundingDetail.batch.status, crabType: 'RoeCrab', ruleSetVersion: 1,
-    received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null, qcStage: 'Unassigned', qcArrivedAt: null,
+    received: 1, notMeasured: 1, draft: 0, hold: 0, approved: 0, rejected: 0, substandard: 0, bySpec: [], assignedQcUserId: null, hasHolding: true, qcStage: 'Unassigned', qcArrivedAt: null,
   })
   api.get(`/api/batches/${adminCode}/site-visits`, [])
   api.get(`/api/batches/${adminCode}/procurement-orders`, [])
@@ -901,4 +901,63 @@ test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm 
   await page.getByRole('button', { name: 'Trang sau' }).click()
   await expect(page.getByText('101–200 trong 1.000 hộp')).toBeVisible()
   await expect(page.locator('.op-boxes button')).toHaveCount(100)
+})
+
+test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI không thấy cua thì nói rõ chưa được tính', async ({ page, api, context }) => {
+  const boxed = crabOf('C-000101', '0101', {
+    boxes: [{ slotCode: '0101', reason: 'Stock', assignedAt: daysFromNow(-12), leftAt: null, leaveReason: null, evidenceId: 31 }],
+  })
+  api.get(`/api/batches/${CODE}/boxes`, [{
+    slotCode: '0101', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: daysFromNow(-12), evidenceId: 31,
+  }])
+  api.get(`/api/batches/${CODE}/crab-units`, [boxed])
+  api.get('/api/crab-units/C-000101', boxed)
+  api.get('/api/operators/me/evidence/31/image', file(PNG, 'image/png'))
+  api.get(`/api/batches/${CODE}/device-images/paged`, { items: [], page: 1, pageSize: 6, total: 0 })
+  let crabDetected = false
+  api.post('/api/evidence', () => reply(201, {
+    id: 610, batchCode: CODE, slotCode: '0101', capturedAt: daysFromNow(0), receivedAt: daysFromNow(0), latitude: 8.76, longitude: 105.05, sha256: 'd'.repeat(64), perceptualHash: 'd'.repeat(16),
+    riskScore: crabDetected ? 0 : 12, reviewStatus: 'Accepted', duplicateMatch: 'None', detection: { crabDetected, confidence: 0.8, modelVersion: 'box-0.2' }, captureRequestId: null, captureRequestStatus: null,
+  }))
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 8.76, longitude: 105.05 })
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  await page.getByRole('button', { name: /^0101/ }).click()
+  await page.getByRole('dialog', { name: 'Con cua C-000101' }).getByRole('button', { name: 'Thêm ảnh hộp hôm nay' }).click()
+
+  const dialog = page.getByRole('dialog', { name: 'Thêm ảnh hộp hôm nay' })
+  await expect(dialog.getByRole('button', { name: 'Gửi ảnh' })).toBeDisabled()
+  await dialog.getByLabel('Chụp hộp 0101').setInputFiles(photo('hop-trong.png'))
+  await dialog.getByRole('button', { name: 'Gửi ảnh' }).click()
+  await expect(dialog.getByText(/AI không thấy cua trong ảnh nên ảnh chưa được tính/)).toBeVisible()
+
+  crabDetected = true
+  await dialog.getByRole('button', { name: 'Chụp ảnh khác' }).click()
+  await dialog.getByLabel('Chụp hộp 0101').setInputFiles(photo('hop-0101.png'))
+  await dialog.getByRole('button', { name: 'Gửi ảnh' }).click()
+  await expect(dialog.getByText('Ảnh đã vào hồ sơ của hộp.')).toBeVisible()
+  // Ảnh hằng ngày là ảnh thường: không kèm sự kiện thả cua, không gắn ảnh gốc.
+  expect(api.sent('POST', '/api/evidence').at(-1)!.body).toEqual({
+    BatchCode: CODE, SlotCode: '0101', CapturedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), Latitude: '8.760000', Longitude: '105.050000', Image: 'file:hop-0101.png',
+  })
+  await dialog.getByRole('button', { name: 'Xong' }).click()
+  await expect(page.getByRole('dialog', { name: 'Con cua C-000101' })).toBeVisible()
+})
+
+test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, mà báo chờ cân thẳng', async ({ page, api }) => {
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: '350-450g', quantity: 2, unitPrice: 150_000, status: 'PartiallyReceived', receivedCount: 1,
+  }])
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding: true }))
+
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await expect(fact(page, 'Chờ cân, chưa xếp hộp')).toHaveText('1 con')
+  await expect(page.getByText('Chờ xếp hộp', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xếp cua vào hộp' })).toHaveCount(0)
+
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
+  await expect(page.getByText('Thả bù tối đa')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toHaveCount(0)
 })

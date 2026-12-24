@@ -60,7 +60,7 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
 
     [HttpPost("api/shipments/{shipmentNo}/acceptance/confirm")]
     [Notifies(Notice.AcceptanceConfirmed, "shipmentNo")]
-    [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171)")]
+    [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ mới giao cua và xuất hoá đơn (BR-166 – BR-171)")]
     public async Task<ActionResult<ShipmentResponse>> Confirm(string shipmentNo, CancellationToken ct) => Ok(await delivery.ConfirmAcceptanceAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/excluded-crabs/resolve")]
@@ -73,6 +73,15 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     [EndpointSummary("Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169)")]
     public async Task<ActionResult<ShipmentResponse>> Refuse(string shipmentNo, RefuseDeliveryRequest req, CancellationToken ct)
         => Ok(await delivery.RefuseAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/handover/wait")]
+    [Notifies(Notice.HandoverExtended, "shipmentNo")]
+    [EndpointSummary("Khách chưa trả tiền tại điểm hẹn: người nuôi chờ thêm một lượt")]
+    public async Task<ActionResult<ShipmentResponse>> WaitForPayment(string shipmentNo, CancellationToken ct) => Ok(await delivery.WaitForPaymentAsync(shipmentNo, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/handover/take-back")]
+    [EndpointSummary("Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc")]
+    public async Task<ActionResult<ShipmentResponse>> TakeBackUnpaid(string shipmentNo, CancellationToken ct) => Ok(await delivery.TakeBackUnpaidAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/debt-payment")]
     [EndpointSummary("Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán")]

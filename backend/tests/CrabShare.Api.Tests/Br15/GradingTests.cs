@@ -36,7 +36,7 @@ public sealed class GradingFixture : Br15Fixture
 
 /// <summary>G5: phân hạng từng con: trạm đo → AI → đề xuất → Nhân viên kiểm phẩm duyệt, giữ lại, loại, sửa (BR-017, BR-038, BR-151 – BR-158, BR-226).</summary>
 [Trait("Category", "Database")]
-public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixture>
+public sealed partial class GradingTests(GradingFixture f) : IClassFixture<GradingFixture>
 {
     private sealed record Station(string Code, string Key);
 
@@ -63,11 +63,13 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
 
     /// <summary>Mở lượt đo bằng trạm rồi cho trạm gửi bản tin; trả số lượt đo.</summary>
     private async Task<string> MeasureAtStationAsync(HttpClient weigher, Station station, string batchCode, string crabCode, decimal weight = 412.3m,
-        bool practice = false)
+        bool practice = false, bool assign = true)
     {
         var devices = practice ? "/api/operators/me/devices" : $"/api/qc/batches/{batchCode}/devices";
-        await Br15Fixture.Body(await weigher.PutAsJsonAsync($"{devices}/{station.Code}/work",
-            new { mode = "Grading", reference = batchCode }));
+        // Trạm giao cho Lô một lần rồi cân lần lượt từng con, nên từ con thứ hai không giao lại.
+        if (assign)
+            await Br15Fixture.Body(await weigher.PutAsJsonAsync($"{devices}/{station.Code}/work",
+                new { mode = "Grading", reference = batchCode }));
         var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, stationCode = station.Code }));
         using var device = f.Factory.CreateClient();
         device.DefaultRequestHeaders.Add("X-Device-Key", station.Key);
@@ -342,7 +344,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
             await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{session}/values", new { weightG = 500 })));
 
         // Thước kẹp 8,0 cm: C = 412,3 ÷ 512 = 0,8053 → phiên bản đề xuất 2, phiên bản 1 bị thay.
-        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{session}/values", new { carapaceLengthCm = 8.0m }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{session}/values", Against(hold, length: 8.0m)));
         var next = await DecisionOfAsync(farmer, session);
         Assert.Equal(2, next.GetProperty("versionNo").GetInt32());
         Assert.Equal(0.8053m, next.GetProperty("cIndex").GetDecimal());
@@ -459,6 +461,16 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
         Assert.Contains(meat.GetProperty("rules").EnumerateArray(), r => r.GetProperty("resultLabel").GetString() == "M"
             && r.GetProperty("lowerBound").GetDecimal() == 250 && r.GetProperty("upperBound").GetDecimal() == 300);
 
+        // Lô khoá bộ quy tắc phiên bản 1 trước khi phiên bản 2 được áp dụng.
+        var locked = await Br15Scenario.CrabsAsync(f, 2);
+        await using (var setup = f.OpenDb())
+            await setup.Batches.Where(b => b.BatchId == locked.Batch.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.CrabType, "OilRoeCrab").SetProperty(b => b.GradeRuleSetId, (long?)null));
+        using var farmer = locked.Batch.Farmer.Client(f);
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{locked.Batch.Code}/start-harvest", null));
+        using var weigher = await Br15Scenario.WeigherAsync(f, locked.Batch.Code);
+        await MeasureManuallyAsync(weigher, locked.CrabCodes[0], 380m, 8.3m);
+
         using var admin = f.Admin();
         var draft = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/grade-rule-sets", new { crabType = "OilRoeCrab", note = "Thử phiên bản 2" }));
         Assert.Equal(2, draft.GetProperty("versionNo").GetInt32());
@@ -485,6 +497,22 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
             $"UPDATE dbo.grading_rule SET lower_bound = 170 WHERE record_type = 'Rule' AND rule_set_id = {id} AND result_label = 'M'"));
         Assert.Equal("grading.rule_set_locked", await Br15Fixture.ErrorCode(await admin.PutAsJsonAsync($"/api/admin/grade-rule-sets/{id}/rules",
             new { rules = new[] { Rule("M", 170, 200), Rule("L", 200, 300), Rule("XL", 300, null) } })));
+
+        // Lô cũ vẫn phân hạng theo phiên bản 1 đã ngừng áp dụng, nên người cân phải đọc được đúng bộ đó; bản nháp thì không lộ ra ngoài.
+        var later = await DecisionOfAsync(weigher, await MeasureManuallyAsync(weigher, locked.CrabCodes[1], 380m, 8.3m));
+        Assert.Equal(1, later.GetProperty("ruleSetVersion").GetInt32());
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/grade-rule-sets", new { crabType = "OilRoeCrab", note = "Thử phiên bản 3" }));
+        async Task<List<JsonElement>> OilSetsAsync(string query) => (await Br15Fixture.Body(await anonymous.GetAsync($"/api/grading/standards{query}")))
+            .EnumerateArray().SelectMany(s => s.GetProperty("ruleSets").EnumerateArray()).Where(s => s.GetProperty("crabType").GetString() == "OilRoeCrab").ToList();
+        static string[] Versions(IEnumerable<JsonElement> found) => found.Select(s => $"{s.GetProperty("versionNo").GetInt32()} {s.GetProperty("status").GetString()}").ToArray();
+        Assert.Equal(["2 Active"], Versions(await OilSetsAsync("")));
+        var withRetired = await OilSetsAsync("?includeRetired=true");
+        Assert.Equal(["1 Retired", "2 Active"], Versions(withRetired));
+        Assert.Contains(withRetired[0].GetProperty("rules").EnumerateArray(), r => r.GetProperty("ruleKind").GetString() == "Size"
+            && r.GetProperty("resultLabel").GetString() == later.GetProperty("proposedSize").GetString());
+        // Màn quản trị vẫn thấy đủ cả bản nháp.
+        var all = (await Br15Fixture.Body(await admin.GetAsync("/api/admin/grade-rule-sets"))).EnumerateArray().SelectMany(s => s.GetProperty("ruleSets").EnumerateArray());
+        Assert.Contains("3 Draft", Versions(all.Where(s => s.GetProperty("crabType").GetString() == "OilRoeCrab")));
     }
 
     [Fact]

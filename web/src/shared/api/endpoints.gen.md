@@ -226,7 +226,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | DELETE | `/api/contracts/{id}/scan` |  |  | ContractResponse | Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số: bên đã tải tự rút, hoặc Admin trả lại |
 | GET | `/api/admin/batches/{code}/contracts` |  |  | ContractSummary[] | Kho hợp đồng của một lô (admin xem / tải) |
 | GET | `/api/batches/{code}/contract-preview/content` |  |  | ContractPreviewContentResponse | Nội dung bản xem trước hợp đồng góp vốn của Lô P (mẫu và giá trị đã điền) để hiển thị giao diện xem trước trên web; không lưu gì |
-| GET | `/api/batches/{code}/contract-preview` |  |  |  | Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư) để người nuôi xem trước khi gửi duyệt và Admin xem khi duyệt; không lưu gì |
+| GET | `/api/batches/{code}/contract-preview` |  |  |  | Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư): người nuôi xem trước khi gửi duyệt, Admin xem khi duyệt, nhà đầu tư xem khi Lô đang gọi vốn; không lưu gì |
 | GET | `/api/contracts/{id}/file` |  |  |  | Tải file PDF hiện hành của hợp đồng (bản cuối khi đã đủ chữ ký); mã băm được kiểm tra lại trước khi trả |
 | GET | `/api/contracts/{id}` |  |  | ContractResponse | Thông tin hợp đồng + chữ ký; nhà đầu tư của khoản góp, hộ nuôi của lô hoặc admin |
 | GET | `/api/me/contracts` |  |  | ContractSummary[] | Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư) |
@@ -261,7 +261,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
-| POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171) |
+| POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ mới giao cua và xuất hoá đơn (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
 | POST | `/api/shipments/{shipmentNo}/arrive` |  |  | ShipmentResponse | Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
@@ -269,6 +269,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/shipments/{shipmentNo}/debt-payment` |  |  | ShipmentResponse | Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán |
 | POST | `/api/shipments/{shipmentNo}/dispatch` |  | DispatchRequest | ShipmentResponse | Xuất hàng, cân lần một theo từng dòng (BR-164) |
 | POST | `/api/shipments/{shipmentNo}/excluded-crabs/resolve` |  | ResolveExcludedCrabsRequest | ShipmentResponse | Người nuôi đối soát cua bị trả hoặc thiếu sau khi chốt chuyến: về lại trại (Returned) hoặc chết/mất khi vận chuyển (Lost) |
+| POST | `/api/shipments/{shipmentNo}/handover/take-back` |  |  | ShipmentResponse | Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc |
+| POST | `/api/shipments/{shipmentNo}/handover/wait` |  |  | ShipmentResponse | Khách chưa trả tiền tại điểm hẹn: người nuôi chờ thêm một lượt |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
 | POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
 | POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
@@ -413,7 +415,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/grade-rule-sets` |  |  | GradingStandardResponse[] | Liệt kê các bộ quy tắc phân hạng |
-| GET | `/api/grading/standards` |  |  | GradingStandardResponse[] | Chuẩn phân hạng và bộ quy tắc đang áp dụng (chuẩn nội bộ tham chiếu, không phải chứng nhận) |
+| GET | `/api/grading/standards` | includeRetired |  | GradingStandardResponse[] | Chuẩn phân hạng và bộ quy tắc đang áp dụng (chuẩn nội bộ tham chiếu, không phải chứng nhận); includeRetired=true thêm bộ đã ngừng áp dụng |
 | POST | `/api/admin/grade-rule-sets/{id}/activate` |  |  | GradeRuleSetResponse | Áp dụng bản nháp; bộ cũ chuyển Retired, Lô đã duyệt vẫn dùng bộ cũ (BR-038) |
 | POST | `/api/admin/grade-rule-sets` |  | CreateRuleSetRequest | GradeRuleSetResponse | Tạo bản nháp bộ quy tắc mới (chép bộ đang áp dụng nếu không gửi quy tắc) |
 | PUT | `/api/admin/grade-rule-sets/{id}/rules` |  | ReplaceRulesRequest | GradeRuleSetResponse | Cập nhật quy tắc trong bộ phân hạng |

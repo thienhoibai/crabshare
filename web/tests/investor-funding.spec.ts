@@ -1,7 +1,7 @@
 /* /investor/batches và /investor/batches/:code — Các Lô đang mở gọi vốn và trang một Lô với nút góp vốn. */
 import type { FundingBatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, userOf, vnd } from './support/app'
-import { NEW, OPEN, contributions, fact, fundingNew, mockInvestor, more, panel, reserved, viDate, viDateTime } from './support/investor'
+import { NEW, OPEN, PDF, contributions, fact, fundingNew, mockInvestor, more, panel, reserved, viDate, viDateTime } from './support/investor'
 import { availabilityP } from './support/public'
 
 test.beforeEach(async ({ page, api }) => {
@@ -92,6 +92,11 @@ test('trang một Lô đang gọi vốn: số liệu gọi vốn, chi phí chu�
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
     `GET /api/batches/${NEW}`, `GET /api/batches/${NEW}/availability`, `GET /api/funding/batches/${NEW}`, 'GET /api/investor/portfolio',
   ])
+
+  // Hợp đồng mẫu của Lô đọc được ngay ở đây, trước khi giữ chỗ.
+  api.get(`/api/batches/${NEW}/contract-preview`, PDF)
+  await page.getByRole('button', { name: 'Xem hợp đồng mẫu' }).click()
+  await expect.poll(() => api.sent('GET', `/api/batches/${NEW}/contract-preview`).length).toBe(1)
 
   await page.getByRole('link', { name: 'Góp vốn vào Lô' }).click()
   await expect(page).toHaveURL(new RegExp(`/investor/contribute/${NEW}$`))

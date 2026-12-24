@@ -478,6 +478,7 @@ export interface BatchGradingSummary {
   substandard: number
   bySpec: SpecCount[]
   assignedQcUserId: number | null
+  hasHolding: boolean
   qcStage?: string
   qcArrivedAt?: string | null
 }
@@ -1360,6 +1361,15 @@ export interface EvidenceExplanationRequest {
   text: string
 }
 
+export interface EvidenceReplacement {
+  id: number
+  reviewStatus: string
+  riskScore: number | null
+  capturedAt: string | null
+  receivedAt: string
+  crabDetected: boolean | null
+}
+
 export interface EvidenceResponse {
   id: number
   batchCode: string
@@ -1538,6 +1548,7 @@ export interface FundingBatchResponse {
   reservationMinutes: number
   me: FundingEligibility
   myActiveReservation: ContributionResponse | null
+  reserveBlockedUntil?: string | null
 }
 
 export interface FundingBatchSummary {
@@ -2084,6 +2095,8 @@ export interface MeasurementValuesRequest {
   carapaceLengthCm?: number | null
   carapaceWidthCm?: number | null
   edgeBandMm?: number | null
+  expectedDecisionNo?: string | null
+  expectedVersionNo?: number | null
 }
 
 export interface MeResponse {
@@ -2126,6 +2139,7 @@ export interface MoneySummaryResponse {
   batch: MoneyFigures
   mine: MoneyFigures | null
   note: string
+  salesReceived?: number
 }
 
 export interface MoveRequest {
@@ -2218,6 +2232,9 @@ export interface OperatorEvidenceItem {
   explainedAt: string | null
   latestReview: OperatorEvidenceReview | null
   canExplain: boolean
+  canReplace: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface OperatorEvidenceReview {
@@ -3718,6 +3735,8 @@ export interface ReviewEvidenceDetail {
   detections: ReviewDetection[]
   reviews: ReviewDecision[]
   canReview: boolean
+  replacesEvidenceId: number | null
+  replacements: EvidenceReplacement[]
 }
 
 export interface ReviewEvidenceSummary {

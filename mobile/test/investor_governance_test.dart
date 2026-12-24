@@ -215,14 +215,14 @@ void main() {
     expect(find.text('Đã kết thúc (1)'), findsOneWidget);
     expect(api.paths('GET'), isNot(contains('/api/batches/CS-F1/decisions')));
 
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Không đồng ý'));
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Tiếp tục nuôi'));
     await settle(tester);
     expect(find.textContaining('Nếu thông qua: Lô thanh lý sớm'), findsOneWidget);
-    await tester.tap(find.text('Gửi phiếu không đồng ý'));
+    await tester.tap(find.text('Gửi phiếu tiếp tục nuôi'));
     await settle(tester);
     expect(api.paths('POST'), ['/api/decisions/QD0001/votes']);
-    expect(find.textContaining('Bạn đã chọn: Không đồng ý'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Không đồng ý'), findsNothing);
+    expect(find.textContaining('Bạn đã chọn: Tiếp tục nuôi'), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Tiếp tục nuôi'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

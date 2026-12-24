@@ -34,7 +34,7 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
     public async Task<ReviewEvidenceDetail> GetAsync(long id, CancellationToken ct)
     {
         await RequireAccessAsync(id, ct);
-        return Detail(await Load(id, ct));
+        return Detail(await Load(id, ct), await EvidenceReplacements.OfAsync(db, id, ct));
     }
     public async Task<EvidenceImageContent> OpenImageAsync(long id, CancellationToken ct)
     {
@@ -56,14 +56,15 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
             var previous = await AuditChain.LockAndReadTailAsync(db, ct);
             await RequireAccessAsync(id, ct);
             var evidence = await Load(id, ct);
+            var replacements = await EvidenceReplacements.OfAsync(db, id, ct);
             var mine = evidence.EvidenceReviews.SingleOrDefault(r => r.ReviewerId == me.UserId);
             if (writtenReviewId is not null && mine?.EvidenceRecordId == writtenReviewId && mine.Verdict == request.Verdict && mine.Note == note && mine.ReviewedAt == now)
             {
-                var persisted = Detail(evidence); await tx.CommitAsync(ct);
+                var persisted = Detail(evidence, replacements); await tx.CommitAsync(ct);
                 return (Detail: persisted, evidence.Batch.OperatorId, evidence.Batch.BatchCode, evidence.ReviewStatus, evidence.BatchId);
             }
-            if (!CanReview(evidence, mine))
-                throw new ConflictException("evidence.review_changed", "Bằng chứng đã được xử lý hoặc đang chờ giải trình mới. Vui lòng tải lại.");
+            if (!CanReview(evidence, mine, replacements))
+                throw new ConflictException("evidence.review_changed", "Bằng chứng đã được xử lý hoặc đang chờ giải trình hay ảnh thay thế mới. Vui lòng tải lại.");
             var old = AuditChain.Snapshot(new { evidence.ReviewStatus, Review = mine == null ? null : Decision(mine) });
             if (mine == null)
             {
@@ -79,7 +80,7 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
                 ActorUserId = me.UserId, OccurredAt = now, PrevHash = previous };
             audit.RowHash = AuditChain.Hash(audit); db.AuditLogs.Add(audit); await db.SaveChangesAsync(ct);
             var loaded = await Load(id, ct);
-            var result = Detail(loaded);
+            var result = Detail(loaded, replacements);
             await tx.CommitAsync(ct);
             return (Detail: result, loaded.Batch.OperatorId, loaded.Batch.BatchCode, loaded.ReviewStatus, loaded.BatchId);
         });
@@ -115,14 +116,17 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
             && u.AppUserRoles.Any(r => r.RoleCode == Roles.EvidenceReviewer), ct))
             throw new ForbiddenException("evidence.reviewer_required", "Chỉ kiểm định viên đang có quyền mới được thẩm định bằng chứng.");
     }
-    private bool CanReview(Infrastructure.Persistence.Entities.Evidence e, EvidenceReview? mine) => e.ReviewStatus == "Watch"
+    /// <summary>Sau "Yêu cầu bổ sung", cùng người chỉ kết luận lại khi hộ nuôi đã gửi giải trình hoặc ảnh thay thế mới.</summary>
+    private static bool CanReview(Infrastructure.Persistence.Entities.Evidence e, EvidenceReview? mine, IReadOnlyList<EvidenceReplacement> replacements) => e.ReviewStatus == "Watch"
         ? mine == null
-        : e.ReviewStatus == "Flagged" && (mine == null || (mine.Verdict == "NeedMoreEvidence" && e.ExplainedAt > mine.ReviewedAt));
-    private ReviewEvidenceDetail Detail(Infrastructure.Persistence.Entities.Evidence e) => new(
+        : e.ReviewStatus == "Flagged" && (mine == null || (mine.Verdict == "NeedMoreEvidence"
+            && (e.ExplainedAt > mine.ReviewedAt || replacements.Any(r => r.ReceivedAt > mine.ReviewedAt))));
+    private ReviewEvidenceDetail Detail(Infrastructure.Persistence.Entities.Evidence e, IReadOnlyList<EvidenceReplacement> replacements) => new(
         new(e.EvidenceRecordId, e.Batch.BatchCode, e.Batch.Title, e.Batch.Operator.LegalName, e.Slot?.SlotCode, e.MediaType, e.ReviewStatus, e.RiskScore, e.ReceivedAt),
         e.Source, e.CapturedAt, e.Latitude, e.Longitude, e.Sha256, e.PerceptualHash, e.Explanation, e.ExplainedAt,
         e.EvidenceDetections.OrderByDescending(d => d.DetectedAt).Select(d => new ReviewDetection(d.ModelVersion, d.CrabDetected, d.Confidence, d.BboxJson, d.DetectedAt)).ToList(),
         e.EvidenceReviews.OrderByDescending(r => r.ReviewedAt).Select(Decision).ToList(),
-        CanReview(e, e.EvidenceReviews.SingleOrDefault(r => r.ReviewerId == me.UserId)));
+        CanReview(e, e.EvidenceReviews.SingleOrDefault(r => r.ReviewerId == me.UserId), replacements),
+        e.EvidenceKind == null ? e.ParentEvidenceId : null, replacements);
     private static ReviewDecision Decision(EvidenceReview r) => new(r.EvidenceRecordId, r.ReviewerId, r.Reviewer.FullName, r.Verdict, r.Note, r.ReviewedAt);
 }

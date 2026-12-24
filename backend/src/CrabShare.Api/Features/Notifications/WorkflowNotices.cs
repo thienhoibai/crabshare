@@ -18,7 +18,7 @@ public enum Notice
 {
     OperatorSubmitted, BatchSubmitted, TrancheRequested, EvidenceExplained,
     ClaimCreated, ClaimCustomerReplied, OrderCancelled, TrancheCancelled,
-    ScheduleReplied, DispatchShortage, ShipmentArrived, ShortageReplied, BuyerReceipt, BuyerReceiptReplied, ReturnDecided, AcceptanceConfirmed, AcceptanceRefused, OfftakeShortageAnswered,
+    ScheduleReplied, DispatchShortage, ShipmentArrived, ShortageReplied, BuyerReceipt, BuyerReceiptReplied, ReturnDecided, AcceptanceConfirmed, AcceptanceRefused, HandoverExtended, OfftakeShortageAnswered,
     SettlementFeedback, SettlementAnswered, SettlementApproved,
     SupplierPaymentReported, SupplierPayableRequested, SupplierPaymentReviewed, SupplierReportReviewed, SupplierAdjustmentReviewed, IntakeExceptionReviewed,
 }
@@ -144,7 +144,7 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                         $"Đợt {t.Seq} hẹn giao lúc {Time(t.PromisedAt)}. Lập chuyến hoặc xuất hàng theo giờ này.", "/operator/deliveries", EmailTone.Success, Key("schedule-replied", key, t.UpdatedAt)), mail: false, ct);
                 return;
             }
-            case Notice.DispatchShortage or Notice.ShipmentArrived or Notice.ShortageReplied or Notice.BuyerReceipt or Notice.BuyerReceiptReplied or Notice.ReturnDecided or Notice.AcceptanceConfirmed or Notice.AcceptanceRefused:
+            case Notice.DispatchShortage or Notice.ShipmentArrived or Notice.ShortageReplied or Notice.BuyerReceipt or Notice.BuyerReceiptReplied or Notice.ReturnDecided or Notice.AcceptanceConfirmed or Notice.AcceptanceRefused or Notice.HandoverExtended:
                 await ShipmentAsync(notice, id, ct);
                 return;
             case Notice.OfftakeShortageAnswered:
@@ -216,7 +216,7 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                 return;
             case Notice.BuyerReceiptReplied when a is { Status: "Confirmed" }:
                 await SendAsync([s.CustomerId], new("Nghiệm thu", $"Trại đã đồng ý số cân của đơn {s.OrderNo}",
-                    a.BalanceDue is > 0 ? $"Bạn còn phải trả {Vnd(a.BalanceDue.Value)}, hạn {a.BalanceDueAt?.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}. Quá hạn thì mất cọc." : "Đơn không còn khoản phải trả.",
+                    a.BalanceDue is > 0 ? $"Trả {Vnd(a.BalanceDue.Value)} trước {Time(a.BalanceDueAt)} để nhận cua. Trại giao cua khi web báo đủ tiền." : "Đơn không còn khoản phải trả, bạn nhận cua được rồi.",
                     toBuyer, EmailTone.Success, $"receipt-agreed:{no}"), mail: true, ct);
                 return;
             case Notice.ReturnDecided when review is { Status: "Cancelled" or "ReturnDenied" }:
@@ -232,7 +232,11 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
             }
             case Notice.AcceptanceConfirmed when a is { Status: "Confirmed" }:
                 await SendAsync(await OwnerAsync(s.OperatorId, ct), new("Nghiệm thu", $"Khách đã xác nhận nhận hàng, đơn {s.OrderNo}",
-                    a.BalanceDue is > 0 ? $"Khách còn phải trả {Vnd(a.BalanceDue.Value)}." : "Đơn không còn khoản phải trả.", toFarm, EmailTone.Success, $"accept:{no}"), mail: false, ct);
+                    a.BalanceDue is > 0 ? $"Khách còn phải trả {Vnd(a.BalanceDue.Value)}. Chờ web báo đủ tiền rồi mới giao cua." : "Đơn không còn khoản phải trả, bạn giao cua được rồi.", toFarm, EmailTone.Success, $"accept:{no}"), mail: false, ct);
+                return;
+            case Notice.HandoverExtended when a is { Status: "Confirmed", BalancePaidAt: null, BalanceDue: > 0 }:
+                await SendAsync([s.CustomerId], new("Nghiệm thu", $"Trại chờ bạn trả tiền đơn {s.OrderNo} thêm một lúc", $"Trả {Vnd(a.BalanceDue.Value)} trước {Time(a.BalanceDueAt)}. Quá giờ này trại có thể mang cua về và bạn mất cọc.",
+                    toBuyer, EmailTone.Warning, Key("handover-wait", s.DeliveryRecordId, a.BalanceDueAt)), mail: false, ct);
                 return;
             case Notice.AcceptanceRefused:
                 await SendAsync(await OwnerAsync(s.OperatorId, ct), new("Nghiệm thu", $"Khách từ chối nhận hàng, đơn {s.OrderNo}", $"Lý do: {a?.DiscrepancyReason ?? "xem trong đơn"}. Đối soát số cua đưa về trại.",
@@ -337,6 +341,20 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
             await SendAsync(await OwnerAsync(d.OperatorId, ct), new("Đơn hàng", $"Đơn {d.OrderNo}: người mua đã trả nợ {Vnd(d.BalanceDue ?? 0)}",
                 $"Tiền đã vào tài khoản của Lô {d.BatchCode}.", $"/operator/deliveries/{Uri.EscapeDataString(d.ShipmentNo)}", EmailTone.Success, $"debt-paid:{d.ShipmentNo}"), mail: false, ct);
 
+        // Trại đứng chờ ở điểm hẹn: tiền vừa về thì giao cua, quá hạn thì chọn chờ thêm hoặc mang về.
+        foreach (var d in await (from a in db.DeliveryAcceptances.AsNoTracking()
+                                 join s in db.Shipments on a.ShipmentId equals s.DeliveryRecordId
+                                 join o in db.SalesOrders on a.OrderId equals o.OrderId
+                                 where a.Status == "Confirmed" && a.BalanceDue > 0
+                                     && ((a.BalancePaidAt >= since && s.DeliveredAt == a.BalancePaidAt)
+                                         || (a.BalancePaidAt == null && s.Status == "Dispatched" && a.BalanceDueAt >= since && a.BalanceDueAt <= clock.GetUtcNow()))
+                                 select new { a.DeliveryRecordId, a.BalancePaidAt, a.BalanceDueAt, a.BalanceDue, s.ShipmentNo, o.OrderNo, o.Batch.OperatorId }).ToListAsync(ct))
+            await SendAsync(await OwnerAsync(d.OperatorId, ct), d.BalancePaidAt != null
+                ? new("Nghiệm thu", $"Đã nhận đủ tiền đơn {d.OrderNo}, giao cua cho khách", $"Khách vừa trả {Vnd(d.BalanceDue!.Value)}.",
+                    $"/operator/deliveries/{Uri.EscapeDataString(d.ShipmentNo)}", EmailTone.Success, $"handover-paid:{d.ShipmentNo}")
+                : new("Nghiệm thu", $"Khách chưa trả tiền đơn {d.OrderNo}, đã quá hạn", $"Khách còn phải trả {Vnd(d.BalanceDue!.Value)}. Mở chuyến để chọn chờ thêm hoặc mang cua về.",
+                    $"/operator/deliveries/{Uri.EscapeDataString(d.ShipmentNo)}", EmailTone.Warning, Key("handover-overdue", d.DeliveryRecordId, d.BalanceDueAt)), mail: false, ct);
+
         foreach (var s in await db.ShortageResponses.AsNoTracking().Where(s => s.Status == "Pending" && s.IssuedAt >= since)
                      .Join(db.SalesOrders, s => s.OrderId, o => o.OrderId, (s, o) => new { s.ShortageId, s.MissingCrabs, s.OrderedCrabs, s.ExpiresAt, o.OrderNo, o.CustomerId }).ToListAsync(ct))
             await SendAsync([s.CustomerId], new("Đơn bao tiêu", $"Đơn {s.OrderNo} thiếu {s.MissingCrabs} con, cần bạn chọn", $"Bạn đặt {s.OrderedCrabs} con. Chọn nhận phần có hoặc huỷ dòng thiếu trước {Time(s.ExpiresAt)}.",
@@ -351,7 +369,7 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                                  select new { s.ShipmentNo, o.OrderNo, o.CustomerId, o.Batch.OperatorId, a.AcceptedKg, a.GoodsValue, a.BalanceDue, a.BalanceDueAt }).ToListAsync(ct))
         {
             await SendAsync([r.CustomerId], new("Nghiệm thu", $"Số cân của đơn {r.OrderNo} đã được chốt",
-                $"Trại không trả lời đúng hạn nên tính là đồng ý số cân bạn nhập. {(r.BalanceDue is > 0 ? $"Bạn còn phải trả {Vnd(r.BalanceDue.Value)}, hạn {Time(r.BalanceDueAt)}. Quá hạn thì mất cọc." : "Đơn không còn khoản phải trả.")}",
+                $"Trại không trả lời đúng hạn nên tính là đồng ý số cân bạn nhập. {(r.BalanceDue is > 0 ? $"Trả {Vnd(r.BalanceDue.Value)} trước {Time(r.BalanceDueAt)} để nhận cua. Quá hạn thì trại có thể mang cua về và bạn mất cọc." : "Đơn không còn khoản phải trả.")}",
                 $"/customer/orders/{r.OrderNo}", EmailTone.Success, $"receipt-agreed:{r.ShipmentNo}"), mail: true, ct);
             var toFarm = $"/operator/deliveries/{Uri.EscapeDataString(r.ShipmentNo)}";
             var owner = await OwnerAsync(r.OperatorId, ct);

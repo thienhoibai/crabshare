@@ -2,7 +2,7 @@
 import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, ShipmentResponse, SplitTranchesRequest } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
-  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentAccepted, shipmentToAccept,
+  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentAccepted, shipmentHeld, shipmentToAccept,
 } from './support/customer'
 import { trace } from './support/public'
 
@@ -285,13 +285,13 @@ test.describe('/customer', () => {
 })
 
 test.describe('/customer/orders/:orderNo', () => {
-  test('xác nhận nghiệm thu: thấy số cân và tiền hàng, xác nhận xong có mã QR trả phần còn lại và hoá đơn đợt', async ({ page, api }) => {
+  test('xác nhận nghiệm thu: xác nhận xong có mã QR, trả đủ thì trại mới giao cua và có hoá đơn đợt', async ({ page, api }) => {
     await open(page, api, `/customer/orders/${orderDelivering.orderNo}`)
-    let accepted = false
-    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, () => (accepted ? deliveriesAccepted : deliveriesToAccept))
+    let state = deliveriesToAccept
+    api.get(`/api/preorders/${orderDelivering.orderNo}/deliveries`, () => state)
     api.post(`/api/shipments/${SHIP}/acceptance/confirm`, () => {
-      accepted = true
-      return deliveriesAccepted.shipments[0]
+      state = { ...deliveriesAccepted, shipments: [shipmentHeld], invoices: [], returnWindowEndsAt: null }
+      return shipmentHeld
     })
 
     await expect(page.getByRole('heading', { name: `Đơn ${orderDelivering.orderNo}` })).toBeVisible()
@@ -345,13 +345,25 @@ test.describe('/customer/orders/:orderNo', () => {
     expect(api.sent('POST', `/api/shipments/${SHIP}/acceptance/confirm`).map((c) => c.body)).toEqual([null])
     expect(api.writes()).toEqual([`POST /api/shipments/${SHIP}/acceptance/confirm`])
 
-    const balance = panel(page, `Trả phần còn lại · ${SHIP}`)
-    await expect(balance).toContainText('Đã nghiệm thu')
+    const balance = panel(page, `Trả tiền để nhận cua · ${SHIP}`)
+    await expect(balance).toContainText('Chờ trả tiền')
+    await expect(balance).toContainText('Trại giữ cua cho tới khi nhận đủ tiền.')
+    await expect(balance.getByRole('timer')).toHaveText(/Trả trong \d\d:\d\d/)
+    await expect(balance.getByRole('button', { name: /Trả cả chuyến|Từ chối nhận/ })).toHaveCount(0)
+    await expect(page.getByRole('tab', { name: /Hoá đơn/ })).toHaveCount(0)
     await expect(balance).toContainText(`Tiền hàng (10,1 kg)${vnd(3_636_000)}`)
     await expect(balance).toContainText(`Tiền cọc đã trừ${vnd(2_268_000)}`)
     await expect(balance).toContainText(`Còn phải trả${vnd(1_368_000)}`)
     await expect(balance.getByRole('img', { name: `Mã VietQR chuyển ${vnd(1_368_000)}, nội dung CSB7Q2K9` })).toBeVisible()
     await expect(page.locator('main dl.op-facts').last()).toContainText(`Cọc còn để trừ tiền hàng${vnd(0)}`)
+
+    // Quá hạn mà trại còn đứng chờ: mã vẫn dùng được, trả xong là nhận cua.
+    state = { ...state, shipments: [{ ...shipmentHeld, acceptance: { ...shipmentHeld.acceptance!, balanceDueAt: daysFromNow(-0.001) } }] }
+    await expect(balance).toContainText('Trại còn chờ thì bạn vẫn trả được ngay bây giờ.', { timeout: 10_000 })
+    await expect(balance.getByRole('img', { name: /Mã VietQR/ })).toBeVisible()
+    const paidAt = daysFromNow(0)
+    state = { ...deliveriesAccepted, shipments: [{ ...shipmentHeld, status: 'Accepted', deliveredAt: paidAt, returnWindowEndsAt: daysFromNow(1), acceptance: { ...shipmentHeld.acceptance!, balancePaidAt: paidAt } }] }
+    await expect(page.getByText('Đã nhận đủ tiền. Trại giao cua cho bạn ngay bây giờ.')).toBeVisible({ timeout: 10_000 })
 
     await page.getByRole('tab', { name: /Hoá đơn/ }).click()
     const invoice = panel(page, 'Hoá đơn').getByRole('row', { name: /INV-2611-0007/ })

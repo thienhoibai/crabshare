@@ -2,6 +2,7 @@
    đơn đặt trước, đợt giao, chuyến giao, hộp nuôi, ảnh bằng chứng và trang tổng quan.
    `mockOperator(api)` đăng ký dữ liệu mặc định cho mọi trang trong OPERATOR_PAGES; từng test ghi đè phần nó cần
    (đăng ký sau thắng đăng ký trước). */
+import { noSurvivalPolicy } from './investor'
 import type {
   AlertResponse, AllocationResponse, BatchGradingSummary, BatchProgressResponse, BatchResponse, CaptureRequestResponse, CostPlanResponse, CrabUnitResponse,
   DeviceResponse, GoodsReceiptResponse, GradeDecisionResponse, MoneySummaryResponse, OperatorDashboardResponse, OperatorEvidenceItem, OperatorResponse,
@@ -224,7 +225,7 @@ export const grading: BatchGradingSummary = {
     { specCode: 'RC-XL-SP', size: 'XL', grade: 'SPECIAL', count: 23 },
     { specCode: 'SUBSTANDARD', size: 'M', grade: 'BELOW', count: 3 },
   ],
-  assignedQcUserId: null, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
+  assignedQcUserId: null, hasHolding: true, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
 }
 
 export const decisionOf = (extra: Partial<GradeDecisionResponse> = {}): GradeDecisionResponse => ({
@@ -467,14 +468,14 @@ export const EVIDENCE_ID = 57
 
 export const evidenceOf = (extra: Partial<OperatorEvidenceItem> = {}): OperatorEvidenceItem => ({
   id: EVIDENCE_ID, batchCode: CODE, slotCode: '0101', mediaType: 'Photo', reviewStatus: 'Flagged', riskScore: 80, capturedAt: daysFromNow(-1), receivedAt: daysFromNow(-1),
-  latitude: 8.7601, longitude: 104.9903, explanation: null, explainedAt: null, canExplain: true,
+  latitude: 8.7601, longitude: 104.9903, explanation: null, explainedAt: null, canExplain: true, canReplace: true, replacesEvidenceId: null, replacements: [],
   latestReview: { verdict: 'NeedMoreEvidence', note: 'Ảnh trùng với ảnh hộp 0102, cần giải thích.', reviewedAt: daysFromNow(-0.5) }, ...extra,
 })
 
 export const evidenceItems: OperatorEvidenceItem[] = [
   evidenceOf(),
   evidenceOf({ id: 58, slotCode: '0102', reviewStatus: 'Flagged', riskScore: 60, latestReview: null, explanation: 'Chụp lại vì ảnh đầu bị mờ.', explainedAt: daysFromNow(-0.3) }),
-  evidenceOf({ id: 44, slotCode: '0104', reviewStatus: 'Accepted', riskScore: 5, latestReview: { verdict: 'Pass', note: null, reviewedAt: daysFromNow(-3) }, canExplain: false }),
+  evidenceOf({ id: 44, slotCode: '0104', reviewStatus: 'Accepted', riskScore: 5, latestReview: { verdict: 'Pass', note: null, reviewedAt: daysFromNow(-3) }, canExplain: false, canReplace: false }),
 ]
 
 export const captureRequests: CaptureRequestResponse[] = [
@@ -679,6 +680,8 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => ({ ...progress, batchCode: codeIn(call) }))
   api.get(/^\/api\/batches\/[^/]+\/money-summary$/, (call) => ({ ...money, batchCode: codeIn(call) }))
+  // Mặc định Lô không thuộc chính sách biểu quyết theo tỷ lệ sống nên không hiện khối tỷ lệ sống.
+  api.get(/^\/api\/batches\/[^/]+\/survival-status$/, (call) => ({ ...noSurvivalPolicy(codeIn(call)), canPropose: true }))
 
   // Nhật ký chăm sóc.
   api.get(/^\/api\/batches\/[^/]+\/production-thresholds$/, thresholdState)
@@ -691,6 +694,9 @@ export function mockOperator(api: Api): void {
   // Đo và phân hạng.
   api.get(/^\/api\/batches\/[^/]+\/grading$/, grading)
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
+  // Mặc định Lô chưa có cua để bán qua đơn có hoá đơn nên mục "Bán có hoá đơn" ẩn; test nào cần thì giả lập lại.
+  api.get(/^\/api\/batches\/[^/]+\/sellable-crabs$/, [])
+  api.get(/^\/api\/batches\/[^/]+\/decisions$/, [])
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
   // Lượt đo đang mở của Lô: mặc định chưa có lượt nào.
   api.get(/^\/api\/batches\/[^/]+\/measurement-sessions$/, { items: [], page: 1, pageSize: 100, total: 0 })

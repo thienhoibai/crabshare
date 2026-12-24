@@ -88,7 +88,7 @@ public sealed partial class GradingService
         return new BatchGradingSummary(batch.BatchCode, batch.Status, batch.CrabType, ruleVersion, received, notMeasured,
             current.Count(c => c.Status == "Draft"), current.Count(c => c.Status == "Hold"), current.Count(c => c.Status == "Approved"),
             current.Count(c => c.Status == "Rejected"), current.Count(c => c.Status == "Approved" && c.IsSubstandard), bySpec,
-            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, stage, qcUser?.RespondedAt);
+            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, batch.HasHolding, stage, qcUser?.RespondedAt);
     }
 
     /// <summary>Ảnh lượt đo (White hoặc Red) cho người nuôi, Admin và Nhân viên kiểm phẩm.</summary>

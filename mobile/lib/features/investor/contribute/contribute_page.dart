@@ -17,8 +17,24 @@ import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/contract_sheet.dart';
 import '../../../shared/widgets/lifecycle_stepper.dart';
 import '../../../shared/widgets/vietqr_sheet.dart';
+import '../../operator/batches/batch_form_page.dart' show contractPlainText;
+import '../../operator/data/operator_extended_models.dart' show ContractPreviewContent;
 import '../data/contract_repository.dart';
 import '../data/portfolio_repository.dart';
+
+/// Lỗi của số tiền góp, hoặc null nếu hợp lệ. Góp xong thì Lô phải vừa đủ vốn hoặc còn ít nhất bằng mức góp tối thiểu,
+/// để không còn phần lẻ không ai góp được (máy chủ kiểm lại cùng quy tắc).
+String? contributionAmountProblem(int amount, {required int min, required int room}) {
+  if (amount < min) return 'Góp tối thiểu ${formatVnd(min)}.';
+  if (amount > room) return 'Lô chỉ còn nhận tối đa ${formatVnd(room)}.';
+  final left = room - amount;
+  if (left > 0 && left < min) {
+    return room - min >= min
+        ? 'Góp tối đa ${formatVnd(room - min)}, hoặc góp đủ ${formatVnd(room)}.'
+        : 'Hãy góp đủ ${formatVnd(room)}.';
+  }
+  return null;
+}
 
 class _FundingBatchData {
   const _FundingBatchData({
@@ -39,6 +55,7 @@ class _FundingBatchData {
     this.reservationId,
     this.reservationAmount,
     this.reservationExpiresAt,
+    this.reserveBlockedUntil,
   });
 
   final String batchCode;
@@ -58,6 +75,9 @@ class _FundingBatchData {
   final int? reservationId;
   final int? reservationAmount;
   final DateTime? reservationExpiresAt;
+
+  /// Đã giữ chỗ nhiều lần mà không chuyển khoản: tới lúc này mới giữ chỗ lại được.
+  final DateTime? reserveBlockedUntil;
 
   bool get verified => legalDossierVerified ?? kycVerified;
   bool get isOrganization => legalDossierVerified != null;
@@ -84,6 +104,7 @@ class _FundingBatchData {
       reservationAmount: res == null ? null : intOf(res, 'amount'),
       reservationExpiresAt:
           res == null ? null : dateOrNull(res, 'expiresAt'),
+      reserveBlockedUntil: dateOrNull(j, 'reserveBlockedUntil'),
     );
   }
 }
@@ -149,6 +170,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
   double? _pct;
   bool _byPct = false;
   bool _busy = false;
+  bool _openingTemplate = false;
   String? _actionError;
   Timer? _statusPoll;
 
@@ -321,6 +343,57 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       if (mounted) setState(() => _actionError = apiErrorMessage(e));
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  /// Hợp đồng mẫu của Lô, đọc được trước khi giữ chỗ; phần của nhà đầu tư và số tiền góp còn để trống.
+  Future<void> _openContractTemplate(_FundingBatchData f) async {
+    setState(() {
+      _openingTemplate = true;
+      _actionError = null;
+    });
+    try {
+      final preview = ContractPreviewContent.fromJson(
+        await ref
+            .read(dioProvider)
+            .getJson('/api/batches/${Uri.encodeComponent(f.batchCode)}/contract-preview/content'),
+      );
+      if (!mounted) return;
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: true,
+        builder: (ctx) => FractionallySizedBox(
+          heightFactor: 0.88,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Hợp đồng mẫu', style: Theme.of(ctx).textTheme.titleMedium),
+                Text(
+                  'Tên bạn và số tiền góp được điền sau khi giữ chỗ.',
+                  style: Theme.of(ctx).textTheme.bodySmall,
+                ),
+                const SizedBox(height: 12),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: SelectableText(
+                      contractPlainText(preview.templateMarkdown, preview.values),
+                      style: const TextStyle(fontSize: 13, height: 1.45),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) setState(() => _actionError = apiErrorMessage(e));
+    } finally {
+      if (mounted) setState(() => _openingTemplate = false);
     }
   }
 
@@ -757,16 +830,17 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       10000000,
       20000000,
       50000000,
-    ].where((v) => v >= f.minContribution && v <= room).toSet().toList();
+      room,
+    ]
+        .where((v) => contributionAmountProblem(v, min: f.minContribution, room: room) == null)
+        .toSet()
+        .toList();
 
-    String? problem;
-    if (_amount != null && _amount! > 0) {
-      if (_amount! < f.minContribution) {
-        problem = 'Góp tối thiểu ${formatVnd(f.minContribution)}.';
-      } else if (_amount! > room) {
-        problem = 'Lô chỉ còn nhận tối đa ${formatVnd(room)}.';
-      }
-    }
+    final problem = _amount != null && _amount! > 0
+        ? contributionAmountProblem(_amount!, min: f.minContribution, room: room)
+        : null;
+    final blockedUntil = f.reserveBlockedUntil;
+    final onlyWholeRemainder = room - f.minContribution < f.minContribution;
 
     return AppCard(
       child: Column(
@@ -777,7 +851,9 @@ class _ContributePageState extends ConsumerState<ContributePage> {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           Text(
-            'Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)} · Giữ chỗ ${f.reservationMinutes} phút',
+            onlyWholeRemainder
+                ? 'Góp đủ ${formatVnd(room)} · Giữ chỗ ${f.reservationMinutes} phút'
+                : 'Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)} · Giữ chỗ ${f.reservationMinutes} phút',
             style: Theme.of(context).textTheme.bodySmall,
           ),
           const SizedBox(height: 12),
@@ -854,18 +930,33 @@ class _ContributePageState extends ConsumerState<ContributePage> {
             const SizedBox(height: 8),
             Text(problem, style: TextStyle(color: palette.danger)),
           ],
+          if (blockedUntil != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Bạn đã giữ chỗ nhiều lần ở Lô này mà chưa chuyển khoản. '
+              'Bạn giữ chỗ lại được sau ${formatTime(blockedUntil)} ${formatDate(blockedUntil)}.',
+              style: TextStyle(color: palette.warning, fontWeight: FontWeight.w600),
+            ),
+          ],
           const SizedBox(height: 16),
           FilledButton(
             style: FilledButton.styleFrom(backgroundColor: palette.accent),
             onPressed: (_amount == null ||
                     _amount! <= 0 ||
                     problem != null ||
+                    blockedUntil != null ||
                     _busy)
                 ? null
                 : () => _reserve(f),
             child: Text(
               _busy ? 'Đang giữ chỗ…' : 'Giữ chỗ ${f.reservationMinutes} phút',
             ),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _openingTemplate ? null : () => _openContractTemplate(f),
+            icon: const Icon(Icons.description_outlined),
+            label: Text(_openingTemplate ? 'Đang mở…' : 'Xem hợp đồng mẫu'),
           ),
           if (_hasConfirmed) ...[
             const SizedBox(height: 8),

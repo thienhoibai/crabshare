@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -6,6 +7,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
+import '../../qc/data/grading_models.dart' show stockToWeigh;
 
 /// Phần dùng chung của nhóm việc tại trạm và giao hàng: Lô của người nuôi, số có dấu phẩy, tên quy cách, ô nhập số.
 
@@ -33,11 +35,11 @@ class WorkBatch {
   /// Lô thử trạm, cua không đem bán: người nuôi tự cân để kiểm tra trạm.
   bool get isTest => status == 'GradingTest';
 
-  /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua.
-  bool get canMeasure => hasHolding ? status == 'Harvesting' : status == 'Sourcing' || status == 'Selling' || isTest;
+  /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua; Lô thanh lý sớm cân tiếp cua còn lại.
+  bool get canMeasure => stockToWeigh(status, hasHolding) != null || (!hasHolding && isTest);
 
-  /// Trạng thái tồn của con cua còn chờ đo.
-  String get waitingCrabStatus => hasHolding ? 'Holding' : 'Received';
+  /// Trạng thái tồn của cua còn chờ đo. Lô không còn mở lượt mới (lượt dở, lô thử trạm) thì theo loại của lô.
+  List<String> get waitingCrabStatuses => stockToWeigh(status, hasHolding) ?? [hasHolding ? 'Holding' : 'Received'];
 
   /// Cua gạch cần thêm số đo dải mép khi soi đỏ.
   bool get isRoe => crabType.contains('Roe');
@@ -55,8 +57,20 @@ class WorkBatch {
   );
 }
 
+const measurementConflict = 'Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.';
+
+/// Máy chủ từ chối vì trạng thái đã khác bản người gửi đang xem.
+bool isConflict(Object error) => error is DioException && error.response?.statusCode == 409;
+
+/// Việc ứng dụng tự từ chối làm, kèm lý do để hiện cho người dùng.
+class WorkRefusal implements Exception {
+  const WorkRefusal(this.message);
+  final String message;
+}
+
 /// Câu báo lỗi của máy chủ, bỏ mã quy tắc trong ngoặc ở cuối câu để màn hình không hiện mã nội bộ.
-String workError(Object error) => apiErrorMessage(error).replaceAll(RegExp(r'\s*\((BR|UC)-?\d+[^)]*\)'), '');
+String workError(Object error) =>
+    error is WorkRefusal ? error.message : apiErrorMessage(error).replaceAll(RegExp(r'\s*\((BR|UC)-?\d+[^)]*\)'), '');
 
 /// So sánh mã hộp: mã toàn số thì so theo số ("99" trước "100"), còn lại so theo chữ.
 int compareCodes(String a, String b) {

@@ -1,15 +1,16 @@
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../app/theme/app_theme.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
+import '../../../shared/survival.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../data/decision_repository.dart';
+import '../investor_routes.dart';
 import '../widgets/investor_ui.dart';
-
-const _choiceLabels = {'Yes': 'Đồng ý', 'No': 'Không đồng ý'};
 
 /// Hậu quả khi cuộc biểu quyết được thông qua; chỉ hiện trong hộp xác nhận.
 const _effects = {
@@ -24,7 +25,7 @@ Future<void> confirmVote(
   String choice,
   Future<void> Function(Decision decision, String choice) send,
 ) async {
-  final label = _choiceLabels[choice]!;
+  final label = choiceLabels(decision.kind)[choice]!;
   final confirmed = await showConfirmSheet(
     context,
     title: 'Biểu quyết: $label',
@@ -33,7 +34,8 @@ Future<void> confirmVote(
       'Phiếu tính theo vốn đã chốt của bạn và không đổi lại được.',
     ].join('\n\n'),
     confirmLabel: 'Gửi phiếu ${label.toLowerCase()}',
-    danger: choice == 'No',
+    // Nút đỏ cho lựa chọn làm Lô dừng: phiếu thanh lý là "Đồng ý", phiếu khác là "Không đồng ý".
+    danger: (choice == 'Yes') == (decision.kind == 'EarlyLiquidation'),
   );
   if (confirmed == null || !context.mounted) return;
   try {
@@ -64,10 +66,24 @@ class _DecisionCardState extends State<DecisionCard> {
     if (mounted) setState(() => _sending = false);
   }
 
+  Widget _noButton(String label, {required Color color}) => OutlinedButton(
+    style: outlinedPillStyle(color: color),
+    onPressed: _sending ? null : () => _vote('No'),
+    child: Text(label),
+  );
+
+  Widget _yesButton(String label) => FilledButton(
+    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
+    onPressed: _sending ? null : () => _vote('Yes'),
+    child: Text(label),
+  );
+
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
     final text = Theme.of(context).textTheme;
+    final liquidation = d.kind == 'EarlyLiquidation';
+    final choice = choiceLabels(d.kind);
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -86,44 +102,82 @@ class _DecisionCardState extends State<DecisionCard> {
           ),
           const SizedBox(height: 8),
           Text(d.proposal),
+          if (d.source == 'AutoSurvival')
+            Text('Hệ thống mở khi tỷ lệ sống xuống mốc ${d.triggerThresholdPct}%', style: text.bodySmall),
+          if (d.source == 'Operator' && liquidation) Text('Người nuôi đề nghị', style: text.bodySmall),
+          if (liquidation && d.survival != null) ...[
+            const SizedBox(height: 8),
+            _SurvivalFacts(vote: d.survival!, open: d.isOpen),
+          ],
+          if (liquidation)
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton(
+                onPressed: () => context.push(InvestorRoutes.portfolioTab(d.batchCode, 'nhat-trinh')),
+                child: const Text('Xem ảnh cua chết trong nhật trình'),
+              ),
+            ),
+          if (closeNotes[d.closeReason] != null) ...[
+            const SizedBox(height: 8),
+            Text(closeNotes[d.closeReason]!, style: text.bodySmall),
+          ],
           const SizedBox(height: 12),
-          _CapitalBar(label: 'Đồng ý', capital: d.yesCapital, pct: d.yesPct, eligible: d.eligibleCapital, color: AppColors.success),
+          _CapitalBar(label: choice['Yes']!, capital: d.yesCapital, pct: d.yesPct, eligible: d.eligibleCapital, color: liquidation ? AppColors.danger : AppColors.success),
           const SizedBox(height: 8),
-          _CapitalBar(label: 'Không đồng ý', capital: d.noCapital, pct: d.noPct, eligible: d.eligibleCapital, color: AppColors.danger),
+          _CapitalBar(label: choice['No']!, capital: d.noCapital, pct: d.noPct, eligible: d.eligibleCapital, color: liquidation ? AppColors.success : AppColors.danger),
           const SizedBox(height: 10),
           Text(
             [
               d.isOpen ? 'Hạn ${dateTimeText(d.closesAt)}' : 'Kết thúc ${dateTimeText(d.decidedAt ?? d.closesAt)}',
-              if (d.myChoice != null) 'Bạn đã chọn: ${_choiceLabels[d.myChoice] ?? d.myChoice}',
+              if (d.myChoice != null) 'Bạn đã chọn: ${choice[d.myChoice] ?? d.myChoice}',
             ].join(' · '),
             style: text.bodySmall,
           ),
           if (d.canVote) ...[
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: OutlinedButton(
-                    style: outlinedPillStyle(color: AppColors.danger),
-                    onPressed: _sending ? null : () => _vote('No'),
-                    child: const Text('Không đồng ý'),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: FilledButton(
-                    style: FilledButton.styleFrom(minimumSize: const Size.fromHeight(52)),
-                    onPressed: _sending ? null : () => _vote('Yes'),
-                    child: const Text('Đồng ý'),
-                  ),
-                ),
-              ],
-            ),
+            if (liquidation) ...[
+              Text(liquidationRules, style: text.bodySmall),
+              const SizedBox(height: 10),
+              // Hai nhãn dài nên xếp dọc: xếp ngang trên máy hẹp thì chữ bị gãy.
+              _noButton(choice['No']!, color: AppColors.ink),
+              const SizedBox(height: 8),
+              _yesButton(choice['Yes']!),
+            ] else
+              Row(
+                children: [
+                  Expanded(child: _noButton(choice['No']!, color: AppColors.danger)),
+                  const SizedBox(width: 10),
+                  Expanded(child: _yesButton(choice['Yes']!)),
+                ],
+              ),
           ],
         ],
       ),
     );
   }
+}
+
+/// Số liệu để nhà đầu tư quyết định. Chỗ chưa có căn cứ thì nói rõ, không suy ra từ số khác.
+class _SurvivalFacts extends StatelessWidget {
+  const _SurvivalFacts({required this.vote, required this.open});
+  final SurvivalVote vote;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => KeyValueList(
+    rows: [
+      ('Lúc mở phiếu', aliveText(vote.baseCount, vote.deadAtOpen)),
+      (open ? 'Hiện tại' : 'Lúc chốt', aliveText(vote.baseCount, vote.deadLatest)),
+      if (open) ...[
+        ('Ngày nuôi còn lại', vote.remainingDays == null ? noData : '${vote.remainingDays} ngày'),
+        ('Vốn đã giải ngân', formatVnd(vote.disbursedCapital)),
+        ('Vốn chưa giải ngân', formatVnd(vote.undisbursedCapital)),
+        ('Chi phí dự kiến còn lại', noData),
+        if (vote.myCapital != null && vote.myWeightPct != null)
+          ('Vốn của bạn', '${formatVnd(vote.myCapital!)} (${formatCount(vote.myWeightPct!)}% quyền biểu quyết)'),
+      ],
+    ],
+  );
 }
 
 class _CapitalBar extends StatelessWidget {

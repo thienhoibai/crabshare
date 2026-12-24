@@ -10,9 +10,9 @@ import {
   Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDateTime, formatVnd, useSend,
   type Fact,
 } from '../../shared/ui/console'
-import { balanceOverdue, fmtKg, shipmentStage } from './customerData'
+import { awaitingHandover, balanceOverdue, expectedPayment, fmtKg, shipmentStage } from './customerData'
 import { BuyerReceiptForm, FarmFaultDialog } from './BuyerReceiptForm'
-import { shipmentBadge } from '../operator/sales/common'
+import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
 import { ShipmentReviewPanel } from './ShipmentReviewPanel'
 import { WeightReport } from './WeightReport'
 import { PayBox } from './PayBox'
@@ -67,6 +67,10 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
   const open = (kind: 'confirm' | 'refuse' | 'fault') => { confirm.reset(); refuse.reset(); setReason(''); setDialog(kind) }
   const weighed = s.lines.some((l) => l.dispatchedCrabs !== null)
   const late = balanceOverdue(s)
+  // Trại còn giữ cua, chờ khách trả đủ. Đơn cũ đã nhận cua rồi mới trả thì vẫn theo hạn tính bằng giờ.
+  const held = awaitingHandover(s)
+  const overdue = held && !!a?.balanceDueAt && Date.parse(a.balanceDueAt) <= Date.now()
+  const justPaid = stage === 'done' && (a?.balanceDue ?? 0) > 0 && !!s.deliveredAt && a?.balancePaidAt === s.deliveredAt && Date.now() - Date.parse(s.deliveredAt) < 3_600_000
 
   const facts: Fact[] = stage === 'accept' && a ? [
     { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg), tone: 'ok' },
@@ -82,16 +86,19 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
     { label: 'Đã xuất', value: sent },
     { label: 'Xuất lúc', value: formatDateTime(s.dispatchedAt) },
     ...(s.arrivedAt ? [{ label: 'Tới điểm hẹn', value: formatDateTime(s.arrivedAt) }] : []),
+    ...(!prepaid && (stage === 'transit' || stage === 'weigh') ? [{ label: 'Dự kiến trả khi nhận', value: formatVnd(expectedPayment(s, share)) }] : []),
   ] : stage === 'scheduled' ? [...(promisedAt ? [{ label: 'Bạn hẹn nhận', value: formatDateTime(promisedAt) }] : []), { label: 'Trại dự kiến xuất', value: formatDateTime(s.scheduledAt) }] : []
 
   return (
     <div id={`shipment-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
       <OpPanel accent={stage === 'weigh' || stage === 'reweigh' || stage === 'accept' || stage === 'pay'}
-        title={stage === 'weigh' || stage === 'reweigh' ? `Nhận hàng chuyến ${s.shipmentNo}` : stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `${late ? 'Trả nợ' : 'Trả phần còn lại'} · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
-        action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={shipmentBadge(s.status, s.arrivedAt)} /></span>}>
+        title={stage === 'weigh' || stage === 'reweigh' ? `Nhận hàng chuyến ${s.shipmentNo}` : stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `${held ? 'Trả tiền để nhận cua' : late ? 'Trả nợ' : 'Trả phần còn lại'} · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
+        action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, held)} /></span>}>
         {facts.length > 0 && <OpFacts items={facts} />}
 
-        {stage === 'weigh' && <OpNote tone="info">Xe của trại đã tới. Cùng trại đếm và cân lại cua, rồi nhập số kg hai bên đã thống nhất. Trại bấm đồng ý là chuyển sang trả phần còn lại.</OpNote>}
+        {stage === 'weigh' && <OpNote tone="info">Xe của trại đã tới. Cùng trại đếm và cân lại cua, rồi nhập số kg hai bên đã thống nhất. {prepaid ? 'Trại bấm đồng ý là bạn nhận cua.' : 'Trại bấm đồng ý thì bạn quét mã trả phần còn lại, trả đủ trại mới giao cua.'}</OpNote>}
+        {stage === 'transit' && !prepaid && <OpNote tone="info">Chuẩn bị sẵn tiền: hai bên cân xong, bạn trả đủ phần còn lại thì trại mới giao cua.</OpNote>}
+        {justPaid && <OpNote tone="ok">Đã nhận đủ tiền. Trại giao cua cho bạn ngay bây giờ.</OpNote>}
         {stage === 'accept' && a?.discrepancyReason && <OpNote tone="warn">Chênh lệch: {a.discrepancyReason}</OpNote>}
         {stage === 'accept' && a?.autoConfirmAt && <OpNote tone="info">
           Kiểm lại số cân rồi xác nhận trước {formatDateTime(a.autoConfirmAt)}. Nếu số liệu không đúng, ghi số cân của bạn để trại đối chiếu. Quá hạn mà không có phản hồi, hệ thống tự xác nhận theo biên bản này.
@@ -107,7 +114,12 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
               { label: late ? 'Đã quá hạn từ' : 'Hạn trả', value: formatDateTime(a.balanceDueAt) },
               { label: late ? 'Còn nợ' : 'Còn phải trả', value: formatVnd(a.balanceDue ?? 0), total: true },
             ]} />
-            {late ? <DebtPayment s={s} batchCode={batchCode} /> : <>
+            {held ? <>
+              {overdue
+                ? <OpNote tone="danger">Đã quá hạn trả. Trại còn chờ thì bạn vẫn trả được ngay bây giờ. Trại mang cua về thì bạn mất cọc.</OpNote>
+                : <OpNote tone="info">Trại giữ cua cho tới khi nhận đủ tiền. Quá hạn mà chưa trả, trại có thể mang cua về và bạn mất cọc.</OpNote>}
+              {s.balance && <PayBox start={{ ...s.balance, batchCode }} dueAt={a.balanceDueAt} />}
+            </> : late ? <DebtPayment s={s} batchCode={batchCode} /> : <>
               {dueSoon(a.balanceDueAt) && <OpNote tone="danger">Sắp hết hạn trả. Quá hạn thì mất cọc, các đợt chưa giao bị huỷ và khoản chưa trả vẫn phải thanh toán.</OpNote>}
               {s.balance && <PayBox start={{ ...s.balance, batchCode }} />}
             </>}
@@ -119,7 +131,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
           {(stage === 'weigh' || stage === 'reweigh' || record) && canSend && (
             <BuyerReceiptForm key={review?.submittedAt ?? 'new'} s={s} credit={share} prepaid={prepaid} specName={specName} />
           )}
-          {s.status === 'Dispatched' && canSend && (
+          {s.status === 'Dispatched' && canSend && !held && (
             <div className="shipment-receipt-buttons">
               {(stage === 'transit' || stage === 'accept') && !record && <OpBtn variant="ghost" sm onClick={() => setRecord(true)}>{stage === 'accept' ? 'Số cân không đúng, tôi nhập lại' : 'Xe đã tới, nhập số cân'}</OpBtn>}
               {!returnDenied && (s.arrivedAt || record || review) && <OpBtn variant="ghost" sm onClick={() => open('fault')}>Trả cả chuyến vì lỗi của trại</OpBtn>}
@@ -128,7 +140,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
             </div>
           )}
 
-          {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched"} lossLimitPct={s.transportLossAlertPct} />}
+          {weighed && <WeightReport shipmentNo={s.shipmentNo} canReweigh={s.status === "Dispatched" && !held} lossLimitPct={s.transportLossAlertPct} />}
         </div>
         {weighed && (
           <OpMore label="Số liệu cân">

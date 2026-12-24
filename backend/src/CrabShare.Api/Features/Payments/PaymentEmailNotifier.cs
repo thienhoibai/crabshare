@@ -24,6 +24,9 @@ public interface IPaymentEmailNotifier
 
     /// <summary>Báo nhà đầu tư tiền góp chuyển sai số tiền: khoản đã nhận được hoàn lại, giữ chỗ vẫn còn tới hạn.</summary>
     Task NotifyWrongContributionAsync(long contributionId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Báo chủ hộ nuôi mỗi khi một nhà đầu tư chuyển đủ tiền góp vào Lô của họ.</summary>
+    Task NotifyContributionPaidToOperatorAsync(long contributionId, long amount, CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -176,6 +179,44 @@ public sealed class PaymentEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Không gửi được email xác nhận nộp tiền mã {ReferenceCode}", referenceCode);
+        }
+    }
+
+    public async Task NotifyContributionPaidToOperatorAsync(long contributionId, long amount, CancellationToken ct)
+    {
+        try
+        {
+            var c = await db.Contributions.AsNoTracking()
+                .Where(x => x.ContributionId == contributionId)
+                .Select(x => new
+                {
+                    x.Status, x.BatchId, x.Batch.BatchCode, x.Batch.OperatorId, x.Batch.TargetCapital,
+                    InvestorName = x.Investor.InvestorKind == "Organization" && x.Investor.OrganizationName != null
+                        ? x.Investor.OrganizationName : x.Investor.User.FullName,
+                })
+                .SingleOrDefaultAsync(ct);
+            // Tiền về khi khoản góp đã hết hạn hoặc Lô đã đóng thì khoản đó được hoàn, không báo người nuôi.
+            if (c is null || c.Status is not ("Reserved" or "Confirmed")) return;
+            var owner = await OwnerEmailAsync(c.OperatorId, ct);
+            if (owner is null) return;
+
+            var confirmed = c.Status == "Confirmed";
+            var confirmedTotal = await db.Contributions.AsNoTracking()
+                .Where(x => x.BatchId == c.BatchId && x.Status == "Confirmed").SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
+            var money = FormatVnd(amount);
+            var code = Mask(c.BatchCode);
+            var detail = confirmed
+                ? $"Lô {code}: khoản góp đã được xác nhận. Vốn đã xác nhận {FormatVnd(confirmedTotal)} trên {FormatVnd(c.TargetCapital)}."
+                : $"Lô {code}: tiền đã về tài khoản của Lô. Khoản góp được xác nhận khi hợp đồng đủ chữ ký hai Bên.";
+            var link = confirmed ? $"{BaseUrl()}/operator/batches/{Uri.EscapeDataString(c.BatchCode)}" : $"{BaseUrl()}/operator/contract";
+            await SendTemplateAsync(owner, "Góp vốn", EmailTone.Success, confirmed ? "Đã xác nhận" : "Đã nhận tiền",
+                $"[CrabShare] Nhà đầu tư {c.InvestorName} đã chuyển {money} góp vốn Lô {code}",
+                $"Nhà đầu tư {c.InvestorName} đã chuyển {money} góp vốn", detail,
+                confirmed ? "Xem Lô" : "Xem hợp đồng", link, ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Không gửi được thông báo tiền góp #{ContributionId} cho người nuôi", contributionId);
         }
     }
 

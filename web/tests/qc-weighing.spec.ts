@@ -1,8 +1,9 @@
 /* Cân phân hạng ở cổng Nhân viên kiểm phẩm (/qc/grading/:batchCode, tab "Cân cua"): điểm danh tại trại rồi mới cân,
-   cân bằng trạm của trại hoặc cân tay, huỷ lượt, nhập số đo. Chỉ người được phân việc GradingSession thấy tab này. */
+   cân bằng trạm của trại hoặc cân tay, huỷ lượt, nhập số đo. Chỉ người được phân việc GradingSession thấy tab này.
+   Cân tay rồi duyệt từng con ngay trên thẻ: xem qc-manual-grading.spec.ts. */
 import type { MeasurementValuesRequest, OpenSessionRequest, SessionMeasurementsResponse } from '../src/shared/api/api.gen'
-import { PNG, expect, file, paged, reply, signIn, test, type Api } from './support/app'
-import { crabOf, decisionOf, deviceOf, measurementsOf, more, panel, sessionOf } from './support/operator'
+import { PNG, expect, file, paged, reply, signIn, test, type Api, type Page } from './support/app'
+import { crabOf, decisionOf, deviceOf, measurementsOf, panel, sessionOf } from './support/operator'
 import { batchGrading, batchSecond, mockQc, noDevReload, summary, taskGrading, taskSecondA } from './support/qc'
 
 const CODE = batchGrading.batchCode
@@ -13,6 +14,9 @@ const SESSIONS = '/api/measurement-sessions'
 const LIST = `/api/batches/${CODE}/measurement-sessions`
 const online = { fresh: true, receivedAt: new Date().toISOString(), state: { workId: 'work-1', hardwareOnline: true, busy: false, completed: [] } }
 const s = (extra: Parameters<typeof sessionOf>[0] = {}) => sessionOf({ batchCode: CODE, crabCode: 'C-000103', sessionNo: 'MS-1', ...extra })
+
+/** Hộp và mã cua ở đầu thẻ cân tay. */
+const crabHead = (page: Page) => page.locator('h2.qc-code')
 
 /** Lô còn hai con chưa cân, chưa có đề xuất nào nên trang mở thẳng tab Cân cua. */
 function mockWeighing(api: Api, stations = [deviceOf({ source: 'Real', borrowed: true, keyPrefix: '' })]) {
@@ -100,7 +104,7 @@ for (const [name, work, text] of [
     await expect(page.getByText(text, { exact: false })).toBeVisible()
     await expect(page.getByRole('button', { name: /^Dùng trạm/ })).toHaveCount(0)
     await page.getByRole('tab', { name: 'Cân tay' }).click()
-    await expect(page.getByRole('button', { name: 'Mở lượt đo tay' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Cân con này' })).toBeEnabled()
     expect(api.writes()).toEqual([])
   })
 }
@@ -114,23 +118,26 @@ test('trại chưa có trạm: mở lượt đo tay rồi nhập cân và thư�
     { decision: decisionOf({ batchCode: CODE, crabCode: 'C-000103', sessionNo: 'MS-1' }) })))
   await page.goto(PAGE)
   await expect(page.getByText('Trại chưa có trạm cân, dùng cân và thước kẹp.')).toBeVisible()
-  const select = page.getByLabel('Con cua cần đo (còn 2 con chưa đo)')
-  await expect(select).toHaveValue('C-000103')
-  await page.getByRole('button', { name: 'Mở lượt đo tay' }).click()
-  const session = panel(page, 'Cua C-000103')
-  await expect(session.getByRole('listitem')).toHaveText([/Đã mở lượt đo/, /Cân tay, đo mai rồi nhập số đo bên dưới/])
+  await expect(crabHead(page)).toHaveText('Hộp 0103 · C-000103')
+  await page.getByRole('button', { name: 'Cân con này' }).click()
+  await expect(page.getByLabel('Khối lượng')).toBeFocused()
   expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([{ crabCode: 'C-000103', procedure: 'Manual', stationCode: null }])
 
-  const save = session.getByRole('button', { name: 'Ghi số đo' })
-  await session.getByLabel('Chiều dài mai').fill('9,4')
-  await expect(save).toBeDisabled()
-  await session.getByLabel('Khối lượng cân tay').fill('452')
+  // Bỏ khối lượng ở lần đo đầu thì báo tại ô, không gửi.
+  const save = page.getByRole('button', { name: 'Xem đề xuất' })
+  await page.getByLabel('Chiều dài mai').fill('9,4')
   await save.click()
-  await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo.' })).toBeVisible()
+  await expect(page.getByText('Nhập khối lượng cân được.')).toBeVisible()
+  expect(api.sent('POST', `${SESSIONS}/MS-1/values`)).toEqual([])
+  await page.getByLabel('Khối lượng').fill('452')
+  await save.click()
+  await expect(page.getByRole('button', { name: /^Duyệt/ })).toBeEnabled()
   const values: MeasurementValuesRequest = { weightG: 452, carapaceLengthCm: 9.4, carapaceWidthCm: null, edgeBandMm: null }
   expect(api.sent('POST', `${SESSIONS}/MS-1/values`).map((c) => c.body)).toEqual([values])
-  await expect(session.locator('.op-big')).toContainText('452 g')
-  await expect(more(session, 'Sửa số đo tay')).toBeVisible()
+  await expect(crabHead(page)).toHaveText('Hộp 0103 · C-000103')
+  await expect(page.locator('.qc-measured')).toContainText('452 g')
+  // Lưu số đo không kèm duyệt.
+  expect(api.writes()).toEqual([`POST ${SESSIONS}`, `POST ${SESSIONS}/MS-1/values`])
 })
 
 test('con đang chờ ở trạm chuyển sang cân tay thì huỷ lượt trạm trước', async ({ page, api }) => {
@@ -141,12 +148,13 @@ test('con đang chờ ở trạm chuyển sang cân tay thì huỷ lượt trạ
   api.get(`${SESSIONS}/MS-2/measurements`, measurementsOf(s({ sessionNo: 'MS-2', procedure: 'Manual', stationCode: null })))
   await page.goto(PAGE)
   await page.getByRole('tab', { name: 'Cân tay' }).click()
-  const select = page.getByLabel(/^Con cua cần đo/)
-  await expect(select).toHaveValue('C-000104')
-  await select.selectOption('C-000103')
-  await expect(page.getByText('Con C-000103 đang có lượt đo ở trạm ST-01. Bấm nút dưới để huỷ lượt đó và đo tay.')).toBeVisible()
-  await page.getByRole('button', { name: 'Chuyển sang đo tay' }).click()
-  await expect(panel(page, 'Cua C-000103')).toBeVisible()
+  await expect(crabHead(page)).toHaveText('Hộp 0104 · C-000104')
+  await page.getByRole('button', { name: 'Đổi con' }).click()
+  await page.getByLabel('Chọn con cua').selectOption('C-000103')
+  await expect(page.getByText('Con C-000103 đang có lượt đo ở trạm ST-01. Bấm nút dưới để huỷ lượt đó và cân tay.')).toBeVisible()
+  await page.getByRole('button', { name: 'Chuyển sang cân tay' }).click()
+  await expect(page.getByLabel('Khối lượng')).toBeVisible()
+  await expect(crabHead(page)).toHaveText('Hộp 0103 · C-000103')
   expect(api.sent('POST', `${SESSIONS}/MS-1/cancel`)).toHaveLength(1)
   expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([{ crabCode: 'C-000103', procedure: 'Manual', stationCode: null }])
 })
@@ -163,25 +171,28 @@ test('huỷ lượt đang chờ; trạm đã gửi số thì lỗi hiện trong 
     return state.session
   })
   await page.goto(PAGE)
-  await page.getByRole('button', { name: 'Mở lượt đo tay' }).click()
-  const session = panel(page, 'Cua C-000103')
-  await session.getByRole('button', { name: 'Huỷ lượt đo' }).click()
+  await page.getByRole('button', { name: 'Cân con này' }).click()
+  await page.getByRole('button', { name: 'Hủy lượt' }).click()
   const dialog = page.getByRole('dialog', { name: 'Huỷ lượt đo' })
   await dialog.getByRole('button', { name: 'Huỷ lượt đo' }).click()
   await expect(dialog.getByText('Lượt đo đã nhận bản tin của trạm nên không huỷ được.')).toBeVisible()
   refuse = false
   await dialog.getByRole('button', { name: 'Huỷ lượt đo' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Đã huỷ lượt đo.' })).toBeVisible()
-  await expect(session.getByText('Đã huỷ', { exact: true })).toBeVisible()
+  // Con cua quay lại danh sách chưa cân, chưa có số đo nào được ghi.
+  await expect(crabHead(page)).toHaveText('Hộp 0103 · C-000103')
+  await expect(page.getByRole('button', { name: 'Cân con này' })).toBeVisible()
+  expect(api.sent('POST', `${SESSIONS}/MS-1/values`)).toEqual([])
 })
 
 test('máy chủ không cho mở lượt thì báo lỗi và không mở thẻ lượt đo', async ({ page, api }) => {
   api.get(DEVICES, [])
   api.post(SESSIONS, () => reply(409, { status: 409, detail: 'Con cua này đang có một lượt đo chưa xong.' }))
   await page.goto(PAGE)
-  await page.getByRole('button', { name: 'Mở lượt đo tay' }).click()
+  await page.getByRole('button', { name: 'Cân con này' }).click()
   await expect(page.getByRole('alert').filter({ hasText: 'Con cua này đang có một lượt đo chưa xong.' })).toBeVisible()
-  await expect(panel(page, 'Cua C-000103')).toHaveCount(0)
+  await expect(page.getByLabel('Khối lượng')).toHaveCount(0)
+  await expect(crabHead(page)).toHaveText('Hộp 0103 · C-000103')
 })
 
 test('người chỉ xác nhận lần hai không thấy tab cân', async ({ page, api }) => {
@@ -189,4 +200,19 @@ test('người chỉ xác nhận lần hai không thấy tab cân', async ({ pag
   await page.goto(`/qc/grading/${batchSecond.batchCode}`)
   await expect(page.getByRole('tab', { name: /^Chờ duyệt/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Cân cua/ })).toHaveCount(0)
+})
+
+test('lô lưu nuôi thanh lý sớm: trạm đưa cả cua ở hộp lẫn cua chưa xếp hộp, bỏ cua không còn chờ cân', async ({ page, api }) => {
+  const stock = [
+    crabOf('C-000103', '0103'),
+    crabOf('C-000104', null, { inventoryStatus: 'Received' }),
+    crabOf('C-000105', null, { inventoryStatus: 'Graded' }),
+  ]
+  api.get(`/api/batches/${CODE}/grading`, {
+    ...summary, batchStatus: 'Liquidating', hasHolding: true, received: 3, notMeasured: 2, draft: 0, hold: 0, approved: 1, rejected: 0, bySpec: [],
+  })
+  api.get(`/api/batches/${CODE}/crab-units`, ({ query }) => stock.filter((c) => !query.status || c.inventoryStatus === query.status))
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  await page.goto(PAGE)
+  await expect(page.getByTitle('Tiến độ lô: đã xong 0/2 con')).toBeVisible()
 })

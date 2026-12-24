@@ -97,12 +97,13 @@ public sealed class GradingController(GradingService grading) : ControllerBase
 public sealed class GradingStandardsController(GradingStandardService standards) : ControllerBase
 {
     [HttpGet("api/grading/standards"), AllowAnonymous]
-    [EndpointSummary("Chuẩn phân hạng và bộ quy tắc đang áp dụng (chuẩn nội bộ tham chiếu, không phải chứng nhận)")]
-    public async Task<ActionResult<IReadOnlyList<GradingStandardResponse>>> Standards(CancellationToken ct) => Ok(await standards.StandardsAsync(false, ct));
+    [EndpointSummary("Chuẩn phân hạng và bộ quy tắc đang áp dụng (chuẩn nội bộ tham chiếu, không phải chứng nhận); includeRetired=true thêm bộ đã ngừng áp dụng")]
+    public async Task<ActionResult<IReadOnlyList<GradingStandardResponse>>> Standards([FromQuery] bool includeRetired = false, CancellationToken ct = default)
+        => Ok(await standards.StandardsAsync(includeRetired, false, ct));
 
     [EndpointSummary("Liệt kê các bộ quy tắc phân hạng")]
     [HttpGet("api/admin/grade-rule-sets"), Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<GradingStandardResponse>>> All(CancellationToken ct) => Ok(await standards.StandardsAsync(true, ct));
+    public async Task<ActionResult<IReadOnlyList<GradingStandardResponse>>> All(CancellationToken ct) => Ok(await standards.StandardsAsync(true, true, ct));
 
     [HttpPost("api/admin/grade-rule-sets"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Tạo bản nháp bộ quy tắc mới (chép bộ đang áp dụng nếu không gửi quy tắc)")]

@@ -3,7 +3,7 @@
 import type { BatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test } from './support/app'
 import {
-  CODE, SESSION_NO, batch, batchOf, batchTabs, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
+  CODE, SESSION_NO, batch, batchOf, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
 } from './support/operator'
 
 const URL = `/operator/batches/${CODE}/harvest`
@@ -56,6 +56,17 @@ for (const [qcStage, text] of [
     api.get(`/api/batches/${CODE}/grading`, { ...grading, qcStage, qcArrivedAt: null })
     await page.goto(URL)
     await expect(page.getByText(text, { exact: false })).toBeVisible()
+  })
+}
+
+for (const hasHolding of [true, false]) {
+  test(`Lô thanh lý sớm ${hasHolding ? 'có' : 'không'} lưu nuôi còn cua chưa cân: người nuôi vẫn thấy tình trạng kiểm phẩm`, async ({ page, api }) => {
+    api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding }))
+    api.get(`/api/batches/${CODE}/grading`, { ...grading, batchStatus: 'Liquidating', hasHolding, draft: 0, hold: 0, qcStage: 'Unassigned', qcArrivedAt: null })
+    api.get(`/api/batches/${CODE}/grade-decisions`, [])
+    await page.goto(URL)
+    await expect(page.getByText('Chưa có nhân viên kiểm phẩm nào được phân cho lô.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
   })
 }
 
@@ -119,8 +130,6 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được
   await expect(page.locator('.op-heading').getByText('Đang thu hoạch & phân hạng')).toBeVisible()
   await expect(page.getByText('Nhân viên kiểm phẩm đã có mặt tại trại và đang cân.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
-  // Lô sang thu hoạch thì có thêm mục bán có hoá đơn.
-  await expect(batchTabs(page).getByRole('link', { name: 'Bán có hoá đơn' })).toBeVisible()
 })
 
 test('chưa đủ điều kiện thu hoạch: lỗi của máy chủ hiện trong hộp thoại', async ({ page, api }) => {

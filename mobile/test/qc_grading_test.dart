@@ -212,7 +212,7 @@ void main() {
     expect(find.text('Duyệt'), findsNothing);
     await tester.tap(find.text('Nhập thước kẹp'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Dài mai, 1 đến 30'), '8,4');
+    await tester.enterText(find.widgetWithText(TextField, 'Dài mai, 3 đến 20'), '8,4');
     await tester.pump();
     await tester.tap(find.text('Ghi số đo'));
     await tester.pumpAndSettle();

@@ -14,8 +14,13 @@ export function dispatchDelay(tranche: { promisedAt?: string | null; dueDate: st
 
 export const enc = encodeURIComponent
 
+/** Đã chốt số cân nhưng khách không trả tiền tại điểm hẹn: trại mang cua về. Khác với khách từ chối nhận. */
+export const unpaidReturn = (s: { status: string; acceptance?: { status: string; customerConfirmedAt: string | null; balanceDue: number | null } | null }) =>
+  (s.status === 'Refused' || s.acceptance?.status === 'Refused') && !!s.acceptance?.customerConfirmedAt && (s.acceptance.balanceDue ?? 0) > 0
+
 /** Nhãn chuyến giao: máy chủ giữ Dispatched tới khi nghiệm thu, xe đã tới nơi thì hiện Đã tới điểm hẹn. */
-export const shipmentBadge = (status: string, arrivedAt?: string | null) => (status === 'Dispatched' && arrivedAt ? 'Arrived' : status)
+export const shipmentBadge = (status: string, arrivedAt?: string | null, awaitingPayment = false) =>
+  (status !== 'Dispatched' ? status : awaitingPayment ? 'AwaitingPayment' : arrivedAt ? 'Arrived' : status)
 
 /** Đường dẫn tới một mục của trang làm việc Lô. */
 export const batchHref = (code: string, tab = '') => `/operator/batches/${enc(code)}${tab ? `/${tab}` : ''}`

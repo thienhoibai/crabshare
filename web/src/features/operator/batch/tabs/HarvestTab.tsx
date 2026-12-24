@@ -14,6 +14,7 @@ import { HarvestSchedulePanel, StartHarvestDialog, useHarvestWindow } from './Ha
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
+import { stockToWeigh } from '../../../qc/manualGrading'
 
 /** Người nuôi cần biết kiểm phẩm đã được phân và đã tới chưa, để chuẩn bị bắt cua. */
 const WEIGHER_NOTE: Record<string, string> = {
@@ -37,8 +38,8 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
   const decisions = useGet<GradeDecisionResponse[]>(`${base}/grade-decisions`, undefined, { refetchInterval: 20_000 })
   const canStart = batch.hasHolding && batch.status === 'InProduction'
   const harvestWindow = useHarvestWindow(code, canStart)
-  // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua (BR-151).
-  const weighing = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
+  // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua; Lô thanh lý sớm cân tiếp cua còn lại (BR-151).
+  const weighing = stockToWeigh(batch.status, batch.hasHolding) !== null
   const roe = batch.crabType.includes('Roe')
   const openSession = (no: string | null) => setParams(no ? { luot: no } : {}, { replace: true })
 

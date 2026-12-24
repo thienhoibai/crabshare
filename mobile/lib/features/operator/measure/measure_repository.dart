@@ -14,7 +14,7 @@ abstract interface class MeasureRepository {
   Future<GradingSummary> summary(String batchCode);
   Future<List<GradeDecision>> decisions(String batchCode);
 
-  /// Cua còn chờ đo: [inventoryStatus] là Holding (đang ở hộp) hoặc Received (Lô không lưu nuôi).
+  /// Cua còn chờ đo: [inventoryStatus] là Holding (đang ở hộp) hoặc Received (chưa xếp hộp).
   Future<List<WaitingCrab>> waitingCrabs(String batchCode, String inventoryStatus);
   Future<List<Station>> stations();
   Future<void> startHarvest(String batchCode);
@@ -34,6 +34,12 @@ abstract interface class MeasureRepository {
   /// Mở lượt cân lại cho một lượt đo đã hoàn tất trên trạm.
   Future<MeasureSession> remeasure(String sessionNo, {required String stationCode});
 }
+
+/// Máy chủ chỉ lọc được một trạng thái tồn; lô lưu nuôi thanh lý sớm còn hai loại nên đọc từng loại rồi ghép.
+Future<List<WaitingCrab>> waitingCrabsOf(MeasureRepository repo, WorkBatch batch) async => [
+  for (final list in await Future.wait([for (final status in batch.waitingCrabStatuses) repo.waitingCrabs(batch.code, status)]))
+    ...list,
+];
 
 final measureRepositoryProvider = Provider<MeasureRepository>((ref) => ApiMeasureRepository(ref.watch(dioProvider)));
 
@@ -148,7 +154,7 @@ final measureBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, Str
   final (summary, decisions, crabs, stations, sessionsPage) = await (
     repo.summary(batchCode),
     repo.decisions(batchCode),
-    batch.isTest ? repo.waitingCrabs(batchCode, batch.waitingCrabStatus) : Future.value(const <WaitingCrab>[]),
+    batch.isTest ? waitingCrabsOf(repo, batch) : Future.value(const <WaitingCrab>[]),
     batch.isTest ? repo.stations() : Future.value(const <Station>[]),
     repo.batchSessions(batchCode, page: 1, pageSize: 20).catchError((_) => const Paged<MeasureSession>(items: [], total: 0)),
   ).wait;

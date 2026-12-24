@@ -43,7 +43,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
               { label: 'Cua còn bán được', value: `${crabs.length} con`, tone: 'info' },
               { label: 'Loại 2 và ngoài cỡ', value: `${substandard} con`, tone: substandard ? 'warn' : undefined },
               { label: 'Đơn chờ thu tiền', value: orders.filter((o) => o.status === 'PendingPayment').length },
-              { label: 'Đã thu', value: formatVnd(orders.filter((o) => o.status === 'Completed').reduce((n, o) => n + o.totalAmount, 0)), tone: 'ok' },
+              { label: 'Đã thu từ đơn có hoá đơn', value: formatVnd(orders.filter((o) => o.status === 'Completed').reduce((n, o) => n + o.totalAmount, 0)), tone: 'ok' },
             ]} />
 
             {permissions.data?.blockedReason && <OpNote tone="warn">{permissions.data.blockedReason}</OpNote>}

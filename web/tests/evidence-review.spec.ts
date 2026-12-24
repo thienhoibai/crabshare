@@ -1,7 +1,7 @@
 /* Thẩm định bằng chứng của vai trò Kiểm định bằng chứng: hàng đợi /admin/evidence và hồ sơ /admin/evidence/:id
    (ảnh riêng tư, kết quả mô hình, ba phán quyết kèm ghi chú). Vai trò khác không vào được và không gọi API thẩm định. */
 import type { EvidenceVerdictRequest, ReviewEvidenceDetail } from '../src/shared/api/api.gen'
-import { TOKEN, expect, reply, signIn, test, userOf, type Api, type Role } from './support/app'
+import { PNG, TOKEN, expect, file, reply, signIn, test, userOf, type Api, type Role } from './support/app'
 import { acceptedEvidence, evidence, evidenceDetail, expectTurnedAway, fact, mockAdmin } from './support/admin'
 
 const LIST = '/api/review/evidence'
@@ -147,7 +147,7 @@ test.describe('người thẩm định', () => {
 
   const OTHER_VERDICTS = [
     { button: 'Không chấp nhận', title: 'Không chấp nhận bằng chứng', effect: 'Bằng chứng không được tính cho Lô.', verdict: 'Fail', after: 'Không chấp nhận' },
-    { button: 'Yêu cầu bổ sung', title: 'Yêu cầu bổ sung', effect: 'Bằng chứng vẫn bị gắn cờ, chờ người nuôi giải trình thêm.', verdict: 'NeedMoreEvidence', after: 'Gắn cờ' },
+    { button: 'Yêu cầu bổ sung', title: 'Yêu cầu bổ sung', effect: 'Bằng chứng vẫn bị gắn cờ, chờ người nuôi giải trình hoặc gửi ảnh thay thế.', verdict: 'NeedMoreEvidence', after: 'Gắn cờ' },
   ]
   for (const v of OTHER_VERDICTS) {
     test(`phán quyết "${v.button}" gửi mã ${v.verdict}`, async ({ page, api }) => {
@@ -166,9 +166,29 @@ test.describe('người thẩm định', () => {
       await expect(page.getByText(`${v.button} · ${reviewer.fullName}`)).toBeVisible()
       await expect(page.getByRole('button', { name: v.button, exact: true })).toHaveCount(0)
       // Yêu cầu bổ sung thì bằng chứng vẫn bị gắn cờ và trang nói rõ đang chờ ai.
-      await expect(page.getByText('Đang chờ người nuôi giải trình thêm.')).toHaveCount(v.verdict === 'NeedMoreEvidence' ? 1 : 0)
+      await expect(page.getByText('Đang chờ người nuôi giải trình hoặc gửi ảnh thay thế.')).toHaveCount(v.verdict === 'NeedMoreEvidence' ? 1 : 0)
     })
   }
+
+  test('ảnh thay thế của người nuôi hiện cạnh ảnh gốc; kết luận vẫn chỉ gửi cho ảnh gốc', async ({ page, api }) => {
+    const flaggedAgain = { id: 512, reviewStatus: 'Accepted', riskScore: 0, capturedAt: new Date().toISOString(), receivedAt: new Date().toISOString(), crabDetected: false }
+    const state = serveEvidence(api)
+    state.current = { ...evidenceDetail, explanation: null, explainedAt: null, replacements: [flaggedAgain] }
+    api.get(`${LIST}/512/image`, file(PNG, 'image/png'))
+    await page.goto(`/admin/evidence/${evidence.id}`)
+
+    await expect(page.getByRole('img', { name: 'Ảnh thay thế số 512' })).toHaveAttribute('src', /^blob:/)
+    await expect(page.getByText('AI không thấy cua')).toBeVisible()
+    await expect(page.getByRole('link', { name: 'Bằng chứng #512' })).toHaveAttribute('href', '/admin/evidence/512')
+    await expect(fact(page, 'Ảnh thay thế')).toContainText('1 ảnh')
+
+    await page.getByRole('button', { name: 'Không chấp nhận' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Không chấp nhận bằng chứng' })
+    await dialog.getByLabel('Ghi chú thẩm định').fill('Ảnh trang đặt hàng, dùng ảnh thay thế')
+    await dialog.getByRole('button', { name: 'Lưu phán quyết' }).click()
+    await expect(dialog).toHaveCount(0)
+    expect(api.writes()).toEqual([`POST ${DETAIL}/verdict`])
+  })
 
   test('người khác đã xử lý trước (409): lỗi hiện trong hộp thoại, ghi chú còn nguyên, không báo thành công', async ({ page, api }) => {
     api.post(`${DETAIL}/verdict`, () => reply(409, { status: 409, code: 'evidence.review_changed', detail: 'Bằng chứng đã được xử lý. Vui lòng tải lại.' }))

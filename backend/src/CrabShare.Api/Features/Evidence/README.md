@@ -27,10 +27,10 @@ Giải trình: [CS-57-evidence-explanation.md](../../../../../docs/validation/CS
 
 | Method | Path | Ai gọi | Ghi chú |
 |---|---|---|---|
-| POST | `/api/evidence` | OperatorMember | multipart: `batchCode`, `slotCode`, `capturedAt`, `latitude`, `longitude`, `captureRequestId?`, ảnh → `IFileStorage.SaveAsync` (tính SHA-256) → so trùng (SHA-256 + perceptual hash) → `ICrabDetector.DetectAsync` → tính `risk_score` → `review_status` |
+| POST | `/api/evidence` | OperatorMember | multipart: `batchCode`, `slotCode`, `capturedAt`, `latitude`, `longitude`, `captureRequestId?`, `parentEvidenceId?` (ảnh hộp thay cho ảnh bị gắn cờ/bị bác), ảnh → `IFileStorage.SaveAsync` (tính SHA-256) → so trùng (SHA-256 + perceptual hash) → `ICrabDetector.DetectAsync` → tính `risk_score` → `review_status` |
 | GET | `/api/operators/me/capture-requests?status=Open` | OperatorMember | Yêu cầu chụp đang chờ |
 | GET | `/api/operators/me/evidence?status=Flagged` | OperatorMember | Danh sách phân trang, theo hộ nuôi; có giải trình và phản hồi thẩm định gần nhất |
-| GET | `/api/operators/me/evidence/{id}` | OperatorMember | Chi tiết để giải trình, kiểm tra quyền hiện tại |
+| GET | `/api/operators/me/evidence/{id}` | OperatorMember | Chi tiết để giải trình, kiểm tra quyền hiện tại; `canReplace` và các ảnh đã gửi thay (`replacements`) |
 | GET | `/api/operators/me/evidence/{id}/image` | OperatorMember | Ảnh gốc riêng tư qua JWT, `no-store`; cùng quy tắc định dạng/path với CS-54 |
 | POST | `/api/evidence/{id}/explanation` | OperatorMember | UC48: giải trình khi bị gắn cờ |
 | GET | `/api/review/evidence?status=Flagged` | EvidenceReviewer | Hàng đợi thẩm định |
@@ -46,9 +46,12 @@ Job nền: sinh yêu cầu chụp **ngẫu nhiên** mỗi ngày cho các lô đa
 - Mỗi ảnh lưu: SHA-256, giờ máy chủ, vị trí, số hộp (NFR Evidence). Mỗi kết quả nhận diện lưu `confidence` + `model_version`.
 - Người thẩm định **không** được thẩm định lô mà mình đã góp vốn → 403 `evidence.reviewer_conflict`.
 - `Pass → Accepted`, `Fail → Rejected`, `NeedMoreEvidence → Flagged`. Ghi chú bắt buộc, tối đa 500 ký tự.
-- Một phán quyết mỗi kiểm định viên/bằng chứng. Sau `NeedMoreEvidence`, cùng người chỉ sửa phán quyết khi có `explained_at` mới; audit giữ quyết định cũ.
+- Một phán quyết mỗi kiểm định viên/bằng chứng. Sau `NeedMoreEvidence`, cùng người chỉ sửa phán quyết khi có `explained_at` mới hoặc có ảnh thay thế nhận sau phán quyết đó; audit giữ quyết định cũ.
 - Kiểm tra quyền đang có trong CSDL, không chỉ JWT. Ghi phán quyết, trạng thái và audit trong cùng transaction; hash chữ thường theo `AuditChain`.
 - Chủ hộ/nhân viên chỉ giải trình bằng chứng `Flagged` của hộ nuôi mình. Nội dung 1–1000 ký tự, trim; giữ `Flagged` chờ phán quyết. Nội dung không đổi không tạo thêm audit hoặc đổi `explained_at`.
+- **Ảnh hộp hằng ngày** nộp tay được khi Lô `Stocked`/`InProduction`/`Harvesting` và hộp đang nuôi cua của Lô: `POST /api/evidence` không kèm `slotEventType`. Mốc giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày.
+- **Ảnh thay thế** (`parentEvidenceId`, không kèm `slotEventType`): cùng Lô, cùng hộp, ảnh gốc là ảnh hộp hằng ngày đang `Flagged`/`Rejected`, và chụp sau khi ảnh gốc đã gửi (cho lệch đồng hồ 5 phút). Lỗi: `evidence.parent_not_found`, `evidence.replacement_not_allowed`, `evidence.replacement_too_old`. Ảnh thay thế vẫn bị chấm trùng/rủi ro như mọi ảnh và **không tự gỡ cờ** ảnh gốc: chỉ phán quyết của kiểm định viên đổi trạng thái ảnh gốc.
+- Cờ chặn mốc giữa vụ tính theo **cả Lô**, kể cả khi Lô đang thu hoạch và con cua của hộp đó đã phân hạng xong. Ảnh chụp trước lúc cua vào hộp không được tính là ảnh hộp dù kiểm định viên cho đạt.
 - Mô hình chưa đạt precision ≥ 0,85 và recall ≥ 0,80 thì chỉ dùng như tín hiệu yếu (giảm trọng số trong `risk_score`).
 
 ## Màn hình

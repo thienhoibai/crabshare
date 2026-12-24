@@ -534,6 +534,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'MissingCareLog': ('Thiếu nhật ký chăm sóc', Tone.warn),
     'HarvestDue': ('Đến hạn thu hoạch', Tone.info),
     'HarvestOverdue': ('Quá hạn thu hoạch', Tone.danger),
+    'SurvivalVote': ('Tỷ lệ sống và biểu quyết', Tone.warn),
   },
   'costCategory': {
     'Seed': ('Mua cua nguồn', Tone.mute),

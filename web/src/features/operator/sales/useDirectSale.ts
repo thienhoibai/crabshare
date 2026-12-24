@@ -31,8 +31,10 @@ export function useDirectSale(code: string, batch: BatchResponse, enabled = true
       : !finalDeclined ? 'Bên cam kết chưa từ chối'
         : isP && !votePassed ? 'Cần biểu quyết thông qua'
           : null
+  // Đã tải xong những gì cần để biết Lô có lý do bán qua đơn có hoá đơn hay không (lỗi quyền bán không chặn kết luận).
+  const ready = sellable.isSuccess && sales.isSuccess && preorders.isSuccess && (!isP || decisions.isSuccess) && !permissions.isLoading
   return {
-    permissions, sellable, sales, crabs, forfeited, substandard, surplusBlocked,
+    permissions, sellable, sales, crabs, forfeited, substandard, surplusBlocked, ready,
     needVote: isP && !!batch.offtakeBuyer && finalDeclined && !votePassed && batch.status !== 'Liquidating',
     canInvoice: canSell && crabs.length > 0 && (substandard > 0 || forfeited.length > 0 || !surplusBlocked),
     canFinal: sales.isSuccess && batch.status === 'Selling' && !!batch.offtakeBuyer && !finalOrder && !finalDeclined && crabs.length > 0,

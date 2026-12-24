@@ -160,6 +160,7 @@ Map<String, dynamic> summaryJson({int draft = 2, int hold = 0, int approved = 0,
     {'specCode': 'ROE-XL-G1', 'size': 'XL', 'grade': 'G1', 'count': approved},
   ],
   'assignedQcUserId': qcUserId,
+  'hasHolding': true,
 };
 
 Map<String, dynamic> measurementsJson({String crab = 'CU00000001', bool images = true, Map<String, dynamic>? decision}) => {
@@ -441,7 +442,14 @@ class FakeGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm}) async {
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  }) async {
     calls.add('caliper $sessionNo $lengthCm');
     final crab = sessionNo.substring(3);
     final next = decisionJson(no: 'GD-CAL', crab: crab, status: 'Draft', proposedGrade: 'G1', cIndex: 0.64, lengthCm: lengthCm, version: 2);

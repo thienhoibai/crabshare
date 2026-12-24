@@ -76,13 +76,9 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
     await more(page, 'Đợt đã xong hoặc đã huỷ').click()
     await expect(page.getByRole('row').filter({ hasText: trancheDone.recipientName })).toContainText('Đã nghiệm thu')
 
-    await more(page, 'Đơn đặt trước').click()
-    const order = page.getByRole('row').filter({ has: page.getByRole('button', { name: orderToShip.orderNo, exact: true }) })
-    await expect(order).toContainText(`${L}: 40 con`)
-    await expect(order).toContainText(vnd(orderToShip.estimatedValue))
-    await expect(order).toContainText(`${vnd(orderToShip.depositAmount)}Đã cọc`)
-    await expect(order).toContainText(`Đợt 1 · ${vnDay(trancheToShip.dueDate)}`)
-    await expect(order).toContainText('Đã xác nhận')
+    // Đơn nào cũng đã có đợt giao ở bảng trên, nên không liệt kê lại lần nữa.
+    await expect(page.getByText('Đơn chưa có đợt giao')).toHaveCount(0)
+    await expect(page.getByText('Đơn đặt trước', { exact: true })).toHaveCount(1)
 
     await more(page, 'Phân bổ cua').click()
     await expect(page.getByRole('row').filter({ hasText: 'C-000150' })).toContainText('Thay hạng')
@@ -219,7 +215,7 @@ test.describe('trang một chuyến giao', () => {
     await expect(heading.getByRole('link', { name: 'Giao hàng' })).toHaveAttribute('href', '/operator/deliveries')
     await expect(heading.getByRole('button', { name: 'In phiếu' })).toBeVisible()
 
-    await expect(side(page).getByRole('listitem')).toHaveText([/Xuất hàng.*Dự kiến/, /Tới điểm hẹn/, /Khách nhập số cân/, /Trại đồng ý số cân/, /Thu phần còn lại/])
+    await expect(side(page).getByRole('listitem')).toHaveText([/Xuất hàng.*Dự kiến/, /Tới điểm hẹn/, /Khách nhập số cân/, /Trại đồng ý số cân/, /Khách trả phần còn lại/, /Giao cua cho khách/])
     await expect(side(page)).toContainText(trancheScheduled.recipientPhone)
     await expect(side(page)).toContainText(orderScheduled.deliveryAddress)
     await expect(side(page)).toContainText('Thùng xốp, đá khô')
@@ -359,15 +355,58 @@ test.describe('trang một chuyến giao', () => {
   test('khách nhập số cân: trại thấy tiền hàng và chỉ bấm một nút Đồng ý', async ({ page, api }) => {
     let current: ShipmentResponse = { ...shipmentDispatched, reviews: [receiptReview()] }
     api.get(SHIP_API, () => current)
-    api.post(REPLY, () => (current = { ...shipmentReceived, status: 'Accepted', acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(0), balanceDueAt: daysFromNow(1) }), reviews: [receiptReview({ status: 'Agreed' })] }))
+    api.post(REPLY, () => (current = held(1 / 48)))
     await page.goto(SHIP_URL)
     await expect(page.getByRole('heading', { name: 'Số cân khách nhập' })).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: '30 con · 12,8 kg' })).toContainText('30 con · 12,6 kg')
     await expect(page.getByText(/Tiền hàng theo số cân này/)).toContainText(vnd(12.6 * shipmentDispatched.lines[0].pricePerKg + 6.2 * shipmentDispatched.lines[1].pricePerKg))
     await expect(page.getByRole('main').getByRole('textbox')).toHaveCount(0)
     await page.getByRole('button', { name: 'Đồng ý', exact: true }).click()
-    await expect(page.locator('.op-heading').getByText('Đã nghiệm thu')).toBeVisible()
+    await expect(page.locator('.op-heading').getByText('Chờ trả tiền')).toBeVisible()
     expect(api.sent('POST', REPLY).map((c) => c.body)).toEqual([{ agree: true, note: '', submittedAt: '2026-12-05T15:00:00Z' }])
+  })
+
+  /** Đã chốt số cân, trại còn giữ cua; hạn trả sau (hoặc trước) chừng này ngày. */
+  const held = (dueInDays: number): ShipmentResponse => ({
+    ...shipmentReceived, status: 'Dispatched', deliveredAt: null, reviews: [receiptReview({ status: 'Agreed' })],
+    acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(-0.01), balanceDueAt: daysFromNow(dueInDays) }),
+  })
+
+  test('chờ khách trả tiền: chưa giao cua, quá hạn mới hiện chờ thêm và mang về, đủ tiền thì báo giao', async ({ page, api }) => {
+    let current = held(1 / 48)
+    api.get(SHIP_API, () => current)
+    api.post(`${SHIP_API}/handover/wait`, () => (current = held(1 / 48)))
+    await page.goto(SHIP_URL)
+    await expect(page.getByRole('heading', { name: 'Chờ khách trả tiền, chưa giao cua' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Mang cua về' })).toHaveCount(0)
+    await expect(side(page).getByRole('listitem').last()).toHaveText(/Giao cua cho khách/)
+
+    current = held(-0.001)
+    await expect(page.getByRole('heading', { name: 'Khách chưa trả tiền' })).toBeVisible({ timeout: 10_000 })
+    await page.getByRole('button', { name: 'Chờ khách thêm' }).click()
+    await expect(page.getByRole('heading', { name: 'Chờ khách trả tiền, chưa giao cua' })).toBeVisible()
+    expect(api.writes()).toEqual([`POST ${SHIP_API}/handover/wait`])
+
+    const paidAt = daysFromNow(0)
+    current = { ...held(1 / 48), status: 'Accepted', deliveredAt: paidAt, acceptance: { ...held(1 / 48).acceptance!, balancePaidAt: paidAt } }
+    await expect(page.getByText('Đã nhận đủ tiền, giao cua cho khách.')).toBeVisible({ timeout: 10_000 })
+  })
+
+  test('khách không trả tiền: mang cua về phải xác nhận, xong thì không còn khoản phải thu', async ({ page, api }) => {
+    let current = held(-0.001)
+    api.get(SHIP_API, () => current)
+    api.post(`${SHIP_API}/handover/take-back`, () => (current = { ...held(-0.001), status: 'Refused', acceptance: { ...held(-0.001).acceptance!, status: 'Refused' } }))
+    await page.goto(SHIP_URL)
+    await page.getByRole('button', { name: 'Mang cua về' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Mang cua về, không giao nữa' })
+    await expect(dialog).toContainText('Khách mất cọc')
+    expect(api.writes()).toEqual([])
+    await dialog.getByRole('button', { name: 'Mang cua về' }).click()
+    await expect(page.getByText('Khách không trả tiền khi nhận hàng. Đơn mất cọc, cua quay về tồn để bán lại.')).toBeVisible()
+    await expect(side(page).getByRole('listitem').last()).toHaveText(/Trại mang cua về/)
+    await expect(page.locator('.op-heading').getByText('Khách không trả tiền')).toBeVisible()
+    await expect(page.getByText('Khách còn phải trả')).toHaveCount(0)
+    expect(api.writes()).toEqual([`POST ${SHIP_API}/handover/take-back`])
   })
 
   test('trại thấy hạn trả lời; quá hạn thì hệ thống tự chốt theo số khách nhập', async ({ page, api }) => {
@@ -375,7 +414,7 @@ test.describe('trang một chuyến giao', () => {
     api.get(SHIP_API, () => current)
     await page.goto(SHIP_URL)
     await expect(page.getByText(/Trả lời trước 10:00.*Quá hạn thì tính là bạn đồng ý với số cân này/)).toBeVisible()
-    current = { ...shipmentReceived, status: 'Accepted', acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(0), balanceDueAt: daysFromNow(1) }), reviews: [receiptReview({ status: 'Agreed', autoReplied: true })] }
+    current = { ...held(1), reviews: [receiptReview({ status: 'Agreed', autoReplied: true })] }
     await page.reload()
     await expect(page.getByText('Hệ thống tự chốt số cân')).toBeVisible()
     await expect(page.getByText(/Tự chốt vì trại quá hạn trả lời/)).toBeVisible()
@@ -424,7 +463,7 @@ test.describe('trang một chuyến giao', () => {
     await expect(goods.getByText('Khách đã xác nhận')).toBeVisible()
     await expect(goods.locator('dl.op-dl')).toContainText(`Khách còn phải trả${vnd(10_768_000 - orderScheduled.depositAmount)}Chờ chuyển khoản`)
     // Hạn thu phần còn lại đã qua thì bước cuối báo quá hạn.
-    await expect(side(page).getByRole('listitem').last()).toHaveText(/Thu phần còn lại.*quá hạn \d+ (phút|giờ)/)
+    await expect(side(page).getByRole('listitem').nth(4)).toHaveText(/Khách trả phần còn lại.*quá hạn \d+ (phút|giờ)/)
     await expect(side(page)).toContainText('Hạn đổi trả')
     await expect(page.getByRole('heading', { name: 'Xuất hàng' })).toHaveCount(0)
     await expect(page.getByRole('heading', { name: /Nhận hàng|Ghi lại cân lần hai/ })).toHaveCount(0)
