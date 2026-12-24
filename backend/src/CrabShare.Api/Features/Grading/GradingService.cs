@@ -345,10 +345,14 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         return await BatchSummaryAsync(batchCode, ct);
     }
 
-    /// <summary>Lô đã tới lúc cân phân hạng và còn con chưa chốt: Lô có lưu nuôi cân khi thu hoạch, Lô không lưu nuôi cân sau khi nhận cua.</summary>
+    /// <summary>
+    /// Lô đã tới lúc cân phân hạng và còn con chưa chốt: Lô có lưu nuôi cân khi thu hoạch, Lô không lưu nuôi cân sau khi nhận cua,
+    /// Lô thanh lý sớm cân tiếp cua còn lại (khớp <see cref="MeasurementSessionService.RequireReadyToWeigh"/>).
+    /// </summary>
     private Task<bool> HasCrabToWeighAsync(Batch batch, CancellationToken ct)
     {
-        if (!(batch.HasHolding ? batch.Status == "Harvesting" : batch.Status is "Sourcing" or "Selling")) return Task.FromResult(false);
+        if (!(batch.HasHolding ? batch.Status is "Harvesting" or "Liquidating" : batch.Status is "Sourcing" or "Selling" or "Liquidating"))
+            return Task.FromResult(false);
         var waiting = batch.HasHolding ? "Holding" : "Received";
         return db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == waiting, ct);
     }

@@ -16,6 +16,7 @@ import { useHarvestVisit } from '../../../../shared/harvest/visit'
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
+import { stockToWeigh } from '../../../qc/manualGrading'
 
 /** Người nuôi cần biết kiểm phẩm đã được phân và đã tới chưa, để chuẩn bị bắt cua. */
 const WEIGHER_NOTE: Record<string, string> = {
@@ -41,12 +42,12 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
   const v = visit.data?.applies ? visit.data : undefined
   const inProduction = batch.hasHolding && batch.status === 'InProduction'
   const liquidating = batch.hasHolding && batch.status === 'Liquidating'
-  const canStart = inProduction || liquidating && !!v && !v.harvestStartedAt
+  // Lô thanh lý sớm còn lưu nuôi mà buổi kiểm cho biết chưa bắt đầu thu hoạch: vẫn phải bắt đầu rồi mới cân.
+  const notStarted = liquidating && !!v && !v.harvestStartedAt
+  const canStart = inProduction || notStarted
   const harvestWindow = useHarvestWindow(code, inProduction)
-  // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua (BR-151).
-  const weighing = batch.hasHolding
-    ? batch.status === 'Harvesting' || liquidating && !!v?.harvestStartedAt
-    : batch.status === 'Sourcing' || batch.status === 'Selling'
+  // Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua; Lô thanh lý sớm cân tiếp cua còn lại (BR-151).
+  const weighing = stockToWeigh(batch.status, batch.hasHolding) !== null && !notStarted
   const roe = batch.crabType.includes('Roe')
   const openSession = (no: string | null) => setParams(no ? { luot: no } : {}, { replace: true })
 

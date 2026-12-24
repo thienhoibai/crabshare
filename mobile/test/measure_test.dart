@@ -164,6 +164,20 @@ void main() {
     expect(find.textContaining('Báo Admin phân công'), findsOneWidget);
   });
 
+  for (final hasHolding in [true, false]) {
+    testWidgets('a liquidating lot ${hasHolding ? 'with' : 'without'} holding still tells the farmer who will weigh', (tester) async {
+      usePhoneScreen(tester);
+      final repo = FakeMeasureRepository(
+        batchValue: WorkBatch.fromJson(workBatchJson(status: 'Liquidating', hasHolding: hasHolding)),
+      )..qcStage = 'Unassigned';
+      await tester.pumpWidget(workApp(const MeasurePage(batchCode: 'CS-2611-P1'), measure: repo));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Báo Admin phân công'), findsOneWidget);
+      expect(find.text('Lô chưa tới lúc thu hoạch'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets('today\'s results are listed and a batch that is not measuring shows no picker', (tester) async {
     usePhoneScreen(tester);
     final now = DateTime.now().toUtc().toIso8601String();
