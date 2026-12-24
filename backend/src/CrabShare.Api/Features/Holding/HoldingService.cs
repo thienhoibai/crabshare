@@ -247,7 +247,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             if (current is null)
             {
                 // Cua đã rời hộp (khách trả lại, huỷ sau khi rời trại) không tự mở lại hộp cũ: nhận lại bằng một lần xếp hộp có ghi lý do.
-                if (!kept) throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
+                // Con chưa từng ở hộp (lô thanh lý sớm cân thẳng) không có gì để nhận lại, và lô đó không xếp hộp nữa.
+                if (!kept || !await db.BoxAssignments.AnyAsync(a => a.CrabUnitId == crab.CrabUnitId, ct))
+                    throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
                 if (batch.Status is not ("Harvesting" or "Selling" or "Liquidating"))
                     throw new BusinessRuleException("holding.batch_status", "Lô không còn trong giai đoạn thu hoạch hay giao bán.");
                 if (string.IsNullOrWhiteSpace(req.Reason))

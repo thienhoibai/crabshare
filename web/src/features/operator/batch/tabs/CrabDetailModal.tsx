@@ -231,7 +231,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
               {canAddPhoto && (c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && c.currentSlotCode && (
                 <OpBtn variant="outline" sm onClick={() => setMode('daily-photo')}><Camera size={14} /> Thêm ảnh hộp hôm nay</OpBtn>
               )}
-              {(c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && (
+              {(c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && (c.currentSlotCode || c.boxes.length > 0) && (
                 <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> {c.currentSlotCode ? 'Chuyển hộp' : 'Nhận lại vào hộp'}</OpBtn>
               )}
               {c.inventoryStatus === 'Holding' && c.currentSlotCode && c.boxes.some((b) => !b.leftAt && !b.evidenceId) && (
