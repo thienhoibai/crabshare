@@ -78,9 +78,17 @@ class _Tasks extends FakeTaskRepository {
   Future<List<QcTask>> tasks() async => [QcTask.fromJson(taskJson(1, 'GradingSession'))];
 }
 
-List<Override> _overrides(FakeMeasureRepository measure, {List<GradeDecision> decisions = const []}) => [
+/// Lô lưu nuôi đang thanh lý sớm.
+class _Liquidating extends FakeGradingRepository {
+  _Liquidating() : super([]);
+  @override
+  Future<GradingSummary> summary(String batchCode) async =>
+      GradingSummary.fromJson({...summaryJson(draft: 0, notMeasured: 3), 'batchStatus': 'Liquidating'});
+}
+
+List<Override> _overrides(FakeMeasureRepository measure, {List<GradeDecision> decisions = const [], GradingRepository? grading}) => [
   qcTaskRepositoryProvider.overrideWithValue(_Tasks()),
-  gradingRepositoryProvider.overrideWithValue(FakeGradingRepository([...decisions])),
+  gradingRepositoryProvider.overrideWithValue(grading ?? FakeGradingRepository([...decisions])),
   measureRepositoryProvider.overrideWithValue(measure),
   weighRepositoryProvider.overrideWithValue(FakeWeighRepository()),
 ];
@@ -207,6 +215,14 @@ void main() {
 
     expect(find.text('Đã quá khung giờ hẹn. Liên hệ Quản trị viên để đổi lịch.'), findsOneWidget);
     expect(find.textContaining('Điểm danh mở từ'), findsNothing);
+  });
+
+  testWidgets('a liquidating lot not yet started opens no weighing turn and says why', (tester) async {
+    final harvest = FakeHarvestRepository(_visit(arrivedToday: true));
+    await pumpQc(tester, _page, _overrides(_measure(), grading: _Liquidating()), harvest: harvest);
+
+    expect(find.textContaining('Lô chưa bắt đầu thu hoạch nên chưa mở lượt cân mới.'), findsOneWidget);
+    expect(find.textContaining('Cân · '), findsNothing);
   });
 
   testWidgets('pause to hand over', (tester) async {

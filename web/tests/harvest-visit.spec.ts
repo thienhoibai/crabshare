@@ -5,7 +5,7 @@ import type { AdminHarvestIncident, HarvestIncidentView, HarvestVisitView } from
 import { dateFromNow, expect, photo, reply, signIn, test, type Api } from './support/app'
 import { mockAdmin } from './support/admin'
 import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
-import { batchGrading, draft, hoursAgo, mockQc, taskGrading } from './support/qc'
+import { batchGrading, draft, hoursAgo, mockQc, summary, taskGrading } from './support/qc'
 
 const view = (over: Partial<HarvestVisitView> = {}): HarvestVisitView => ({
   batchCode: CODE, batchStatus: 'InProduction', applies: true, scheduledDate: dateFromNow(0), slotCode: 'S08_10', slotLabel: '08:00–10:00',
@@ -160,6 +160,16 @@ test.describe('người kiểm', () => {
     await expect(page.getByText('Đang chờ Quản trị viên xác minh vị trí. Chưa tính là đã điểm danh.')).toBeVisible()
     await expect(page.getByRole('button', { name: 'Yêu cầu Admin xác minh' })).toHaveCount(0)
     expect(api.sent('POST', CHECK_IN).at(-1)!.body).toEqual(expect.objectContaining({ requestVerification: true, note: 'Trại nằm bên kia sông' }))
+  })
+
+  test('lô thanh lý sớm chưa bắt đầu thu hoạch thì chưa mở lượt cân, nói rõ lý do', async ({ page, api }) => {
+    serve(api, qcView({ batchStatus: 'Liquidating', arrivedAt: hoursAgo(1), arrivedToday: true }))
+    api.get(`/api/batches/${batchCode}/grading`, { ...summary, batchStatus: 'Liquidating', draft: 0, hold: 0 })
+    api.get(`/api/batches/${batchCode}/grade-decisions`, [])
+    await page.goto(PAGE)
+    await expect(page.getByText('Lô chưa bắt đầu thu hoạch nên chưa mở lượt cân mới.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('tab', { name: /^Cân cua/ })).toHaveCount(0)
+    expect(api.writes()).toEqual([])
   })
 
   test('chưa điểm danh thì không cân được và chưa chốt được con nào', async ({ page, api }) => {

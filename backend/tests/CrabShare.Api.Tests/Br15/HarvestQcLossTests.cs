@@ -353,4 +353,21 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         // Đối chiếu lại đúng hộp thì báo được.
         await Br15Fixture.Body(await MissingAsync(p.Qc, p.Code, crab, slot: "0200"));
     }
+
+    [Fact]
+    public async Task Deciding_the_other_crab_while_one_is_reported_missing_never_opens_the_lot_for_sale()
+    {
+        var p = await RunningAsync(crabs: 2);
+        var (decided, missing) = (p.Set.CrabCodes[0], p.Set.CrabCodes[1]);
+        var draft = await WeighAsync(p.Qc, decided);
+        var slot = await SlotOfAsync(missing);
+
+        var approve = Br15Fixture.PostJson(p.Qc, $"/api/grade-decisions/{draft}/approve", new { });
+        var report = MissingAsync(p.Qc, p.Code, missing, slot: slot);
+        await Task.WhenAll(approve, report);
+
+        await Br15Fixture.Body(await approve);
+        await Br15Fixture.Body(await report);
+        Assert.Equal(("Harvesting", "Holding", 0, (string?)null, 1), await StateAsync(p, missing));
+    }
 }

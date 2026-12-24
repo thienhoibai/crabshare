@@ -203,8 +203,9 @@ function BatchPage({ batchCode }: { batchCode: string }) {
     // Lô thử trạm do người nuôi tự cân; lô bán thì người được phân cân tới khi hết cua. Chưa đọc được loại lô thì không đoán.
     const known = typeof s?.hasHolding === 'boolean'
     const stock = s && known ? stockToWeigh(s.batchStatus, s.hasHolding) : null
-    // Lô lưu nuôi thanh lý sớm còn phải bấm bắt đầu thu hoạch rồi mới cân.
-    const notStarted = !!s && s.hasHolding && s.batchStatus === 'Liquidating' && !v?.harvestStartedAt
+    // Lô lưu nuôi thanh lý sớm còn phải bấm bắt đầu thu hoạch rồi mới cân. Đang tải buổi kiểm thì chờ, để không mở tab Cân rồi giữ luôn;
+    // tải xong mà không đọc được thì để máy chủ quyết.
+    const notStarted = !!s && s.hasHolding && s.batchStatus === 'Liquidating' && (visit.isLoading || (!!v && !v.harvestStartedAt))
     const canWeigh = !!session && !!s && !!stock && !notStarted
     const unsure = !!session && !!s && !known
     // Được phân, còn cua chưa cân mà chưa mở được lượt mới: nói rõ lý do.

@@ -103,8 +103,11 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     // Chưa đọc được loại lô thì không đoán.
     final hasHolding = summary?.hasHolding;
     final stock = summary == null || hasHolding == null ? null : stockToWeigh(summary.batchStatus, hasHolding);
-    // Lô lưu nuôi thanh lý sớm còn phải bấm bắt đầu thu hoạch rồi mới cân.
-    final notStarted = hasHolding == true && summary?.batchStatus == 'Liquidating' && visit?.harvestStartedAt == null;
+    // Lô lưu nuôi thanh lý sớm còn phải bấm bắt đầu thu hoạch rồi mới cân. Đang tải buổi kiểm lần đầu thì chờ;
+    // tải xong mà không đọc được thì để máy chủ quyết.
+    final visitPending = visitValue != null && visitValue.isLoading && !visitValue.hasValue;
+    final notStarted =
+        hasHolding == true && summary?.batchStatus == 'Liquidating' && (visitPending || visit != null && visit.harvestStartedAt == null);
     final canWeigh = session != null && stock != null && !notStarted;
     final unsure = session != null && summary != null && hasHolding == null;
     // Được phân, còn cua chưa cân mà chưa mở được lượt mới: nói rõ lý do.
@@ -112,7 +115,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
         ? null
         : stock == null
         ? 'Lô "${statusLabel('batch', summary.batchStatus)}" nên không mở lượt cân mới.'
-        : notStarted && visitValue?.isLoading != true
+        : notStarted && !visitPending
         ? 'Lô chưa bắt đầu thu hoạch nên chưa mở lượt cân mới.'
         : null;
     final arrived = visit != null ? visit.arrivedToday : session?.arrivedAt != null;
