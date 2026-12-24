@@ -83,12 +83,12 @@ public sealed partial class GradingService
         var ruleVersion = batch.GradeRuleSetId is { } rs ? await db.GradeRuleSets.Where(s => s.GradingRuleId == rs).Select(s => (int?)s.VersionNo).SingleAsync(ct) : null;
         var qcUser = await db.QcAssignments.Where(a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" &&
                 a.TargetId == batch.BatchId).OrderByDescending(a => a.AssignedAt).ThenByDescending(a => a.QcRecordId)
-            .Select(a => new { a.QcUserId, a.Status, a.RespondedAt }).FirstOrDefaultAsync(ct);
-        var stage = qcUser switch { null => "Unassigned", { Status: "Completed" } => "Done", { Status: not "Assigned" } => "Unassigned", { RespondedAt: null } => "Assigned", _ => "OnSite" };
+            .Select(a => new { a.QcUserId, a.Status, a.ArrivedAt }).FirstOrDefaultAsync(ct);
+        var stage = qcUser switch { null => "Unassigned", { Status: "Completed" } => "Done", { Status: not "Assigned" } => "Unassigned", { ArrivedAt: null } => "Assigned", _ => "OnSite" };
         return new BatchGradingSummary(batch.BatchCode, batch.Status, batch.CrabType, ruleVersion, received, notMeasured,
             current.Count(c => c.Status == "Draft"), current.Count(c => c.Status == "Hold"), current.Count(c => c.Status == "Approved"),
             current.Count(c => c.Status == "Rejected"), current.Count(c => c.Status == "Approved" && c.IsSubstandard), bySpec,
-            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, stage, qcUser?.RespondedAt);
+            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, stage, qcUser?.ArrivedAt);
     }
 
     /// <summary>Ảnh lượt đo (White hoặc Red) cho người nuôi, Admin và Nhân viên kiểm phẩm.</summary>

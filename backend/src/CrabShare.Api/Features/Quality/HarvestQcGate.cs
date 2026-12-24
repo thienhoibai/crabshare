@@ -1,0 +1,72 @@
+using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Infrastructure.Persistence;
+using CrabShare.Api.Infrastructure.Persistence.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace CrabShare.Api.Features.Quality;
+
+/// <summary>
+/// Điều kiện dùng chung cho mọi đường ghi của buổi QC thu hoạch. Gọi trong giao dịch của bên ghi, sau khi đã khoá kiểm toán,
+/// để người vừa bị thay hoặc buổi vừa tạm dừng không ghi thêm được.
+/// </summary>
+public static class HarvestQcGate
+{
+    /// <summary>Lô không lưu nuôi (cân sau nhập nguồn) và Lô thử trạm không qua lịch thu hoạch.</summary>
+    public static bool Applies(Batch batch) => batch.HasHolding && batch.Status != "GradingTest";
+
+    public static Task<QcAssignment?> CurrentAsync(AppDbContext db, long batchId, CancellationToken ct)
+        => db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == QcAssignmentKinds.GradingSession &&
+            a.TargetType == "Batch" && a.TargetId == batchId && a.Status == "Assigned", ct);
+
+    /// <summary>Cua đang chờ xác minh hộp trống: không cân, không chuyển hộp, không tự ghi chết.</summary>
+    public static IQueryable<long> CrabsUnderVerification(AppDbContext db, long batchId)
+        => db.HarvestIncidents.Where(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.MissingCrab &&
+            (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.CrabUnitId != null).Select(i => i.CrabUnitId!.Value);
+
+    public static bool ArrivedToday(QcAssignment? assignment, DateTimeOffset now)
+        => assignment?.ArrivedAt is { } at && HarvestQcRules.VnDay(at) == HarvestQcRules.VnDay(now);
+
+    private static readonly string[] BlockingKinds =
+    [
+        HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Handover,
+        HarvestIncidentKinds.Interruption, HarvestIncidentKinds.VisitMissed,
+    ];
+
+    /// <summary>Lý do chưa bắt đầu thu hoạch được, hoặc null khi đủ điều kiện.</summary>
+    public static async Task<(string Code, string Message)?> StartBlockerAsync(
+        AppDbContext db, long batchId, HarvestVisit? visit, QcAssignment? assignment, DateTimeOffset now, CancellationToken ct)
+    {
+        if (visit is null || assignment is null || assignment.ResponseStatus != "Accepted" || assignment.ArrivedAt is null)
+            return ("harvest.qc_not_ready", "Chưa có người kiểm phẩm điểm danh tại trại. Chỉ bắt đầu thu hoạch sau khi người kiểm đã có mặt.");
+        if (!ArrivedToday(assignment, now) ||
+            (visit.SlotCode is { } slot && (HarvestQcRules.VnDay(now) != visit.ScheduledDate || QcScheduleSlots.HasSlotEnded(visit.ScheduledDate, slot, now))))
+            return ("harvest.visit_expired", "Buổi hẹn đã qua khung giờ. Đề nghị đổi lịch hoặc liên hệ Quản trị viên điều phối lại.");
+        if (visit.PausedAt is not null)
+            return ("harvest.blocked_by_incident", "Buổi kiểm đang tạm dừng.");
+        var open = await db.HarvestIncidents.Where(i => i.BatchId == batchId && i.Status == "Open" && BlockingKinds.Contains(i.Kind))
+            .Select(i => i.Kind).FirstOrDefaultAsync(ct);
+        return open is null ? null
+            : ("harvest.blocked_by_incident", $"Đang có sự cố chưa xử lý: {HarvestIncidentKinds.Label(open)}.");
+    }
+
+    /// <summary>Gọi trong giao dịch bắt đầu thu hoạch; ghi giờ bắt đầu vào kế hoạch buổi.</summary>
+    public static async Task RequireStartAsync(AppDbContext db, Batch batch, DateTimeOffset now, CancellationToken ct)
+    {
+        var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct);
+        var assignment = await CurrentAsync(db, batch.BatchId, ct);
+        if (await StartBlockerAsync(db, batch.BatchId, visit, assignment, now, ct) is { } blocker)
+            throw new BusinessRuleException(blocker.Code, blocker.Message);
+        visit!.StartedAt ??= now;
+        visit.UpdatedAt = now;
+    }
+
+    /// <summary>Mở lượt, ghi số, duyệt, giữ, loại và điều khiển trạm của người kiểm đang được phân.</summary>
+    public static async Task RequireWriteAsync(AppDbContext db, Batch batch, QcAssignment assignment, DateTimeOffset now, bool allowPaused, CancellationToken ct)
+    {
+        var holding = Applies(batch);
+        if (holding ? !ArrivedToday(assignment, now) : assignment.ArrivedAt is null)
+            throw new BusinessRuleException("grading.checkin_required", "Điểm danh có mặt tại trại trước khi cân phân hạng.");
+        if (holding && !allowPaused && await db.HarvestVisits.AsNoTracking().AnyAsync(v => v.BatchId == batch.BatchId && v.PausedAt != null, ct))
+            throw new BusinessRuleException("harvest.session_paused", "Buổi kiểm đang tạm dừng. Bấm Tiếp tục trước khi ghi thêm.");
+    }
+}

@@ -256,7 +256,11 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     /// Admin bổ sung pool rồi gọi phân công lại.
     /// </summary>
     private async Task<AssignedQcNotice?> EnsureGradingQcAsync(Batch batch, CancellationToken ct)
-        => await qc.TryAssignGradingAsync(batch.BatchId, ct) is { } assignment ? new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, true) : null;
+    {
+        // Lô thu hoạch chỉ phân qua lịch riêng; số đo đến muộn không được tự tạo người thay.
+        if (HarvestQcGate.Applies(batch)) return null;
+        return await qc.TryAssignGradingAsync(batch.BatchId, ct) is { } assignment ? new AssignedQcNotice(assignment.QcUserId, batch.BatchCode, true) : null;
+    }
 
     /// <summary>Admin phân Nhân viên kiểm phẩm cho buổi cân phân hạng khi lúc bắt đầu thu hoạch pool còn trống.</summary>
     public async Task<BatchGradingSummary> AssignGradingQcAsync(string batchCode, CancellationToken ct)
@@ -320,7 +324,12 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
         if (HoldReasons.Parse(d.HoldReasons).Contains(HoldReasons.QcHold))
             await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.SecondReview, "CrabUnit", d.CrabUnitId, ct);
         else
-            await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.GradingSession, "Batch", d.BatchId, ct);
+        {
+            var assignment = await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.GradingSession, "Batch", d.BatchId, ct);
+            var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == d.BatchId, ct);
+            if (HarvestQcGate.Applies(batch))
+                await HarvestQcGate.RequireWriteAsync(db, batch, assignment, clock.GetUtcNow(), allowPaused: false, ct);
+        }
     }
 
     /// <summary>Sửa quyết định đã duyệt: Nhân viên kiểm phẩm không có quan hệ với Lô (BR-017, BR-157).</summary>
