@@ -36,7 +36,7 @@ public sealed class GradingFixture : Br15Fixture
 
 /// <summary>G5: phân hạng từng con: trạm đo → AI → đề xuất → Nhân viên kiểm phẩm duyệt, giữ lại, loại, sửa (BR-017, BR-038, BR-151 – BR-158, BR-226).</summary>
 [Trait("Category", "Database")]
-public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixture>
+public sealed partial class GradingTests(GradingFixture f) : IClassFixture<GradingFixture>
 {
     private sealed record Station(string Code, string Key);
 
@@ -342,7 +342,7 @@ public sealed class GradingTests(GradingFixture f) : IClassFixture<GradingFixtur
             await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{session}/values", new { weightG = 500 })));
 
         // Thước kẹp 8,0 cm: C = 412,3 ÷ 512 = 0,8053 → phiên bản đề xuất 2, phiên bản 1 bị thay.
-        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{session}/values", new { carapaceLengthCm = 8.0m }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/measurement-sessions/{session}/values", Against(hold, length: 8.0m)));
         var next = await DecisionOfAsync(farmer, session);
         Assert.Equal(2, next.GetProperty("versionNo").GetInt32());
         Assert.Equal(0.8053m, next.GetProperty("cIndex").GetDecimal());

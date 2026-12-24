@@ -1,4 +1,5 @@
 using System.Data;
+using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -107,13 +108,16 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
     /// <summary>
     /// Số đo nhập tay: lượt đo Manual (cân tay và thước kẹp, dự phòng khi trạm lỗi) hoặc bổ sung thước kẹp cho lượt đo bằng trạm
     /// khi ảnh lỗi hay AI không chắc (BR-151, BR-153, BR-226). Mỗi lần nhập tạo phiên bản đề xuất mới.
+    /// Đã có đề xuất thì người gửi phải nêu đúng mã và số phiên bản đang xem, để hai cửa sổ không trộn số đo; lệch thì không ghi gì.
+    /// Con đã chuyển người kiểm thứ hai thì số đo đứng yên, trừ việc bổ sung chiều dài mai còn thiếu.
     /// </summary>
     public async Task<SessionMeasurementsResponse> RecordValuesAsync(string sessionNo, MeasurementValuesRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
         if (req is { WeightG: null, CarapaceLengthCm: null, CarapaceWidthCm: null, EdgeBandMm: null })
             throw new BusinessRuleException("grading.values_required", "Nhập ít nhất một số đo.");
-        var notice = await db.InTransactionAsync(async () =>
+        var expected = ExpectedVersion(req);
+        var (response, notice) = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var session = await db.MeasurementSessions.FromSqlInterpolated(
@@ -132,6 +136,25 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             }
             else if (session.Status == "Open" && req.WeightG is null)
                 throw new BusinessRuleException("grading.weight_required", "Lượt đo thủ công cần khối lượng cân tay trước (BR-153).");
+
+            // Khoá bản hiện hành theo con cua (không theo lượt), để hai lượt đo của cùng một con cũng phải đối chiếu với nhau.
+            var current = await db.GradeDecisions.FromSqlInterpolated(
+                    $"SELECT * FROM dbo.grade_decision WITH (UPDLOCK, HOLDLOCK) WHERE crab_unit_id = {session.CrabUnitId} AND is_current = 1")
+                .SingleOrDefaultAsync(ct);
+            if (current is { Status: "Approved" or "Rejected" })
+                throw new ConflictException("grading.already_decided", AlreadyDecided);
+            var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == session.CrabUnitId, ct);
+            if (crab.InventoryStatus is not ("Received" or "Holding"))
+                throw new BusinessRuleException("grading.crab_closed", "Con cua không còn chờ phân hạng.");
+            MeasurementSessionService.RequireReadyToWeigh(batch, crab);
+            var matches = current is null
+                ? expected is null
+                : expected is { } seen && current.DecisionNo == seen.DecisionNo && current.VersionNo == seen.VersionNo
+                  && current.MeasurementSessionId == session.MeasurementRecordId;
+            if (!matches) throw new ConflictException("grading.measurement_conflict", MeasurementConflict);
+            if (current is not null) RequireEditable(current, req);
+            await RequireWidthAboveLengthAsync(session.MeasurementRecordId, req, ct);
+            var before = current is null ? null : new { current.DecisionNo, current.VersionNo, current.WeightG, current.CarapaceLengthCm, current.HoldReasons };
 
             var now = clock.GetUtcNow();
             void Add(string metric, decimal? value, string unit, string method)
@@ -159,14 +182,53 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             session.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
             var (decision, assignedQc) = await ProposeAsync(session, now, ct);
-            await audit.WriteAsync("measurement_session", session.MeasurementRecordId, "record_values", null,
-                new { req.WeightG, req.CarapaceLengthCm, req.CarapaceWidthCm, req.EdgeBandMm, decision.DecisionNo, decision.Status, decision.HoldReasons }, ct);
-            return assignedQc;
+            await audit.WriteAsync("measurement_session", session.MeasurementRecordId, "record_values", before,
+                new { req.WeightG, req.CarapaceLengthCm, req.CarapaceWidthCm, req.EdgeBandMm, decision.DecisionNo, decision.VersionNo, decision.Status, decision.HoldReasons }, ct);
+            // Đọc trong cùng giao dịch: phản hồi là đúng phiên bản vừa tạo, không phải bản của người ghi ngay sau.
+            return (await MeasurementsAsync(sessionNo, ct), assignedQc);
         }, ct, IsolationLevel.Serializable);
         if (emailNotifier is not null && notice is { Created: true })
             await emailNotifier.NotifyQcAssignedAsync(notice.QcUserId, QcAssignmentKinds.GradingSession, notice.BatchCode,
                 $"Buổi cân phân hạng Lô {notice.BatchCode}", null, ct);
-        return await MeasurementsAsync(sessionNo, ct);
+        return response;
+    }
+
+    private const string AlreadyDecided = "Con cua đã có quyết định phân hạng; đổi hạng thì sửa quyết định (BR-157).";
+    private const string MeasurementConflict = "Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.";
+
+    [GeneratedRegex("^GD[0-9A-Z]{1,18}$")]
+    private static partial Regex DecisionNoPattern();
+
+    /// <summary>Khoá phiên bản gửi kèm số đo: đủ cả hai hoặc bỏ trống cả hai.</summary>
+    private static (string DecisionNo, int VersionNo)? ExpectedVersion(MeasurementValuesRequest req)
+    {
+        if (req is { ExpectedDecisionNo: null, ExpectedVersionNo: null }) return null;
+        if (req is { ExpectedDecisionNo: { } no, ExpectedVersionNo: > 0 and { } version } && DecisionNoPattern().IsMatch(no)) return (no, version);
+        throw new BusinessRuleException("grading.invalid_measurement_version", "Thiếu hoặc sai thông tin phiên bản số đo. Tải lại con cua rồi nhập lại.");
+    }
+
+    /// <summary>Đã giữ lại cho người thứ hai thì không sửa số; hồ sơ cũ còn thiếu chiều dài mai chỉ được bổ sung đúng số đó.</summary>
+    private static void RequireEditable(GradeDecision current, MeasurementValuesRequest req)
+    {
+        var reasons = HoldReasons.Parse(current.HoldReasons);
+        if (!reasons.Contains(HoldReasons.QcHold)) return;
+        if (!reasons.Contains(HoldReasons.CaliperRequired))
+            throw new ConflictException("grading.measurement_conflict", MeasurementConflict);
+        if (req is not { CarapaceLengthCm: not null, WeightG: null, CarapaceWidthCm: null, EdgeBandMm: null })
+            throw new BusinessRuleException("grading.caliper_only", "Con cua đang chờ người kiểm thứ hai: chỉ bổ sung chiều dài mai còn thiếu.");
+    }
+
+    /// <summary>Gửi riêng một chiều mai thì so với số thước kẹp đã lưu của đúng lượt này.</summary>
+    private async Task RequireWidthAboveLengthAsync(long sessionId, MeasurementValuesRequest req, CancellationToken ct)
+    {
+        if (req is { CarapaceLengthCm: null, CarapaceWidthCm: null }) return;
+        var stored = await db.MeasurementValues.AsNoTracking()
+            .Where(v => v.MeasurementSessionId == sessionId && v.Method == "Caliper" && (v.Metric == "CarapaceLengthCm" || v.Metric == "CarapaceWidthCm"))
+            .OrderBy(v => v.RecordedAt).ThenBy(v => v.MeasurementRecordId).ToListAsync(ct);
+        var length = req.CarapaceLengthCm ?? stored.LastOrDefault(v => v.Metric == "CarapaceLengthCm")?.Value;
+        var width = req.CarapaceWidthCm ?? stored.LastOrDefault(v => v.Metric == "CarapaceWidthCm")?.Value;
+        if (width <= length)
+            throw new BusinessRuleException("grading.width_not_above_length", "Chiều rộng mai phải lớn hơn chiều dài mai.");
     }
 
     private async Task AddInferenceAsync(long sessionId, CarapaceAiResult result, CarapaceImageResult image, string kind, DateTimeOffset now,
@@ -219,7 +281,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
 
         var current = await db.GradeDecisions.SingleOrDefaultAsync(d => d.CrabUnitId == session.CrabUnitId && d.IsCurrent, ct);
         if (current is { Status: "Approved" or "Rejected" })
-            throw new ConflictException("grading.already_decided", "Con cua đã có quyết định phân hạng; đổi hạng thì sửa quyết định (BR-157).");
+            throw new ConflictException("grading.already_decided", AlreadyDecided);
         var holds = proposal.HoldReasons.ToList();
         var carryHold = current is not null && HoldReasons.Parse(current.HoldReasons).Contains(HoldReasons.QcHold);
         if (carryHold) holds.Add(HoldReasons.QcHold);
@@ -241,8 +303,8 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             EdgeBandMm = proposal.Sensory is null ? null : edge?.Value is { } e ? decimal.Round(e, 2) : null,
             ProposedSize = proposal.Size, ProposedCLevel = proposal.CLevel, ProposedSensory = proposal.Sensory, ProposedGrade = proposal.Grade,
             HoldReasons = HoldReasons.Join(holds),
-            HeldBy = carryHold ? current!.HeldBy : null, HeldAt = carryHold ? current!.HeldAt : null,
-            SecondQcId = carryHold ? current!.SecondQcId : null, SecondConfirmedAt = carryHold ? current!.SecondConfirmedAt : null,
+            // Giữ lại theo sang bản mới cùng người giữ và lý do. Xác nhận của người thứ hai thì không: số đo đã đổi nên phải xác nhận lại.
+            HeldBy = carryHold ? current!.HeldBy : null, HeldAt = carryHold ? current!.HeldAt : null, Reason = carryHold ? current!.Reason : null,
             SupersedesDecisionId = current?.GradeDecisionId, IsCurrent = true, CreatedAt = now, UpdatedAt = now,
         };
         db.GradeDecisions.Add(decision);
