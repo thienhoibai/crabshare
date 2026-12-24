@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { ShoppingBag } from '../../shared/ui/icons'
 import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpEmpty, OpHeading, OpLoading, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useUrlFilters,
+  Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useUrlFilters,
 } from '../../shared/ui/console'
 import { useSpecName } from '../../shared/api/useSizeName'
 import { CustomerTasks } from './CustomerTasks'
@@ -113,7 +113,7 @@ export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?
               )}
               <OpPanel title="Danh sách đơn">
                 {items.length > 0 ? <ul className="customer-order-list">{items.map((order) => <OrderRow key={order.orderNo} order={order} />)}</ul>
-                  : orders.isPlaceholderData ? <OpLoading /> : <OpEmpty title={q ? 'Không có đơn nào khớp' : 'Không có đơn nào ở mục này'} />}
+                  : <OpEmpty title={q ? 'Không có đơn nào khớp' : 'Không có đơn nào ở mục này'} />}
                 <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
               </OpPanel>
             </>

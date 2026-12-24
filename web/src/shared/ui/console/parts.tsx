@@ -1,6 +1,6 @@
 /* Thành phần bổ sung cho BR v1.5: form, tab, bảng, trạng thái tải, ảnh chụp, ảnh cần đăng nhập, hộp xác nhận.
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
-import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Camera, Check, ImageOff, Inbox, RefreshCw, Warning } from '../icons'
 import { errorMessage } from '../../api/http'
@@ -323,7 +323,12 @@ export function OpError({ error, onRetry }: { error: unknown; onRetry?: () => vo
   )
 }
 
+/** Đang hiện tạm dữ liệu của trang hoặc bộ lọc trước (QueryView đặt). */
+const Stale = createContext(false)
+
+/** Trạng thái trống. Dữ liệu cũ trống không nói gì về bộ lọc vừa chọn, nên khi còn chờ máy chủ thì báo đang tải. */
 export function OpEmpty({ title, children, icon }: { title: string; children?: ReactNode; icon?: ReactNode }) {
+  if (useContext(Stale)) return <OpLoading />
   return (
     <div className="op-empty">
       {icon ?? <Inbox size={30} />}
@@ -348,7 +353,11 @@ export function QueryView<T>({ query, children, empty, emptyHint }: {
   if (query.isPending) return <OpLoading />
   if (query.isError) return <OpError error={query.error} onRetry={() => void query.refetch()} />
   if (empty && Array.isArray(query.data) && query.data.length === 0) return <OpEmpty title={empty}>{emptyHint}</OpEmpty>
-  return <>{query.isPlaceholderData && <span className="op-busy" aria-hidden="true" />}{children(query.data)}</>
+  return (
+    <Stale.Provider value={query.isPlaceholderData}>
+      {query.isPlaceholderData && <span className="op-busy" aria-hidden="true" />}{children(query.data)}
+    </Stale.Provider>
+  )
 }
 
 /* ---------- bảng ---------- */

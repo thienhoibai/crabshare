@@ -119,6 +119,23 @@ test('đang tải trang sau thì các dòng cũ vẫn còn trên màn hình như
   await expect(page.locator('.op-busy')).toHaveCount(0)
 })
 
+test('từ mục trống sang mục khác thì báo đang tải, không báo trống trước khi máy chủ trả lời', async ({ page, api }) => {
+  let release = () => {}
+  const reached = new Promise<void>((resolve) => { release = resolve })
+  api.get('/api/admin/tranches', async (call) => {
+    if (call.query.status === 'Stopped') await reached
+    return trancheListReply([])(call)
+  })
+  await page.goto('/admin/tranches')
+  await page.getByRole('tab', { name: 'Bị dừng chi' }).click()
+  await expect(page.getByText('Không có mốc nào bị dừng chi')).toBeVisible()
+  await page.getByRole('tab', { name: 'Dừng do thanh lý' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đang tải…' })).toBeVisible()
+  await expect(page.getByText('Không có mốc nào', { exact: false })).toHaveCount(0)
+  release()
+  await expect(page.getByText('Không có mốc nào dừng do thanh lý sớm')).toBeVisible()
+})
+
 test('tìm lỗi thì báo lỗi và thử lại được, ô tìm giữ nguyên chữ đã gõ', async ({ page, api }) => {
   let failing = true
   api.get('/api/admin/funding/batches', (call) => (failing && call.query.q ? reply(503, { status: 503, detail: 'Máy chủ đang bận.' }) : fundingListReply(fundingBatches)(call)))

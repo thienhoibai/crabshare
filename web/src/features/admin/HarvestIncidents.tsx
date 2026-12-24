@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import type { AdminHarvestIncident, HarvestResolveRequest, PagedResultOfAdminHarvestIncident, QcInspectorResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, OpConfirm, OpKv, OpNote, OpPanel, OpTabs, Pager, QueryView, SearchBox, Select, TextArea, formatDateTime, useGet, useSend,
+  Field, Input, OpBtn, OpConfirm, OpEmpty, OpKv, OpNote, OpPanel, OpTabs, Pager, QueryView, SearchBox, Select, TextArea, formatDateTime, useGet, useSend,
 } from '../../shared/ui/console'
 import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
 import { visitWhen } from '../../shared/harvest/visit'
@@ -67,7 +67,7 @@ export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {
       <QueryView query={list}>
         {(data) => (
           <>
-            {data.items.length === 0 && <p className="rd-muted">{q ? 'Không có sự cố nào khớp.' : 'Không có sự cố nào trong mục này.'}</p>}
+            {data.items.length === 0 && <OpEmpty title={q ? 'Không có sự cố nào khớp' : 'Không có sự cố nào trong mục này'} />}
             <div className="op-stack" style={{ gap: 14 }}>
               {data.items.map((x) => {
                 const p = x.progress

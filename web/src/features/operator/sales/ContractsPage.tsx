@@ -60,7 +60,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                 <OpTable
                   rows={items}
                   rowKey={(c) => c.contractId}
-                  empty={contracts.isPlaceholderData ? 'Đang tải…' : q ? 'Không có hợp đồng nào khớp' : 'Không có hợp đồng nào ở mục này'}
+                  empty={q ? 'Không có hợp đồng nào khớp' : 'Không có hợp đồng nào ở mục này'}
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
                     { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
