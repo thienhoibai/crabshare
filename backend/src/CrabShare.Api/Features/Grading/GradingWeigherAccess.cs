@@ -36,13 +36,14 @@ public sealed class GradingWeigherAccess(AppDbContext db, ICurrentUser me, TimeP
     /// Hộ nuôi mà người gọi đang dùng trạm thay mặt: đường dẫn của người nuôi thì là hộ của chính họ;
     /// đường dẫn của Nhân viên kiểm phẩm thì là hộ của Lô đang được phân.
     /// </summary>
-    public async Task<long> StationUserAsync(string? batchCode, CancellationToken ct)
+    /// <param name="allowPaused">Đọc trạng thái trạm hoặc trả trạm khi buổi đang tạm dừng.</param>
+    public async Task<long> StationUserAsync(string? batchCode, CancellationToken ct, bool allowPaused = false)
     {
         if (batchCode is null) return me.RequireOperatorId();
         if (!me.IsInRole(Roles.QcInspector))
             throw new ForbiddenException("grading.assigned_qc_only", "Chỉ Nhân viên kiểm phẩm được phân cho Lô này mới được cân phân hạng.");
         var batch = await BatchAsync(batchCode, ct);
-        await RequireAsync(batch, ct);
+        await RequireAsync(batch, ct, allowPaused);
         return batch.OperatorId;
     }
 
@@ -68,5 +69,5 @@ public sealed class QcGradingVisitController(GradingWeigherAccess weigher, Devic
     [HttpGet("devices")]
     [EndpointSummary("Trạm cân của trại mà Nhân viên kiểm phẩm được dùng cho Lô đang phân hạng")]
     public async Task<ActionResult<IReadOnlyList<Devices.DeviceResponse>>> Stations(string batchCode, CancellationToken ct)
-        => Ok(await devices.StationsOfAsync(await weigher.StationUserAsync(batchCode, ct), ct));
+        => Ok(await devices.StationsOfAsync(await weigher.StationUserAsync(batchCode, ct, allowPaused: true), ct));
 }

@@ -282,6 +282,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     {
         await db.InTransactionAsync(async () =>
         {
+            await audit.LockAsync(ct);
             var session = await db.MeasurementSessions.SingleOrDefaultAsync(s => s.SessionNo == sessionNo, ct)
                           ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
             await weigher.RequireAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct, allowPaused: true);

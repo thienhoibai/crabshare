@@ -103,7 +103,8 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
             CanMeasure: mine && running && arrivedToday && !paused,
             CanDecide: mine && running && arrivedToday && !paused,
             CanPause: (mine && running && arrivedToday || viewer == Viewer.Admin && running) && !paused,
-            CanResume: mine && running && arrivedToday && paused,
+            CanResume: mine && running && arrivedToday && paused &&
+                !incidents.Any(i => i.Status == "Open" && i.Kind == HarvestIncidentKinds.Handover && i.AssignmentId == active!.QcRecordId),
             CanReportQcMissing: farmer && late && !open.Contains(HarvestIncidentKinds.QcNoShow),
             CanReportInterruption: farmer && running && !paused && !open.Contains(HarvestIncidentKinds.Interruption),
             CanRequestReschedule: farmer && applies && visit?.StartedAt is null && batch.Status == "InProduction" &&

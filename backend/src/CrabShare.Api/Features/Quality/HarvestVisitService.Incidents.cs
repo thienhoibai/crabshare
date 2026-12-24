@@ -237,7 +237,7 @@ public sealed partial class HarvestVisitService
         ],
         ["Dismiss"] =
         [
-            HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption,
+            HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption, HarvestIncidentKinds.Handover,
             HarvestIncidentKinds.RescheduleRequest,
         ],
     };
@@ -342,6 +342,7 @@ public sealed partial class HarvestVisitService
                 HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.QcNoShow, HarvestIncidentKinds.QcUnavailable,
                 HarvestIncidentKinds.Interruption, HarvestIncidentKinds.Handover,
             ], "Replaced", me.UserId, reason, null, ct);
+        await CancelManualSessionsAsync(batch.BatchId, now, ct);
         var next = await planner.AssignByAdminAsync(batch, visit, qcUserId, current?.QcUserId, ct);
         visit.WaitUntil = null;
         visit.UpdatedAt = now;

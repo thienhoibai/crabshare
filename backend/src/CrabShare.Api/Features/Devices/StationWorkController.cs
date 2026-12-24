@@ -40,7 +40,7 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
     [HttpGet("api/qc/batches/{batchCode}/devices/{code}/work")]
     public async Task<IActionResult> Read(string code, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        var owner = await weigher.StationUserAsync(batchCode, ct, allowPaused: true);
         var device = await Station(code, owner, ct);
         if (device.WorkId.HasValue && (device.WorkOperatorId ?? device.OperatorId) != owner)
             return Ok(new { busy = true });
@@ -65,11 +65,15 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
     [HttpPut("api/qc/batches/{batchCode}/devices/{code}/work")]
     public async Task<IActionResult> Change(string code, StationWorkChange req, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        // Đang tạm dừng vẫn trả trạm được; chọn việc mới thì không.
+        var release = req.Mode is null;
+        var owner = await weigher.StationUserAsync(batchCode, ct, release);
         try
         {
             return await db.InTransactionAsync(async () =>
             {
+                // Kiểm lại trong giao dịch: người vừa bị thay không đổi được trạm.
+                if (batchCode is not null) await weigher.StationUserAsync(batchCode, ct, release);
                 var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_code = {code}")
                     .AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceType == "Station" && d.Status != "Removed", ct)
                     ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");

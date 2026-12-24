@@ -99,6 +99,10 @@ public sealed class HarvestQcFixture : Br15Fixture
         Clock.Reset();
         var qcs = await OnlyInspectorsAsync(inspectors);
         var set = await Br15Scenario.CrabsAsync(this, crabs);
+        // Đồng hồ giả có thể sớm hơn giờ dựng dữ liệu: lùi giờ vào hộp để đóng hộp khi duyệt không trái ràng buộc thời gian.
+        await using (var db = OpenDb())
+            await db.BoxAssignments.Where(a => a.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(s => s.SetProperty(a => a.AssignedAt, TodayVn(0, addDays: -3)));
         Clock.Set(planAt ?? TodayVn(5));
         await SweepAsync();
         var assignment = await CurrentAsync(set.Batch.BatchId) ?? throw new InvalidOperationException("Chưa phân được người kiểm.");

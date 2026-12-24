@@ -16,6 +16,21 @@ public sealed class HarvestQcController(HarvestVisitService visits) : Controller
     public async Task<ActionResult<HarvestVisitView>> Respond(long id, HarvestRespondRequest request, CancellationToken ct)
         => Ok(await visits.RespondAsync(id, request, ct));
 
+    [HttpPost("api/qc/batches/{batchCode}/grading/pause"), Authorize(Policy = Policies.Qc)]
+    [EndpointSummary("Người kiểm tạm dừng buổi kiểm hoặc xin bàn giao")]
+    public async Task<ActionResult<HarvestVisitView>> Pause(string batchCode, HarvestPauseRequest request, CancellationToken ct)
+        => Ok(await visits.PauseAsync(batchCode, request, byAdmin: false, ct));
+
+    [HttpPost("api/qc/batches/{batchCode}/grading/resume"), Authorize(Policy = Policies.Qc)]
+    [EndpointSummary("Người kiểm đang được phân tiếp tục buổi kiểm đang tạm dừng")]
+    public async Task<ActionResult<HarvestVisitView>> Resume(string batchCode, CancellationToken ct)
+        => Ok(await visits.ResumeAsync(batchCode, ct));
+
+    [HttpPost("api/admin/batches/{batchCode}/grading/pause"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin tạm khoá buổi kiểm sau khi xác minh có gián đoạn")]
+    public async Task<ActionResult<HarvestVisitView>> AdminPause(string batchCode, HarvestPauseRequest request, CancellationToken ct)
+        => Ok(await visits.PauseAsync(batchCode, request, byAdmin: true, ct));
+
     [HttpPost("api/batches/{batchCode}/harvest-incidents"), Authorize]
     [EndpointSummary("Báo sự cố buổi thu hoạch: người kiểm chưa đến, gián đoạn, xin đổi lịch, trại chưa sẵn sàng")]
     public async Task<ActionResult<HarvestIncidentView>> Report(string batchCode, HarvestReportRequest request, CancellationToken ct)
