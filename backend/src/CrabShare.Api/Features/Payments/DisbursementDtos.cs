@@ -43,7 +43,8 @@ public sealed record TrancheResponse(
     string? MilestoneKind = null, string? MilestoneName = null, DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null,
     string? BlockerCode = null, string? BlockerOwner = null, long? OverduePayableVnd = null, int? OverduePayableCount = null,
     bool? HasPendingPayableProof = null, DateTimeOffset? ExplanationRequestedAt = null, DateTimeOffset? ExplanationSubmittedAt = null,
-    string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null);
+    string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null,
+    MidCycleDossierSummary? Dossier = null);
 
 /// <summary>Lý do khi admin yêu cầu giải trình hoặc dừng chi.</summary>
 public sealed class TrancheDecisionRequest

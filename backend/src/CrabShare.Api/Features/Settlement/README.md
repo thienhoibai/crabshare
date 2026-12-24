@@ -73,3 +73,7 @@ Test `SettlementPayoutDatabaseTests`: chưa hết hạn → 422; duyệt → 4 l
 
 ## Tài liệu
 TL-12 Công thức quyết toán và xử lý hao hụt · TL-13 Phân bổ làm tròn và phân bổ lỗ · TL-14 Quy trình quyết toán và điều kiện đóng lô · TL-15 Thù lao Operator và phí nền tảng · TL-07 Nghĩa vụ thuế.
+
+## Chờ mốc giữa vụ (quyết định 2A)
+Lô P có lưu nuôi vẫn thu hoạch, phân hạng, bán khi mốc giữa vụ còn treo, nhưng không chuyển `AwaitingSettlement` (điều kiện 7 `midcycle_settled`), không tính, công bố hay duyệt bảng (`settlement.midcycle_unresolved`). Quy tắc ở `Payments/MidCycleObligation.cs`.
+

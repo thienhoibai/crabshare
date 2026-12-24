@@ -101,7 +101,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
       <UnpaidDebtNote debt={readiness.data?.unpaidDebts} />
 
       {closing && conditions.length > 0 && (
-        <OpPanel title="Chờ quyết toán" subtitle="Đủ cả sáu điều kiện thì Lô chuyển sang chờ quyết toán.">
+        <OpPanel title="Chờ quyết toán" subtitle="Đạt đủ mọi điều kiện thì Lô chuyển sang chờ quyết toán.">
           <OpMeter label="Điều kiện đã đạt" value={conditions.length - unmet.length} max={conditions.length} />
           {unmet.length > 0 && <OpFlow steps={conditionSteps(unmet)} />}
         </OpPanel>
@@ -136,7 +136,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
           <BatchLifecycleFlow status={batch.status} batchMode={batch.batchMode} hasHolding={batch.hasHolding} />
         </OpPanel>
       ) : !closing && conditions.length > 0 ? (
-        <OpMore label="Sáu điều kiện chờ quyết toán" count={unmet.length}>
+        <OpMore label="Điều kiện chờ quyết toán" count={unmet.length}>
           <OpFlow steps={conditionSteps(conditions)} />
         </OpMore>
       ) : null}

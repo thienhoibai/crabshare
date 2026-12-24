@@ -26,6 +26,7 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
             var s = await db.Settlements.Include(x => x.Batch).SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct) ?? throw NotFound();
             if (s.Status != "Draft")
                 throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
+            await SettlementService.RequireMidCycleSettledAsync(db, s.Batch, ct);
             await SettlementService.RequireCurrentRevenueAsync(db, s, ct);
             var now = Now();
             await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);

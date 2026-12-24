@@ -181,7 +181,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
           {mode !== 'T' && <OpDl items={payoutItems(s)} />}
           {debtWarning}
           <OpNote tone="danger">
-            Hệ thống kiểm tra lại 6 điều kiện trước khi khoá số liệu.{mode === 'T'
+            Hệ thống kiểm tra lại mọi điều kiện trước khi khoá số liệu.{mode === 'T'
               ? ' Lô T đóng ngay sau khi duyệt.'
               : ' Số dư phải khớp tổng cần chi. Lô đóng khi mọi lệnh chi thành công.'}
           </OpNote>

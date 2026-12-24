@@ -131,3 +131,12 @@ Sai chữ ký → 401 `webhook.bad_signature`; thiếu trường hoặc số ti�
 
 ## Tài liệu
 TL-02 Mô hình giữ tiền · TL-03 Cơ chế giải ngân theo mốc · TL-10 Đối soát giao dịch và chống trùng lặp · TL-07 Nghĩa vụ thuế.
+
+## Mốc giữa vụ của Lô P có lưu nuôi (V112)
+- **Mốc thời gian:** T0 = lượt thả hợp lệ đầu; Tmid = T0 + `CycleDays` × 12 giờ. Nhật ký `Manual` phải đủ từ ngày của T0 tới **trước** ngày của Tmid (giờ Việt Nam).
+- **Ảnh hộp:** trong 168 giờ trước lần gửi hợp lệ đầu tiên, sau lúc cua vào hộp. Ảnh có giờ chụp sau lúc gửi không tính.
+- **Hồ sơ:** mỗi lần gửi hoặc gửi lại ghi một phiên bản vào `tranche_dossier` (ID nhật ký theo ngày, hộp – cua – ảnh, biên bản thăm trại). Gửi lại giữ `first_submitted_at`. Duyệt đọc đúng bộ này (`DisbursementService.MidCycle.cs`); ảnh bị bác sau khi gửi vẫn chặn, chỉ ảnh gửi thay đúng ảnh đó (`ParentEvidenceId`) mới bù được. Công nợ quá hạn, chết hàng loạt, ảnh gắn cờ, biên bản bất thường và biểu quyết vẫn xét theo lúc duyệt.
+- **Yêu cầu gửi trước V112:** dựng lại theo giờ `request` trong audit, ghi `source = Reconstructed`. Cua đã rời hết hộp mà chưa có hồ sơ → `tranche.dossier_reconciliation`, Admin đối soát.
+- **Quyết toán:** `MidCycleObligation.CheckAsync` là chỗ duy nhất trả lời mốc đã xong chưa (chi thành công đúng số, hoặc đã dừng do thanh lý/hết cua và không còn lệnh chưa rõ kết quả). Lô đã vào `AwaitingSettlement` mà chưa lập bảng vẫn xin và duyệt được mốc này.
+- **Chưa có:** đường quyết định cuối cho mốc bị `Blocked` hoặc hồ sơ không dựng được. Cần nhóm chốt chính sách số tiền; tới lúc đó Lô đứng chờ đối soát.
+

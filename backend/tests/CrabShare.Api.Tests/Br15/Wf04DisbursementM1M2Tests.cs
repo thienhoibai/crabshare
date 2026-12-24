@@ -18,7 +18,7 @@ namespace CrabShare.Api.Tests.Br15;
 /// Bộ ca kiểm thử nghiệm thu GN01–GN35 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
+public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
     private static int _imgSeq;
@@ -1075,6 +1075,9 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
             b.Status = "AwaitingSettlement";
             b.AwaitingSettlementAt = now;
             await db.SaveChangesAsync();
+            // Quyết toán chỉ chạy khi mốc giữa vụ đã khép (quyết định 2A); ca này đo tiết kiệm giống nên khép mốc bằng quyết định dừng chi.
+            await db.DisbursementTranches.Where(t => t.BatchId == ctx.BatchId && t.MilestoneKind == "MidCycle")
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Stopped"));
         }
         using var admin = f.Admin();
         var s1 = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { taxWithholdingPct = 0m }));
