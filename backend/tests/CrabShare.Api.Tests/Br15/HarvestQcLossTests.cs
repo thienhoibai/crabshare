@@ -33,10 +33,22 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         return form;
     }
 
-    private static Task<HttpResponseMessage> MissingAsync(HttpClient qc, string code, string crabCode, bool photo = true)
-        => qc.PostAsync($"/api/qc/batches/{code}/harvest-incidents/missing-crab", Form(photo ? "empty" + crabCode : null, ("crabCode", crabCode)));
+    private async Task<HttpResponseMessage> MissingAsync(HttpClient qc, string code, string crabCode, bool photo = true, string? slot = null)
+        => await qc.PostAsync($"/api/qc/batches/{code}/harvest-incidents/missing-crab",
+            Form(photo ? "empty" + crabCode : null, ("crabCode", crabCode), ("slotCode", slot ?? await SlotOfAsync(crabCode))));
 
-    private static async Task<long> ReportAsync(Planned p, string crabCode)
+    /// <summary>Hộp đang giữ con cua, như người kiểm đọc trên màn hình.</summary>
+    private async Task<string> SlotOfAsync(string crabCode)
+    {
+        await using var db = f.OpenDb();
+        return await (from a in db.BoxAssignments
+                      join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
+                      join s in db.PhysicalSlots on a.SlotId equals s.SlotId
+                      where a.LeftAt == null && c.CrabCode == crabCode
+                      select s.SlotCode).FirstOrDefaultAsync() ?? "0001";
+    }
+
+    private async Task<long> ReportAsync(Planned p, string crabCode)
         => (await Br15Fixture.Body(await MissingAsync(p.Qc, p.Code, crabCode))).GetProperty("id").GetInt64();
 
     private static Task<HttpResponseMessage> ResolveAsync(HttpClient admin, long id, object body)
@@ -325,5 +337,20 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         var breakdown = sheet.GetProperty("breakdown");
         Assert.Equal((2, 1, 0), (breakdown.GetProperty("lostCount").GetInt32(), breakdown.GetProperty("lostFoundCount").GetInt32(),
             breakdown.GetProperty("deadCount").GetInt32()));
+    }
+
+    [Fact]
+    public async Task A_crab_moved_to_another_box_cannot_be_reported_from_the_old_one()
+    {
+        var p = await RunningAsync();
+        var crab = p.Set.CrabCodes[0];
+        var seen = await SlotOfAsync(crab);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(p.Farmer, $"/api/crab-units/{crab}/move", new { slotCode = "0200" }));
+
+        await ExpectAsync(await MissingAsync(p.Qc, p.Code, crab, slot: seen), HttpStatusCode.UnprocessableEntity, "harvest.crab_not_reportable");
+        await using (var db = f.OpenDb())
+            Assert.False(await db.HarvestIncidents.AnyAsync(i => i.BatchId == p.BatchId));
+        // Đối chiếu lại đúng hộp thì báo được.
+        await Br15Fixture.Body(await MissingAsync(p.Qc, p.Code, crab, slot: "0200"));
     }
 }

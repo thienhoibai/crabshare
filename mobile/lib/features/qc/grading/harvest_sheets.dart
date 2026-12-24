@@ -193,6 +193,9 @@ class MissingCrabSheet extends ConsumerStatefulWidget {
 class _MissingCrabSheetState extends ConsumerState<MissingCrabSheet> with _Send {
   late final Future<List<WaitingCrab>> _crabs = ref.read(measureRepositoryProvider).waitingCrabs(widget.batchCode, 'Holding');
   String? _crab;
+
+  /// Hộp đang hiện cạnh con đã chọn; gửi kèm để máy chủ từ chối khi cua đã đổi hộp.
+  String? _slot;
   CapturedPhoto? _photo;
   final _note = TextEditingController();
 
@@ -223,7 +226,7 @@ class _MissingCrabSheetState extends ConsumerState<MissingCrabSheet> with _Send 
     onConfirm: _crab == null || _photo == null
         ? null
         : () => send(
-            (repo) => repo.reportMissingCrab(widget.batchCode, crabCode: _crab!, note: _clean(_note), photo: _photo!),
+            (repo) => repo.reportMissingCrab(widget.batchCode, crabCode: _crab!, slotCode: _slot!, note: _clean(_note), photo: _photo!),
             'Đã ghi nhận. Người nuôi và Quản trị viên được báo.',
           ),
     children: [
@@ -235,7 +238,10 @@ class _MissingCrabSheetState extends ConsumerState<MissingCrabSheet> with _Send 
           return QcChoice<String>(
             options: [for (final c in crabs) (c.crabCode, 'Hộp ${c.slotCode} · ${c.crabCode}')],
             value: _crab,
-            onChanged: (v) => setState(() => _crab = v),
+            onChanged: (v) => setState(() {
+              _crab = v;
+              _slot = crabs.where((c) => c.crabCode == v).firstOrNull?.slotCode;
+            }),
           );
         },
       ),

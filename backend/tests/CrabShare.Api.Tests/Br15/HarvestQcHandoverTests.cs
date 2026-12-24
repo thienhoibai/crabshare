@@ -202,4 +202,57 @@ public sealed class HarvestQcHandoverTests(HarvestQcFixture f) : IClassFixture<H
         await using var db = f.OpenDb();
         Assert.False(await db.HarvestIncidents.AnyAsync(i => i.BatchId == p.BatchId && i.Status == "Open"));
     }
+
+    [Fact]
+    public async Task A_station_result_that_arrives_after_the_handover_stays_on_its_own_session()
+    {
+        var p = await RunningAsync();
+        var crab = p.Set.CrabCodes[0];
+        long siteId;
+        await using (var db = f.OpenDb()) siteId = (await db.HarvestVisits.SingleAsync(v => v.BatchId == p.BatchId)).SiteId!.Value;
+        using var admin = f.Admin();
+        var registered = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, "/api/admin/devices",
+            new { deviceCode = $"ST-{f.Next()}", deviceType = "Station", operatorId = p.Set.Batch.Farmer.OperatorId, siteId, cameraHeightMm = 370 }));
+        var station = registered.GetProperty("device").GetProperty("deviceCode").GetString()!;
+        await Br15Fixture.Body(await p.Qc.PutAsJsonAsync($"/api/qc/batches/{p.Code}/devices/{station}/work", new { mode = "Grading", reference = p.Code }));
+        var opened = await Br15Fixture.Body(await Br15Fixture.PostJson(p.Qc, "/api/measurement-sessions", new { crabCode = crab, stationCode = station }));
+        var sessionNo = opened.GetProperty("sessionNo").GetString()!;
+
+        await Br15Fixture.Body(await PauseAsync(p.Qc, p.Code, "Handover"));
+        var (_, next) = await HandOverAsync(p);
+
+        // Trạm gửi xong sau khi đã đổi người.
+        using var device = f.Factory.CreateClient();
+        device.DefaultRequestHeaders.Add("X-Device-Key", registered.GetProperty("deviceKey").GetString());
+        var id = Guid.NewGuid();
+        var meta = new
+        {
+            sessionNo, crabTag = opened.GetProperty("gradeAiTag").GetString() ?? crab, messageId = id, deviceCode = station, deviceType = "Station",
+            firmwareVersion = "0.3.1", capturedAt = DateTimeOffset.UtcNow.AddSeconds(-2), weightG = 412.3m, weightSamples = 10, weightRangeG = 0.1m,
+            tofMm = 318, cameraHeightMm = 370, lastCalibratedAt = DateTimeOffset.UtcNow.AddDays(-1),
+            presets = new { white = new { exposureUs = 12000, gain = 1.0, lensPosition = 3.25 }, red = new { exposureUs = 4000, gain = 1.0, lensPosition = 3.25 } },
+            doorClosed = true,
+        };
+        var form = new MultipartFormDataContent { { new StringContent(JsonSerializer.Serialize(meta, Br15Fixture.Json)), "meta" } };
+        foreach (var name in new[] { "white", "red" })
+        {
+            var part = new ByteArrayContent(Br15Scenario.Jpeg(name + crab));
+            part.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");
+            form.Add(part, name, $"{name}.jpg");
+        }
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/devices/ingest/measurements") { Content = form };
+        request.Headers.Add("Idempotency-Key", id.ToString());
+        Assert.Equal(HttpStatusCode.Accepted, (await device.SendAsync(request)).StatusCode);
+
+        var measured = await Br15Fixture.Body(await next.GetAsync($"/api/measurement-sessions/{sessionNo}/measurements"));
+        var decision = measured.GetProperty("decision");
+        Assert.Equal("Draft", decision.GetProperty("status").GetString());
+        await using (var db = f.OpenDb())
+        {
+            var unit = await db.CrabUnits.SingleAsync(c => c.CrabCode == crab);
+            Assert.Equal(1, await db.MeasurementSessions.CountAsync(s => s.CrabUnitId == unit.CrabUnitId));
+        }
+        await Br15Fixture.Body(await ResumeAsync(next, p.Code));
+        await Br15Fixture.Body(await ApproveAsync(next, decision.GetProperty("decisionNo").GetString()!));
+    }
 }

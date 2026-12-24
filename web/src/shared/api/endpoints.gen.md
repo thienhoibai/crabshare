@@ -435,7 +435,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/harvest-incidents/{id}/explanation` |  | { Choice?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người nuôi giải trình sự cố hộp trống |
 | POST | `/api/qc/batches/{batchCode}/grading/pause` |  | HarvestPauseRequest | HarvestVisitView | Người kiểm tạm dừng buổi kiểm hoặc xin bàn giao |
 | POST | `/api/qc/batches/{batchCode}/grading/resume` |  |  | HarvestVisitView | Người kiểm đang được phân tiếp tục buổi kiểm đang tạm dừng |
-| POST | `/api/qc/batches/{batchCode}/harvest-incidents/missing-crab` |  | { CrabCode?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người kiểm báo không tìm thấy cua trong hộp, kèm ảnh |
+| POST | `/api/qc/batches/{batchCode}/harvest-incidents/missing-crab` |  | { CrabCode?: string SlotCode?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người kiểm báo không tìm thấy cua trong hộp, kèm ảnh |
 | POST | `/api/qc/harvest-assignments/{id}/respond` |  | HarvestRespondRequest | HarvestVisitView | Nhân viên kiểm phẩm nhận, từ chối hoặc trả lại lịch kiểm thu hoạch |
 
 ## HarvestSchedule

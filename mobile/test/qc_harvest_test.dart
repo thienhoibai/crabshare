@@ -116,7 +116,7 @@ void main() {
     await repo.pause(_code, 'PowerCut', null);
     await repo.resume(_code);
     await repo.report(_code, 'QcNoShow');
-    await repo.reportMissingCrab(_code, crabCode: 'CU1', note: 'Hộp mở', photo: qcPhoto());
+    await repo.reportMissingCrab(_code, crabCode: 'CU1', slotCode: 'A-01', note: 'Hộp mở', photo: qcPhoto());
     await repo.explain(71, choice: 'Found', photo: qcPhoto());
 
     expect(arrived, isTrue);
@@ -146,7 +146,7 @@ void main() {
     expect(requests[3].data, {'reason': 'PowerCut', 'note': null});
     expect(requests[5].data, {'kind': 'QcNoShow', 'note': null});
     Map<String, String> fields(RequestOptions r) => {for (final f in (r.data as FormData).fields) f.key: f.value};
-    expect(fields(requests[6]), {'crabCode': 'CU1', 'note': 'Hộp mở'});
+    expect(fields(requests[6]), {'crabCode': 'CU1', 'slotCode': 'A-01', 'note': 'Hộp mở'});
     expect((requests[6].data as FormData).files.single.key, 'photo');
     expect(fields(requests[7]), {'choice': 'Found'});
     expect((requests[7].data as FormData).files.single.key, 'photo');
@@ -237,7 +237,8 @@ void main() {
     await _tap(tester, _button('Chụp hộp trống'));
     await _tap(tester, _button('Gửi báo cáo'));
 
-    expect(harvest.calls, ['missing:CU2611P103:']);
+    // Gửi kèm hộp đang thấy để máy chủ từ chối khi cua đã đổi hộp.
+    expect(harvest.calls, ['missing:CU2611P103@1703:']);
   });
 
   testWidgets('the farmer cannot start harvest until the inspector arrived, and can report a no-show', (tester) async {

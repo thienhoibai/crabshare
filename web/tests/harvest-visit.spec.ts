@@ -211,7 +211,7 @@ test.describe('người kiểm', () => {
     await dialog.getByRole('button', { name: 'Gửi báo cáo' }).click()
 
     await expect(dialog).toHaveCount(0)
-    expect(api.sent('POST', missing).map((c) => [c.multipart, c.body])).toEqual([[true, { crabCode: 'C-000101', photo: 'file:hop-trong.png' }]])
+    expect(api.sent('POST', missing).map((c) => [c.multipart, c.body])).toEqual([[true, { crabCode: 'C-000101', slotCode: 'A-01', photo: 'file:hop-trong.png' }]])
   })
 
   test('quá khung giờ hẹn thì bảo liên hệ Quản trị viên, không hứa giờ mở điểm danh', async ({ page, api }) => {

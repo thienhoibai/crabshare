@@ -100,6 +100,8 @@ public sealed record HarvestReportRequest
 public sealed class MissingCrabRequest
 {
     [Required, MaxLength(20)] public string CrabCode { get; set; } = "";
+    /// <summary>Hộp mà người kiểm đang đứng trước. Con cua đã đổi sang hộp khác thì phải đối chiếu lại, không mở sự cố.</summary>
+    [Required, MaxLength(20)] public string SlotCode { get; set; } = "";
     [MaxLength(500)] public string? Note { get; set; }
     /// <summary>Ảnh chụp trực tiếp hộp trống, thấy rõ mã hộp.</summary>
     public IFormFile? Photo { get; set; }

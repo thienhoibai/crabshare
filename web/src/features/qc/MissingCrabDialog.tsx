@@ -18,7 +18,9 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
   const boxed = useGet<CrabUnitResponse[]>(crabCode ? null : `/api/batches/${encodeURIComponent(batchCode)}/crab-units`, { status: 'Holding' })
   const options = (boxed.data ?? []).filter((c) => c.currentSlotCode)
   const code = crabCode ?? picked
-  const report = useSend<HarvestIncidentView, { crabCode: string; note: string | null; photo: File }>(
+  // Gửi kèm hộp đang thấy: cua đã đổi hộp thì máy chủ từ chối để đối chiếu lại.
+  const slot = crabCode ? slotCode : options.find((c) => c.crabCode === picked)?.currentSlotCode
+  const report = useSend<HarvestIncidentView, { crabCode: string; slotCode: string; note: string | null; photo: File }>(
     'post', `/api/qc/batches/${encodeURIComponent(batchCode)}/harvest-incidents/missing-crab`,
     { form: true, quietError: true, success: 'Đã ghi nhận. Người nuôi và Quản trị viên được báo.', onSuccess: () => { onReported?.(); onClose() } },
   )
@@ -30,8 +32,8 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
       variant="danger"
       pending={report.isPending}
       error={report.error}
-      disabled={!code || !photo}
-      onConfirm={() => report.mutate({ crabCode: code, note: note.trim() || null, photo: photo! })}
+      disabled={!code || !slot || !photo}
+      onConfirm={() => report.mutate({ crabCode: code, slotCode: slot!, note: note.trim() || null, photo: photo! })}
       onClose={onClose}
     >
       <OpNote tone="info">Con này tạm khoá riêng để Admin xác minh. Bạn vẫn cân tiếp các con khác.</OpNote>

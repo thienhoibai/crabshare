@@ -547,8 +547,8 @@ class FakeHarvestRepository implements HarvestRepository {
   @override
   Future<void> report(String batchCode, String kind, {String? note}) async => _wrote('report:$kind:${note ?? ''}');
   @override
-  Future<void> reportMissingCrab(String batchCode, {required String crabCode, String? note, required CapturedPhoto photo}) async =>
-      _wrote('missing:$crabCode:${note ?? ''}');
+  Future<void> reportMissingCrab(String batchCode, {required String crabCode, required String slotCode, String? note, required CapturedPhoto photo}) async =>
+      _wrote('missing:$crabCode@$slotCode:${note ?? ''}');
   @override
   Future<void> explain(int incidentId, {required String choice, String? note, CapturedPhoto? photo}) async =>
       _wrote('explain:$incidentId:$choice:${note ?? ''}${photo == null ? '' : ':photo'}');

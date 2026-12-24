@@ -22,6 +22,7 @@ public sealed partial class HarvestVisitService
             throw new BusinessRuleException("harvest.photo_required", "Chụp ảnh hộp trống, thấy rõ mã hộp.");
         var image = await images.ReadAsync(req.Photo, ct);
         var code = req.CrabCode.Trim().ToUpperInvariant();
+        var seenSlot = req.SlotCode.Trim();
         var note = string.IsNullOrWhiteSpace(req.Note) ? null : req.Note.Trim();
         var id = await WriteAsync(async () =>
         {
@@ -39,7 +40,7 @@ public sealed partial class HarvestVisitService
             // Gửi lại vì mất mạng: trả đúng sự cố đã ghi.
             if (await OpenMissingAsync(crab.CrabUnitId, ct) is { } existing) return existing.HarvestIncidentId;
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.BatchId == batch.BatchId && a.LeftAt == null, ct);
-            if (box is null ||
+            if (box is null || !await db.PhysicalSlots.AnyAsync(s => s.SlotId == box.SlotId && s.SlotCode == seenSlot, ct) ||
                 await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && (s.Status == "Open" || s.Status == "Received"), ct) ||
                 await db.GradeDecisions.AnyAsync(d => d.CrabUnitId == crab.CrabUnitId && d.IsCurrent, ct))
                 throw notReportable;

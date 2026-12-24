@@ -26,7 +26,9 @@ public sealed class HarvestQcFixture : Br15Fixture
 
     protected override void Configure(IWebHostBuilder builder)
     {
-        builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock));
+        // AI đo mai cố định: bản giả lập của ứng dụng sinh chiều dài theo nội dung ảnh nên thỉnh thoảng rơi sát ngưỡng.
+        builder.ConfigureTestServices(services => services.AddSingleton<TimeProvider>(Clock)
+            .AddSingleton<CrabShare.Api.Features.Grading.ICarapaceAi>(new FakeCarapaceAi()));
     }
 
     /// <summary>Giờ Việt Nam của hôm nay (theo ngày thật lúc dựng dữ liệu, vì ngày thu hoạch dự kiến là hôm đó).</summary>

@@ -214,7 +214,13 @@ abstract interface class HarvestRepository {
   Future<void> pause(String batchCode, String reason, String? note);
   Future<void> resume(String batchCode);
   Future<void> report(String batchCode, String kind, {String? note});
-  Future<void> reportMissingCrab(String batchCode, {required String crabCode, String? note, required CapturedPhoto photo});
+  Future<void> reportMissingCrab(
+    String batchCode, {
+    required String crabCode,
+    required String slotCode,
+    String? note,
+    required CapturedPhoto photo,
+  });
   Future<void> explain(int incidentId, {required String choice, String? note, CapturedPhoto? photo});
 }
 
@@ -272,10 +278,16 @@ class ApiHarvestRepository implements HarvestRepository {
   }
 
   @override
-  Future<void> reportMissingCrab(String batchCode, {required String crabCode, String? note, required CapturedPhoto photo}) async {
+  Future<void> reportMissingCrab(
+    String batchCode, {
+    required String crabCode,
+    required String slotCode,
+    String? note,
+    required CapturedPhoto photo,
+  }) async {
     await dio.postJson(
       '/api/qc/batches/${Uri.encodeComponent(batchCode)}/harvest-incidents/missing-crab',
-      data: FormData.fromMap({'crabCode': crabCode, 'note': ?note, 'photo': photoPart(photo)}),
+      data: FormData.fromMap({'crabCode': crabCode, 'slotCode': slotCode, 'note': ?note, 'photo': photoPart(photo)}),
     );
   }
 
