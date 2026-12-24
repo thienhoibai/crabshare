@@ -135,13 +135,14 @@ class BatchProgress {
     required this.isParticipant,
     this.daysRaised,
     this.deadCrabs,
+    this.lostCrabs,
     this.restockedCrabs,
     this.gradedCrabs,
     this.deliveredOrSoldCrabs,
   });
   final int crabsAlive;
   final bool isParticipant;
-  final int? daysRaised, deadCrabs, restockedCrabs, gradedCrabs, deliveredOrSoldCrabs;
+  final int? daysRaised, deadCrabs, lostCrabs, restockedCrabs, gradedCrabs, deliveredOrSoldCrabs;
 
   bool get hasData => crabsAlive > 0 || daysRaised != null;
 
@@ -150,6 +151,7 @@ class BatchProgress {
     isParticipant: boolOf(j, 'isParticipant'),
     daysRaised: intOrNull(j, 'daysRaised'),
     deadCrabs: intOrNull(j, 'deadCrabs'),
+    lostCrabs: intOrNull(j, 'lostCrabs'),
     restockedCrabs: intOrNull(j, 'restockedCrabs'),
     gradedCrabs: intOrNull(j, 'gradedCrabs'),
     deliveredOrSoldCrabs: intOrNull(j, 'deliveredOrSoldCrabs'),

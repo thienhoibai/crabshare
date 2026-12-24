@@ -91,7 +91,9 @@ public sealed record BatchGradingSummary(string BatchCode, string BatchStatus, s
     /// vì Lô thanh lý sớm (Liquidating) thuộc cả hai loại.</summary>
     bool HasHolding,
     /// <summary>Người cân phân hạng: Unassigned (chưa phân), Assigned (đã phân, chưa tới trại), OnSite (đã điểm danh), Done (xong việc).</summary>
-    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null);
+    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null,
+    /// <summary>Cua đang xác minh hộp trống và cua đã kết luận thất thoát; không nằm trong số chờ cân hay số loại.</summary>
+    int Verifying = 0, int Lost = 0);
 
 public sealed class GradeRuleRequest
 {

@@ -135,7 +135,6 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         if (req is not null) BatchService.Validate(req);
         Batch? started = null;
         CrabShare.Api.Infrastructure.Persistence.Entities.HoldingScheduleChange? early = null;
-        QcAssignment? assigned = null;
         var status = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -148,6 +147,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                 throw new BusinessRuleException("grading.harvest_vote_pending", $"{hold} Trường hợp buộc phải thu hoạch sớm, liên hệ Quản trị viên.");
             var now = clock.GetUtcNow();
             if (!isLiquidating && schedule is not null) early = await schedule.CheckEarlyHarvestAsync(batch, req, now, ct);
+            // Người kiểm phải được phân, nhận lịch và điểm danh tại trại trước; bắt đầu thu hoạch không phân người thêm.
+            await CrabShare.Api.Features.Quality.HarvestQcGate.RequireStartAsync(db, batch, now, ct);
             started = batch;
             var beforeStatus = batch.Status;
             if (!isLiquidating) batch.Status = "Harvesting";
@@ -156,18 +157,12 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
             if (holding is not null && holding.Status != "Closed") holding.Status = "Harvesting";
             await db.SaveChangesAsync(ct);
-            var hasOpenGradingQc = await db.QcAssignments.AnyAsync(
-                a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" && a.TargetId == batch.BatchId && a.CompletedAt == null, ct);
-            assigned = hasOpenGradingQc ? null : await qc.TryAssignGradingAsync(batch.BatchId, ct);
             await audit.WriteAsync("batch", batch.BatchId, "start_harvest", new { status = beforeStatus },
-                new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId,
-                    gradingQcUserId = assigned?.QcUserId }, ct);
+                new { batch.Status, harvestStartedAt = now, daysEarly = early?.Days, early?.ReasonCode, early?.ReasonNote, early?.EvidenceId }, ct);
             return batch.Status;
         }, ct);
         if (schedule is not null && early is not null && started is not null)
             await schedule.NotifyEarlyHarvestAsync(started, early, ct);
-        if (emailNotifier is not null && assigned is not null)
-            await emailNotifier.NotifyQcAssignedAsync(assigned.QcUserId, QcAssignmentKinds.GradingSession, code, $"Buổi cân phân hạng Lô {code}", null, ct);
         return status;
     }
 
@@ -234,6 +229,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     if ((station.Source == "Real" || station.RequiresSessionIdentity) && ((station.WorkOperatorId ?? station.OperatorId) != batch.OperatorId || station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
                         throw new BusinessRuleException("grading.select_work", "Trạm chưa được chọn cho lô này. Chọn trạm để cân đúng lô rồi mở lượt.");
                 }
+                if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).ContainsAsync(crab.CrabUnitId, ct))
+                    throw new BusinessRuleException("grading.crab_under_verification", "Con cua đang được xác minh hộp trống, chưa cân được.");
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))
                     throw new ConflictException("grading.crab_session_open", "Con cua này đang có lượt đo mở.");
                 if (source is null && req.Procedure == "Station" && (numbered || crab.GradeAiTag is not null) &&
@@ -280,9 +277,10 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     {
         await db.InTransactionAsync(async () =>
         {
+            await audit.LockAsync(ct);
             var session = await db.MeasurementSessions.SingleOrDefaultAsync(s => s.SessionNo == sessionNo, ct)
                           ?? throw new NotFoundException("grading.session_not_found", "Không tìm thấy lượt đo.");
-            await weigher.RequireAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct);
+            await weigher.RequireAsync(await db.Batches.SingleAsync(b => b.BatchId == session.BatchId, ct), ct, allowPaused: true);
             if (session.Status != "Open") throw new BusinessRuleException("grading.session_not_open", "Chỉ huỷ được lượt đo đang mở.");
             session.Status = "Cancelled";
             session.UpdatedAt = clock.GetUtcNow();

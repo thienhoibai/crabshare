@@ -1373,6 +1373,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         var photo = await db.Evidences.Where(e => e.BatchId == ctx.BatchId && e.ReviewStatus == "Accepted" && e.EvidenceKind == "CaptureResponse")
             .Select(e => e.EvidenceRecordId).FirstAsync();
         using var client = ctx.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, ctx.Code);
         var started = await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{ctx.Code}/start-harvest", new { reasonCode = "SizeReached", evidenceId = photo }));
         Assert.Equal("Harvesting", started.GetProperty("status").GetString());
     }

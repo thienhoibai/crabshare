@@ -16,7 +16,7 @@ export interface ParameterMeta {
   outOfRange?: (value: string) => string
 }
 
-export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
+export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Thu hoạch', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
 
 export const PARAMETER_META: Record<string, ParameterMeta> = {
   PlatformFeeRatePct: { group: 'Góp vốn', name: 'Phí nền tảng', unit: '%', min: 0, max: 20, help: 'Tính trên doanh thu thực thu của Lô P.' }, // BR-188
@@ -79,6 +79,10 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   QcScheduleAutoAssignMaxAttempts: { group: 'Mua nguồn & Công nợ', name: 'Số lượt phân QC tự động tối đa', unit: 'lượt', min: 1, max: 10, integer: true, help: 'Số lượt tự phân QC tối đa cho cùng đợt giao và khung giờ (bao gồm lượt đầu).' },
   QcScheduleBusinessStartHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ bắt đầu đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 0, max: 23, integer: true, help: 'Giờ bắt đầu tính thời gian làm việc theo UTC+7 (mặc định 6 giờ).' },
   QcScheduleBusinessEndHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ kết thúc đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 1, max: 24, integer: true, help: 'Giờ kết thúc tính thời gian làm việc theo UTC+7 (mặc định 18 giờ).' },
+  HarvestCheckInRadiusM: { group: 'Thu hoạch', name: 'Bán kính điểm danh tại trại', unit: 'm', min: 20, max: 2000, integer: true, help: 'Người kiểm trong bán kính này quanh điểm hẹn thì hệ thống tự xác nhận (mặc định 200 m). Không áp dụng cho thăm trại.' },
+  HarvestCheckInEarlyMinutes: { group: 'Thu hoạch', name: 'Cho điểm danh sớm', unit: 'phút', min: 0, max: 180, integer: true, help: 'Mở điểm danh trước giờ hẹn số phút này, chỉ trong ngày hẹn (mặc định 30).' },
+  HarvestLocationMaxAgeSeconds: { group: 'Thu hoạch', name: 'Tuổi tối đa của mẫu vị trí', unit: 'giây', min: 30, max: 900, integer: true, help: 'Mẫu vị trí cũ hơn mức này phải lấy lại (mặc định 120).' },
+  HarvestLocationMaxAccuracyM: { group: 'Thu hoạch', name: 'Sai số vị trí tối đa', unit: 'm', min: 10, max: 1000, integer: true, help: 'Sai số lớn hơn mức này thì phải thử lại hoặc nhờ Admin xác minh (mặc định 100).' },
   QcOnSiteRegionFilterEnabled: { group: 'Mua nguồn & Công nợ', name: 'Bật lọc QC kiểm thực địa theo tỉnh/thành', unit: '', min: 0, max: 1, integer: true, help: '1 = chỉ phân QC cùng tỉnh/thành đã duyệt; 0 = tắt lọc theo địa bàn.' },
 }
 

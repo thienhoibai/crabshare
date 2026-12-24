@@ -48,7 +48,8 @@ public sealed record SettlementBreakdown(string Mode, string Basis, long PreOrde
     decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation, long CollectedDeliveryFees = 0,
     long? SeedBudgetVnd = null, long? ActualSeedObligationVnd = null, long SeedSavingsVnd = 0, long SeedOverageVnd = 0,
     long? BaseStandardCostDeductible = null, long SeedRecoveryRequiredVnd = 0, long SeedRecoveryOffsetVnd = 0,
-    long SeedRecoveryPaidVnd = 0, long SeedRecoveryOutstandingVnd = 0, string? ReconciliationStatus = null);
+    long SeedRecoveryPaidVnd = 0, long SeedRecoveryOutstandingVnd = 0, string? ReconciliationStatus = null,
+    int LostCount = 0, int LostFoundCount = 0);
 
 /// <summary>Gắn giao dịch tiền hoàn thật (ProviderTransaction Direction='In') hoặc cấn trừ được phép để đối soát khoản tiết kiệm mua cua (4B).</summary>
 public sealed class ReconcileSeedRecoveryRequest

@@ -13,6 +13,7 @@ import {
   formatDate, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { useSizeName } from '../../shared/api/useSizeName'
+import { HarvestVisitAdmin } from './HarvestVisitAdmin'
 import { stockToWeigh } from '../qc/manualGrading'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
@@ -79,6 +80,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
 
   return (
     <>
+      {batch.hasHolding && <HarvestVisitAdmin batchCode={batch.batchCode} onAssign={() => { assignGrading.reset(); setDialog('grading') }} />}
       <OpPanel
         title="Phân hạng"
         action={needsWeigher

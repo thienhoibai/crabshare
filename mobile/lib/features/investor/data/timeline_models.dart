@@ -158,6 +158,7 @@ const timelineCrabEventLabels = {
   'AbnormalFeeding': 'Ăn bất thường',
   'Inspected': 'Kiểm tra',
   'Died': 'Cua chết',
+  'Lost': 'Thất thoát',
   'Molted': 'Lột xác',
   'Graded': 'Đã phân hạng',
   'Downgraded': 'Hạ hạng',

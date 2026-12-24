@@ -235,10 +235,12 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
       href={`/qc/grading/${encodeURIComponent(task.batchCode)}`}
       media={second ? <ShieldCheck size={24} /> : <Ruler size={24} />}
       title={task.batchCode}
-      sub={head.data?.title}
+      sub={[head.data?.title, !second && !task.arrivedAt && task.scheduledDate
+        ? `Hẹn ${formatDate(task.scheduledDate)}${task.scheduledSlotLabel ? ` ${task.scheduledSlotLabel}` : ''}` : null].filter(Boolean).join(' · ')}
       mid={s ? <small>{label('crabType', s.crabType)} · {s.notMeasured} chưa đo · {s.approved} đã duyệt</small> : null}
       end={second
         ? <OpBadge tone="danger">{count} con chờ xác nhận</OpBadge>
+        : task.responseStatus === 'Pending' ? <OpBadge tone="danger">Chờ bạn nhận lịch</OpBadge>
         : !task.arrivedAt ? <OpBadge tone="warn">Chưa điểm danh</OpBadge>
         : s ? <OpBadge tone={s.draft + s.hold > 0 ? 'warn' : 'mute'}>{s.draft + s.hold} con chờ duyệt</OpBadge> : null}
     />

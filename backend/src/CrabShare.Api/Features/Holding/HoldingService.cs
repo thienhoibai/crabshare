@@ -69,7 +69,7 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations,
-    MortalityVoteService mortality, ILogger<HoldingService> logger)
+    MortalityVoteService mortality, ILogger<HoldingService> logger, CrabShare.Api.Features.Grading.GradingService grading)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
@@ -187,7 +187,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             var crab = await db.CrabUnits.SingleOrDefaultAsync(c => c.CrabCode == crabCode.Trim().ToUpperInvariant(), ct)
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
             var batch = await access.OperateAsync((await db.Batches.Where(b => b.BatchId == crab.BatchId).Select(b => b.BatchCode).SingleAsync(ct)), ct, lockRow: true);
-            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Returned" or "PendingVerification")
+            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Returned" or "PendingVerification" or "Lost")
                 throw new BusinessRuleException("holding.crab_not_confirmable", "Chỉ xác nhận ảnh thả cho con cua đã nghiệm thu hợp lệ.");
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct)
                       ?? throw new BusinessRuleException("holding.crab_not_in_box", "Con cua chưa ở trong hộp nào.");
@@ -241,6 +241,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await access.RequireOperatorAsync(batch, ct);
             if (crab.InventoryStatus is not ("Holding" or "PendingVerification"))
                 throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
+            if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, crab.BatchId).ContainsAsync(crab.CrabUnitId, ct))
+                throw UnderVerification();
             var current = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             var slot = await SlotAsync(batch, req.SlotCode, ct);
             if (slot.SlotId == current.SlotId) throw new BusinessRuleException("holding.same_box", "Con cua đã ở hộp này.");
@@ -278,6 +280,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         BatchService.Validate(req);
         long batchId = 0;
         var massMortalityCheck = false;
+        var startedSelling = false;
+        var notifyOperator = (OperatorId: 0L, BatchCode: "");
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -295,8 +299,12 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 return;
             }
 
-            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned")
+            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned" or "Lost")
                 throw new BusinessRuleException("holding.crab_closed", "Con cua đã ra khỏi tồn.");
+            // Đang xác minh hộp trống thì không tự ghi gì; Admin chuyển sang chờ ghi chết mới được ghi cua chết.
+            var verifying = await db.HarvestIncidents.SingleOrDefaultAsync(i => i.CrabUnitId == crab.CrabUnitId && i.Kind == "MissingCrab" &&
+                (i.Status == "Open" || i.Status == "AwaitingDeathRecord"), ct);
+            if (verifying is not null && (verifying.Status != "AwaitingDeathRecord" || req.EventType != "Died")) throw UnderVerification();
             var now = clock.GetUtcNow();
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             DateTimeOffset at;
@@ -343,7 +351,16 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await db.SaveChangesAsync(ct);
             if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
             await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
+            startedSelling = false;
+            if (verifying is not null)
+            {
+                CrabShare.Api.Features.Quality.HarvestPlanner.Close(verifying, "Dead", me.UserId, verifying.ResolutionNote, null, now);
+                await db.SaveChangesAsync(ct);
+                startedSelling = await grading.EvaluateCompletionAsync(batch, now, ct);
+                notifyOperator = (batch.OperatorId, batch.BatchCode);
+            }
         }, ct, IsolationLevel.Serializable);
+        if (startedSelling) await grading.NotifyStartedSellingAsync(notifyOperator.OperatorId, notifyOperator.BatchCode, ct);
         if (massMortalityCheck)
         {
             await CheckMassMortalityAsync(batchId, ct);
@@ -721,6 +738,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         if (now - e.ReceivedAt > PhotoFreshness)
             throw new BusinessRuleException("holding.photo_stale", "Ảnh chụp đã quá cũ; hãy chụp lại.");
     }
+
+    private static BusinessRuleException UnderVerification()
+        => new("holding.crab_under_verification", "Con cua đang được xác minh hộp trống. Gửi giải trình trên trang Lô và chờ Quản trị viên kết luận.");
 
     private InventoryEvent Event(CrabUnit crab, string type, DateTimeOffset at, long? slotId, long? evidenceId, string? reason) => new()
     {

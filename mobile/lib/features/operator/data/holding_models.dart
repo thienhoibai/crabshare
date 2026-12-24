@@ -208,6 +208,7 @@ String crabEventLabel(String code) =>
       'Boxed': 'Xếp vào hộp',
       'Moved': 'Chuyển hộp',
       'Died': 'Chết',
+      'Lost': 'Thất thoát',
       'Molted': 'Lột xác',
       'AbnormalFeeding': 'Ăn kém',
       'Inspected': 'Đã kiểm tra',
@@ -225,7 +226,7 @@ String crabEventLabel(String code) =>
 String boxReasonLabel(String code) => const {'Stock': 'Thả ban đầu', 'Restock': 'Thả bù', 'Move': 'Chuyển hộp'}[code] ?? code;
 
 String leaveReasonLabel(String? code) =>
-    code == null ? '' : const {'Moved': 'Chuyển hộp', 'Died': 'Cua chết', 'Harvested': 'Thu hoạch'}[code] ?? code;
+    code == null ? '' : const {'Moved': 'Chuyển hộp', 'Died': 'Cua chết', 'Lost': 'Thất thoát', 'Harvested': 'Thu hoạch'}[code] ?? code;
 
 String holdingStatusLabel(String code) =>
     const {'Active': 'Đang lưu nuôi', 'Harvesting': 'Đang thu hoạch', 'Ended': 'Đã kết thúc', 'Closed': 'Đã kết thúc'}[code] ?? code;

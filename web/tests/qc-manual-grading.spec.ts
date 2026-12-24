@@ -897,7 +897,9 @@ test.describe('hàm chọn con và đối chiếu', () => {
     expect(ruleSizeRange(undefined, 'XXL', 420)).toBeNull()
     expect(ruleSizeRange(ruleSetV4, 'LẠ', 420)).toBeNull()
     const s = { received: 32, notMeasured: 0, draft: 1, hold: 0, approved: 27, rejected: 2, substandard: 5 } as Parameters<typeof progressOf>[0]
-    expect(progressOf(s)).toEqual({ decided: 29, waiting: 1, notMeasured: 0, total: 30 })
+    expect(progressOf(s)).toEqual({ decided: 29, waiting: 1, notMeasured: 0, verifying: 0, lost: 0, total: 30 })
+    // Con chờ xác minh hộp trống và con thất thoát vẫn nằm trong tổng nhưng không tính là đã chốt.
+    expect(progressOf({ ...s, verifying: 1, lost: 2 })).toEqual({ decided: 29, waiting: 1, notMeasured: 0, verifying: 1, lost: 2, total: 33 })
   })
 
   test('đối chiếu phản hồi: đúng lô, con, lượt và phải là đề xuất mới có đủ số vừa gửi', () => {
