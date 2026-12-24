@@ -13,6 +13,7 @@ import {
   formatDate, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { useSizeName } from '../../shared/api/useSizeName'
+import { stockToWeigh } from '../qc/manualGrading'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const code = encodeURIComponent(batch.batchCode)
@@ -73,8 +74,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
 
   const visitAllowed = batch.batchMode === 'P' && (batch.status === 'InProduction' || batch.status === 'Harvesting')
   const waiting = (grading.data?.draft ?? 0) + (grading.data?.hold ?? 0)
-  const weighing = batch.hasHolding ? batch.status === 'Harvesting' : batch.status === 'Sourcing' || batch.status === 'Selling'
-  const toWeigh = weighing ? grading.data?.notMeasured ?? 0 : 0
+  const toWeigh = stockToWeigh(batch.status, batch.hasHolding) ? grading.data?.notMeasured ?? 0 : 0
   const needsWeigher = waiting + toWeigh > 0 && (grading.data?.qcStage === 'Unassigned' || grading.data?.qcStage === 'Done')
 
   return (
