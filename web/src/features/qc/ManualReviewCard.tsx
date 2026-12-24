@@ -61,7 +61,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
       )}
 
       {needCaliper ? (
-        <OpNote tone="warn">Chưa duyệt được: quy tắc của lô cần chiều dài mai đo bằng thước kẹp.</OpNote>
+        <OpNote tone="warn">Chưa duyệt được: quy tắc của lô cần chiều dài mai đo bằng thước kẹp. Đo chiều dài mai trước khi chuyển cho QC thứ hai.</OpNote>
       ) : (
         <fieldset className="qc-fields" disabled={locked}>
           <ApproveFields form={form} compact />
@@ -97,7 +97,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
         {!needCaliper && <OpBtn key="again" type="button" variant="ghost" disabled={locked} onClick={() => onRemeasure('weightG')}>Đo lại</OpBtn>}
       </div>
       <div className="qc-acts qc-acts--main qc-acts--second">
-        <OpBtn type="button" variant="ghost" disabled={locked} onClick={() => setDialog('hold')}><PauseCircle size={18} /> Giữ lại kiểm thêm</OpBtn>
+        <OpBtn type="button" variant="ghost" disabled={locked || needCaliper} onClick={() => setDialog('hold')}><PauseCircle size={18} /> Giữ lại kiểm thêm</OpBtn>
         <OpBtn type="button" variant="danger" disabled={locked} onClick={() => setDialog('reject')}><Trash2 size={18} /> Loại bỏ</OpBtn>
       </div>
       {dialog && <DecisionDialog kind={dialog} decision={d} crabType={crabType} onClose={() => setDialog(null)} onCommitted={onCommitted} onRefused={onRefused} />}

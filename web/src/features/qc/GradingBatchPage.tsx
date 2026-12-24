@@ -4,6 +4,7 @@
    GET /api/batches/{code}/grade-decisions (quyết định hiện hành), lọc Draft và Hold thành hàng chờ, mỗi lần một con.
    Buổi đo: người được phân việc GradingSession duyệt, giữ lại, loại, nhập thước kẹp. Con đã bị giữ lại (QcHold):
    chỉ người được phân việc SecondReview xác nhận giữ rồi duyệt hoặc loại. Người khác bấm thì máy chủ trả 403.
+   Con còn thiếu chiều dài mai thì chưa giữ lại được; hồ sơ cũ đã giữ mà thiếu số này do người được cân lô bổ sung.
    Đổi size hoặc hạng chỉ làm được với con đã duyệt nên nằm ở tab Đã xử lý. */
 import { useEffect, useRef, useState } from 'react'
 import { useBlocker, useParams } from 'react-router'
@@ -12,16 +13,16 @@ import type {
   BatchGradingSummary, GradeDecisionResponse, GradeRuleSetResponse, GradingStandardResponse, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  OpBack, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpTabs, QueryView, StatusBadge, formatDateTime, label, useGet,
+  OpBack, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpLoading, OpMore, OpNote, OpPanel, OpTabs, QueryView, StatusBadge, formatDateTime, label, useGet,
 } from '../../shared/ui/console'
 import { BatchWeighingHistory } from '../operator/devices/BatchWeighingHistory'
 import { SessionView } from '../operator/sales/SessionPanel'
 import { DecisionCard } from './DecisionCard'
-import { DecisionDialog, type DialogKind } from './DecisionDialogs'
+import { CaliperDialog, DecisionDialog, type DialogKind } from './DecisionDialogs'
 import { HandledDecisions } from './HandledDecisions'
 import { NoneLeft, type ManualRole } from './ManualGradingFlow'
 import { measurementsPath } from './ManualMeasureForm'
-import { progressOf, readLock, writeLock, type ManualLock } from './manualGrading'
+import { progressOf, readLock, stockToWeigh, writeLock, type ManualLock } from './manualGrading'
 import { QcLocationCard } from './parts'
 import { WeighTab } from './WeighTab'
 import { ruleSetOf, useBatchHead, useMyId, useQcTasks } from './qc'
@@ -30,28 +31,47 @@ type Tab = 'weigh' | 'waiting' | 'handled'
 const ROLE_ORDER: Record<ManualRole, number> = { session: 0, second: 0, holder: 1, none: 2 }
 
 /** Thẻ một con đang chờ kèm nút thao tác theo vai của tôi. checking: chưa biết tôi có được phân hay không. */
-function WaitingCard({ decision: d, crabType, role, ruleSet, checking, onRemeasured, onManual, onCommitted }: {
+function WaitingCard({ decision: d, crabType, role, ruleSet, checking, weigher, onCaliper, onManual, onCommitted, onRefused }: {
   decision: GradeDecisionResponse
   crabType?: string
   role: ManualRole
   ruleSet: GradeRuleSetResponse | undefined
   checking: boolean
-  onRemeasured: (decisionNo: string | null) => void
+  /** Việc cân lô này của tôi: chưa được phân, được phân mà chưa điểm danh, hoặc đã có mặt. */
+  weigher: 'none' | 'assigned' | 'arrived'
+  onCaliper: () => void
   /** Mở lại đúng lượt cân tay của con này để đo lại; chỉ có khi tôi đang được cân lô này. */
   onManual?: () => void
   onCommitted: (d: GradeDecisionResponse) => void
+  onRefused: () => void
 }) {
   const [dialog, setDialog] = useState<DialogKind | null>(null)
   const needCaliper = d.holdReasons.includes('CaliperRequired')
+  // Hồ sơ cũ: đã chuyển người thứ hai khi còn thiếu chiều dài mai. Chỉ người được cân lô bổ sung được, kể cả khi chính họ đã giữ.
+  const stuck = needCaliper && d.holdReasons.includes('QcHold')
   const needConfirm = role === 'second' && d.secondConfirmedAt === null
   const measured = useGet<SessionMeasurementsResponse>(measurementsPath(d.sessionNo))
   const again = role === 'session' && onManual && measured.data?.session.procedure === 'Manual'
-  const caliper = <OpBtn variant={needCaliper ? 'primary' : 'ghost'} onClick={() => setDialog('caliper')}><Ruler size={18} /> Nhập thước kẹp</OpBtn>
+  const caliper = <OpBtn variant={needCaliper ? 'primary' : 'ghost'} onClick={onCaliper}><Ruler size={18} /> Nhập thước kẹp</OpBtn>
 
   return (
     <>
       <DecisionCard decision={d} ruleSet={ruleSet} extra={role === 'session' && !needCaliper ? caliper : undefined}>
-        {checking ? <OpLoading /> : role === 'holder' ? (
+        {checking ? <OpLoading /> : stuck ? (
+          <>
+            <OpNote tone="warn">
+              Thiếu chiều dài mai · Cần QC buổi cân bổ sung.{' '}
+              {weigher === 'arrived' ? 'Đo mai con này rồi ghi số, lý do giữ lại được giữ nguyên.'
+                : weigher === 'assigned' ? 'Điểm danh tại trại ở tab Cân cua rồi bổ sung.'
+                  : role === 'second' ? 'Chờ QC buổi cân đo xong rồi bạn xác nhận giữ.'
+                    : 'Nếu chưa ai được phân cân lô này, liên hệ Admin để phân việc.'}
+            </OpNote>
+            <div className="qc-acts">
+              {weigher === 'arrived' && <OpBtn onClick={onCaliper}><Ruler size={18} /> Bổ sung chiều dài mai</OpBtn>}
+              {role === 'second' && d.secondConfirmedAt !== null && <OpBtn variant="danger" onClick={() => setDialog('reject')}><Trash2 size={18} /> Loại bỏ</OpBtn>}
+            </div>
+          </>
+        ) : role === 'holder' ? (
           <OpNote tone="info">Bạn đã giữ lại con này. Chờ người kiểm thứ hai.</OpNote>
         ) : role === 'none' ? (
           <OpNote tone="info">Con này không phân cho bạn.</OpNote>
@@ -66,16 +86,17 @@ function WaitingCard({ decision: d, crabType, role, ruleSet, checking, onRemeasu
                   {needCaliper && role === 'session'
                     ? caliper
                     : <OpBtn disabled={needCaliper} onClick={() => setDialog('approve')}><Check size={18} /> Duyệt</OpBtn>}
-                  {role === 'session' && <OpBtn variant="ghost" onClick={() => setDialog('hold')}><PauseCircle size={18} /> Giữ lại</OpBtn>}
+                  {role === 'session' && <OpBtn variant="ghost" disabled={needCaliper} onClick={() => setDialog('hold')}><PauseCircle size={18} /> Giữ lại</OpBtn>}
                   {again && <OpBtn variant="ghost" onClick={() => onManual()}><Ruler size={18} /> Đo lại</OpBtn>}
                   <OpBtn variant="danger" onClick={() => setDialog('reject')}><Trash2 size={18} /> Loại bỏ</OpBtn>
                 </>
               )}
             </div>
+            {needCaliper && role === 'session' && <OpNote tone="warn">Đo chiều dài mai trước khi chuyển cho QC thứ hai.</OpNote>}
           </>
         )}
       </DecisionCard>
-      {dialog && <DecisionDialog kind={dialog} decision={d} crabType={crabType} onClose={() => setDialog(null)} onRemeasured={onRemeasured} onCommitted={onCommitted} />}
+      {dialog && <DecisionDialog kind={dialog} decision={d} crabType={crabType} onClose={() => setDialog(null)} onCommitted={onCommitted} onRefused={onRefused} />}
     </>
   )
 }
@@ -112,6 +133,8 @@ function BatchPage({ batchCode }: { batchCode: string }) {
   const [tab, setTab] = useState<Tab | null>(null)
   const [pos, setPos] = useState(0)
   const [pinned, setPinned] = useState<string | null>(null)
+  /** Đề xuất đang xem lúc mở hộp thước kẹp; giữ ở trang để bản mới tới không đóng hộp đang nhập. */
+  const [measuring, setMeasuring] = useState<GradeDecisionResponse | null>(null)
 
   /* Luồng cân tay: con đang thao tác, các con vừa xử lý trong lần làm việc này, số đo chưa gửi. */
   const [lock, setLock] = useState<ManualLock | null>(() => readLock(me, batchCode))
@@ -162,9 +185,15 @@ function BatchPage({ batchCode }: { batchCode: string }) {
     const pinnedIndex = pinned ? queue.findIndex((d) => d.decisionNo === pinned) : -1
     const index = pinnedIndex >= 0 ? pinnedIndex : Math.min(pos, queue.length - 1)
     const current = queue[index]
-    // Lô thử trạm do người nuôi tự cân; lô bán thì người được phân cân tới khi hết cua.
-    const canWeigh = !!session && !!s && (s.batchStatus === 'Harvesting' || s.batchStatus === 'Sourcing' || s.batchStatus === 'Selling')
-    const shown = tab ?? (canWeigh && (lock || (queue.length === 0 && (s.notMeasured > 0 || !session.arrivedAt))) ? 'weigh' : 'waiting')
+    // Lô thử trạm do người nuôi tự cân; lô bán thì người được phân cân tới khi hết cua. Chưa đọc được loại lô thì không đoán.
+    const known = typeof s?.hasHolding === 'boolean'
+    const stock = s && known ? stockToWeigh(s.batchStatus, s.hasHolding) : null
+    const canWeigh = !!session && !!s && !!stock
+    const unsure = !!session && !!s && !known
+    // Được phân, còn cua chưa cân mà trạng thái lô không cho mở lượt mới: nói rõ lý do.
+    const closed = !!session && !!s && known && !stock && s.notMeasured > 0
+      ? `Lô "${label('batch', s.batchStatus)}" nên không mở lượt cân mới.` : null
+    const shown = tab ?? ((unsure || canWeigh) && (lock || (queue.length === 0 && (unsure || s!.notMeasured > 0 || !session!.arrivedAt))) ? 'weigh' : 'waiting')
     const go = (next: number) => { setPinned(null); setPos(next) }
     const openQueue = (decisionNo?: string) => { setPinned(decisionNo ?? null); setTab('waiting') }
     return (
@@ -172,7 +201,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
         <OpTabs<Tab>
           items={[
             // Chốt con cuối thì máy chủ đóng việc cân; vẫn giữ tab đang đứng để QC thấy kết quả.
-            ...(canWeigh || shown === 'weigh' ? [{ key: 'weigh' as const, label: 'Cân cua', count: s?.notMeasured }] : []),
+            ...(canWeigh || unsure || shown === 'weigh' ? [{ key: 'weigh' as const, label: 'Cân cua', count: s?.notMeasured }] : []),
             { key: 'waiting', label: 'Chờ duyệt', count: queue.length }, { key: 'handled', label: 'Đã xử lý', count: handled.length },
           ]}
           value={shown}
@@ -185,7 +214,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
         />
         {shown === 'weigh' && canWeigh && (
           <WeighTab
-            batch={{ batchCode, hasHolding: s.batchStatus === 'Harvesting' }}
+            batch={{ batchCode, hasHolding: s.hasHolding }}
             task={session}
             manual={{
               summary: s, decisions: all, standards, roleOf, lock, onLock: changeLock, done, onDone: commit, synced, onDirty: setDirty, onSending: setSending, onQueue: openQueue,
@@ -195,8 +224,14 @@ function BatchPage({ batchCode }: { batchCode: string }) {
             onOpen={() => setTab('weigh')}
           />
         )}
-        {shown === 'weigh' && !canWeigh && s && (!tasks.isPending && synced && s.notMeasured > 0
-          ? <OpNote tone="warn">Việc cân lô này không còn phân cho bạn. Còn {s.notMeasured} con chưa cân.</OpNote>
+        {shown === 'weigh' && unsure && (
+          <OpPanel accent>
+            {summary.isFetching ? <OpLoading /> : <OpNote tone="warn">Chưa đọc được loại lô nên chưa mở được lượt cân mới.</OpNote>}
+            <div className="qc-acts"><OpBtn onClick={reload}><RefreshCw size={16} /> Tải lại</OpBtn></div>
+          </OpPanel>
+        )}
+        {shown === 'weigh' && !canWeigh && !unsure && s && (!tasks.isPending && synced && s.notMeasured > 0
+          ? <OpNote tone="warn">{closed ?? 'Việc cân lô này không còn phân cho bạn.'} Còn {s.notMeasured} con chưa cân.</OpNote>
           : <NoneLeft summary={s} synced={synced && !tasks.isPending} reload={reload} onQueue={openQueue} />)}
         {shown === 'handled' && (
           <>
@@ -205,7 +240,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
           </>
         )}
         {shown === 'waiting' && !current && (
-          <OpEmpty title="Không có con nào chờ duyệt">{s && s.notMeasured > 0 ? `Còn ${s.notMeasured} con chưa cân.` : null}</OpEmpty>
+          <OpEmpty title="Không có con nào chờ duyệt">{s && s.notMeasured > 0 ? [`Còn ${s.notMeasured} con chưa cân.`, closed].filter(Boolean).join(' ') : null}</OpEmpty>
         )}
         {shown === 'waiting' && current && (
           <>
@@ -223,7 +258,9 @@ function BatchPage({ batchCode }: { batchCode: string }) {
               role={roleOf(current)}
               ruleSet={ruleSetOf(standards.data, s?.crabType, current.ruleSetVersion)}
               checking={tasks.isPending}
-              onRemeasured={setPinned}
+              weigher={!session ? 'none' : session.arrivedAt ? 'arrived' : 'assigned'}
+              onCaliper={() => setMeasuring(current)}
+              onRefused={reload}
               onManual={canWeigh && session.arrivedAt
                 ? () => { changeLock({ batchCode, crabCode: current.crabCode, sessionNo: current.sessionNo, slotCode: null }); setTab('weigh') }
                 : undefined}
@@ -269,6 +306,20 @@ function BatchPage({ batchCode }: { batchCode: string }) {
 
       {/* Đã có dữ liệu thì một lần tải lại lỗi không được gỡ thẻ đang nhập. */}
       {decisions.data ? body(decisions.data) : <QueryView query={decisions}>{() => null}</QueryView>}
+
+      {measuring && decisions.data && (() => {
+        const latest = decisions.data.find((d) => d.crabCode === measuring.crabCode)
+        return (
+          <CaliperDialog
+            key={measuring.decisionNo}
+            decision={measuring}
+            latest={latest}
+            onClose={() => setMeasuring(null)}
+            onViewLatest={() => { reload(); setPinned(latest?.decisionNo ?? null); setMeasuring(null) }}
+            onRemeasured={setPinned}
+          />
+        )
+      })()}
 
       {(leavingTo || blocker.state === 'blocked') && (
         <OpConfirm

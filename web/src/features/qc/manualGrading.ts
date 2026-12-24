@@ -4,6 +4,15 @@ import type {
   BatchGradingSummary, CrabUnitResponse, GradeDecisionResponse, MeasurementValuesRequest, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
 
+/* ---------- cua còn chờ cân ---------- */
+
+/** Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+    Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái. */
+export function stockToWeigh(batchStatus: string, hasHolding: boolean): 'Holding' | 'Received' | null {
+  if (hasHolding) return batchStatus === 'Harvesting' || batchStatus === 'Liquidating' ? 'Holding' : null
+  return batchStatus === 'Liquidating' || batchStatus === 'Sourcing' || batchStatus === 'Selling' ? 'Received' : null
+}
+
 /* ---------- khoá lượt đang thao tác ---------- */
 
 /** Con đang cân tay. Mọi thao tác ghi đối chiếu với khoá này, không dựa vào vị trí trong danh sách hay bản mới nhất. */
@@ -126,6 +135,14 @@ export function latestValues(res: Pick<SessionMeasurementsResponse, 'session' | 
   }
 }
 
+/* ---------- phiên bản đang xem ---------- */
+
+export const MEASUREMENT_CONFLICT = 'Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.'
+
+/** Khoá gửi kèm số đo khi con đã có đề xuất, để máy chủ không ghi chồng lên bản người gửi chưa xem. Lần ghi đầu không gửi gì. */
+export const versionKeys = (d: GradeDecisionResponse | null | undefined): Pick<MeasurementValuesRequest, 'expectedDecisionNo' | 'expectedVersionNo'> =>
+  d ? { expectedDecisionNo: d.decisionNo, expectedVersionNo: d.versionNo } : {}
+
 /* ---------- đối chiếu phản hồi ---------- */
 
 /** Lượt đo trong phản hồi có đúng là lượt đang thao tác không. */
@@ -148,10 +165,12 @@ export const newerOf = (shown: GradeDecisionResponse, listed: GradeDecisionRespo
   listed && listed.crabCode === shown.crabCode &&
   (listed.versionNo > shown.versionNo || (listed.decisionNo === shown.decisionNo && stage(listed) > stage(shown))) ? listed : null
 
-/** Sau khi mất phản hồi: máy chủ đã ghi đúng những số vừa gửi chưa? Phải có đề xuất mới so với trước khi gửi và mọi số khớp. */
+/** Sau khi mất phản hồi: máy chủ đã ghi đúng những số vừa gửi chưa? Phải có đúng một đề xuất mới so với bản đã gửi kèm và mọi số khớp. */
 export function valuesRecorded(res: SessionMeasurementsResponse, lock: ManualLock, sent: MeasurementValuesRequest, before: string | null) {
   const d = lockedDecision(res, lock)
   if (!d || d.decisionNo === before) return false
+  // Đi quá một phiên bản nghĩa là có người khác ghi xen vào, kể cả khi số mới nhất tình cờ trùng.
+  if (sent.expectedVersionNo != null && d.versionNo !== sent.expectedVersionNo + 1) return false
   const now = latestValues(res)
   return VALUE_KEYS.every((key) => sent[key] == null || sent[key] === now[key])
 }

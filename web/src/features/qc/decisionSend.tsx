@@ -14,6 +14,9 @@ export type DecisionAction = 'approve' | 'hold' | 'reject'
 /** Không có phản hồi nghiệp vụ nên không biết máy chủ đã ghi hay chưa. 4xx là từ chối rõ ràng, không thuộc nhóm này. */
 export const isUncertain = (error: unknown) => axios.isAxiosError(error) && (!error.response || error.response.status >= 500)
 
+/** Máy chủ từ chối vì trạng thái đã khác bản người gửi đang xem. */
+export const isConflict = (error: unknown) => axios.isAxiosError(error) && error.response?.status === 409
+
 /** Phản hồi có đúng là kết quả của thao tác này không. */
 const EXPECTED: Record<DecisionAction, (d: GradeDecisionResponse) => boolean> = {
   approve: (d) => d.status === 'Approved',
