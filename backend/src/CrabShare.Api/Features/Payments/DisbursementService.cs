@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
@@ -36,11 +37,13 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
 
     // ---------- Người nuôi ----------
 
-    /// <summary>Các đợt giải ngân của lô thuộc hộ nuôi của tôi, kèm lý do chưa xin được.</summary>
-    public async Task<IReadOnlyList<TrancheResponse>> ListForOperatorAsync(CancellationToken ct)
+    /// <summary>Các đợt giải ngân của lô thuộc hộ nuôi của tôi, kèm lý do chưa xin được. Trang của một lô chỉ cần đợt của lô đó.</summary>
+    public async Task<IReadOnlyList<TrancheResponse>> ListForOperatorAsync(string? batchCode, CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        var batches = await LoadAsync(db.Batches.Where(b => b.OperatorId == operatorId), ct);
+        var mine = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId);
+        if (!string.IsNullOrWhiteSpace(batchCode)) mine = mine.Where(b => b.BatchCode == batchCode);
+        var batches = await LoadAsync(mine, ct);
         return await DescribeAsync(batches, null, ct);
     }
 
@@ -122,7 +125,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, isExplanationResubmit ? "resubmit_explanation" : "request", before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, plannedAmount = (long)tranche.PlannedAmount, requestedAt = now, tranche.ExplanationSubmittedAt, tranche.ExplanationEvidenceId }, now, ct);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (expiredDeadline is { } ed)
@@ -134,11 +137,26 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     // ---------- Admin ----------
 
     /// <summary>Đợt giải ngân cho admin, mặc định các đợt đang chờ xử lý (Requested, NeedsExplanation).</summary>
-    public async Task<IReadOnlyList<TrancheResponse>> ListForAdminAsync(string? status, CancellationToken ct)
+    public async Task<TranchePage> ListForAdminAsync(TrancheListQuery filter, PageQuery paging, CancellationToken ct)
     {
-        string[] statuses = string.IsNullOrWhiteSpace(status) ? ["Requested", "NeedsExplanation"] : [status];
-        var batches = await LoadAsync(db.Batches.Where(b => b.DisbursementTranches.Any(t => statuses.Contains(t.Status))), ct);
-        return await DescribeAsync(batches, statuses, ct);
+        string[] statuses = string.IsNullOrWhiteSpace(filter.Status) ? ["Requested", "NeedsExplanation"] : [filter.Status];
+        var query = db.DisbursementTranches.AsNoTracking().Where(t => statuses.Contains(t.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(t => t.Batch.BatchCode.Contains(term) || EF.Functions.Collate(t.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(t.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        // Xét điều kiện mở mốc tốn nhiều truy vấn, nên chọn xong các đợt của trang rồi mới xét.
+        var page = await query.OrderBy(t => t.Batch.BatchCode).ThenBy(t => t.TrancheNo).ThenBy(t => t.PaymentRecordId)
+            .Select(t => new { t.PaymentRecordId, t.BatchId }).ToPagedAsync(paging, ct);
+        var ids = page.Items.Select(t => t.PaymentRecordId).ToList();
+        var batchIds = page.Items.Select(t => t.BatchId).Distinct().ToList();
+        IReadOnlyList<TrancheResponse> items = ids.Count == 0 ? []
+            : await DescribeAsync(await LoadAsync(db.Batches.AsNoTracking().Where(b => batchIds.Contains(b.BatchId)), ct), ids, ct);
+
+        var waiting = await db.DisbursementTranches.Where(t => t.Status == "Requested" || t.Status == "NeedsExplanation")
+            .GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(t => t.PlannedAmount) }).ToListAsync(ct);
+        var requested = waiting.SingleOrDefault(w => w.Status == "Requested");
+        return new TranchePage(items, page.Page, page.PageSize, page.Total, new TrancheSummary(
+            requested?.Count ?? 0, (long)(requested?.Amount ?? 0), waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
     }
 
     /// <summary>Duyệt chi: đợt Requested → Released, lập lệnh chi Disbursement (Created) tới tài khoản nhận tiền đang dùng của hộ nuôi.</summary>
@@ -206,7 +224,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
                 new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
             notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (emailNotifier is not null && notify is { } n)
@@ -248,7 +266,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, action, before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, reason = reason.Trim(), tranche.ExplanationDeadline }, now, ct);
             notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount, tranche.ExplanationDeadline);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (emailNotifier is not null && notify is { } n)
@@ -809,7 +827,8 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         return (null, summary, stockPhotoEvidenceIds);
     }
 
-    private async Task<IReadOnlyList<TrancheResponse>> DescribeAsync(IEnumerable<Batch> batches, string[]? onlyStatuses, CancellationToken ct)
+    /// <summary>Mô tả các đợt của các lô đã nạp; <paramref name="onlyTrancheIds"/> null là mọi đợt.</summary>
+    private async Task<IReadOnlyList<TrancheResponse>> DescribeAsync(IEnumerable<Batch> batches, IReadOnlyCollection<long>? onlyTrancheIds, CancellationToken ct)
     {
         var list = batches.ToList();
         var trancheIds = list.SelectMany(b => b.DisbursementTranches).Select(t => t.PaymentRecordId).ToList();
@@ -828,7 +847,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             var midCycleEligibleAt = HoldingStartPolicy.ComputeMidCycleEligibleAt(authoritativeT0, batch.CycleDays);
             foreach (var t in batch.DisbursementTranches.OrderBy(t => t.TrancheNo))
             {
-                if (onlyStatuses is not null && !onlyStatuses.Contains(t.Status)) continue;
+                if (onlyTrancheIds is not null && !onlyTrancheIds.Contains(t.PaymentRecordId)) continue;
                 var gate = await GateDetailsAsync(batch, t, now, ct);
                 ReceiptMilestoneSummary? receiptSummary = gate.ReceiptSummary;
                 if (t.MilestoneKind == "Receipt" && receiptSummary is null)

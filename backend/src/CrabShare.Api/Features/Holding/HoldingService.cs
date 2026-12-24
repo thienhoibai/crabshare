@@ -465,29 +465,46 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                    ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == crab.BatchId, ct);
         await RequireCrabViewerAsync(batch, crab, ct);
-        var lot = crab.IsGradingTest ? null : await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == crab.SupplyLotId, ct);
-        string? supplierName = null;
-        if (lot is not null)
+        return (await CrabResponsesAsync(batch, [crab], ct)).Single();
+    }
+
+    /// <summary>Mô tả nhiều con cua của một Lô; nguồn gốc, hộp và nhật ký chỉ nạp một lần cho cả danh sách.</summary>
+    private async Task<IReadOnlyList<CrabUnitResponse>> CrabResponsesAsync(Batch batch, IReadOnlyList<CrabUnit> crabs, CancellationToken ct)
+    {
+        if (crabs.Count == 0) return [];
+        // Một Lô có thể có tới 2.000 con: EF.Parameter gửi cả danh sách trong một tham số thay vì mỗi con một tham số.
+        var crabIds = crabs.Select(c => c.CrabUnitId).ToList();
+        var lotIds = crabs.Where(c => !c.IsGradingTest).Select(c => c.SupplyLotId!.Value).Distinct().ToList();
+        var lots = await db.SupplyLots.AsNoTracking().Where(l => lotIds.Contains(l.SupplyRecordId)).ToDictionaryAsync(l => l.SupplyRecordId, ct);
+        var orderIds = lots.Values.Select(l => l.ProcurementOrderId).Distinct().ToList();
+        var suppliers = await (
+            from po in db.ProcurementOrders.AsNoTracking()
+            join pt in db.Parties.AsNoTracking() on po.SupplierPartyId equals pt.PartyId
+            where orderIds.Contains(po.SupplyRecordId)
+            select new { po.SupplyRecordId, pt.LegalName }
+        ).ToDictionaryAsync(x => x.SupplyRecordId, x => x.LegalName, ct);
+        var boxesOf = (await db.BoxAssignments.AsNoTracking().Where(a => EF.Parameter(crabIds).Contains(a.CrabUnitId)).OrderBy(a => a.AssignedAt)
+            .Select(a => new { a.CrabUnitId, a.SlotId, a.AssignedAt, a.LeftAt, a.Reason, a.LeaveReason, a.EvidenceId }).ToListAsync(ct)).ToLookup(a => a.CrabUnitId);
+        var eventsOf = (await db.InventoryEvents.AsNoTracking().Where(e => EF.Parameter(crabIds).Contains(e.CrabUnitId)).OrderBy(e => e.OccurredAt).ThenBy(e => e.InventoryRecordId)
+            .ToListAsync(ct)).ToLookup(e => e.CrabUnitId);
+        var slotIds = boxesOf.SelectMany(g => g).Select(a => a.SlotId).Concat(eventsOf.SelectMany(g => g).Where(e => e.SlotId != null).Select(e => e.SlotId!.Value)).Distinct().ToList();
+        var slots = await db.PhysicalSlots.AsNoTracking().Where(s => EF.Parameter(slotIds).Contains(s.SlotId) && s.OperatorId == batch.OperatorId)
+            .ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
+        var replacedIds = crabs.Where(c => c.ReplacesCrabUnitId != null).Select(c => c.ReplacesCrabUnitId!.Value).Distinct().ToList();
+        var replaced = replacedIds.Count == 0 ? [] : await db.CrabUnits.Where(c => EF.Parameter(replacedIds).Contains(c.CrabUnitId)).ToDictionaryAsync(c => c.CrabUnitId, c => c.CrabCode, ct);
+        return crabs.Select(crab =>
         {
-            supplierName = await (
-                from po in db.ProcurementOrders.AsNoTracking()
-                join pt in db.Parties.AsNoTracking() on po.SupplierPartyId equals pt.PartyId
-                where po.SupplyRecordId == lot.ProcurementOrderId
-                select pt.LegalName
-            ).SingleOrDefaultAsync(ct);
-        }
-        var slots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == batch.OperatorId).ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
-        var boxes = await db.BoxAssignments.AsNoTracking().Where(a => a.CrabUnitId == crab.CrabUnitId).OrderBy(a => a.AssignedAt)
-            .Select(a => new { a.SlotId, a.AssignedAt, a.LeftAt, a.Reason, a.LeaveReason, a.EvidenceId }).ToListAsync(ct);
-        var events = await db.InventoryEvents.AsNoTracking().Where(e => e.CrabUnitId == crab.CrabUnitId).OrderBy(e => e.OccurredAt).ThenBy(e => e.InventoryRecordId)
-            .ToListAsync(ct);
-        var replaces = crab.ReplacesCrabUnitId is { } r ? await db.CrabUnits.Where(c => c.CrabUnitId == r).Select(c => c.CrabCode).SingleAsync(ct) : null;
-        return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot?.LotCode, lot?.OriginRegion, lot?.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
-            crab.ReceivedWeightG, crab.Condition, crab.InventoryStatus,
-            boxes.Where(b => b.LeftAt == null).Select(b => slots.GetValueOrDefault(b.SlotId)).FirstOrDefault(), replaces, crab.ReceivedAt,
-            boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),
-            events.Select(e => new InventoryEventResponse(e.EventType, e.OccurredAt, e.SlotId is { } s ? slots.GetValueOrDefault(s) : null, e.WeightG,
-                e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false);
+            var lot = crab.IsGradingTest ? null : lots[crab.SupplyLotId!.Value];
+            var supplierName = lot is null ? null : suppliers.GetValueOrDefault(lot.ProcurementOrderId);
+            var boxes = boxesOf[crab.CrabUnitId].ToList();
+            return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot?.LotCode, lot?.OriginRegion, lot?.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
+                crab.ReceivedWeightG, crab.Condition, crab.InventoryStatus,
+                boxes.Where(b => b.LeftAt == null).Select(b => slots.GetValueOrDefault(b.SlotId)).FirstOrDefault(),
+                crab.ReplacesCrabUnitId is { } r ? replaced[r] : null, crab.ReceivedAt,
+                boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),
+                eventsOf[crab.CrabUnitId].Select(e => new InventoryEventResponse(e.EventType, e.OccurredAt, e.SlotId is { } s ? slots.GetValueOrDefault(s) : null, e.WeightG,
+                    e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false);
+        }).ToList();
     }
 
     public async Task<IReadOnlyList<CrabUnitResponse>> CrabsAsync(string code, string? status, CancellationToken ct)
@@ -495,11 +512,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
-        var codes = await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId && (status == null || c.InventoryStatus == status))
-            .OrderBy(c => c.CrabUnitId).Select(c => c.CrabCode).Take(2000).ToListAsync(ct);
-        var result = new List<CrabUnitResponse>();
-        foreach (var c in codes) result.Add(await CrabAsync(c, ct));
-        return result;
+        return await CrabResponsesAsync(batch, await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId && (status == null || c.InventoryStatus == status))
+            .OrderBy(c => c.CrabUnitId).Take(2000).ToListAsync(ct), ct);
     }
 
     public async Task<IReadOnlyList<BoxStateResponse>> BoxesAsync(string code, CancellationToken ct)

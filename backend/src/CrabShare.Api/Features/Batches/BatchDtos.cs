@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Batches;
 
@@ -319,7 +320,8 @@ public sealed class CostActualRequest
     [StringLength(300)] public string? Note { get; set; }
 }
 
-public sealed class BatchListQuery
+/// <summary>Q tìm theo mã Lô, tên Lô; danh sách của Admin tìm thêm theo tên trại.</summary>
+public sealed class BatchListQuery : SearchQuery
 {
     [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|ClosingNoStock|Liquidating|AwaitingSettlement|Settling|Settlement|Closed)$")]
     public string? Status { get; set; }

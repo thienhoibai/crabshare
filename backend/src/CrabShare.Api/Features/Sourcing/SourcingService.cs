@@ -1533,30 +1533,45 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
-        var nos = await db.GoodsReceipts.AsNoTracking().Where(r => r.BatchId == batch.BatchId).OrderBy(r => r.SupplyRecordId).Select(r => r.ReceiptNo).ToListAsync(ct);
-        var result = new List<GoodsReceiptResponse>();
-        foreach (var no in nos) result.Add(await ReceiptAsync(no, ct));
-        return result;
+        return await ReceiptResponsesAsync(await db.GoodsReceipts.AsNoTracking().Where(r => r.BatchId == batch.BatchId).OrderBy(r => r.SupplyRecordId).ToListAsync(ct), ct);
     }
 
     public async Task<GoodsReceiptResponse> ReceiptAsync(string receiptNo, CancellationToken ct)
     {
         var r = await db.GoodsReceipts.AsNoTracking().SingleOrDefaultAsync(x => x.ReceiptNo == receiptNo, ct)
                 ?? throw new NotFoundException("sourcing.receipt_not_found", "Không tìm thấy phiếu nhận hàng.");
-        var lot = await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == r.SupplyLotId, ct);
-        var po = await db.ProcurementOrders.AsNoTracking().Where(p => p.SupplyRecordId == lot.ProcurementOrderId)
-            .Select(p => new { p.PoNo, p.SupplierPartyId }).SingleAsync(ct);
-        var supplierName = await db.Parties.AsNoTracking().Where(p => p.PartyId == po.SupplierPartyId)
-            .Select(p => p.LegalName).SingleAsync(ct);
-        var payable = await db.SupplierPayables.AsNoTracking()
-            .Where(p => p.ParentSupplyRecordId == r.SupplyRecordId)
-            .Select(p => new { p.SupplyRecordId, p.PayableNo, p.PrincipalAmountVnd })
-            .SingleOrDefaultAsync(ct);
-        return new GoodsReceiptResponse(
-            r.ReceiptNo, po.PoNo, lot.LotCode, lot.OriginRegion, lot.HarvestedOn, lot.DeclaredCount, lot.DeclaredWeightKg,
+        return (await ReceiptResponsesAsync([r], ct)).Single();
+    }
+
+    /// <summary>Mô tả nhiều phiếu nhận; lô nguồn, đơn mua, vựa và công nợ chỉ nạp một lần cho cả danh sách.</summary>
+    private async Task<IReadOnlyList<GoodsReceiptResponse>> ReceiptResponsesAsync(IReadOnlyList<GoodsReceipt> receipts, CancellationToken ct)
+    {
+        if (receipts.Count == 0) return [];
+        var receiptIds = receipts.Select(r => r.SupplyRecordId).ToList();
+        var lotIds = receipts.Select(r => r.SupplyLotId).Distinct().ToList();
+        var lots = await db.SupplyLots.AsNoTracking().Where(l => lotIds.Contains(l.SupplyRecordId)).ToDictionaryAsync(l => l.SupplyRecordId, ct);
+        var orderIds = lots.Values.Select(l => l.ProcurementOrderId).Distinct().ToList();
+        var orders = await db.ProcurementOrders.AsNoTracking().Where(p => orderIds.Contains(p.SupplyRecordId))
+            .Join(db.Parties, p => p.SupplierPartyId, s => s.PartyId, (p, s) => new { p.SupplyRecordId, p.PoNo, p.SupplierPartyId, SupplierName = s.LegalName })
+            .ToDictionaryAsync(p => p.SupplyRecordId, ct);
+        var payables = await db.SupplierPayables.AsNoTracking().Where(p => receiptIds.Contains(p.ParentSupplyRecordId))
+            .Select(p => new PayableRef(p.ParentSupplyRecordId, p.SupplyRecordId, p.PayableNo, p.PrincipalAmountVnd)).ToDictionaryAsync(p => p.ReceiptId, ct);
+        return receipts.Select(r =>
+        {
+            var lot = lots[r.SupplyLotId];
+            var po = orders[lot.ProcurementOrderId];
+            return Response(r, lot, po.PoNo, po.SupplierPartyId, po.SupplierName, payables.GetValueOrDefault(r.SupplyRecordId));
+        }).ToList();
+    }
+
+    private sealed record PayableRef(long ReceiptId, long SupplyRecordId, string PayableNo, decimal PrincipalAmountVnd);
+
+    private static GoodsReceiptResponse Response(GoodsReceipt r, SupplyLot lot, string poNo, long supplierPartyId, string supplierName, PayableRef? payable)
+        => new(
+            r.ReceiptNo, poNo, lot.LotCode, lot.OriginRegion, lot.HarvestedOn, lot.DeclaredCount, lot.DeclaredWeightKg,
             r.ReceivedAt, r.Status, r.AcceptedCount, r.RejectedCount, r.AcceptedWeightG, r.QcUserId, r.CompletedAt,
             r.InspectionMode, r.RemoteSubmittedAt, r.RemoteReviewDueAt, r.RemoteReviewNote,
-            po.SupplierPartyId, supplierName, lot.OriginNeedsReview, lot.DeclaredSpecies,
+            supplierPartyId, supplierName, lot.OriginNeedsReview, lot.DeclaredSpecies,
             r.ReplacementDeliveredCount ?? 0, r.UninspectedCount ?? 0, r.CloseReason, r.HandoverRef,
             r.AcceptedWeightExactG ?? r.AcceptedWeightG, payable?.SupplyRecordId, payable?.PayableNo,
             payable is null ? null : (long)payable.PrincipalAmountVnd,
@@ -1564,7 +1579,6 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             r.RemoteFlagReason, r.RemoteFlagAt, r.RemoteSubmissionVersion,
             r.RemoteListLockedAt, r.RemoteFlagSiteVisitAssignmentId,
             r.ShortDeliveryConfirmedCount, r.ShortDeliveryReason);
-    }
 
     public async Task<IReadOnlyList<InspectionResponse>> InspectionsAsync(string receiptNo, CancellationToken ct)
     {

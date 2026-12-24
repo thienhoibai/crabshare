@@ -4,6 +4,7 @@ using System.Text;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
@@ -382,13 +383,55 @@ public sealed class ContractService(
         return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId)).ToListAsync(ct);
     }
 
+    public Task<ContractPage> PageMineAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        if (!me.IsInRole(Roles.Investor))
+            throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
+        var userId = me.UserId;
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), ContractStatuses.OperatorSigned, ContractStatuses.InvestorSigned, filter, paging, ct);
+    }
+
+    public Task<ContractPage> PageForOperatorAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var operatorId = me.RequireOperatorId();
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId), ContractStatuses.InvestorSigned, ContractStatuses.OperatorSigned, filter, paging, ct);
+    }
+
+    /// <param name="otherSigned">Trạng thái khi chỉ bên kia đã ký (tới lượt người xem).</param>
+    /// <param name="iSigned">Trạng thái khi chỉ người xem đã ký.</param>
+    private static async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
+        CancellationToken ct)
+    {
+        // Cùng quy tắc với AwaitsSignature: hợp đồng ký số còn mở mà người xem chưa ký, bên nào ký trước cũng được.
+        var awaiting = mine.Where(c => c.SigningMethod == ContractStatuses.DigitalSignature && (c.Status == ContractStatuses.Draft || c.Status == otherSigned));
+        var query = filter.Group switch
+        {
+            "AwaitingMe" => awaiting,
+            "AwaitingOther" => mine.Where(c => c.Status == iSigned),
+            "Done" => mine.Where(c => c.Status == ContractStatuses.FullySigned),
+            _ => mine,
+        };
+        var page = await Summaries(Search(query, filter)
+            .OrderBy(c => c.Status == otherSigned ? 0 : c.Status == ContractStatuses.Draft ? 1 : c.Status == iSigned ? 2 : c.Status == ContractStatuses.FullySigned ? 3 : 4)
+            .ThenByDescending(c => c.ContractRecordId)).ToPagedAsync(paging, ct);
+        return new ContractPage(page.Items, page.Page, page.PageSize, page.Total, await awaiting.CountAsync(ct),
+            await mine.GroupBy(c => c.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct));
+    }
+
     /// <summary>Kho hợp đồng của một lô cho admin.</summary>
-    public async Task<IReadOnlyList<ContractSummary>> ListForBatchAsync(string batchCode, CancellationToken ct)
+    public async Task<PagedResult<ContractSummary>> ListForBatchAsync(string batchCode, SearchQuery filter, PageQuery paging, CancellationToken ct)
     {
         if (!await db.Batches.AnyAsync(b => b.BatchCode == batchCode, ct))
             throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
-        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode)).ToListAsync(ct);
+        return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)).ToPagedAsync(paging, ct);
     }
+
+    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
+    private static IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
+        => filter.Term() is not { } term ? contracts
+            : contracts.Where(c => c.ContractNo.Contains(term) || c.Contribution.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(c.Contribution.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term));
 
     /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)
@@ -396,8 +439,10 @@ public sealed class ContractService(
 
     // ---------- Dùng chung ----------
 
-    internal static IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts) => contracts
-        .OrderByDescending(c => c.ContractRecordId)
+    internal static IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts)
+        => Summaries(contracts.OrderByDescending(c => c.ContractRecordId));
+
+    private static IQueryable<ContractSummary> Summaries(IOrderedQueryable<InvestmentContract> contracts) => contracts
         .Select(c => new ContractSummary(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Investor.User.FullName,

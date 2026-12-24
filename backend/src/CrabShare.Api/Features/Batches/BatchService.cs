@@ -1578,10 +1578,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var query = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId &&
             (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
         if (phaseStatuses != null) query = query.Where(b => phaseStatuses.Contains(b.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term));
         var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
-        var items = new List<BatchResponse>();
-        foreach (var b in page.Items) items.Add(await ResponseAsync(b, ct, b.BatchMode == "P" && actor.IsOwner, includeCost: false));
-        return new(items, page.Page, page.PageSize, page.Total);
+        return page.With(await ResponsesAsync(page.Items, b => b.BatchMode == "P" && actor.IsOwner, includeCost: false, ct));
     }
 
     private async Task<(int TotalFarmBoxes, List<ConcurrentBatchUtilitiesResponse> ConcurrentBatches)> LoadFarmOverlapContextAsync(
@@ -1723,31 +1723,32 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             .Where(v => v.BatchId == batchId).OrderByDescending(v => v.VersionNo).FirstOrDefaultAsync(ct);
 
     internal async Task<BatchResponse> ResponseAsync(Batch b, CancellationToken ct, bool canWrite = true, bool includeCost = true)
+        => (await ResponsesAsync([b], _ => canWrite, includeCost, ct)).Single();
+
+    /// <summary>Mô tả nhiều Lô. Không kèm chi phí thì số truy vấn không đổi theo số Lô; kèm chi phí chỉ dùng cho một Lô.</summary>
+    internal async Task<IReadOnlyList<BatchResponse>> ResponsesAsync(IReadOnlyList<Batch> page, Func<Batch, bool> canWrite, bool includeCost, CancellationToken ct)
     {
-        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, b.GradeRuleSetId, b.CrabType, ct);
-        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
-            .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank)
-            .ToListAsync(ct))
+        if (page.Count == 0) return [];
+        var facts = await BatchFacts.LoadAsync(db, parameters, page, clock.GetUtcNow(), ct);
+        await facts.LoadTermsAsync(db, page, ct);
+        var result = new List<BatchResponse>(page.Count);
+        foreach (var b in page) result.Add(await ResponseAsync(b, facts, canWrite(b), includeCost, ct));
+        return result;
+    }
+
+    private async Task<BatchResponse> ResponseAsync(Batch b, BatchFacts facts, bool canWrite, bool includeCost, CancellationToken ct)
+    {
+        var sizeRules = facts.SizeRulesOf(b);
+        var offers = facts.OffersOf(b)
             .Select(o => new OfferResponse(o.OfferRecordId, o.Spec.SpecCode,
                 SpecWeightLabels.FormatRange(o.Spec.SizeCode, sizeRules.GetValueOrDefault(o.Spec.SizeCode), o.Spec.Name),
                 o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg,
                 o.ConversionWeightG, o.OfferedQuantity, (long?)(o.RefMinPricePerKg ?? o.Spec.RefMinPricePerKg),
                 (long?)(o.RefMaxPricePerKg ?? o.Spec.RefMaxPricePerKg), o.RefMapePct ?? o.Spec.RefMapePct)).ToList();
-        var tiers = await db.RemunerationTiers.AsNoTracking().Where(t => t.BatchId == b.BatchId).OrderBy(t => t.TierNo)
-            .Select(t => new RemunerationTierResponse(t.TierNo, t.SurvivalFromPct, t.SurvivalToPct, t.RatePct)).ToListAsync(ct);
-        var refs = await db.Parties.AsNoTracking().Where(p => p.PartyId == b.ExecutorPartyId || p.PartyId == b.OfftakeBuyerPartyId)
-            .Select(p => new PartyRefResponse(p.PartyId, p.PartyCode, p.LegalName)).ToListAsync(ct);
-        var site = b.DispatchSiteId is { } sid
-            ? await db.PartySites.AsNoTracking().Where(s => s.PartyRecordId == sid)
-                .Select(s => new SiteRefResponse(s.PartyRecordId, s.SiteCode, s.Name, s.AddressLine, s.Latitude, s.Longitude)).SingleOrDefaultAsync(ct)
-            : null;
-        var plannedSupplier = await (
-            from bp in db.BatchParticipants.AsNoTracking()
-            join p in db.Parties.AsNoTracking() on bp.PartyId equals p.PartyId
-            where bp.BatchId == b.BatchId && bp.ParticipantRole == ParticipantRoles.Supplier
-            orderby bp.BatchRecordId descending
-            select new SupplierRefResponse(p.PartyId, p.PartyCode, p.LegalName, p.Phone, p.VerificationStatus)
-        ).FirstOrDefaultAsync(ct);
+        var tiers = facts.TiersOf(b).Select(t => new RemunerationTierResponse(t.TierNo, t.SurvivalFromPct, t.SurvivalToPct, t.RatePct)).ToList();
+        PartyRefResponse? RefOf(long? partyId) => facts.PartyOf(partyId) is { } p ? new(p.PartyId, p.PartyCode, p.LegalName) : null;
+        var site = facts.SiteOf(b) is { } s ? new SiteRefResponse(s.PartyRecordId, s.SiteCode, s.Name, s.AddressLine, s.Latitude, s.Longitude) : null;
+        var plannedSupplier = facts.PlannedSupplierOf(b);
         CostPlanResponse? plan = null;
         CapitalPlanSummaryResponse? capitalPlanSummary = null;
         if (includeCost && await CostAsync(b.BatchId, ct) is { } cost)
@@ -1786,10 +1787,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 : CapitalPolicyService.FallbackFor(b.CrabType);
             if (BatchMilestonePolicy.IsTwoMilestoneV2(b) && (orderedPlans.Count == 2 || orderedPlans.Count == 3) && perCrab > 0 && funded > 0)
             {
-                var (s, o, c, r) = BatchMilestonePolicy.SplitCostItemsWithContingency(cost.StandardCostItems);
-                if (s > 0 && o > 0 && r <= 0 && ((c == 0 && orderedPlans.Count == 2) || (c > 0 && orderedPlans.Count == 3)))
+                var (seed, ops, c, r) = BatchMilestonePolicy.SplitCostItemsWithContingency(cost.StandardCostItems);
+                if (seed > 0 && ops > 0 && r <= 0 && ((c == 0 && orderedPlans.Count == 2) || (c > 0 && orderedPlans.Count == 3)))
                 {
-                    var exact = BatchMilestonePolicy.ComputeExactAmountsWithContingency(perCrab * funded, s, o, c, v2Policy.OpsM1SharePct);
+                    var exact = BatchMilestonePolicy.ComputeExactAmountsWithContingency(perCrab * funded, seed, ops, c, v2Policy.OpsM1SharePct);
                     v2Amounts = c > 0 ? [exact.M1, exact.M2, exact.M3] : [exact.M1, exact.M2];
                 }
             }
@@ -1815,12 +1816,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         SupplierTermsSummaryResponse? supplierTerms = null;
         if (b.IsSingleSupplierV2())
         {
-            var supParty = b.SupplierPartyId is { } supId
-                ? await db.Parties.AsNoTracking().Where(p => p.PartyId == supId)
-                    .Select(p => new { p.PartyId, p.LegalName, p.VerificationStatus })
-                    .SingleOrDefaultAsync(ct)
-                : null;
-            var supRoleActive = b.SupplierPartyId is { } rid && await parties.HasActiveRoleAsync(rid, PartnerRoleTypes.Supplier, ct);
+            var supParty = facts.PartyOf(b.SupplierPartyId);
+            var supRoleActive = facts.SupplierIsActive(b);
             var seedCostItem = plan?.Items.FirstOrDefault(i => i.Category == "Seed");
             var pricePerKg = seedCostItem is { UnitPrice: > 0 } ? seedCostItem.UnitPrice : (long?)null;
             var repG = b.InputRepresentativeWeightG ?? InputWeightBrackets.Find(b.InputWeightBracketId)?.RepresentativeG;
@@ -1851,17 +1848,17 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         }
         var editable = canWrite && Editable.Contains(b.Status);
         return new BatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType, b.OperatorId,
-            refs.FirstOrDefault(r => r.PartyId == b.ExecutorPartyId), b.SeedQuantity, b.FundedQuantity, b.HasHolding,
+            RefOf(b.ExecutorPartyId), b.SeedQuantity, b.FundedQuantity, b.HasHolding,
             b.HasHolding ? b.CycleDays : null, b.RestockCutoffDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.SaleDays, DeliveryRange.RadiusOf(b), site,
             b.ExpectedReceiptDate, (long)b.TargetCapital, (long)b.MinViableCapital, b.MinViableBasis, (long)b.MinContribution,
             b.SurvivalThresholdPct, b.BaseRemunerationPct, tiers, b.FloorPricePerKg is { } floor ? (long)floor : null,
-            refs.FirstOrDefault(r => r.PartyId == b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
+            RefOf(b.OfftakeBuyerPartyId), b.SettlementBasis, b.PlatformFeeRatePct, offers, plan,
             b.FundingOpenAt, b.FundingDeadline, b.PreorderDeadline, b.RejectionReason, b.CancelReason,
             editable, editable, canWrite && Cancellable.Contains(b.Status) && b.CapitalClosedAt is null, b.FarTrancheMinVnd, b.AllowLocalRemainder,
             b.MinPreorderRatioPct, b.SourcingLeadDays, plannedSupplier,
             b.SourcingPolicy, !b.IsCreditA1(), b.SourcingTermsVersion, supplierTerms,
             b.MinPlannedQuantity, (long)b.ContingencyBudgetVnd, b.SeedPayoutMode, capitalPlanSummary,
-            await Grade2Pricing.DiscountOfAsync(b, parameters, ct),
+            facts.Grade2DiscountOf(b),
             b.ReviewIssuesJson is null ? [] : System.Text.Json.JsonSerializer.Deserialize<List<BatchReviewIssue>>(b.ReviewIssuesJson));
     }
 
@@ -2047,8 +2044,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 /// <summary>Điểm nối giữa Lô và các nhóm sau (đặt trước, nguồn hàng): Lô mở, Lô huỷ. Bản mặc định không làm gì.</summary>
 public interface IBatchLifecycleHooks
 {
-    /// <summary>Số con quy đổi của các đơn đặt trước đã cọc, chưa huỷ (BR-077, BR-078).</summary>
-    Task<int> DepositedPreorderCrabsAsync(long batchId, CancellationToken ct);
+    /// <summary>Số con quy đổi của các đơn đặt trước đã cọc, chưa huỷ (BR-077, BR-078), theo từng Lô; Lô chưa có đơn thì không có khoá.</summary>
+    Task<IReadOnlyDictionary<long, int>> DepositedPreorderCrabsAsync(IReadOnlyCollection<long> batchIds, CancellationToken ct);
+    async Task<int> DepositedPreorderCrabsAsync(long batchId, CancellationToken ct)
+        => (await DepositedPreorderCrabsAsync([batchId], ct)).GetValueOrDefault(batchId);
     /// <summary>Lô mở: đơn đặt trước đã cọc chuyển Confirmed (BR-083).</summary>
     Task OnBatchOpenedAsync(Batch batch, CancellationToken ct);
     /// <summary>Lô huỷ hoặc không mở: hoàn mọi khoản cọc (BR-054, BR-079).</summary>
@@ -2057,7 +2056,8 @@ public interface IBatchLifecycleHooks
 
 public sealed class NoBatchLifecycleHooks : IBatchLifecycleHooks
 {
-    public Task<int> DepositedPreorderCrabsAsync(long batchId, CancellationToken ct) => Task.FromResult(0);
+    public Task<IReadOnlyDictionary<long, int>> DepositedPreorderCrabsAsync(IReadOnlyCollection<long> batchIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<long, int>>(new Dictionary<long, int>());
     public Task OnBatchOpenedAsync(Batch batch, CancellationToken ct) => Task.CompletedTask;
     public Task OnBatchCancelledAsync(Batch batch, string reason, CancellationToken ct) => Task.CompletedTask;
 }

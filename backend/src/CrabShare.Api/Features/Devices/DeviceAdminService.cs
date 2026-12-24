@@ -416,21 +416,40 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         return await ResponseAsync(device, ct);
     }
 
-    public async Task<IReadOnlyList<DeviceResponse>> ListAsync(long? operatorId, CancellationToken ct)
+    /// <summary>Thiết bị của Admin theo trang, kèm số thiết bị theo tình trạng.</summary>
+    public async Task<DevicePage> PageAsync(DeviceListQuery filter, PageQuery paging, CancellationToken ct)
     {
-        var ownOperator = me.IsInRole(Roles.PlatformAdmin) ? operatorId : me.RequireOperatorId();
-        var query = db.Devices.AsNoTracking();
-        if (ownOperator is { } id)
-            query = me.IsInRole(Roles.PlatformAdmin) ? query.Where(d => d.OperatorId == id) : query.AvailableTo(db, id);
-        var devices = await query.OrderBy(d => d.DeviceCode).ToListAsync(ct);
-        var result = new List<DeviceResponse>();
-        foreach (var d in devices)
-        {
-            var response = await ResponseAsync(d, ct);
-            result.Add(!me.IsInRole(Roles.PlatformAdmin) && d.OperatorId != ownOperator
-                ? response with { Borrowed = true, KeyPrefix = "" } : response);
-        }
-        return result;
+        var scope = db.Devices.AsNoTracking();
+        if (filter.OperatorId is { } operatorId) scope = scope.Where(d => d.OperatorId == operatorId);
+        var query = scope;
+        if (!string.IsNullOrWhiteSpace(filter.Type)) query = query.Where(d => d.DeviceType == filter.Type);
+        if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(d => d.Status == filter.Status);
+        if (filter.Term() is { } term)
+            query = query.Where(d => d.DeviceCode.Contains(term)
+                || db.Operators.Any(o => o.OperatorId == d.OperatorId && EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(term)));
+        var page = await query.OrderBy(d => d.DeviceCode).ToPagedAsync(paging, ct);
+
+        var now = clock.GetUtcNow();
+        var latest = now.AddDays(-await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct));
+        var counts = await scope.Where(d => d.Status != "Removed")
+            .GroupBy(d => new
+            {
+                d.Status,
+                Due = d.LastCalibratedAt == null || d.LastCalibratedAt < latest || d.LastCalibratedAt.Value.AddDays(d.CalibrationPeriodDays) < now,
+            })
+            .Select(g => new { g.Key.Status, g.Key.Due, Count = g.Count() }).ToListAsync(ct);
+        int Of(string status) => counts.Where(c => c.Status == status).Sum(c => c.Count);
+        return new DevicePage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total, new DeviceSummary(
+            counts.Sum(c => c.Count), Of("Active"), Of("PendingPairing"), Of("Offline"),
+            counts.Where(c => c.Due && c.Status != "PendingPairing").Sum(c => c.Count)));
+    }
+
+    /// <summary>Thiết bị hộ nuôi đang đăng nhập được dùng, gồm cả máy mượn của trại khác (không kèm khoá).</summary>
+    public async Task<IReadOnlyList<DeviceResponse>> ListMineAsync(CancellationToken ct)
+    {
+        var own = me.RequireOperatorId();
+        var devices = await db.Devices.AsNoTracking().AvailableTo(db, own).OrderBy(d => d.DeviceCode).ToListAsync(ct);
+        return (await ResponsesAsync(devices, ct)).Select(r => r.OperatorId == own ? r : r with { Borrowed = true, KeyPrefix = "" }).ToList();
     }
 
     /// <summary>Trạm cân mà hộ nuôi được dùng, cho Nhân viên kiểm phẩm tới cân phân hạng: không kèm khoá, không có quyền quản lý.</summary>
@@ -438,10 +457,7 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
     {
         var stations = await db.Devices.AsNoTracking().AvailableTo(db, operatorId)
             .Where(d => d.DeviceType == "Station" && d.Status != "Removed").OrderBy(d => d.DeviceCode).ToListAsync(ct);
-        var result = new List<DeviceResponse>(stations.Count);
-        foreach (var d in stations)
-            result.Add(await ResponseAsync(d, ct) with { Borrowed = true, KeyPrefix = "", PairingCodeExpiresAt = null });
-        return result;
+        return (await ResponsesAsync(stations, ct)).Select(r => r with { Borrowed = true, KeyPrefix = "", PairingCodeExpiresAt = null }).ToList();
     }
 
     /// <summary>Hiệu chuẩn tay ghi trong ứng dụng (ví dụ cân bằng quả cân chuẩn khi trạm mất mạng); ghi nhật ký kiểm toán (BR-225).</summary>
@@ -539,22 +555,38 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
             throw new ForbiddenException("device.not_owner", "Thiết bị không thuộc hộ nuôi của bạn.");
     }
 
-    public async Task<DeviceResponse> ResponseAsync(Device d, CancellationToken ct)
+    public async Task<DeviceResponse> ResponseAsync(Device d, CancellationToken ct) => (await ResponsesAsync([d], ct)).Single();
+
+    /// <summary>Mô tả nhiều thiết bị; tên phạm vi và tham số hiệu chuẩn chỉ nạp một lần cho cả danh sách.</summary>
+    private async Task<IReadOnlyList<DeviceResponse>> ResponsesAsync(IReadOnlyList<Device> devices, CancellationToken ct)
     {
-        var scope = d.ScopeType switch
+        if (devices.Count == 0) return [];
+        var slotIds = devices.Where(d => d.ScopeType == "Box").Select(d => d.ScopeSlotId).Distinct().ToList();
+        var holdingIds = devices.Where(d => d.ScopeType == "Holding").Select(d => d.ScopeHoldingId).Distinct().ToList();
+        var siteIds = devices.Where(d => d.ScopeType is not ("Box" or "Rack" or "Holding")).Select(d => d.ScopeSiteId).Distinct().ToList();
+        var operatorIds = devices.Select(d => d.OperatorId).Distinct().ToList();
+        var slots = slotIds.Count == 0 ? [] : await db.PhysicalSlots.Where(s => slotIds.Contains(s.SlotId)).ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
+        var holdings = holdingIds.Count == 0 ? [] : await db.HoldingOperations.Where(h => holdingIds.Contains(h.BatchRecordId)).ToDictionaryAsync(h => h.BatchRecordId, h => h.HoldingCode, ct);
+        var sites = siteIds.Count == 0 ? [] : await db.PartySites.Where(s => siteIds.Contains(s.PartyRecordId)).ToDictionaryAsync(s => s.PartyRecordId, s => s.SiteCode, ct);
+        var operators = await db.Operators.Where(o => operatorIds.Contains(o.OperatorId)).ToDictionaryAsync(o => o.OperatorId, o => o.LegalName, ct);
+        var maxPeriod = await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct);
+        var now = clock.GetUtcNow();
+        return devices.Select(d =>
         {
-            "Box" => await db.PhysicalSlots.Where(s => s.SlotId == d.ScopeSlotId).Select(s => s.SlotCode).SingleOrDefaultAsync(ct) ?? "",
-            "Rack" => d.ScopeRackCode ?? "",
-            "Holding" => await db.HoldingOperations.Where(h => h.BatchRecordId == d.ScopeHoldingId).Select(h => h.HoldingCode).SingleOrDefaultAsync(ct) ?? "",
-            _ => await db.PartySites.Where(s => s.PartyRecordId == d.ScopeSiteId).Select(s => s.SiteCode).SingleOrDefaultAsync(ct) ?? "",
-        };
-        var period = Math.Min(d.CalibrationPeriodDays, await parameters.GetIntAsync(ParamKeys.CalibrationPeriodDays, null, ct));
-        var due = d.LastCalibratedAt is not { } at || clock.GetUtcNow() - at > TimeSpan.FromDays(period);
-        return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
-            d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
-            d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity,
-            HardwareTiers: d.HardwareTiers, HardwareColumns: d.HardwareColumns,
-            PairingCodeExpiresAt: d.PairingCodeExpiresAt, PairedAt: d.PairedAt);
+            var scope = d.ScopeType switch
+            {
+                "Box" => slots.GetValueOrDefault(d.ScopeSlotId ?? 0, ""),
+                "Rack" => d.ScopeRackCode ?? "",
+                "Holding" => holdings.GetValueOrDefault(d.ScopeHoldingId ?? 0, ""),
+                _ => sites.GetValueOrDefault(d.ScopeSiteId ?? 0, ""),
+            };
+            var due = d.LastCalibratedAt is not { } at || now - at > TimeSpan.FromDays(Math.Min(d.CalibrationPeriodDays, maxPeriod));
+            return new DeviceResponse(d.DeviceCode, d.DeviceType, d.OperatorId, d.ScopeType, scope, d.Source, d.Status, d.FirmwareVersion, d.LastSeenAt,
+                d.LastCalibratedAt, d.CalibrationPeriodDays, due, d.QueueLength, d.KeyPrefix, d.AutoScanEnabled, RailCameraSchedule.ParseTimes(d.AutoScanTimes),
+                d.AutoScanLastTriggeredAt, UsesSharedSessions: d.RequiresSessionIdentity,
+                HardwareTiers: d.HardwareTiers, HardwareColumns: d.HardwareColumns,
+                PairingCodeExpiresAt: d.PairingCodeExpiresAt, PairedAt: d.PairedAt, OperatorName: operators.GetValueOrDefault(d.OperatorId ?? 0));
+        }).ToList();
     }
 }
 
@@ -576,16 +608,18 @@ public sealed class DeviceOfflineService(AppDbContext db, TimeProvider clock, Pl
             d.Status = "Offline";
             d.UpdatedAt = now;
         }
+        if (stale.Count == 0) return 0;
         await db.SaveChangesAsync(ct);
-        var byBatch = new Dictionary<long, List<Device>>();
-        foreach (var d in stale)
-        foreach (var batchId in await DeviceScope.BatchIdsAsync(db, d, ct))
-            (byBatch.TryGetValue(batchId, out var list) ? list : byBatch[batchId] = []).Add(d);
-        foreach (var (batchId, devices) in byBatch)
+
+        // Job chạy mỗi phút: tra Lô của mọi máy đang mất kết nối đúng một lần, rồi đếm theo Lô trong bộ nhớ.
+        var offline = await db.Devices.Where(x => x.Status == "Offline").ToListAsync(ct);
+        var batchesOf = await DeviceScope.BatchIdsAsync(db, offline, ct);
+        var offlineByBatch = offline.SelectMany(d => batchesOf[d.DeviceId].Select(batchId => (batchId, d))).ToLookup(x => x.batchId, x => x.d);
+        var staleIds = stale.Select(d => d.DeviceId).ToHashSet();
+        foreach (var batchId in stale.SelectMany(d => batchesOf[d.DeviceId]).Distinct())
         {
-            var offlineNow = 0;
-            foreach (var d in await db.Devices.Where(x => x.Status == "Offline").ToListAsync(ct))
-                if ((await DeviceScope.BatchIdsAsync(db, d, ct)).Contains(batchId)) offlineNow++;
+            var devices = offlineByBatch[batchId].Where(d => staleIds.Contains(d.DeviceId)).ToList();
+            var offlineNow = offlineByBatch[batchId].Count();
             var critical = offlineNow >= 3;
             await alerts.RaiseAsync(batchId, AlertType.DeviceOffline, critical ? AlertSeverity.Critical : AlertSeverity.High,
                 critical

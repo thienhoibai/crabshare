@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Batches;
 
 namespace CrabShare.Api.Features.Sales;
@@ -101,6 +102,29 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     long? WrongDepositReceived = null, bool IsWholesale = false,
     /// <summary>Tiền hàng đã nhận mà chưa trả của đơn đã mất cọc; null khi không nợ.</summary>
     long? UnpaidDebt = null);
+
+/// <summary>Bộ lọc đơn của khách. State Open = còn việc phải làm hoặc còn nợ, Closed = các đơn còn lại. Q tìm theo mã đơn, mã Lô, tên Lô.</summary>
+public sealed class CustomerOrderQuery : SearchQuery
+{
+    [AllowedValues(null, "Offtake", "Direct")] public string? Kind { get; set; }
+    [AllowedValues(null, "Open", "Closed")] public string? State { get; set; }
+    [StringLength(20)] public string? BatchCode { get; set; }
+}
+
+/// <param name="Open">Số đơn đang xử lý theo loại đơn và Lô đang chọn, không theo State và Q.</param>
+/// <param name="Closed">Số đơn đã xong, cùng phạm vi với Open.</param>
+public sealed record CustomerOrderPage(IReadOnlyList<PreorderResponse> Items, int Page, int PageSize, int Total, int Open, int Closed);
+
+/// <summary>Bộ lọc đơn đặt trước của hộ nuôi. Q tìm theo mã đơn, tên và số điện thoại người nhận, mã Lô.</summary>
+public sealed class OperatorOrderQuery : SearchQuery
+{
+    [StringLength(20)] public string? BatchCode { get; set; }
+    [StringLength(20)] public string? Status { get; set; }
+}
+
+/// <summary>Số liệu của mọi đơn thuộc Lô đang chọn (hoặc mọi Lô), không theo trạng thái và từ khoá. Holding là đơn đang giữ hàng.</summary>
+public sealed record OperatorOrderSummary(int OrderCount, int HoldingCount, int HoldingCrabs, long HoldingValue);
+public sealed record OperatorOrderPage(IReadOnlyList<PreorderResponse> Items, int Page, int PageSize, int Total, OperatorOrderSummary Summary);
 
 /// <summary>LongDistance: cách điểm xuất hàng hơn 50 km, khách phải xác nhận Commitment trước khi đặt.</summary>
 public sealed record DeliveryAreaResponse(decimal? DistanceKm, decimal DeliveryRadiusKm, bool HasCoordinates, bool LongDistance, bool ExceedsDeliveryLimit,

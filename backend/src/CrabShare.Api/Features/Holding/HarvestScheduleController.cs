@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -20,10 +21,10 @@ public sealed class HarvestScheduleController(HarvestScheduleService schedule) :
     public async Task<ActionResult<HoldingExtensionResponse>> RequestExtension(string code, HoldingExtensionRequest req, CancellationToken ct)
         => Ok(await schedule.RequestExtensionAsync(code, req, ct));
 
-    [EndpointSummary("Admin xem các đề nghị gia hạn lưu nuôi")]
+    [EndpointSummary("Admin xem các đề nghị gia hạn lưu nuôi theo trang; q tìm theo mã Lô, tên Lô, tên trại")]
     [HttpGet("api/admin/holding-extensions"), Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<HoldingExtensionResponse>>> List([FromQuery] string? status, CancellationToken ct)
-        => Ok(await schedule.ListExtensionsAsync(status, ct));
+    public async Task<ActionResult<PagedResult<HoldingExtensionResponse>>> List([FromQuery] HoldingExtensionQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await schedule.ListExtensionsAsync(filter, paging, ct));
 
     [EndpointSummary("Admin duyệt hoặc từ chối đề nghị gia hạn lưu nuôi")]
     [HttpPost("api/admin/holding-extensions/{id:long}/decision"), Authorize(Policy = Policies.Admin)]

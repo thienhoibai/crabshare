@@ -2,6 +2,7 @@ using System.Data;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -55,6 +56,24 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
     {
         var operatorId = await RequireOperatorAsync(ct);
         return await ReadAsync(db.Alerts.Where(a => a.Batch.OperatorId == operatorId), status, ct);
+    }
+
+    public async Task<AlertPage> PageMineAsync(AlertListQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var operatorId = await RequireOperatorAsync(ct);
+        var mine = db.Alerts.AsNoTracking().Where(a => a.Batch.OperatorId == operatorId);
+        var query = filter.Group switch
+        {
+            null => mine,
+            "Open" => mine.Where(a => a.Status == "Open" || a.Status == "Escalated"),
+            var status => mine.Where(a => a.Status == status),
+        };
+        if (filter.Term() is { } term)
+            query = query.Where(a => a.Batch.BatchCode.Contains(term) || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.Include(a => a.Batch).ThenInclude(b => b.Operator)
+            .OrderByDescending(a => a.RaisedAt).ThenByDescending(a => a.CareRecordId).ToPagedAsync(paging, ct);
+        var statuses = await mine.GroupBy(a => a.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
+        return new AlertPage(page.Items.Select(Response).ToList(), page.Page, page.PageSize, page.Total, statuses);
     }
 
     public async Task<IReadOnlyList<AlertResponse>> ListInvestorAsync(string code, string? status, CancellationToken ct)

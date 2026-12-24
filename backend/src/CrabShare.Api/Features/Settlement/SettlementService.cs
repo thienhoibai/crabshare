@@ -2,6 +2,7 @@ using System.Globalization;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Payments;
@@ -434,9 +435,20 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     // ---------- Xem ----------
 
-    public async Task<IReadOnlyList<AdminSettlementSummary>> ListForAdminAsync(CancellationToken ct)
-        => await db.Batches.AsNoTracking()
-            .Where(b => b.Status == "Selling" || b.Status == "ClosingNoStock" || b.Status == "Liquidating" || b.Status == "AwaitingSettlement" || b.Status == "Settling" || b.Status == "Closed")
+    public async Task<AdminSettlementPage> ListForAdminAsync(AdminSettlementQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        string[] statuses = filter.Group switch
+        {
+            "Settling" => ["AwaitingSettlement", "Settling"],
+            "Selling" => ["Selling", "Liquidating"],
+            "Closed" => ["Closed"],
+            _ => ["Selling", "ClosingNoStock", "Liquidating", "AwaitingSettlement", "Settling", "Closed"],
+        };
+        var query = db.Batches.AsNoTracking().Where(b => statuses.Contains(b.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query
             .OrderBy(b => b.Status == "Settling" ? 0 : b.Status == "AwaitingSettlement" ? 1 : 2).ThenBy(b => b.BatchCode)
             .Select(b => new AdminSettlementSummary(
                 b.BatchCode, b.Title, b.Operator.LegalName, b.Status,
@@ -448,7 +460,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 b.Settlement == null ? null : b.Settlement.FeedbackDeadline,
                 b.Settlement == null ? 0 : b.Settlement.SettlementFeedbacks.Count(f => f.Status == "Open"),
                 b.Settlement == null ? null : b.Settlement.UpdatedAt))
-            .ToListAsync(ct);
+            .ToPagedAsync(paging, ct);
+        return new AdminSettlementPage(page.Items, page.Page, page.PageSize, page.Total,
+            await db.Batches.CountAsync(b => b.Status == "AwaitingSettlement" || b.Status == "Settling", ct));
+    }
 
     public Task<SettlementResponse> GetForAdminAsync(long settlementId, CancellationToken ct) => DescribeAsync(settlementId, Viewer.Admin, ct);
 

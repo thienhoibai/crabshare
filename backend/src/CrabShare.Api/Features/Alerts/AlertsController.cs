@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,6 +12,11 @@ public sealed class AlertsController(AlertService alerts) : ControllerBase
     [HttpGet("api/operators/me/alerts"), Authorize(Policy = Policies.Operator)]
     public async Task<ActionResult<IReadOnlyList<AlertResponse>>> Mine([FromQuery] AlertFilter filter, CancellationToken ct)
         => Ok(await alerts.ListMineAsync(filter.Status, ct));
+
+    [EndpointSummary("Cảnh báo của hộ nuôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang)")]
+    [HttpGet("api/operators/me/alerts/paged"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<AlertPage>> MinePaged([FromQuery] AlertListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await alerts.PageMineAsync(filter, paging, ct));
 
     [EndpointSummary("Xem cảnh báo của một lô")]
     [HttpGet("api/batches/{code}/alerts"), Authorize(Policy = Policies.Investor)]

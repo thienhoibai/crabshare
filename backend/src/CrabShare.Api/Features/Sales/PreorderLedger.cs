@@ -16,10 +16,10 @@ namespace CrabShare.Api.Features.Sales;
 /// </summary>
 public sealed class PreorderLedger(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds, AllocationService allocations) : IBatchLifecycleHooks
 {
-    public async Task<int> DepositedPreorderCrabsAsync(long batchId, CancellationToken ct)
-        => await db.SalesOrderLines.Where(l => l.BatchId == batchId && db.SalesOrders.Any(o => o.OrderId == l.OrderId && o.OrderType == "PreOrder" &&
+    public async Task<IReadOnlyDictionary<long, int>> DepositedPreorderCrabsAsync(IReadOnlyCollection<long> batchIds, CancellationToken ct)
+        => await db.SalesOrderLines.Where(l => batchIds.Contains(l.BatchId) && db.SalesOrders.Any(o => o.OrderId == l.OrderId && o.OrderType == "PreOrder" &&
                 (o.Status == PreorderStatus.Deposited || o.Status == PreorderStatus.Confirmed)))
-            .SumAsync(l => (int?)l.ConvertedCrabs, ct) ?? 0;
+            .GroupBy(l => l.BatchId).Select(g => new { g.Key, Crabs = g.Sum(l => l.ConvertedCrabs) }).ToDictionaryAsync(x => x.Key, x => x.Crabs, ct);
 
     public async Task OnBatchOpenedAsync(Batch batch, CancellationToken ct)
     {

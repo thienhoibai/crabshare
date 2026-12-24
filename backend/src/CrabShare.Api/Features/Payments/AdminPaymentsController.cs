@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,18 +13,18 @@ namespace CrabShare.Api.Features.Payments;
 public sealed class AdminPaymentsController(PaymentInstructionQueryService instructions, PayoutSendService payouts, IncomingReconciliationService reconciliation) : ControllerBase
 {
     [HttpGet("payment-instructions")]
-    [EndpointSummary("UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền), lọc theo type, status, batchCode; mới nhất trước, tối đa 200 dòng")]
-    public async Task<ActionResult<IReadOnlyList<PaymentInstructionResponse>>> Instructions([FromQuery] PaymentInstructionQuery query, CancellationToken ct)
-        => Ok(await instructions.ListAsync(query, ct));
+    [EndpointSummary("UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền) theo trang, lọc theo type, status, batchCode, tìm bằng q; mới nhất trước")]
+    public async Task<ActionResult<PaymentInstructionPage>> Instructions([FromQuery] PaymentInstructionQuery query, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await instructions.ListAsync(query, paging, ct));
 
     [HttpPost("payment-instructions/{id:long}/send")]
     [EndpointSummary("UC40 — Gửi lệnh chi qua cổng thanh toán (sandbox xác nhận ngay → Succeeded; bị từ chối → Failed, gửi lại được)")]
     public async Task<ActionResult<PaymentInstructionResponse>> Send(long id, CancellationToken ct) => Ok(await payouts.SendAsync(id, ct));
 
     [HttpGet("payments/unmatched")]
-    [EndpointSummary("UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay")]
-    public async Task<ActionResult<IReadOnlyList<UnmatchedTransactionResponse>>> Unmatched(CancellationToken ct)
-        => Ok(await payouts.ListUnmatchedAsync(ct));
+    [EndpointSummary("UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay; q tìm theo mã giao dịch, nội dung, số tiền, mã Lô")]
+    public async Task<ActionResult<PagedResult<UnmatchedTransactionResponse>>> Unmatched([FromQuery] SearchQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await payouts.ListUnmatchedAsync(filter, paging, ct));
 
     [HttpGet("payments/unmatched/{id:long}/orders")]
     public async Task<ActionResult<IReadOnlyList<MatchOrderOption>>> MatchOptions(long id, CancellationToken ct)

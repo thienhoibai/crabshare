@@ -48,6 +48,12 @@ internal static class SpecWeightLabels
                 .ToListAsync(ct);
         }
 
+        return BySize(rules);
+    }
+
+    /// <summary>Quy tắc khoảng cân theo mã cỡ.</summary>
+    public static Dictionary<string, GradeRule> BySize(IEnumerable<GradeRule> rules)
+    {
         var map = new Dictionary<string, GradeRule>(StringComparer.OrdinalIgnoreCase);
         foreach (var r in rules)
         {
