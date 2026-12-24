@@ -1,7 +1,6 @@
 /* /admin/users — Người dùng và eKYC: hai tab trên cùng một trang.
    Tab "Người dùng": GET /api/admin/users. Tab "Kiểm tra eKYC": GET /api/admin/kyc-checks và duyệt ngoại lệ (UC06). */
-import { OpHeading, OpTabs } from '../../shared/ui/console'
-import { useUrlFilters } from './adminPartA'
+import { OpHeading, OpTabs, useUrlFilters } from '../../shared/ui/console'
 import AdminKycQueue from './AdminKycQueue'
 import AdminUserList from './AdminUserList'
 

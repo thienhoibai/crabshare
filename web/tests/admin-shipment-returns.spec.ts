@@ -2,6 +2,7 @@
 import type { EscalatedReturnResponse } from '../src/shared/api/api.gen'
 import { expect, signIn, test, vnd } from './support/app'
 import { mockAdmin } from './support/admin'
+import { claimListReply } from './support/lists'
 
 const item: EscalatedReturnResponse = {
   shipmentNo: 'CG77', orderNo: 'OD77', batchCode: 'LO-77', farmName: 'HTX Mẫu', customerName: 'Nhà hàng Mẫu', customerPhone: '0900000001',
@@ -13,7 +14,7 @@ for (const [label, confirm, accept] of [['Lỗi của trại', 'Cho trả hàng,
   test(`Admin quyết "${label}": phải chọn và ghi căn cứ, xong thì yêu cầu rời danh sách`, async ({ page, api }) => {
     let waiting = [item]
     mockAdmin(api)
-    api.get('/api/admin/claims', [])
+    api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', () => waiting)
     api.post(DECIDE, () => { waiting = []; return {} })
     await signIn(page, 'PlatformAdmin')

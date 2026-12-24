@@ -22,7 +22,7 @@ export default function AdminBatchOps({
   const money = useGet<MoneySummaryResponse>(`${path}/money-summary`)
   const inSettlement = isSettlementStage(batch.status)
   const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${path}/settlement-readiness` : null)
-  const surplusCases = useGet<SurplusAdminCaseResponse[]>('/api/admin/surplus-cases', undefined, { retry: false })
+  const surplusCases = useGet<SurplusAdminCaseResponse[]>('/api/admin/surplus-cases', { batchCode: code }, { retry: false })
   const directSales = useGet<DirectSaleResponse[]>(`${path}/direct-sales`, undefined, { retry: false })
   const [note, setNote] = useState('')
   const resolveSurplus = useSend<SurplusAdminCaseResponse, { note: string }>('post', `/api/admin/surplus-cases/${encodeURIComponent(code)}/resolve`, {

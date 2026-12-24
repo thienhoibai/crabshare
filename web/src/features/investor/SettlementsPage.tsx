@@ -1,27 +1,35 @@
-/* /investor/settlements — Bảng quyết toán đã công bố của các Lô tôi góp vốn (GET /api/me/settlements). Bấm một dòng để mở bảng. */
+/* /investor/settlements — Bảng quyết toán đã công bố của các Lô tôi góp vốn (GET /api/me/settlements/paged). Bấm một dòng để mở bảng. */
 import { useNavigate } from 'react-router'
-import type { SettlementSummary } from '../../shared/api/api.gen'
-import { Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet } from '../../shared/ui/console'
+import type { PagedResultOfSettlementSummary } from '../../shared/api/api.gen'
+import {
+  Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTable, Pager, QueryView, SearchBox, StatusBadge, formatDateTime, useGet, useUrlFilters,
+} from '../../shared/ui/console'
 
 const amountLabel = (status: string) => status === 'PaidOut' ? 'Tôi thực nhận'
   : status === 'Approved' || status === 'Closed' ? 'Số được nhận đã duyệt' : 'Phần của tôi theo bảng'
 
 export default function SettlementsPage() {
   const navigate = useNavigate()
-  const list = useGet<SettlementSummary[]>('/api/me/settlements')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const list = useGet<PagedResultOfSettlementSummary>('/api/me/settlements/paged', { q, page: filters.page, pageSize: 20 })
 
   return (
     <>
       <OpHeading title="Quyết toán" description="Xem phần của bạn, hạn góp ý và trạng thái chi trả." />
 
       <QueryView query={list}>
-        {(rows) => rows.length === 0 ? (
+        {({ items, page, pageSize, total }) => total === 0 && !q ? (
           <OpEmpty title="Chưa có bảng quyết toán nào được công bố" />
         ) : (
           <>
-            <OpPanel className="inv-settlement-table">
+            <div className="op-toolbar">
+              <SearchBox label="Tìm bảng quyết toán" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+            </div>
+            {items.length === 0 && <OpEmpty title="Không có bảng quyết toán nào khớp" />}
+            {items.length > 0 && <OpPanel className="inv-settlement-table">
               <OpTable
-                rows={rows}
+                rows={items}
                 rowKey={(r) => r.settlementId}
                 onRowClick={(r) => navigate(`/investor/settlements/${r.settlementId}`)}
                 columns={[
@@ -35,9 +43,9 @@ export default function SettlementsPage() {
                   },
                 ]}
               />
-            </OpPanel>
+            </OpPanel>}
             <ul className="inv-settlement-list" aria-label="Bảng quyết toán của tôi">
-              {rows.map((r) => (
+              {items.map((r) => (
                 <li key={r.settlementId} className="inv-settlement-card">
                   <header>
                     <div><h2 className="rd-h3">{r.batchTitle}</h2><p className="rd-muted">{r.batchCode}</p></div>
@@ -52,6 +60,7 @@ export default function SettlementsPage() {
                 </li>
               ))}
             </ul>
+            <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
           </>
         )}
       </QueryView>

@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, CheckSquare, ChevronLeft, ChevronRight, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Select,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Pager, Select,
 } from '../../../shared/ui/console'
-import Pager from '../Pager'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
 import type {
   AutoNumberOptions, BoxLayoutItem, BulkBoxItemPatch, HorizontalDir, NumberOrder, VerticalDir,

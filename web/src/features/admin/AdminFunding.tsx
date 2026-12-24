@@ -1,15 +1,16 @@
 /* /admin/funding — Vốn vào theo Lô: đã xác nhận, đang giữ chỗ, tối thiểu khả thi, mục tiêu, giai đoạn gọi vốn, lệnh hoàn.
-   GET /api/admin/funding/batches. "Chạy chốt vốn ngay": POST /api/admin/funding/close-due (việc mà job nền tự chạy mỗi phút):
+   GET /api/admin/funding/batches?q=&stage=&page=; ô số liệu tính trên mọi Lô, không theo bộ lọc. "Chạy chốt vốn ngay": POST /api/admin/funding/close-due (việc mà job nền tự chạy mỗi phút):
    hết hạn các khoản giữ chỗ quá hạn; Lô tới hạn gọi vốn được chốt vốn và mở nếu đủ vốn tối thiểu khả thi và đủ tỷ lệ đặt trước,
    không đủ thì Lô bị huỷ và lập lệnh hoàn. */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Play } from '../../shared/ui/icons'
-import type { AdminFundingBatch, FundingCloseResult } from '../../shared/api/api.gen'
+import type { AdminFundingBatch, AdminFundingPage, FundingCloseResult } from '../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpBtn, OpConfirm, OpFacts, OpFundingMeter, OpHeading, OpNote, OpPanel, OpTable, QueryView, formatDate, formatVnd, useGet, useSend,
+  Money, OpBadge, OpBtn, OpConfirm, OpFacts, OpFundingMeter, OpHeading, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, formatDate, formatVnd, useGet, useSend,
+  useUrlFilters,
 } from '../../shared/ui/console'
-import { FundingStageBadge } from './adminPartA'
+import { FUNDING_STAGE_OPTIONS, FundingStageBadge } from './adminPartA'
 
 const OUTCOME: Record<string, string> = { CapitalClosed: 'Đã chốt vốn, Lô mở', Cancelled: 'Huỷ, hoàn tiền' }
 
@@ -26,7 +27,10 @@ function stageDetail(r: AdminFundingBatch): string {
 
 export default function AdminFunding() {
   const navigate = useNavigate()
-  const list = useGet<AdminFundingBatch[]>('/api/admin/funding/batches')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const stage = filters.get('stage')
+  const list = useGet<AdminFundingPage>('/api/admin/funding/batches', { q, stage, page: filters.page, pageSize: 20 })
   const [confirming, setConfirming] = useState(false)
   const [result, setResult] = useState<FundingCloseResult | null>(null)
   const closeDue = useSend<FundingCloseResult, void>('post', '/api/admin/funding/close-due', {
@@ -60,19 +64,26 @@ export default function AdminFunding() {
         </OpPanel>
       )}
 
+      <div className="op-toolbar">
+        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select aria-label="Giai đoạn" value={stage} onChange={(e) => filters.set({ stage: e.target.value })}>
+          <option value="">Mọi giai đoạn</option>
+          {FUNDING_STAGE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+      </div>
       <QueryView query={list}>
-        {(rows) => (
+        {({ items, page, pageSize, total, summary }) => (
           <OpPanel>
             <OpFacts items={[
-              { label: 'Lô đang nhận góp', value: rows.filter((r) => r.stage === 'Open').length },
-              { label: 'Quá hạn, chờ chốt', value: rows.filter((r) => r.stage === 'AwaitingClose').length, tone: rows.some((r) => r.stage === 'AwaitingClose') ? 'warn' : undefined },
-              { label: 'Vốn đã xác nhận', value: formatVnd(rows.filter((r) => r.stage !== 'Cancelled').reduce((n, r) => n + r.confirmedCapital, 0)), tone: 'ok' },
-              { label: 'Lệnh hoàn chưa xong', value: rows.reduce((n, r) => n + r.refundOpenCount, 0), tone: rows.some((r) => r.refundOpenCount > 0) ? 'danger' : undefined },
+              { label: 'Lô đang nhận góp', value: summary.openCount },
+              { label: 'Quá hạn, chờ chốt', value: summary.awaitingCloseCount, tone: summary.awaitingCloseCount > 0 ? 'warn' : undefined },
+              { label: 'Vốn đã xác nhận', value: formatVnd(summary.confirmedCapital), tone: 'ok' },
+              { label: 'Lệnh hoàn chưa xong', value: summary.refundOpenCount, tone: summary.refundOpenCount > 0 ? 'danger' : undefined },
             ]} />
             <OpTable
-              rows={rows}
+              rows={items}
               rowKey={(r) => r.batchCode}
-              empty="Chưa có Lô nào gọi vốn"
+              empty={q || stage ? 'Không có Lô nào khớp' : 'Chưa có Lô nào gọi vốn'}
               onRowClick={(r) => navigate(`/admin/batches/${encodeURIComponent(r.batchCode)}`)}
               columns={[
                 { key: 'batch', header: 'Lô', cell: (r) => <><b>{r.title}</b><br /><small className="rd-muted"><span className="op-mono">{r.batchCode}</span> · {r.operatorName}</small></> },
@@ -93,6 +104,7 @@ export default function AdminFunding() {
                 },
               ]}
             />
+            <Pager page={page} pageSize={pageSize} total={total} onChange={(n) => filters.set({ page: n })} />
           </OpPanel>
         )}
       </QueryView>

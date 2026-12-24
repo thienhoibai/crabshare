@@ -1,9 +1,10 @@
 /* /admin/intake-exceptions — Hàng đợi xét duyệt ngoại lệ cua chết trước khi có ảnh thả hộp (Mốc 1 giải ngân). */
 import { useState } from 'react'
 import { CheckCircle2, XCircle } from '../../../shared/ui/icons'
-import type { IntakeExceptionResponse, ReviewIntakeExceptionRequest } from '../../../shared/api/api.gen'
+import type { IntakeExceptionResponse, PagedResultOfIntakeExceptionResponse, ReviewIntakeExceptionRequest } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpHeading, OpPanel, OpTable, QueryView, TextArea, formatDateTime, useGet, useSend,
+  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpHeading, OpPanel, OpTable, Pager, QueryView, SearchBox, TextArea, formatDateTime,
+  useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { exceptionStatusLabel } from '../../operator/opA'
 import { Cell } from '../quality/shared'
@@ -50,9 +51,12 @@ function ReviewExceptionDialog({ item, decision, onClose }: {
 }
 
 export default function IntakeExceptionsQueuePage() {
-  const [status, setStatus] = useState<'PendingReview' | 'Approved' | 'Rejected' | ''>('PendingReview')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const status = filters.get('status') || 'PendingReview'
+  const setStatus = (value: string) => filters.set({ status: value === 'PendingReview' ? null : value })
   const [target, setTarget] = useState<{ item: IntakeExceptionResponse; decision: 'Approve' | 'Reject' } | null>(null)
-  const list = useGet<IntakeExceptionResponse[]>('/api/admin/intake-exceptions', status ? { status } : undefined)
+  const list = useGet<PagedResultOfIntakeExceptionResponse>('/api/admin/intake-exceptions', { q, status, page: filters.page, pageSize: 20 })
 
   return (
     <>
@@ -61,19 +65,20 @@ export default function IntakeExceptionsQueuePage() {
         title="Ngoại lệ cua chết trước ảnh thả"
         description="Xét các ca cua chết sau kiểm đầu vào, trước khi kịp chụp ảnh xác nhận Mốc 1."
       />
-      <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
+      <div className="op-toolbar">
+        <SearchBox label="Tìm hồ sơ ngoại lệ" placeholder="Mã hồ sơ, mã Lô, mã cua hoặc phiếu nhận" value={q} onSearch={(term) => filters.set({ q: term })} />
         <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
         <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
         <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
-        <OpBtn sm variant={status === '' ? 'selected' : 'outline'} onClick={() => setStatus('')}>Tất cả</OpBtn>
+        <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
       </div>
       <QueryView query={list}>
-        {(rows) => (
+        {(page) => (
           <OpPanel>
             <OpTable
-              rows={rows}
+              rows={page.items}
               rowKey={(r) => r.exceptionId}
-              empty="Không có hồ sơ ngoại lệ nào"
+              empty={q ? 'Không có hồ sơ nào khớp' : 'Không có hồ sơ ngoại lệ nào'}
               columns={[
                 { key: 'ex', header: 'Mã & Lô', cell: (r) => <Cell main={<><b className="op-mono">{r.exceptionNo}</b> · {r.batchCode}</>} sub={`Mã cua ${r.crabCode} · ${r.receiptNo}`} /> },
                 { key: 'reason', header: 'Lý do', cell: (r) => <Cell main={r.reason} sub={`Gửi bởi ${r.submittedByName}`} /> },
@@ -93,6 +98,7 @@ export default function IntakeExceptionsQueuePage() {
                 },
               ]}
             />
+            <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
           </OpPanel>
         )}
       </QueryView>

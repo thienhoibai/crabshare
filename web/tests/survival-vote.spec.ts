@@ -150,7 +150,6 @@ test.describe('người nuôi', () => {
     api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction' }))
     api.get(`/api/batches/${CODE}/decisions`, [lastRejected])
     api.get(`/api/batches/${CODE}/site-visits`, [])
-    api.get('/api/operator/settlements', [])
   })
 
   test('mục Tiền: đã dùng hết mốc, lý do tạm giữ, và đề nghị lại phải kèm sự cố mới', async ({ page, api }) => {

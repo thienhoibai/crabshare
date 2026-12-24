@@ -1,12 +1,11 @@
 /* /operator/claims — Khiếu nại và trả hàng của các đơn thuộc Lô của tôi; người nuôi phản hồi trong hạn (mặc định 48 giờ).
-   GET /api/operators/me/claims, GET /api/claims/{claimNo}, ảnh /api/claims/{claimNo}/photo, POST /api/claims/{claimNo}/respond (BR-172…174). */
+   GET /api/operators/me/claims/paged, GET /api/claims/{claimNo}, ảnh /api/claims/{claimNo}/photo, POST /api/claims/{claimNo}/respond (BR-172…174). */
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { MessageSquareWarning } from '../../../shared/ui/icons'
-import type { ClaimResponse, RespondClaimRequest } from '../../../shared/api/api.gen'
+import type { ClaimPage, ClaimResponse, RespondClaimRequest } from '../../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, QueryView,
-  RadioCards, StatusBadge, TextArea, formatDateTime, label, useGet, useSend,
+  AuthImage, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, Pager, QueryView,
+  RadioCards, SearchBox, StatusBadge, TextArea, countOf, formatDateTime, label, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
 import { dueText, enc, fmtKg } from './common'
@@ -14,57 +13,62 @@ import './sales.css'
 
 type Tab = 'open' | 'answered' | 'escalated' | 'closed' | 'all'
 
-const FILTERS: Record<Tab, (c: ClaimResponse) => boolean> = {
-  open: (c) => c.status === 'Open',
-  answered: (c) => c.status === 'OperatorAccepted' || c.status === 'OperatorRejected',
-  escalated: (c) => c.status === 'Escalated',
-  closed: (c) => c.status === 'Accepted' || c.status === 'Rejected',
-  all: () => true,
+/** Bộ lọc gửi máy chủ của từng mục. */
+const FILTERS: Record<Tab, { status?: string; group?: string }> = {
+  open: { status: 'Open' },
+  answered: { group: 'Answered' },
+  escalated: { status: 'Escalated' },
+  closed: { group: 'Closed' },
+  all: {},
 }
 
 const affected = (c: ClaimResponse) => [c.affectedCrabs ? `${c.affectedCrabs} con` : null, c.affectedKg ? fmtKg(c.affectedKg) : null].filter(Boolean).join(' · ') || '—'
 
 export default function ClaimsPage() {
-  const [params, setParams] = useSearchParams()
-  const [picked, setPicked] = useState<Tab | null>(null)
-  const claims = useGet<ClaimResponse[]>('/api/operators/me/claims')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  // Mở sẵn mục chờ phản hồi; máy chủ báo mục đó hết việc thì mở mục Tất cả.
+  const [idle, setIdle] = useState(false)
+  const tab: Tab = filters.get('tab') in FILTERS ? filters.get('tab') as Tab : idle ? 'all' : 'open'
+  const claims = useGet<ClaimPage>('/api/operators/me/claims/paged', { ...FILTERS[tab], q, page: filters.page, pageSize: 20 })
+  if (!idle && claims.data && countOf(claims.data.statuses, 'Open') === 0) setIdle(true)
 
   return (
     <>
       <OpHeading eyebrow="Bán và giao" title="Khiếu nại, trả hàng" />
       <QueryView query={claims}>
-        {(rows) => {
-          if (rows.length === 0) return <OpEmpty title="Chưa có khiếu nại nào" />
-          const count = (key: Tab) => rows.filter(FILTERS[key]).length
-          const tab = picked ?? (count('open') > 0 ? 'open' : 'all')
-          const shown = rows.filter(FILTERS[tab])
+        {({ items, statuses, page, pageSize, total }) => {
+          if (countOf(statuses) === 0) return <OpEmpty title="Chưa có khiếu nại nào" />
           // Chưa chọn thì mở sẵn khiếu nại đầu tiên đang chờ phản hồi.
-          const selected = params.get('kn') ?? rows.find(FILTERS.open)?.claimNo ?? null
+          const selected = filters.get('kn') || items.find((c) => c.status === 'Open')?.claimNo
           return (
             <>
               <OpTabs<Tab>
                 items={[
-                  { key: 'open', label: 'Chờ tôi phản hồi', count: count('open') },
-                  { key: 'answered', label: 'Chờ khách', count: count('answered') },
-                  { key: 'escalated', label: 'Chuyển Admin', count: count('escalated') },
-                  { key: 'closed', label: 'Đã chốt', count: count('closed') },
-                  { key: 'all', label: 'Tất cả', count: rows.length },
+                  { key: 'open', label: 'Chờ tôi phản hồi', count: countOf(statuses, 'Open') },
+                  { key: 'answered', label: 'Chờ khách', count: countOf(statuses, 'OperatorAccepted', 'OperatorRejected') },
+                  { key: 'escalated', label: 'Chuyển Admin', count: countOf(statuses, 'Escalated') },
+                  { key: 'closed', label: 'Đã chốt', count: countOf(statuses, 'Accepted', 'Rejected') },
+                  { key: 'all', label: 'Tất cả', count: countOf(statuses) },
                 ]}
                 value={tab}
-                onChange={setPicked}
+                onChange={(key) => filters.set({ tab: key })}
                 label="Lọc khiếu nại"
               />
+              <div className="op-toolbar">
+                <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, đơn, chuyến giao hoặc Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              </div>
               <div className="op-split">
                 <div>
                   <OpPanel className="op-list">
-                    {shown.length === 0
-                      ? <p className="rd-muted">Không có khiếu nại nào ở mục này.</p>
-                      : shown.map((c) => {
+                    {items.length === 0
+                      ? <p className="rd-muted">{q ? 'Không có khiếu nại nào khớp.' : 'Không có khiếu nại nào ở mục này.'}</p>
+                      : items.map((c) => {
                         const due = c.status === 'Open' ? dueText(c.responseDueAt) : null
                         return (
                           <OpRow
                             key={c.claimNo}
-                            onClick={() => setParams({ kn: c.claimNo })}
+                            onClick={() => filters.set({ kn: c.claimNo, page })}
                             media={<OpIcon tone={c.status === 'Open' ? 'warn' : 'mute'}><MessageSquareWarning size={20} /></OpIcon>}
                             title={`${label('issueType', c.issueType)} · ${affected(c)}`}
                             sub={`${label('claimType', c.claimType)} · đơn ${c.orderNo}`}
@@ -73,6 +77,7 @@ export default function ClaimsPage() {
                           />
                         )
                       })}
+                    <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
                   </OpPanel>
                 </div>
                 {selected && <OpAside><ClaimDetail key={selected} claimNo={selected} /></OpAside>}

@@ -34,7 +34,8 @@ test.describe('Quản trị', () => {
     await expect(page.getByText('Trang 1 / 3 · 120 dòng')).toBeVisible()
     await page.getByRole('button', { name: 'Trang sau' }).click()
     await expect(page.getByText('Trang 2 / 3 · 120 dòng')).toBeVisible()
-    expect(last()).toEqual({ throughAuditId: '76', page: '2', pageSize: '50' })
+    // Chuỗi băm đã kiểm ở trang 1 nên trang 2 không bắt máy chủ băm lại cả nhật ký.
+    expect(last()).toEqual({ throughAuditId: '76', page: '2', pageSize: '50', verifyChain: 'false' })
 
     // Đổi bộ lọc thì về trang 1 và bỏ mốc cũ.
     await page.getByLabel('Loại đối tượng').selectOption({ label: 'Lệnh chi' })

@@ -6,11 +6,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Box, Camera, List, LoaderCircle, PackagePlus, RefreshCw } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabUnitResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
+  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import { acceptsBoxPhoto } from '../../BoxPhotoForm'
-import Pager from '../../Pager'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import './boxGridPicker.css'

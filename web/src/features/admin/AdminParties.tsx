@@ -4,8 +4,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { AlertCircle, ArrowRight, Plus, Search } from '../../shared/ui/icons'
 import type { PagedResultOfAdminOperatorResponse, PagedResultOfPartySummaryResponse } from '../../shared/api/api.gen'
-import { Input, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, QueryView, Select, StatusBadge, label, options, useGet } from '../../shared/ui/console'
-import { Pager, useUrlFilters } from './adminPartA'
+import { Input, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge, label, options, useGet, useUrlFilters } from '../../shared/ui/console'
 import AdminPartyRecordDialog from './AdminPartyRecordDialog'
 
 /** GET /api/admin/parties chỉ nhận bốn trạng thái xác minh này ở bộ lọc. */
@@ -118,7 +117,7 @@ export default function AdminParties() {
                   },
                 ]}
               />
-              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(n) => filters.set({ page: n })} />
+              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
             </>
           )}
         </QueryView>

@@ -1,15 +1,14 @@
 /* Tab "Lệnh chi" của /admin/finance: lệnh giải ngân, chi trả, hoàn tiền, phí nền tảng, hoa hồng, trả nhà cung cấp
-   (GET /api/admin/payment-instructions, mới nhất trước, tối đa 200 dòng) và gửi từng lệnh qua cổng thanh toán (POST …/send). */
+   (GET /api/admin/payment-instructions?q=&type=&status=&batchCode=&page=, mới nhất trước) và gửi từng lệnh qua cổng thanh toán (POST …/send). */
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
-import { Search, Send } from '../../../shared/ui/icons'
-import type { PaymentInstructionResponse } from '../../../shared/api/api.gen'
+import { Send } from '../../../shared/ui/icons'
+import type { PaymentInstructionPage, PaymentInstructionResponse } from '../../../shared/api/api.gen'
 import {
-  Input, Money, OpBtn, OpConfirm, OpDl, OpFacts, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
-  formatDateTime, formatVnd, label, options, toast, useGet, useSend,
+  Money, OpBtn, OpConfirm, OpDl, OpFacts, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge,
+  formatDateTime, formatVnd, label, options, toast, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
-import { BANK_POLL_MS, awaitingBank, canSend, sum } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, canSend } from './financeModel'
 
 /** Người nhận khi máy chủ không gắn tên: phí và hoa hồng về nền tảng, khoản còn lại xem ở ghi chú của lệnh. */
 const beneficiary = (i: PaymentInstructionResponse) =>
@@ -45,82 +44,72 @@ function SendDialog({ instruction, onClose }: { instruction: PaymentInstructionR
 }
 
 export default function InstructionsTab() {
-  const [params, setParams] = useSearchParams()
-  const type = params.get('type') ?? ''
-  const status = params.get('status') ?? ''
-  const batch = params.get('batch') ?? ''
-  const [batchText, setBatchText] = useState(batch)
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const type = filters.get('type')
+  const status = filters.get('status')
+  // Trang giải ngân và quyết toán dẫn sang đây kèm mã Lô: ô tìm hiện sẵn mã đó, gõ từ khác thì tìm trên mọi Lô.
+  const batch = q ? '' : filters.get('batch')
   const [sending, setSending] = useState<PaymentInstructionResponse | null>(null)
-  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { Type: type, Status: status, BatchCode: batch }, {
-    refetchInterval: (query) => (query.state.data?.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
+  const instructions = useGet<PaymentInstructionPage>('/api/admin/payment-instructions', { q, type, status, batchCode: batch, page: filters.page, pageSize: 20 }, {
+    refetchInterval: (query) => (query.state.data?.items.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
   })
-
-  const setFilter = (key: string, value: string) => setParams((prev) => {
-    const next = new URLSearchParams(prev)
-    if (value) next.set(key, value)
-    else next.delete(key)
-    return next
-  }, { replace: true })
 
   return (
     <>
-      <form className="op-toolbar" onSubmit={(e) => { e.preventDefault(); setFilter('batch', batchText.trim()) }}>
-        <Select aria-label="Lọc theo loại lệnh chi" value={type} onChange={(e) => setFilter('type', e.target.value)}>
+      <div className="op-toolbar">
+        <SearchBox label="Tìm lệnh chi" placeholder="Số lệnh, mã Lô, người nhận hoặc ghi chú" value={q || batch} onSearch={(term) => filters.set({ q: term, batch: null })} />
+        <Select aria-label="Lọc theo loại lệnh chi" value={type} onChange={(e) => filters.set({ type: e.target.value })}>
           <option value="">Mọi loại lệnh</option>
           {options('instructionType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
-        <Select aria-label="Lọc theo trạng thái" value={status} onChange={(e) => setFilter('status', e.target.value)}>
+        <Select aria-label="Lọc theo trạng thái" value={status} onChange={(e) => filters.set({ status: e.target.value })}>
           <option value="">Mọi trạng thái</option>
           {options('instruction').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
-        <Input className="op-toolbar__grow" type="search" aria-label="Lọc theo mã Lô" placeholder="Mã Lô" maxLength={20} value={batchText} onChange={(e) => setBatchText(e.target.value)} />
-        <button type="submit" className="rd-iconbtn" aria-label="Lọc"><Search size={17} /></button>
-      </form>
+      </div>
       <QueryView query={instructions}>
-        {(list) => {
-          const waiting = list.filter((i) => i.status === 'Created')
-          const failed = list.filter((i) => i.status === 'Failed').length
-          return (
-            <>
-              {(waiting.length > 0 || failed > 0) && (
-                <OpFacts items={[
-                  { label: 'Chờ gửi', value: waiting.length, tone: waiting.length ? 'warn' : undefined },
-                  { label: 'Tiền chờ gửi', value: formatVnd(sum(waiting.map((i) => i.amount))) },
-                  { label: 'Bị từ chối', value: failed, tone: failed ? 'danger' : undefined },
-                ]} />
-              )}
-              <OpPanel>
-                <OpTable
-                  rows={list}
-                  rowKey={(i) => i.instructionId}
-                  empty={type || status || batch ? 'Không có lệnh chi nào khớp bộ lọc' : 'Chưa có lệnh chi nào'}
-                  columns={[
-                    {
-                      key: 'type', header: 'Lệnh chi',
-                      cell: (i) => <Cell main={<StatusBadge kind="instructionType" value={i.type} />} sub={`Số ${i.instructionId}${i.trancheNo !== null ? ` · mốc ${i.trancheNo}` : ''}`} />,
-                    },
-                    { key: 'batch', header: 'Lô', cell: (i) => i.batchCode },
-                    { key: 'to', header: 'Người nhận', cell: (i) => <Cell main={beneficiary(i)} sub={i.note} /> },
-                    { key: 'amount', header: 'Số tiền', num: true, cell: (i) => <Money value={i.amount} /> },
-                    {
-                      key: 'status', header: 'Trạng thái',
-                      cell: (i) => (
-                        <Cell
-                          main={<StatusBadge kind="instruction" value={i.status} />}
-                          sub={formatDateTime(i.completedAt ?? i.sentAt ?? i.createdAt)}
-                        />
-                      ),
-                    },
-                    {
-                      key: 'action', header: '',
-                      cell: (i) => (canSend(i.status) ? <OpBtn sm onClick={() => setSending(i)}><Send size={15} /> {i.status === 'Failed' ? 'Gửi lại' : 'Gửi'}</OpBtn> : null),
-                    },
-                  ]}
-                />
-              </OpPanel>
-            </>
-          )
-        }}
+        {({ items, page, pageSize, total, summary }) => (
+          <>
+            {(summary.waitingCount > 0 || summary.failedCount > 0) && (
+              <OpFacts items={[
+                { label: 'Chờ gửi', value: summary.waitingCount, tone: summary.waitingCount ? 'warn' : undefined },
+                { label: 'Tiền chờ gửi', value: formatVnd(summary.waitingAmount) },
+                { label: 'Bị từ chối', value: summary.failedCount, tone: summary.failedCount ? 'danger' : undefined },
+              ]} />
+            )}
+            <OpPanel>
+              <OpTable
+                rows={items}
+                rowKey={(i) => i.instructionId}
+                empty={q || type || status || batch ? 'Không có lệnh chi nào khớp bộ lọc' : 'Chưa có lệnh chi nào'}
+                columns={[
+                  {
+                    key: 'type', header: 'Lệnh chi',
+                    cell: (i) => <Cell main={<StatusBadge kind="instructionType" value={i.type} />} sub={`Số ${i.instructionId}${i.trancheNo !== null ? ` · mốc ${i.trancheNo}` : ''}`} />,
+                  },
+                  { key: 'batch', header: 'Lô', cell: (i) => i.batchCode },
+                  { key: 'to', header: 'Người nhận', cell: (i) => <Cell main={beneficiary(i)} sub={i.note} /> },
+                  { key: 'amount', header: 'Số tiền', num: true, cell: (i) => <Money value={i.amount} /> },
+                  {
+                    key: 'status', header: 'Trạng thái',
+                    cell: (i) => (
+                      <Cell
+                        main={<StatusBadge kind="instruction" value={i.status} />}
+                        sub={formatDateTime(i.completedAt ?? i.sentAt ?? i.createdAt)}
+                      />
+                    ),
+                  },
+                  {
+                    key: 'action', header: '',
+                    cell: (i) => (canSend(i.status) ? <OpBtn sm onClick={() => setSending(i)}><Send size={15} /> {i.status === 'Failed' ? 'Gửi lại' : 'Gửi'}</OpBtn> : null),
+                  },
+                ]}
+              />
+              <Pager page={page} pageSize={pageSize} total={total} onChange={(n) => filters.set({ page: n })} />
+            </OpPanel>
+          </>
+        )}
       </QueryView>
       {sending && <SendDialog instruction={sending} onClose={() => setSending(null)} />}
     </>

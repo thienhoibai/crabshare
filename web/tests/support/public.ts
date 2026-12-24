@@ -3,6 +3,7 @@ import type {
   AvailabilityResponse, BatchProgressResponse, ExploreBatchResponse, GradingStandardResponse, OrderTraceResponse, PagedResultOfExploreBatchResponse,
 } from '../../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, reply, type Api, type PageUnderTest } from './app'
+import { listReply } from './lists'
 
 /** Lô P đang gọi vốn, có bảng chào giá nên cũng nhận đặt trước. */
 export const batchP: ExploreBatchResponse = {
@@ -95,7 +96,9 @@ const notFound = (what: string) => reply(404, { status: 404, detail: `Không tì
 /** Giả lập mặc định cho mọi trang trong PUBLIC_PAGES. */
 export function mockPublic(api: Api) {
   api.get('/api/public/farms', [])
-  api.get('/api/batches', (call) => explorePage(exploreBatches.filter((b) => !call.query.crabType || b.crabType === call.query.crabType)))
+  api.get('/api/batches', listReply(exploreBatches, {
+    where: (b, { crabType, scope }) => (!crabType || b.crabType === crabType) && (scope !== 'funding' || (b.batchMode === 'P' && b.status === 'Funding')),
+  }))
   api.get(/^\/api\/batches\/[^/]+$/, (call) => exploreBatches.find((b) => call.path.endsWith(`/${b.batchCode}`)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => (call.path.includes(batchT.batchCode) ? progressT : progressP))
   api.get(/^\/api\/batches\/[^/]+\/availability$/, (call) => (call.path.includes(batchT.batchCode) ? availabilityT : availabilityP))

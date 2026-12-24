@@ -1,6 +1,7 @@
 import type { SettlementResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, signIn, test, vnd } from './support/app'
 import { fact, mockInvestor, settlementDone, settlementPaid } from './support/investor'
+import { settlementSummaryListReply } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -40,7 +41,7 @@ test('mở bảng quyết toán bằng liên kết và phím Enter trên desktop
 
 test('trên điện thoại đọc đủ tên lô, số tiền theo bảng và mở đúng quyết toán', async ({ page, api }) => {
   const proposed: SettlementSummary = { ...settlementPaid, status: 'Proposed', feedbackOpen: true, feedbackDeadline: daysFromNow(5) }
-  api.get('/api/me/settlements', [proposed])
+  api.get('/api/me/settlements/paged', settlementSummaryListReply([proposed]))
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/investor/settlements', { waitUntil: 'domcontentloaded' })
   const card = page.locator('.inv-settlement-list').getByRole('listitem')

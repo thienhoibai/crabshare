@@ -129,6 +129,21 @@ export interface AdminFundingBatch {
   refundOpenCount: number
 }
 
+export interface AdminFundingPage {
+  items: AdminFundingBatch[]
+  page: number
+  pageSize: number
+  total: number
+  summary: AdminFundingSummary
+}
+
+export interface AdminFundingSummary {
+  openCount: number
+  awaitingCloseCount: number
+  confirmedCapital: number
+  refundOpenCount: number
+}
+
 export interface AdminKycResponse {
   id: number
   userId: number
@@ -165,6 +180,14 @@ export interface AdminOperatorResponse {
   farmLatitude?: number | null
   farmLongitude?: number | null
   farmPhotos?: OperatorFarmPhotoResponse[] | null
+}
+
+export interface AdminPayableAdjustmentPage {
+  items: AdminPayableAdjustmentQueueItem[]
+  page: number
+  pageSize: number
+  total: number
+  pendingCount: number
 }
 
 export interface AdminPayableAdjustmentQueueItem {
@@ -235,6 +258,14 @@ export interface AdminRescheduleInitialDeliveryRequest {
   reason: string
 }
 
+export interface AdminSettlementPage {
+  items: AdminSettlementSummary[]
+  page: number
+  pageSize: number
+  total: number
+  settling: number
+}
+
 export interface AdminSettlementSummary {
   batchCode: string
   batchTitle: string
@@ -252,6 +283,15 @@ export interface AdminSettlementSummary {
 
 export interface AdminShortClosePoRequest {
   reason: string
+}
+
+export interface AdminSupplierPaymentPage {
+  items: AdminSupplierPaymentQueueItem[]
+  page: number
+  pageSize: number
+  total: number
+  pendingCount: number
+  pendingAmount: number
 }
 
 export interface AdminSupplierPaymentQueueItem {
@@ -317,6 +357,14 @@ export interface AiInferenceResponse {
   confidence: number | null
   errorReason: string | null
   createdAt: string
+}
+
+export interface AlertPage {
+  items: AlertResponse[]
+  page: number
+  pageSize: number
+  total: number
+  statuses: StatusCount[]
 }
 
 export interface AlertResponse {
@@ -408,7 +456,7 @@ export interface AuditLogPage {
   pageSize: number
   total: number
   throughAuditId: number
-  chain: AuditChainResult
+  chain: AuditChainResult | null
 }
 
 export interface AuditLogRow {
@@ -843,6 +891,16 @@ export interface ChangePasswordRequest {
   newPassword: string
 }
 
+export interface ClaimPage {
+  items: ClaimResponse[]
+  page: number
+  pageSize: number
+  total: number
+  waiting: number
+  running: number
+  statuses: StatusCount[]
+}
+
 export interface ClaimResponse {
   claimNo: string
   orderNo: string
@@ -895,6 +953,15 @@ export interface ConfirmStockingPhotoRequest {
   evidenceId?: number | null
   deviceImageId?: number | null
   reason?: string | null
+}
+
+export interface ContractPage {
+  items: ContractSummary[]
+  page: number
+  pageSize: number
+  total: number
+  awaitingMe: number
+  statuses: StatusCount[]
 }
 
 export interface ContractPreviewContentResponse {
@@ -1112,6 +1179,15 @@ export interface CreateShipmentRequest {
   allowSubstitution?: boolean
 }
 
+export interface CustomerOrderPage {
+  items: PreorderResponse[]
+  page: number
+  pageSize: number
+  total: number
+  open: number
+  closed: number
+}
+
 export interface CustomerReplyRequest {
   agree?: boolean
 }
@@ -1244,6 +1320,14 @@ export interface DeviceImageResponse {
   runId: string | null
 }
 
+export interface DevicePage {
+  items: DeviceResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: DeviceSummary
+}
+
 export interface DeviceRegisteredResponse {
   device: DeviceResponse
   deviceKey: string
@@ -1275,6 +1359,15 @@ export interface DeviceResponse {
   hardwareColumns?: number | null
   pairingCodeExpiresAt?: string | null
   pairedAt?: string | null
+  operatorName?: string | null
+}
+
+export interface DeviceSummary {
+  inUse: number
+  active: number
+  pendingPairing: number
+  offline: number
+  calibrationDue: number
 }
 
 export interface DirectSaleResponse {
@@ -2256,6 +2349,21 @@ export interface OperatorMemberResponse {
   joinedAt: string
 }
 
+export interface OperatorOrderPage {
+  items: PreorderResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: OperatorOrderSummary
+}
+
+export interface OperatorOrderSummary {
+  orderCount: number
+  holdingCount: number
+  holdingCrabs: number
+  holdingValue: number
+}
+
 export interface OperatorProfileRequest {
   legalName: string
   taxCode: string
@@ -2461,6 +2569,13 @@ export interface PagedResultOfCaptureRequestResponse {
   total: number
 }
 
+export interface PagedResultOfContractSummary {
+  items: ContractSummary[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export interface PagedResultOfDeviceImageResponse {
   items: DeviceImageResponse[]
   page: number
@@ -2475,6 +2590,20 @@ export interface PagedResultOfExploreBatchResponse {
   total: number
 }
 
+export interface PagedResultOfHoldingExtensionResponse {
+  items: HoldingExtensionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfIntakeExceptionResponse {
+  items: IntakeExceptionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export interface PagedResultOfOperatorEvidenceItem {
   items: OperatorEvidenceItem[]
   page: number
@@ -2484,13 +2613,6 @@ export interface PagedResultOfOperatorEvidenceItem {
 
 export interface PagedResultOfPartySummaryResponse {
   items: PartySummaryResponse[]
-  page: number
-  pageSize: number
-  total: number
-}
-
-export interface PagedResultOfPreorderResponse {
-  items: PreorderResponse[]
   page: number
   pageSize: number
   total: number
@@ -2519,6 +2641,20 @@ export interface PagedResultOfReviewEvidenceSummary {
 
 export interface PagedResultOfSessionResponse {
   items: SessionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfSettlementSummary {
+  items: SettlementSummary[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfUnmatchedTransactionResponse {
+  items: UnmatchedTransactionResponse[]
   page: number
   pageSize: number
   total: number
@@ -2681,6 +2817,15 @@ export interface PaymentAllocationItem {
   amountVnd: number
 }
 
+export interface PaymentInstructionPage {
+  items: PaymentInstructionResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: PaymentInstructionSummary
+  statuses: StatusCount[]
+}
+
 export interface PaymentInstructionResponse {
   instructionId: number
   type: string
@@ -2697,6 +2842,12 @@ export interface PaymentInstructionResponse {
   createdAt: string
   sentAt: string | null
   completedAt: string | null
+}
+
+export interface PaymentInstructionSummary {
+  waitingCount: number
+  waitingAmount: number
+  failedCount: number
 }
 
 export interface PaymentMethodsResponse {
@@ -4769,6 +4920,14 @@ export interface TrancheLineStatus {
   pricePerKg: number
 }
 
+export interface TranchePage {
+  items: TrancheResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: TrancheSummary
+}
+
 export interface TrancheRequest {
   seq?: number
   dueDate?: string
@@ -4828,6 +4987,12 @@ export interface TrancheStatusResponse {
   receiveMinuteStep?: number | null
   shipmentArrivedAt?: string | null
   earliestDispatchAt?: string | null
+}
+
+export interface TrancheSummary {
+  requestedCount: number
+  requestedAmount: number
+  explanationCount: number
 }
 
 export interface UnmatchedTransactionResponse {

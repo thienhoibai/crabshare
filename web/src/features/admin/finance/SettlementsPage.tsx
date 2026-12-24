@@ -1,25 +1,21 @@
-/* /admin/settlements — Lô đang bán, chờ quyết toán, đang quyết toán hoặc đã đóng, kèm bảng quyết toán nếu đã tính (GET /api/admin/settlements).
+/* /admin/settlements — Lô đang bán, chờ quyết toán, đang quyết toán hoặc đã đóng, kèm bảng quyết toán nếu đã tính (GET /api/admin/settlements?q=&group=&page=).
    Tính bảng nháp lần đầu ở đây (POST /api/admin/batches/{code}/settlements); các bước sau ở trang chi tiết.
    Bảng nháp lấy số từ dữ liệu đã ghi của Lô, không nhập tay (BR-232). Lô đủ sáu điều kiện thì tự chuyển sang chờ quyết toán (BR-183). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Calculator } from '../../../shared/ui/icons'
-import type { AdminSettlementSummary, CalculateSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
+import type { AdminSettlementPage, AdminSettlementSummary, CalculateSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpModal, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
-  formatDateTime, useGet, useSend,
+  Money, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpModal, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge,
+  formatDateTime, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { UnpaidDebtNote } from '../../../shared/batch/UnpaidDebtNote'
 import { Cell } from '../quality/shared'
 
 type Tab = 'all' | 'settling' | 'selling' | 'closed'
 
-const FILTERS: Record<Tab, (r: AdminSettlementSummary) => boolean> = {
-  all: () => true,
-  settling: (r) => r.batchStatus === 'AwaitingSettlement' || r.batchStatus === 'Settling',
-  selling: (r) => r.batchStatus === 'Selling' || r.batchStatus === 'Liquidating',
-  closed: (r) => r.batchStatus === 'Closed',
-}
+/** Nhóm trạng thái Lô mà máy chủ lọc cho từng mục. */
+const GROUPS: Record<Tab, string> = { all: '', settling: 'Settling', selling: 'Selling', closed: 'Closed' }
 
 const EMPTY: Record<Tab, string> = {
   all: 'Chưa có Lô nào tới giai đoạn quyết toán',
@@ -74,32 +70,36 @@ function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: (
 }
 
 export default function SettlementsPage() {
-  const settlements = useGet<AdminSettlementSummary[]>('/api/admin/settlements')
-  const [tab, setTab] = useState<Tab>('all')
+  const filters = useUrlFilters()
+  const tab: Tab = filters.get('tab') in GROUPS ? filters.get('tab') as Tab : 'all'
+  const q = filters.get('q')
+  const settlements = useGet<AdminSettlementPage>('/api/admin/settlements', { q, group: GROUPS[tab], page: filters.page, pageSize: 20 })
   const [calculating, setCalculating] = useState<AdminSettlementSummary | null>(null)
   const [checking, setChecking] = useState<string | null>(null)
-  const count = (key: Tab) => (settlements.data ?? []).filter(FILTERS[key]).length
 
   return (
     <>
       <OpHeading eyebrow="Tiền" title="Quyết toán" />
       <OpTabs
         value={tab}
-        onChange={setTab}
+        onChange={(key) => filters.set({ tab: key === 'all' ? null : key })}
         items={[
           { key: 'all', label: 'Tất cả' },
-          { key: 'settling', label: 'Chờ và đang quyết toán', count: count('settling') },
+          { key: 'settling', label: 'Chờ và đang quyết toán', count: settlements.data?.settling },
           { key: 'selling', label: 'Đang bán' },
           { key: 'closed', label: 'Đã đóng' },
         ]}
       />
+      <div className="op-toolbar">
+        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+      </div>
       <QueryView query={settlements}>
-        {(list) => (
+        {(page) => (
           <OpPanel>
             <OpTable
-              rows={list.filter(FILTERS[tab])}
+              rows={page.items}
               rowKey={(r) => r.batchCode}
-              empty={EMPTY[tab]}
+              empty={q ? 'Không có Lô nào khớp' : EMPTY[tab]}
               columns={[
                 { key: 'batch', header: 'Lô', cell: (r) => <Cell main={<b>{r.batchCode}</b>} sub={r.operatorName} /> },
                 { key: 'batchStatus', header: 'Trạng thái Lô', cell: (r) => <StatusBadge kind="batch" value={r.batchStatus} /> },
@@ -122,6 +122,7 @@ export default function SettlementsPage() {
                 },
               ]}
             />
+            <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
           </OpPanel>
         )}
       </QueryView>

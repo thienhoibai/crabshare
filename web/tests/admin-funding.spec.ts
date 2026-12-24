@@ -2,6 +2,7 @@
 import type { AdminFundingBatch } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Page } from './support/app'
 import { closeResult, fact, fundingBatches, fundingDetail, mockAdmin, shownDate } from './support/admin'
+import { fundingListReply } from './support/lists'
 
 const [open, overdue, closed] = fundingBatches
 const row = (page: Page, b: AdminFundingBatch) => page.getByRole('row').filter({ hasText: b.batchCode })
@@ -44,7 +45,7 @@ test('mỗi Lô hiện giai đoạn, vốn đã xác nhận trên mục tiêu, v
 
 test('chạy chốt vốn ngay: phải xác nhận, gửi close-due, rồi hiện kết quả của lượt chốt', async ({ page, api }) => {
   let rows = fundingBatches
-  api.get('/api/admin/funding/batches', () => rows)
+  api.get('/api/admin/funding/batches', fundingListReply(() => rows))
   api.post('/api/admin/funding/close-due', () => {
     rows = rows.map((b) => (b.batchCode === overdue.batchCode ? { ...b, status: 'Cancelled', stage: 'Cancelled', refundCount: 4, refundOpenCount: 4 } : b))
     return closeResult
@@ -95,7 +96,7 @@ test('lượt chốt vốn lỗi thì báo trong hộp xác nhận và bảng gi
 })
 
 test('chưa có Lô nào gọi vốn thì báo trống', async ({ page, api }) => {
-  api.get('/api/admin/funding/batches', [])
+  api.get('/api/admin/funding/batches', fundingListReply([]))
   await page.goto('/admin/funding')
   await expect(page.getByText('Chưa có Lô nào gọi vốn')).toBeVisible()
   await expect(fact(page, 'Vốn đã xác nhận')).toContainText(vnd(0))

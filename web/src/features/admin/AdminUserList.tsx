@@ -3,8 +3,8 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Search } from '../../shared/ui/icons'
 import type { PagedResultOfAdminUserResponse } from '../../shared/api/api.gen'
-import { Input, OpBtn, OpPanel, OpTable, QueryView, Select, StatusBadge, options, useGet } from '../../shared/ui/console'
-import { Pager, USER_ROLE_FILTERS, UserRoleBadge, useUrlFilters } from './adminPartA'
+import { Input, OpBtn, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge, options, useGet, useUrlFilters } from '../../shared/ui/console'
+import { USER_ROLE_FILTERS, UserRoleBadge } from './adminPartA'
 
 export default function AdminUserList() {
   const navigate = useNavigate()
@@ -54,7 +54,7 @@ export default function AdminUserList() {
                   { key: 'kyc', header: 'Xác minh', cell: (u) => (u.verificationStatus ? <StatusBadge kind="verification" value={u.verificationStatus} /> : '—') },
                 ]}
               />
-              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(n) => filters.set({ page: n })} />
+              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
             </>
           )}
         </QueryView>

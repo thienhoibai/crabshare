@@ -335,6 +335,7 @@ export function OpEmpty({ title, children, icon }: { title: string; children?: R
 
 /**
  * Hiện vòng quay khi đang tải, lỗi kèm nút thử lại, hoặc nội dung khi đã có dữ liệu.
+ * Đang chờ trang khác của cùng danh sách thì nội dung cũ mờ đi và không bấm được (op-busy).
  * <QueryView query={batches} empty="Chưa có Lô nào">{(rows) => ...}</QueryView>
  */
 export function QueryView<T>({ query, children, empty, emptyHint }: {
@@ -347,7 +348,7 @@ export function QueryView<T>({ query, children, empty, emptyHint }: {
   if (query.isPending) return <OpLoading />
   if (query.isError) return <OpError error={query.error} onRetry={() => void query.refetch()} />
   if (empty && Array.isArray(query.data) && query.data.length === 0) return <OpEmpty title={empty}>{emptyHint}</OpEmpty>
-  return <>{children(query.data)}</>
+  return <>{query.isPlaceholderData && <span className="op-busy" aria-hidden="true" />}{children(query.data)}</>
 }
 
 /* ---------- bảng ---------- */
