@@ -226,7 +226,8 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
         Assert.NotNull(batch.SellingStartedAt);
         Assert.NotNull(batch.GradeRuleSetId);
         Assert.All(await db.CrabUnits.Where(c => c.BatchId == batch.BatchId).ToListAsync(), c => Assert.Equal("Graded", c.InventoryStatus));
-        Assert.False(await db.BoxAssignments.AnyAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
+        // Quyết định 4A: duyệt xong cua vẫn ở đúng hộp gốc tới khi rời trại.
+        Assert.Equal(2, await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
         Assert.Equal(2, await db.QcInspections.CountAsync(i => i.BatchId == batch.BatchId && i.InspectionKind == "Grading" && i.Conclusion == "Accepted"));
         Assert.Equal("Completed", await db.QcAssignments.Where(a => a.BatchId == batch.BatchId && a.AssignmentKind == "GradingSession").Select(a => a.Status).SingleAsync());
         Assert.Equal(2, await db.InventoryEvents.CountAsync(e => e.BatchId == batch.BatchId && e.EventType == "Graded"));
@@ -446,9 +447,9 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
         var upsize = await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "XXL"), ("FinalGrade", "G1"), ("Reason", "Giữ nguyên")));
         Assert.Equal("grading.no_change", await Br15Fixture.ErrorCode(upsize));
         var revised = await Br15Fixture.Body(await qc.PostAsync($"/api/grade-decisions/{good}/revise",
-            PhotoForm(("FinalSize", "L"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));
+            PhotoForm(("WeightG", "380"), ("FinalGrade", "G1"), ("Reason", "Cân lại sau vận chuyển hụt cân"))));
         Assert.Equal(2, revised.GetProperty("versionNo").GetInt32());
-        Assert.Equal("FAT-L-G1", revised.GetProperty("specCode").GetString());
+        Assert.Equal("FAT-XL-G1", revised.GetProperty("specCode").GetString());
         Assert.Equal("grading.decision_not_current",
             await Br15Fixture.ErrorCode(await qc.PostAsync($"/api/grade-decisions/{good}/revise", PhotoForm(("FinalSize", "M"), ("FinalGrade", "G1"), ("Reason", "x x x")))));
 

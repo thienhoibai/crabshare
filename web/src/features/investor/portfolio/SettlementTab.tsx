@@ -39,7 +39,7 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
           : !inSettlement
             ? <OpBadge>Chưa tới kỳ quyết toán</OpBadge>
             : readiness.data
-              ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? 'Đủ 6 điều kiện' : `Còn ${missing} điều kiện`}</OpBadge>
+              ? <OpBadge tone={readiness.data.ready ? 'ok' : 'warn'}>{readiness.data.ready ? `Đủ ${readiness.data.conditions.length} điều kiện` : `Còn ${missing} điều kiện`}</OpBadge>
               : undefined}
       >
         {refused ? <OpFlow steps={CONDITIONS.map((title) => ({ title }))} />

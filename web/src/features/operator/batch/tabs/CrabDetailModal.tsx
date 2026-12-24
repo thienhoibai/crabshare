@@ -21,6 +21,8 @@ import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold', 'Lost']
+/** Cua đã duyệt hạng mà chưa rời trại vẫn ở trong hộp (quyết định 4A). */
+const AWAITING_DISPATCH = ['Graded', 'Allocated']
 const evidenceImage = (id: number) => `/api/operators/me/evidence/${id}/image`
 
 function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => void }) {
@@ -118,20 +120,23 @@ function MoveForm({ crab, boxes, onBack }: { crab: CrabUnitResponse; boxes: BoxS
   const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
   const [slotCode, setSlotCode] = useState('')
   const [reason, setReason] = useState('')
-  const move = useSend<CrabUnitResponse, MoveRequest>('post', `/api/crab-units/${encodeURIComponent(crab.crabCode)}/move`, { success: 'Đã chuyển hộp.', onSuccess: onBack, quietError: true })
+  // Cua bị trả về không còn ở hộp nào: đây là lượt nhận lại, phải ghi lý do và không tự dùng lại hộp cũ.
+  const rebox = !crab.currentSlotCode
+  const move = useSend<CrabUnitResponse, MoveRequest>('post', `/api/crab-units/${encodeURIComponent(crab.crabCode)}/move`, { success: rebox ? 'Đã nhận lại cua vào hộp.' : 'Đã chuyển hộp.', onSuccess: onBack, quietError: true })
   const pickerSlots = useMemo(() => mergePickerSlots(boxes, layout.data?.items, crab.currentSlotCode), [boxes, layout.data?.items, crab.currentSlotCode])
+  const ready = !!slotCode && (!rebox || !!reason.trim())
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (slotCode) move.mutate({ slotCode, reason: reason.trim() || null }) }}>
-      <Field label={`Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) move.mutate({ slotCode, reason: reason.trim() || null }) }}>
+      <Field label={rebox ? 'Nhận lại vào hộp' : `Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
         <BoxGridPicker value={slotCode} onChange={setSlotCode} slots={pickerSlots} loading={layout.isLoading} />
       </Field>
-      <Field label="Lý do">
-        <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Hộp rò nước, cần bảo trì" />
+      <Field label="Lý do" required={rebox}>
+        <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={rebox ? 'Khách trả lại, đã kiểm còn sống' : 'Hộp rò nước, cần bảo trì'} />
       </Field>
       {move.isError && <OpNote tone="danger">{actionError(move.error)}</OpNote>}
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
-        <OpBtn type="submit" disabled={!slotCode || move.isPending}>{move.isPending ? 'Đang gửi…' : 'Chuyển hộp'}</OpBtn>
+        <OpBtn type="submit" disabled={!ready || move.isPending}>{move.isPending ? 'Đang gửi…' : rebox ? 'Nhận lại vào hộp' : 'Chuyển hộp'}</OpBtn>
       </div>
     </form>
   )
@@ -199,7 +204,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
   const totalShots = images.data?.total ?? shots.length
   const [mode, setMode] = useState<'view' | 'event' | 'move' | 'exception' | 'stocking-photo' | 'daily-photo'>('view')
   const title = mode === 'event' ? 'Ghi sự kiện'
-    : mode === 'move' ? 'Chuyển hộp'
+    : mode === 'move' ? (slotCode ? 'Chuyển hộp' : 'Nhận lại vào hộp')
       : mode === 'exception' ? 'Hồ sơ chết trước khi có ảnh thả'
         : mode === 'stocking-photo' ? 'Bổ sung ảnh thả cua'
           : mode === 'daily-photo' ? 'Thêm ảnh hộp hôm nay'
@@ -223,10 +228,12 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             </span>
             <div className="op-actions">
               {!CLOSED.includes(c.inventoryStatus) && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
-              {canAddPhoto && c.inventoryStatus === 'Holding' && c.currentSlotCode && (
+              {canAddPhoto && (c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && c.currentSlotCode && (
                 <OpBtn variant="outline" sm onClick={() => setMode('daily-photo')}><Camera size={14} /> Thêm ảnh hộp hôm nay</OpBtn>
               )}
-              {c.inventoryStatus === 'Holding' && <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> Chuyển hộp</OpBtn>}
+              {(c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && (c.currentSlotCode || c.boxes.length > 0) && (
+                <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> {c.currentSlotCode ? 'Chuyển hộp' : 'Nhận lại vào hộp'}</OpBtn>
+              )}
               {c.inventoryStatus === 'Holding' && c.currentSlotCode && c.boxes.some((b) => !b.leftAt && !b.evidenceId) && (
                 <OpBtn variant="outline" sm onClick={() => setMode('stocking-photo')}>Bổ sung ảnh thả cua</OpBtn>
               )}

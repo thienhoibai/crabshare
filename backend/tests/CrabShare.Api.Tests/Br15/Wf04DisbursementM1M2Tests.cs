@@ -18,7 +18,7 @@ namespace CrabShare.Api.Tests.Br15;
 /// Bộ ca kiểm thử nghiệm thu GN01–GN35 cho bản sửa giải ngân M1/M2 và đối soát cuối vụ WF-04 (1A, 2A, 3A, 4B).
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
+public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClassFixture<SingleSupplierV2Fixture>
 {
     private static readonly TimeSpan Vn = TimeSpan.FromHours(7);
     private static int _imgSeq;
@@ -1075,6 +1075,9 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
             b.Status = "AwaitingSettlement";
             b.AwaitingSettlementAt = now;
             await db.SaveChangesAsync();
+            // Quyết toán chỉ chạy khi mốc giữa vụ đã khép (quyết định 2A); ca này đo tiết kiệm giống nên khép mốc bằng quyết định dừng chi.
+            await db.DisbursementTranches.Where(t => t.BatchId == ctx.BatchId && t.MilestoneKind == "MidCycle")
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Stopped"));
         }
         using var admin = f.Admin();
         var s1 = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { taxWithholdingPct = 0m }));
@@ -1455,7 +1458,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         return await db.PhysicalSlots.Where(s => s.OperatorId == ctx.Farmer.OperatorId && s.SlotCode == slotCode).Select(s => s.SlotId).SingleAsync();
     }
 
-    /// <summary>Kiểm phẩm cân đo rồi duyệt hạng con cua của hộp: con cua rời hộp.</summary>
+    /// <summary>Kiểm phẩm cân đo rồi duyệt hạng con cua của hộp: con cua vẫn ở trong hộp nhưng không còn là con đang nuôi (quyết định 4A).</summary>
     private async Task GradeOutAsync(BatchCtx ctx, string slotCode)
     {
         var slot = await SlotIdAsync(ctx, slotCode);
@@ -1468,7 +1471,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{no}/values", new { weightG = 412m, carapaceLengthCm = 8.3m }));
         var decision = (await Br15Fixture.Body(await weigher.GetAsync($"/api/measurement-sessions/{no}/measurements"))).GetProperty("decision").GetProperty("decisionNo").GetString();
         await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/grade-decisions/{decision}/approve", new { sensoryNote = "Chắc" }));
-        Assert.False(await db.BoxAssignments.AnyAsync(a => a.SlotId == slot && a.LeftAt == null));
+        Assert.True(await db.BoxAssignments.AnyAsync(a => a.SlotId == slot && a.LeftAt == null));
     }
 
     [Fact]
@@ -1479,7 +1482,7 @@ public sealed class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f) : IClas
         await StartHarvestAsync(ctx);
         await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "0001");
 
-        // BR-145 tính theo "hộp đang nuôi": con cua đã được kiểm phẩm cân tận tay và rời hộp thì hộp đó không cần ảnh nữa.
+        // BR-145 tính theo "hộp đang nuôi": con cua đã được kiểm phẩm cân tận tay thì hộp đó không cần ảnh nữa, dù cua còn chờ giao trong hộp.
         await GradeOutAsync(ctx, "0001");
 
         Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());

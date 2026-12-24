@@ -54,6 +54,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                             ? "Còn phiếu nhận mua chịu chưa ghi được chi phí thực tế từ biên bản QC hoặc đang có tranh chấp/cần đối soát công nợ vựa; hãy xử lý trước khi quyết toán."
                             : "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");
             }
+            // Quyết định 2A: chốt tiền chờ mốc giữa vụ xử lý xong.
+            await RequireMidCycleSettledAsync(db, batch, ct);
 
             var figures = await FiguresAsync(batch, ct);
             var shares = batch.BatchMode == "P"
@@ -184,6 +186,13 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }, now, ct);
             return (await DescribeAsync(settlement.SettlementRecordId, Viewer.Admin, ct), existing is null);
         }, ct);
+
+    /// <summary>Quyết định 2A: chưa xử lý xong mốc giữa vụ thì khoản đó chưa được chảy vào tiền quyết toán.</summary>
+    internal static async Task RequireMidCycleSettledAsync(AppDbContext db, Batch batch, CancellationToken ct)
+    {
+        if ((await MidCycleObligation.CheckAsync(db, batch, ct)).Reason is { } reason)
+            throw new BusinessRuleException("settlement.midcycle_unresolved", reason);
+    }
 
     internal sealed record Figures(long Revenue, IReadOnlyDictionary<string, long> RevenueByType, long SalesRevenue, long Refunds, decimal FeeRatePct,
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,

@@ -131,7 +131,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await db.SaveChangesAsync();
         var check = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batchCode}/settlement-readiness"));
         var conditions = check.GetProperty("conditions").EnumerateArray().ToArray();
-        Assert.Equal(6, conditions.Length);
+        Assert.Equal(7, conditions.Length);
         var missing = Assert.Single(conditions, c => !c.GetProperty("met").GetBoolean());
         Assert.Equal("money_matched", missing.GetProperty("code").GetString());
         Assert.Equal(1, missing.GetProperty("pending").GetInt32());
@@ -216,6 +216,15 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             });
             await db.SaveChangesAsync();
         }
+        // Quyết định 2A: bán hết rồi mà mốc giữa vụ chưa xử lý thì Lô chưa chờ quyết toán.
+        var waiting = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
+        Assert.False(waiting.GetProperty("ready").GetBoolean());
+        var midCycle = waiting.GetProperty("conditions").EnumerateArray().Single(c => c.GetProperty("code").GetString() == "midcycle_settled");
+        Assert.False(midCycle.GetProperty("met").GetBoolean());
+        await using (var db = f.OpenDb())
+            await db.DisbursementTranches.Where(t => t.BatchId == set.Batch.BatchId && t.MilestoneKind == "MidCycle")
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Stopped"));
+
         var ready = await Br15Fixture.Body(await farmer.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
         Assert.True(ready.GetProperty("ready").GetBoolean());
         await AdvanceAsync();
@@ -272,9 +281,9 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
 
         using var investorClient = f.Client(investor, Roles.Investor);
         var money = await Br15Fixture.Body(await investorClient.GetAsync($"/api/batches/{set.Batch.Code}/money-summary"));
-        // Nhà đầu tư có vốn ở Lô xem được sáu điều kiện quyết toán; nhà đầu tư khác thì không.
+        // Nhà đầu tư có vốn ở Lô xem được các điều kiện quyết toán (Lô lưu nuôi có thêm mốc giữa vụ); nhà đầu tư khác thì không.
         var seen = await Br15Fixture.Body(await investorClient.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness"));
-        Assert.Equal(6, seen.GetProperty("conditions").GetArrayLength());
+        Assert.Equal(7, seen.GetProperty("conditions").GetArrayLength());
         using (var outsider = f.Client(await f.CreateUserAsync("Nhà đầu tư ngoài Lô", Roles.Investor), Roles.Investor))
             Assert.Equal(System.Net.HttpStatusCode.Forbidden, (await outsider.GetAsync($"/api/batches/{set.Batch.Code}/settlement-readiness")).StatusCode);
         Assert.Equal(100_000_200, money.GetProperty("mine").GetProperty("contributed").GetInt64());

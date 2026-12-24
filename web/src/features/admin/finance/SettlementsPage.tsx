@@ -1,6 +1,6 @@
 /* /admin/settlements — Lô đang bán, chờ quyết toán, đang quyết toán hoặc đã đóng, kèm bảng quyết toán nếu đã tính (GET /api/admin/settlements).
    Tính bảng nháp lần đầu ở đây (POST /api/admin/batches/{code}/settlements); các bước sau ở trang chi tiết.
-   Bảng nháp lấy số từ dữ liệu đã ghi của Lô, không nhập tay (BR-232). Lô đủ sáu điều kiện thì tự chuyển sang chờ quyết toán (BR-183). */
+   Bảng nháp lấy số từ dữ liệu đã ghi của Lô, không nhập tay (BR-232). Lô đủ mọi điều kiện thì tự chuyển sang chờ quyết toán (BR-183). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Calculator } from '../../../shared/ui/icons'
@@ -52,7 +52,7 @@ function CalculateDialog({ row, onClose }: { row: AdminSettlementSummary; onClos
   )
 }
 
-/** Sáu điều kiện để Lô chuyển sang chờ quyết toán. */
+/** Các điều kiện để Lô chuyển sang chờ quyết toán. */
 function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: () => void }) {
   const readiness = useGet<SettlementReadinessResponse>(`/api/batches/${encodeURIComponent(batchCode)}/settlement-readiness`)
   return (

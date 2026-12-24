@@ -1,5 +1,5 @@
 /* Bảng màu & chú giải dùng chung giữa Sơ đồ 2D và Mô hình 3D (đồng bộ với CrabShare Twin lenses.ts). */
-import { Box, Check, Minus, Sprout, Warning, Wrench, type AppIcon } from '../../../shared/ui/icons'
+import { Box, Check, Minus, Package, Sprout, Warning, Wrench, type AppIcon } from '../../../shared/ui/icons'
 import type { BoxPhase } from './boxTypes'
 
 export interface PhaseStyle {
@@ -23,6 +23,16 @@ export const PHASE_STYLES: Record<BoxPhase, PhaseStyle> = {
     label: 'Đang nuôi',
     short: 'Nuôi',
     icon: Sprout,
+  },
+  Graded: {
+    phase: 'Graded',
+    color: '#b7791f',
+    bg: 'var(--cs-warn-bg, #fdf3e1)',
+    border: 'var(--cs-warn, #b7791f)',
+    ink: 'var(--cs-warn-ink, #9a5b00)',
+    label: 'Đã phân hạng, chờ giao',
+    short: 'Chờ giao',
+    icon: Package,
   },
   Dead: {
     phase: 'Dead',
@@ -78,6 +88,7 @@ export const PHASE_STYLES: Record<BoxPhase, PhaseStyle> = {
 
 export const PHASE_LEGEND: BoxPhase[] = [
   'Growing',
+  'Graded',
   'Dead',
   'Harvested',
   'Maintenance',

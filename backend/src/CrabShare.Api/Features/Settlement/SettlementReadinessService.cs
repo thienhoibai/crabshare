@@ -25,6 +25,7 @@ public sealed record SettlementReadinessResponse(string BatchCode, string BatchS
 /// BR-183: Lô chuyển sang chờ quyết toán khi đủ sáu điều kiện; hệ thống tự kiểm và hiện điều kiện nào còn thiếu.
 /// (1) mọi con cua đã nhận đã giao, bán, chết hoặc huỷ; (2) mọi đơn đặt trước ở trạng thái cuối; (3) đơn có hoá đơn và đơn hàng cuối đã thu đủ;
 /// (4) mọi lệnh hoàn tiền cho khách đã thành công; (5) hết mọi hạn đổi trả và không còn khiếu nại mở; (6) không còn giao dịch tiền chưa khớp.
+/// Lô P có lưu nuôi thêm (7): mốc giải ngân giữa vụ đã xử lý xong.
 /// </summary>
 public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clock, IAuditLog audit, BatchAccess access, NoStockClosure noStock)
 {
@@ -83,7 +84,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
             + await db.CustomerClaims.CountAsync(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.BatchId == id)
                 && (c.Status == "Open" || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected" || c.Status == "Escalated"), ct);
         var unmatched = await db.ProviderTransactions.CountAsync(t => t.BatchAccountId == account && t.MatchStatus == "Unmatched", ct);
-        return
+        List<ReadinessCondition> conditions =
         [
             new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, openSurplusCase ? Math.Max(1, crabsPending) : crabsPending),
             new(2, "preorders_final", "Mọi đơn đặt trước ở trạng thái cuối: hoàn tất, mất cọc, đã hoàn hoặc đã trả hàng", preorders == 0, preorders),
@@ -92,6 +93,12 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
             new(5, "returns_closed", "Mọi hạn đổi trả đã qua và không còn khiếu nại đang mở", windows == 0, windows),
             new(6, "money_matched", "Không còn giao dịch tiền chưa khớp của Lô chờ đối soát", unmatched == 0, unmatched),
         ];
+        // Quyết định 2A: Lô P có lưu nuôi chỉ rời giai đoạn còn duyệt chi được khi mốc giữa vụ đã xử lý xong.
+        var midCycle = await Payments.MidCycleObligation.CheckAsync(db, batch, ct);
+        if (midCycle.Applies)
+            conditions.Add(new(7, "midcycle_settled", midCycle.Reason ?? "Mốc giải ngân giữa vụ đã chi xong hoặc đã có quyết định dừng",
+                midCycle.Reason is null, midCycle.Reason is null ? 0 : 1));
+        return conditions;
     }
 
     private async Task<int> CountUnsettledPayablesAsync(long batchId, CancellationToken ct)

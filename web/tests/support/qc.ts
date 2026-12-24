@@ -201,7 +201,7 @@ const approvedBy = (hours: number): Partial<GradeDecisionResponse> => ({
 /** Đã duyệt đúng đề xuất XL, Đạt. */
 export const approved = decision({
   decisionNo: 'GD7D0Q5R2TAD', crabCode: 'CU0Q5R2T', sessionNo: 'MS7D0Q5R2TAD', ...approvedBy(1), weightG: 388, carapaceLengthCm: 8.3, cIndex: 0.6786,
-  finalSize: 'XL', finalGrade: 'G1', specCode: 'FAT-XL-G1', sensoryNote: 'Mai cứng, càng chắc',
+  finalSize: 'XL', finalGrade: 'G1', specCode: 'FAT-XL-G1', sensoryNote: 'Mai cứng, càng chắc', cPassMark: 0.62,
 })
 
 /** Phiên bản 1 của con đã đổi hạng: duyệt L, Đạt, nay là bản cũ. */

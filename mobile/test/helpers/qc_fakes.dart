@@ -369,6 +369,8 @@ class FakeGradingRepository implements GradingRepository {
   String? approvedGrade;
   String? approvedRoe;
   String? approveReason;
+  /// Hộp còn giữ cua sau khi duyệt (4A); null là cua không có hộp.
+  String? boxAfterApprove;
 
   GradeDecision _find(String no) => list.firstWhere((d) => d.decisionNo == no);
   GradeDecision _store(GradeDecision d) {
@@ -402,9 +404,10 @@ class FakeGradingRepository implements GradingRepository {
     approveReason = reason;
     final d = _find(decisionNo);
     return _store(
-      GradeDecision.fromJson(
-        decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
-      ),
+      GradeDecision.fromJson({
+        ...decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
+        'boxCode': boxAfterApprove,
+      }),
     );
   }
 
@@ -433,12 +436,12 @@ class FakeGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<GradeDecision> revise(String decisionNo, {required String finalSize, required String finalGrade, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
-    calls.add('revise $decisionNo $finalSize $finalGrade');
+  Future<GradeDecision> revise(String decisionNo, {required String finalGrade, double? weightG, double? carapaceLengthCm, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
+    calls.add('revise $decisionNo $finalGrade${weightG == null ? '' : ' ${weightG}g'}');
     final d = _find(decisionNo);
     return _store(
       GradeDecision.fromJson(
-        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
+        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: d.finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
       ),
     );
   }

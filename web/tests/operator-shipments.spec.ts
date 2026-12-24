@@ -6,7 +6,7 @@ import type {
 import { formatDateTime } from '../src/shared/lib/format'
 import { daysFromNow, expect, paged, reply, signIn, test, vnd, type Page } from './support/app'
 import {
-  CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, 
+  CODE, SHIPMENT_NO, allocations, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf,
   trancheDone, trancheScheduled, trancheToShip, tranches, vnDay,
 } from './support/operator'
 
@@ -207,6 +207,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
 
 test.describe('trang một chuyến giao', () => {
   test('chuyến chờ xuất: người nhận, tiến trình, hàng trong chuyến và một mã QR của đơn', async ({ page, api }) => {
+    // C-000202 bị khách trả về, không còn ở hộp nào: số hộp ghi kèm lời nhắc kiểm lại.
+    api.get(`/api/batches/${CODE}/allocations`, allocations.map((a) => (a.crabCode === 'C-000202' ? { ...a, inBox: false } : a)))
     await page.goto(SHIP_URL)
     await expect(page.getByRole('heading', { name: `Giao cho ${trancheScheduled.recipientName}`, level: 1 })).toBeVisible()
     const heading = page.locator('.op-heading')
@@ -228,6 +230,7 @@ test.describe('trang một chuyến giao', () => {
     // Trước khi xuất, người nuôi thấy từng con nằm ở hộp nào để đi lấy.
     await expect(more(page, 'Cua đã phân bổ')).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: 'C-000201' }).getByRole('cell')).toHaveText(['0034', 'C-000201', L, '312 g'])
+    await expect(page.getByRole('row').filter({ hasText: 'C-000202' }).getByRole('cell').first()).toHaveText('0034Hộp cũ, cần kiểm')
     await expect(page.getByText('C-000150')).toHaveCount(0)
 
     const goods = panel(page, 'Hàng trong chuyến')

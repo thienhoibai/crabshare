@@ -364,6 +364,7 @@ export interface AllocationResponse {
   releaseReason: string | null
   weightG: number | null
   slotCode: string | null
+  inBox?: boolean
 }
 
 export interface AnswerFeedbackRequest {
@@ -728,6 +729,7 @@ export interface BoxStateResponse {
   assignedAt: string | null
   rowCode?: string | null
   evidenceId?: number | null
+  crabStatus?: string | null
 }
 
 export interface BulkBoxItemPatch {
@@ -1703,6 +1705,7 @@ export interface GradeDecisionResponse {
   createdAt: string
   crabUnitId: number
   cPassMark?: number | null
+  boxCode?: string | null
 }
 
 export interface GradeRuleRequest {

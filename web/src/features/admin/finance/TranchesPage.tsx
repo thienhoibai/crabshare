@@ -53,6 +53,11 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
         { label: 'Điều kiện mở mốc', value: tranche.unlockCondition },
         ...(tranche.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(tranche.stockedAt) }] : []),
         ...(tranche.midCycleEligibleAt ? [{ label: 'Mở mốc giữa vụ từ', value: formatDateTime(tranche.midCycleEligibleAt) }] : []),
+        // Hồ sơ chốt lúc gửi: duyệt đọc đúng bộ này, không tính lại nhật ký hay ảnh theo ngày duyệt.
+        ...(tranche.dossier ? [{
+          label: 'Hồ sơ lúc gửi',
+          value: `${formatDateTime(tranche.dossier.submittedAt)} · Nhật ký ${formatDate(tranche.dossier.journalFrom)} – ${formatDate(tranche.dossier.journalTo)} · Ảnh ${tranche.dossier.boxCount} hộp${tranche.dossier.source === 'Reconstructed' ? ' · dựng lại từ giờ gửi gốc' : ''}`,
+        }] : []),
         ...(tranche.m1InstructionStatus ? [{ label: 'Trạng thái lệnh chi M1', value: tranche.m1InstructionStatus }] : []),
         ...((tranche.overduePayableVnd ?? 0) > 0 ? [{ label: 'Công nợ quá hạn', value: `${formatVnd(tranche.overduePayableVnd ?? 0)} (${tranche.overduePayableCount ?? 0} phiếu)${tranche.hasPendingPayableProof ? ' · Có chứng từ chờ xác minh' : ''}` }] : []),
         ...(tranche.explanationNote ? [{ label: 'Phản hồi giải trình', value: `${tranche.explanationNote}${tranche.explanationSubmittedAt ? ` (${formatDateTime(tranche.explanationSubmittedAt)})` : ''}` }] : []),

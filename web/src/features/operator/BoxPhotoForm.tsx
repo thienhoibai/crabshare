@@ -6,8 +6,8 @@ import type { EvidenceResponse } from '../../shared/api/api.gen'
 import { OpBtn, OpNote, OpPhoto, StatusBadge, formatDateTime } from '../../shared/ui/console'
 import { actionError, uploadBoxPhoto, useAction } from './opA'
 
-/** Lô đang nuôi hoặc đang thu hoạch mới nhận ảnh hộp hằng ngày (cùng điều kiện với máy chủ). */
-export const acceptsBoxPhoto = (batchStatus: string | null | undefined) => ['Stocked', 'InProduction', 'Harvesting'].includes(batchStatus ?? '')
+/** Cùng điều kiện với máy chủ. Lô đang giao bán hay thanh lý chỉ nhận ảnh của hộp còn cua (quyết định 4A). */
+export const acceptsBoxPhoto = (batchStatus: string | null | undefined) => ['Stocked', 'InProduction', 'Harvesting', 'Selling', 'Liquidating'].includes(batchStatus ?? '')
 
 const WEEK_MS = 7 * 24 * 3_600_000
 

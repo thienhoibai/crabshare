@@ -185,7 +185,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         var boxing = request.SlotEventType == "Boxed";
         if (isRemoteIntake || isRetake || isMortality)
         {
-            if (batch.Status is not ("Sourcing" or "Stocked" or "InProduction" or "Harvesting" or "Selling")
+            if (batch.Status is not ("Sourcing" or "Stocked" or "InProduction" or "Harvesting" or "Selling" or "Liquidating")
                 || batch.Operator.Status is not ("Approved" or "Suspended"))
                 throw new BusinessRuleException("evidence.batch_inactive", "Lô chưa mở hoặc đã kết thúc giai đoạn ghi nhận bằng chứng.");
             if (isRemoteIntake)
@@ -293,7 +293,11 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
         }
         else
         {
-            if (batch.Status is not ("Stocked" or "InProduction" or "Harvesting") || batch.Operator.Status is not ("Approved" or "Suspended"))
+            // Quyết định 4A: khi giao bán cua đã phân hạng vẫn nằm trong hộp nên hộp còn cua vẫn gửi được ảnh.
+            var stillBoxed = batch.Status is ("Selling" or "Liquidating")
+                && await db.BoxAssignments.AnyAsync(a => a.SlotId == slot.SlotId && a.BatchId == batch.BatchId && a.LeftAt == null, ct);
+            if ((batch.Status is not ("Stocked" or "InProduction" or "Harvesting") && !stillBoxed)
+                || batch.Operator.Status is not ("Approved" or "Suspended"))
                 throw new BusinessRuleException("evidence.batch_inactive", "Chỉ gửi bằng chứng cho lô đang nuôi của hộ nuôi đã được duyệt.");
             if (request.SlotEventType == "Restocked")
             {

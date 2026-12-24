@@ -32,8 +32,9 @@ abstract interface class GradingRepository {
   });
   Future<GradeDecision> revise(
     String decisionNo, {
-    required String finalSize,
     required String finalGrade,
+    double? weightG,
+    double? carapaceLengthCm,
     String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
@@ -122,8 +123,9 @@ class ApiGradingRepository implements GradingRepository {
   @override
   Future<GradeDecision> revise(
     String decisionNo, {
-    required String finalSize,
     required String finalGrade,
+    double? weightG,
+    double? carapaceLengthCm,
     String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
@@ -131,7 +133,8 @@ class ApiGradingRepository implements GradingRepository {
     await dio.postJson(
       '${_decision(decisionNo)}/revise',
       data: FormData.fromMap({
-        'FinalSize': finalSize,
+        'WeightG': ?weightG?.toString(),
+        'CarapaceLengthCm': ?carapaceLengthCm?.toString(),
         'FinalGrade': finalGrade,
         'RoeAssessment': ?roeAssessment,
         'Reason': reason,
