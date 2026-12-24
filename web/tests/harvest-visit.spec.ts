@@ -131,7 +131,7 @@ test.describe('người kiểm', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã điểm danh tại trại.' })).toBeVisible()
     await expect(page.getByText('Đã ghi nhận bạn có mặt. Chờ người nuôi bấm Bắt đầu thu hoạch.')).toBeVisible()
 
-    expect(api.sent('POST', '/api/qc/harvest-assignments/502/respond').map((c) => c.body)).toEqual([{ action: 'Accept' }])
+    expect(api.sent('POST', '/api/qc/harvest-assignments/502/respond').map((c) => c.body)).toEqual([{ action: 'Accept', scheduleVersion: 3 }])
     expect(api.sent('POST', CHECK_IN).map((c) => c.body)).toEqual([expect.objectContaining({
       assignmentId: 502, scheduleVersion: 3, latitude: 8.602, longitude: 104.958, accuracyM: 12, requestVerification: false, note: null,
       sampledAt: expect.any(String),

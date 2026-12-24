@@ -34,8 +34,9 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
   const open = (next: Dialog) => { setReason(''); setDialog(next) }
   const close = () => setDialog(null)
 
-  const respond = useSend<HarvestVisitView, { action: 'Accept' | 'Decline' | 'Return'; reason?: string }>(
+  const respond = useSend<HarvestVisitView, { action: 'Accept' | 'Decline' | 'Return'; reason?: string; scheduleVersion: number }>(
     'post', `/api/qc/harvest-assignments/${v.assignmentId}/respond`,
+    // scheduleVersion: máy chủ từ chối nếu lịch vừa đổi, để không nhận một giờ hẹn chưa nhìn thấy.
     { quietError: true, success: (_, b) => (b.action === 'Accept' ? 'Đã nhận lịch.' : 'Đã gửi.'), onSuccess: close },
   )
   const pause = useSend<HarvestVisitView, HarvestPauseRequest>('post', `/api/qc/batches/${code}/grading/pause`,
@@ -87,7 +88,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
         <>
           {v.responseDueAt && <OpNote tone="warn">Trả lời trước {formatDateTime(v.responseDueAt)}.</OpNote>}
           <div className="qc-acts">
-            <OpBtn disabled={respond.isPending} onClick={() => respond.mutate({ action: 'Accept' })}>Nhận lịch</OpBtn>
+            <OpBtn disabled={respond.isPending} onClick={() => respond.mutate({ action: 'Accept', scheduleVersion: v.scheduleVersion })}>Nhận lịch</OpBtn>
             <OpBtn variant="ghost" disabled={respond.isPending} onClick={() => open('decline')}>Từ chối</OpBtn>
           </div>
         </>
@@ -156,7 +157,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           pending={respond.isPending}
           error={respond.error}
           disabled={!reason.trim()}
-          onConfirm={() => respond.mutate({ action: dialog === 'decline' ? 'Decline' : 'Return', reason: reason.trim() })}
+          onConfirm={() => respond.mutate({ action: dialog === 'decline' ? 'Decline' : 'Return', reason: reason.trim(), scheduleVersion: v.scheduleVersion })}
           onClose={() => { respond.reset(); close() }}
         >
           {dialog === 'return' && <OpNote tone="info">Lịch vẫn là của bạn cho tới khi Quản trị viên đổi người.</OpNote>}
