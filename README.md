@@ -188,6 +188,14 @@ flowchart LR
 > [!NOTE]
 > In development, payments, e-signing and eKYC run through sandbox adapters (`FakePaymentGateway`, `FakeSigningService`, `FakeEkycProvider`). VNPAY sandbox setup is in [`docs/deploy.md`](docs/deploy.md).
 
+### System architecture
+
+<img src="docs/assets/architecture/crabshare-architecture.png" alt="CrabShare system architecture: web and mobile clients, ASP.NET Core API and Azure SQL on Microsoft Azure, external services, weighing station and rack inspection camera" width="100%">
+
+### CI/CD and deployment
+
+<img src="docs/assets/architecture/crabshare-cicd.png" alt="CrabShare CI/CD and deployment: GitHub Actions workflows for CI, web, API and mobile release" width="100%">
+
 ## Quick start
 
 **Prerequisites:** .NET 10 SDK, Node.js 22, Flutter 3.47.7 (mobile only), and SQL Server (LocalDB on Windows, or Docker). Commands below use PowerShell.

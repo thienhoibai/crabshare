@@ -188,6 +188,14 @@ flowchart LR
 > [!NOTE]
 > Ở môi trường phát triển, thanh toán, ký số và eKYC chạy qua adapter sandbox (`FakePaymentGateway`, `FakeSigningService`, `FakeEkycProvider`). Cấu hình VNPAY sandbox xem [`docs/deploy.md`](docs/deploy.md).
 
+### Kiến trúc hệ thống
+
+<img src="docs/assets/architecture/crabshare-architecture.png" alt="Kiến trúc hệ thống CrabShare: web và mobile, API ASP.NET Core và Azure SQL trên Microsoft Azure, dịch vụ ngoài, trạm cân và giàn camera kiểm tra hộp cua" width="100%">
+
+### CI/CD và triển khai
+
+<img src="docs/assets/architecture/crabshare-cicd.png" alt="CI/CD và triển khai CrabShare: các workflow GitHub Actions cho CI, web, API và bản phát hành mobile" width="100%">
+
 ## Bắt đầu nhanh
 
 **Yêu cầu:** .NET 10 SDK, Node.js 22, Flutter 3.47.7 (chỉ cho mobile) và SQL Server (LocalDB trên Windows hoặc Docker). Các lệnh dưới dùng PowerShell.
