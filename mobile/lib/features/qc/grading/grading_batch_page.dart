@@ -11,12 +11,14 @@ import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../data/grading_models.dart';
 import '../data/grading_repository.dart';
+import '../data/harvest_repository.dart';
 import '../data/qc_models.dart';
 import '../data/qc_repository.dart';
 import '../widgets/qc_parts.dart';
 import 'decision_actions.dart';
 import 'decision_card.dart';
 import 'handled_tab.dart';
+import 'harvest_visit_card.dart';
 import 'weigh_tab.dart';
 
 enum GradingTab { weigh, waiting, handled }
@@ -49,6 +51,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     _poll = Timer.periodic(const Duration(seconds: 20), (_) {
       ref.invalidate(gradeDecisionsProvider(widget.batchCode));
       ref.invalidate(gradingSummaryProvider(widget.batchCode));
+      ref.invalidate(harvestVisitProvider(widget.batchCode));
     });
   }
 
@@ -60,6 +63,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
 
   Future<void> _refresh() {
     ref.invalidate(gradingSummaryProvider(widget.batchCode));
+    ref.invalidate(harvestVisitProvider(widget.batchCode));
     ref.invalidate(qcTasksProvider);
     return ref.refresh(gradeDecisionsProvider(widget.batchCode).future);
   }
@@ -82,6 +86,10 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     final session = mine.where((t) => t.kind == QcKinds.grading).firstOrNull;
     final hasSession = session != null;
     final hasSecond = mine.any((t) => t.kind == QcKinds.second);
+    // Buổi thu hoạch của Lô lưu nuôi; Lô không lưu nuôi trả applies = false và giữ cách điểm danh cũ.
+    final visitValue = hasSession ? keepData(ref.watch(harvestVisitProvider(code))) : null;
+    final visit = visitValue?.value?.applies == true ? visitValue!.value : null;
+    final header = visit == null ? null : HarvestVisitCard(visit: visit);
     DecisionRole role(GradeDecision d) => roleOf(d, me: me, hasSession: hasSession, hasSecond: hasSecond);
 
     final all = decisions.value ?? const <GradeDecision>[];
@@ -92,10 +100,14 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
       });
     final handled = [for (final d in all) if (d.isHandled) d]
       ..sort((a, b) => (b.decidedAt ?? b.createdAt).compareTo(a.decidedAt ?? a.createdAt));
-    final canWeigh = session != null && const {'Harvesting', 'Sourcing', 'Selling'}.contains(summary?.batchStatus);
+    final canWeigh =
+        session != null &&
+        (const {'Harvesting', 'Sourcing', 'Selling'}.contains(summary?.batchStatus) ||
+            summary?.batchStatus == 'Liquidating' && visit?.harvestStartedAt != null);
+    final arrived = visit != null ? visit.arrivedToday : session?.arrivedAt != null;
     final tab =
         _tab ??
-        (canWeigh && decisions.hasValue && queue.isEmpty && (summary!.notMeasured > 0 || session.arrivedAt == null)
+        (canWeigh && decisions.hasValue && queue.isEmpty && (summary!.notMeasured > 0 || !arrived)
             ? GradingTab.weigh
             : GradingTab.waiting);
     final crabType = summary?.crabType ?? head?.crabType;
@@ -146,6 +158,9 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                       status: summary!.batchStatus,
                       crabType: summary.crabType,
                       arrivedAt: session.arrivedAt,
+                      visit: visit,
+                      checking: visitValue?.isLoading ?? false,
+                      header: header,
                       onOpen: () => _tab = GradingTab.weigh,
                     );
                   }
@@ -157,6 +172,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                     physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
                     children: [
+                      ?header,
                       if (queue.isEmpty)
                         EmptyState(
                           icon: Icons.check_circle_outline_rounded,
@@ -165,7 +181,14 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                         )
                       else ...[
                         if (queue.length > 1) _Pager(index: index, total: queue.length, onGo: _go),
-                        _waitingCard(queue[index], role(queue[index]), ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion), !tasks.hasValue, crabType),
+                        _waitingCard(
+                          queue[index],
+                          role(queue[index]),
+                          ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion),
+                          !tasks.hasValue,
+                          crabType,
+                          blocked: visit != null && !visit.canDecide,
+                        ),
                       ],
                     ],
                   );
@@ -178,14 +201,18 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     );
   }
 
-  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking, String? crabType) {
+  /// [blocked]: buổi kiểm đang tạm dừng hoặc người được phân chưa điểm danh hôm nay, chỉ xem.
+  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking, String? crabType, {required bool blocked}) {
     void pin(String crabCode) => setState(() => _pinnedCrab = crabCode);
+    final locked = blocked && role == DecisionRole.session;
     return DecisionCard(
       key: ValueKey(d.decisionNo),
       decision: d,
       ruleSet: ruleSet,
-      actions: DecisionActions(decision: d, role: role, checking: checking, onRemeasured: pin, crabType: crabType),
-      extra: role == DecisionRole.session && !d.needsCaliper
+      actions: locked
+          ? const QcNote('Buổi kiểm đang tạm dừng hoặc bạn chưa điểm danh hôm nay, nên chưa chốt được con này.')
+          : DecisionActions(decision: d, role: role, checking: checking, onRemeasured: pin, crabType: crabType),
+      extra: !locked && role == DecisionRole.session && !d.needsCaliper
           ? Padding(padding: const EdgeInsets.only(top: 8), child: CaliperButton(decision: d, onRemeasured: pin))
           : null,
     );

@@ -5,6 +5,8 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/format/dates.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
+import '../../qc/data/harvest_repository.dart';
+import 'harvest_farmer_card.dart';
 import 'measure_models.dart';
 import 'measure_repository.dart';
 import 'measure_results.dart';
@@ -52,7 +54,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     final ok = await showConfirmSheet(
       context,
       title: 'Bắt đầu thu hoạch',
-      message: 'Lô ${batch.code} chuyển sang đang thu hoạch và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.',
+      message: 'Lô ${batch.code} chuyển sang đang thu hoạch và không quay lại được. Người kiểm phẩm đã có mặt sẽ cân từng con.',
       confirmLabel: 'Bắt đầu thu hoạch',
     );
     if (ok == null || !mounted) return;
@@ -74,11 +76,17 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
   Widget build(BuildContext context) {
     final provider = measureBoardProvider(widget.batchCode);
     final board = ref.watch(provider);
+    // Lô lưu nuôi có buổi thu hoạch: người kiểm phải có mặt thì mới bắt đầu được.
+    final visitValue = board.value?.batch.hasHolding == true ? ref.watch(harvestVisitProvider(widget.batchCode)).value : null;
+    final visit = visitValue?.applies == true ? visitValue : null;
     final active = ref.watch(activeSessionsProvider.select((sessions) => sessions[widget.batchCode]));
     return Scaffold(
       body: SafeArea(
         child: AppRefreshIndicator(
-          onRefresh: () => ref.refresh(provider.future),
+          onRefresh: () {
+            ref.invalidate(harvestVisitProvider(widget.batchCode));
+            return ref.refresh(provider.future);
+          },
           child: ListView(
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
@@ -92,7 +100,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
               ...board.when(
                 loading: () => [const LoadingSkeleton(rows: 2)],
                 error: (error, _) => [ErrorView(message: workError(error), onRetry: () => ref.invalidate(provider))],
-                data: (b) => _content(b, active),
+                data: (b) => _content(b, active, visit),
               ),
             ],
           ),
@@ -101,7 +109,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     );
   }
 
-  List<Widget> _content(MeasureBoard board, ActiveSession? active) {
+  List<Widget> _content(MeasureBoard board, ActiveSession? active, HarvestVisit? visit) {
     final batch = board.batch;
     final g = board.summary;
     final openSessions = [for (final s in board.sessions) if (s.isOpenOrReceived) s];
@@ -154,7 +162,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
                 ),
                 const SizedBox(height: 14),
                 FilledButton(
-                  onPressed: _starting ? null : () => _startHarvest(batch),
+                  onPressed: _starting || (visit != null && !visit.canStartHarvest) ? null : () => _startHarvest(batch),
                   child: Text(_starting ? 'Đang chuyển…' : 'Bắt đầu thu hoạch'),
                 ),
               ],
@@ -175,6 +183,10 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
           )
         else if (!batch.canMeasure && board.decisions.isEmpty)
           const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc thu hoạch'),
+        if (visit != null && (batch.canStartHarvest || visit.harvestStartedAt != null || visit.incidents.isNotEmpty)) ...[
+          const SizedBox(height: 12),
+          HarvestFarmerCard(visit: visit),
+        ],
       ],
       if (g.received > 0) ...[
         const SizedBox(height: 16),
