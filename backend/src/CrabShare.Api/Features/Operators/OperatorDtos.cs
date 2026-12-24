@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Operators;
 
@@ -64,7 +65,8 @@ public static class OperatorSections
         => sections.Count == 0 ? reason : $"{reason} (phần cần sửa: {string.Join(", ", sections.Select(s => Labels[s]))})";
 }
 
-public sealed class OperatorListQuery
+/// <summary>Q tìm theo tên trại, mã số thuế, số đăng ký kinh doanh, hoặc họ tên, email, số điện thoại của chủ hộ.</summary>
+public sealed class OperatorListQuery : SearchQuery
 {
     [RegularExpression("^(Draft|Submitted|Approved|Rejected|Suspended)$")]
     public string? Status { get; set; }

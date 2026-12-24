@@ -50,7 +50,7 @@ export default function BatchPublicPage() {
   const needList = direct.isSuccess && !isExplore(direct.data)
   const list = useGet<PagedResultOfExploreBatchResponse>(needList ? '/api/batches' : null, {
     scope: 'all',
-    pageSize: 100,
+    q: code,
   })
   const progress = useGet<BatchProgressResponse>(`${path}/progress`, undefined, { retry: false })
   const availability = useGet<AvailabilityResponse>(`${path}/availability`, undefined, { retry: false })

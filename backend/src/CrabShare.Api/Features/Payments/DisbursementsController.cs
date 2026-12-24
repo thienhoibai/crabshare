@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -13,9 +14,9 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
 {
     [HttpGet("operator/tranches")]
     [Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("Các đợt giải ngân của lô thuộc hộ nuôi tôi, kèm lý do chưa xin được")]
-    public async Task<ActionResult<IReadOnlyList<TrancheResponse>>> OperatorTranches(CancellationToken ct)
-        => Ok(await disbursements.ListForOperatorAsync(ct));
+    [EndpointSummary("Các đợt giải ngân của lô thuộc hộ nuôi tôi, kèm lý do chưa xin được; batchCode để chỉ lấy một lô")]
+    public async Task<ActionResult<IReadOnlyList<TrancheResponse>>> OperatorTranches([FromQuery] string? batchCode, CancellationToken ct)
+        => Ok(await disbursements.ListForOperatorAsync(batchCode, ct));
 
     [HttpPost("batches/{code}/tranches/{no:int}/request")]
     [Notifies(Notice.TrancheRequested, "code")]
@@ -26,9 +27,9 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
 
     [HttpGet("admin/tranches")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Đợt giải ngân cho admin; mặc định các đợt đang chờ (Requested, NeedsExplanation)")]
-    public async Task<ActionResult<IReadOnlyList<TrancheResponse>>> AdminTranches([FromQuery] string? status, CancellationToken ct)
-        => Ok(await disbursements.ListForAdminAsync(status, ct));
+    [EndpointSummary("Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ (Requested, NeedsExplanation)")]
+    public async Task<ActionResult<TranchePage>> AdminTranches([FromQuery] TrancheListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await disbursements.ListForAdminAsync(filter, paging, ct));
 
     [HttpPost("admin/tranches/{id:long}/release")]
     [Authorize(Policy = Policies.Admin)]

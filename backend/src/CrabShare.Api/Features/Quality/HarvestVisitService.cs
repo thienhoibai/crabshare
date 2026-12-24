@@ -118,25 +118,35 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
             progress, incidents);
     }
 
-    public async Task<HarvestProgress> ProgressAsync(long batchId, CancellationToken ct)
+    public async Task<HarvestProgress> ProgressAsync(long batchId, CancellationToken ct) => (await ProgressAsync([batchId], ct))[batchId];
+
+    /// <summary>Tiến độ của nhiều Lô; số truy vấn không đổi theo số Lô.</summary>
+    private async Task<IReadOnlyDictionary<long, HarvestProgress>> ProgressAsync(IReadOnlyList<long> batchIds, CancellationToken ct)
     {
-        var decisions = await db.GradeDecisions.AsNoTracking().Where(d => d.BatchId == batchId && d.IsCurrent)
-            .Select(d => new { d.CrabUnitId, d.Status }).ToListAsync(ct);
-        var decided = decisions.Select(d => d.CrabUnitId).ToHashSet();
-        var crabs = await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batchId &&
+        var allDecisions = (await db.GradeDecisions.AsNoTracking().Where(d => batchIds.Contains(d.BatchId) && d.IsCurrent)
+            .Select(d => new { d.BatchId, d.CrabUnitId, d.Status }).ToListAsync(ct)).ToLookup(d => d.BatchId);
+        var allCrabs = (await db.CrabUnits.AsNoTracking().Where(c => batchIds.Contains(c.BatchId) &&
                 (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding" || c.InventoryStatus == "Lost"))
-            .Select(c => new { c.CrabUnitId, c.InventoryStatus }).ToListAsync(ct);
-        var verifying = await HarvestQcGate.CrabsUnderVerification(db, batchId).ToListAsync(ct);
-        var waiting = crabs.Where(c => c.InventoryStatus != "Lost" && !decided.Contains(c.CrabUnitId) && !verifying.Contains(c.CrabUnitId))
-            .Select(c => c.CrabUnitId).ToList();
-        var measuring = await db.MeasurementSessions.AsNoTracking()
-            .Where(s => s.BatchId == batchId && s.Status == "Open").Select(s => s.CrabUnitId).Distinct().ToListAsync(ct);
-        var secondQc = await db.QcAssignments.CountAsync(a => a.BatchId == batchId && a.AssignmentKind == QcAssignmentKinds.SecondReview && a.Status == "Assigned", ct);
-        var lost = crabs.Count(c => c.InventoryStatus == "Lost");
-        var total = decided.Union(crabs.Select(c => c.CrabUnitId)).Count();
-        return new HarvestProgress(total,
-            decisions.Count(d => d.Status is "Approved" or "Rejected"), decisions.Count(d => d.Status is "Draft" or "Hold"), secondQc,
-            waiting.Count, measuring.Count(id => !decided.Contains(id)), verifying.Count, lost);
+            .Select(c => new { c.BatchId, c.CrabUnitId, c.InventoryStatus }).ToListAsync(ct)).ToLookup(c => c.BatchId);
+        var allVerifying = (await HarvestQcGate.UnderVerification(db).Where(i => batchIds.Contains(i.BatchId))
+            .Select(i => new { i.BatchId, CrabUnitId = i.CrabUnitId!.Value }).ToListAsync(ct)).ToLookup(i => i.BatchId, i => i.CrabUnitId);
+        var allMeasuring = (await db.MeasurementSessions.AsNoTracking().Where(s => batchIds.Contains(s.BatchId) && s.Status == "Open")
+            .Select(s => new { s.BatchId, s.CrabUnitId }).Distinct().ToListAsync(ct)).ToLookup(s => s.BatchId, s => s.CrabUnitId);
+        var secondReviews = await db.QcAssignments
+            .Where(a => batchIds.Contains(a.BatchId) && a.AssignmentKind == QcAssignmentKinds.SecondReview && a.Status == "Assigned")
+            .GroupBy(a => a.BatchId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct);
+        return batchIds.ToDictionary(id => id, id =>
+        {
+            var decisions = allDecisions[id].ToList();
+            var decided = decisions.Select(d => d.CrabUnitId).ToHashSet();
+            var crabs = allCrabs[id].ToList();
+            var verifying = allVerifying[id].ToHashSet();
+            var waiting = crabs.Count(c => c.InventoryStatus != "Lost" && !decided.Contains(c.CrabUnitId) && !verifying.Contains(c.CrabUnitId));
+            return new HarvestProgress(decided.Union(crabs.Select(c => c.CrabUnitId)).Count(),
+                decisions.Count(d => d.Status is "Approved" or "Rejected"), decisions.Count(d => d.Status is "Draft" or "Hold"),
+                secondReviews.GetValueOrDefault(id), waiting, allMeasuring[id].Count(crab => !decided.Contains(crab)), verifying.Count,
+                crabs.Count(c => c.InventoryStatus == "Lost"));
+        });
     }
 
     // ---------- Nhận lịch ----------

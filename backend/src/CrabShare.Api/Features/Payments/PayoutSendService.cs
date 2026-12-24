@@ -1,6 +1,7 @@
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Features.Holding;
@@ -373,18 +374,24 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
     }
 
     /// <summary>Giao dịch tiền vào chưa khớp được khoản thu, hoặc đến trễ (đã lập lệnh hoàn), để admin đối soát tay.</summary>
-    public async Task<IReadOnlyList<UnmatchedTransactionResponse>> ListUnmatchedAsync(CancellationToken ct)
-        => await db.ProviderTransactions.AsNoTracking()
-            .Where(t => t.Direction == "In" && t.MatchStatus != "Matched")
-            .OrderByDescending(t => t.PaymentRecordId)
-            .Take(200)
+    public async Task<PagedResult<UnmatchedTransactionResponse>> ListUnmatchedAsync(SearchQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var rows = db.ProviderTransactions.AsNoTracking().Where(t => t.Direction == "In" && t.MatchStatus != "Matched");
+        if (filter.Term() is { } term)
+        {
+            var id = PagingExtensions.AsId(term);
+            rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == id || t.ProviderTxnId.Contains(term) || t.BatchAccount.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(term) || t.PaymentRequest!.ReferenceCode.Contains(term));
+        }
+        return await rows.OrderByDescending(t => t.PaymentRecordId)
             .Select(t => new UnmatchedTransactionResponse(
                 t.PaymentRecordId, t.ProviderTxnId, t.BatchAccount.Batch.BatchCode, (long)t.Amount, t.ReferenceCode, t.MatchStatus,
                 t.OccurredAt, t.ReceivedAt,
                 t.PaymentRequest != null ? t.PaymentRequest.ReferenceCode : null,
                 t.PaymentRequest != null ? t.PaymentRequest.Status : null,
                 t.PaymentRequest != null ? (long?)t.PaymentRequest.Amount : null))
-            .ToListAsync(ct);
+            .ToPagedAsync(paging, ct);
+    }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());
 }

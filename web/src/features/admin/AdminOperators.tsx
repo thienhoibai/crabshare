@@ -7,10 +7,11 @@ import type {
   AdminOperatorResponse, OperatorDecisionRequest, PagedResultOfAdminOperatorResponse,
 } from '../../shared/api/api.gen'
 import {
-  Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDate, label, useGet, useSend,
+  Checkbox, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useGet, useSend,
+  useUrlFilters,
 } from '../../shared/ui/console'
 import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
-import { Pager, ReasonField, useUrlFilters } from './adminPartA'
+import { ReasonField } from './adminPartA'
 
 const TABS = [
   { key: 'Submitted', label: 'Chờ duyệt' },
@@ -33,7 +34,8 @@ export default function AdminOperators() {
   const navigate = useNavigate()
   const filters = useUrlFilters()
   const tab = (TABS.find((t) => t.key === filters.get('status'))?.key ?? 'Submitted') as TabKey
-  const list = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { status: tab === 'all' ? '' : tab, page: filters.page, pageSize: 20 })
+  const q = filters.get('q')
+  const list = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { status: tab === 'all' ? '' : tab, q, page: filters.page, pageSize: 20 })
 
   const [target, setTarget] = useState<{ farm: AdminOperatorResponse; action: Action } | null>(null)
   const [identifierMismatch, setIdentifierMismatch] = useState(false)
@@ -59,6 +61,9 @@ export default function AdminOperators() {
     <>
       <OpHeading eyebrow="Đối tác và tài khoản" title="Hộ nuôi" />
       <OpTabs items={TABS} value={tab} onChange={(key) => filters.set({ status: key === 'Submitted' ? null : key })} label="Lọc theo trạng thái hồ sơ" />
+      <div className="op-toolbar">
+        <SearchBox label="Tìm hộ nuôi" placeholder="Tên trại, mã số thuế, chủ hộ, email hoặc điện thoại" value={q} onSearch={(term) => filters.set({ q: term })} />
+      </div>
 
       <OpPanel>
         <QueryView query={list}>
@@ -67,7 +72,7 @@ export default function AdminOperators() {
               <OpTable
                 rows={page.items}
                 rowKey={(f) => f.operatorId}
-                empty={tab === 'Submitted' ? 'Không có hồ sơ nào chờ duyệt' : 'Không có hộ nuôi nào ở trạng thái này'}
+                empty={q ? 'Không có hộ nuôi nào khớp' : tab === 'Submitted' ? 'Không có hồ sơ nào chờ duyệt' : 'Không có hộ nuôi nào ở trạng thái này'}
                 onRowClick={(f) => navigate(`/admin/operators/${f.operatorId}`)}
                 columns={[
                   {
@@ -143,7 +148,7 @@ export default function AdminOperators() {
                   },
                 ]}
               />
-              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(n) => filters.set({ page: n })} />
+              <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
             </>
           )}
         </QueryView>

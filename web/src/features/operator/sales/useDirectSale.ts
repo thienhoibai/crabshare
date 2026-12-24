@@ -1,6 +1,6 @@
 /* Khi nào Lô được lập đơn có hoá đơn hoặc đơn hàng cuối. Dùng chung cho tab "Bán có hoá đơn" và nút dẫn tới tab đó ở Tổng quan,
    để nút chỉ hiện khi thật sự có lý do bán: cua dưới chuẩn, đơn mất cọc, hoặc phần dư đã được phép bán (BR-177…182, BR-210, BR-211). */
-import type { BatchResponse, DecisionResponse, DirectSaleResponse, PagedResultOfPreorderResponse, SellableCrab, SellingPermissionSummary } from '../../../shared/api/api.gen'
+import type { BatchResponse, DecisionResponse, DirectSaleResponse, OperatorOrderPage, SellableCrab, SellingPermissionSummary } from '../../../shared/api/api.gen'
 import { useGet } from '../../../shared/ui/console'
 import { enc } from './common'
 
@@ -14,7 +14,7 @@ export function useDirectSale(code: string, batch: BatchResponse, enabled = true
   const sellable = useGet<SellableCrab[]>(at(`${base}/sellable-crabs`))
   const sales = useGet<DirectSaleResponse[]>(at(`${base}/direct-sales`))
   const decisions = useGet<DecisionResponse[]>(isP ? at(`${base}/decisions`) : null)
-  const preorders = useGet<PagedResultOfPreorderResponse>(at('/api/operators/me/preorders'), { batchCode: code, pageSize: 100 })
+  const preorders = useGet<OperatorOrderPage>(at('/api/operators/me/preorders'), { batchCode: code, pageSize: 100 })
 
   const crabs = sellable.data ?? []
   const orders = sales.data ?? []

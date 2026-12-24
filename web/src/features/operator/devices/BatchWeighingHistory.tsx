@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import type { SessionResponse } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Input, OpBtn, OpFacts, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
+  AuthImage, Input, OpBtn, OpFacts, OpNote, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge,
   formatDateTime, useGet,
 } from '../../../shared/ui/console'
-import Pager from '../Pager'
 
 export interface WeighingHistoryPage {
   items: SessionResponse[]

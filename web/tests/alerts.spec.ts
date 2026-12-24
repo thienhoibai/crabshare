@@ -1,13 +1,14 @@
 /* Cảnh báo vận hành ở hai phía: người nuôi ghi cách xử lý (/operator/alerts), Quản trị theo dõi và đóng cảnh báo (/admin/alerts). */
 import type { AcknowledgeAlertRequest, AlertResponse, AuthResponse, ResolveAlertRequest } from '../src/shared/api/api.gen'
 import { TOKEN, daysFromNow, expect, reply, signIn, test, userOf, type Api, type Page } from './support/app'
+import { operatorAlertListReply } from './support/lists'
 import { acknowledgedAlert, alertListReply, escalatedAlert, expectTurnedAway, mockAdmin, openAlert, operatorAlerts, shownDateTime } from './support/admin'
 
 /** Cảnh báo người nuôi chưa phản hồi và đã quá hạn phản hồi. */
 const lateAlert: AlertResponse = { ...openAlert, id: 37, raisedAt: daysFromNow(-0.2), ackDeadline: daysFromNow(-0.1) }
 
 test.describe('người nuôi', () => {
-  const LIST = '/api/operators/me/alerts'
+  const LIST = '/api/operators/me/alerts/paged'
   const ACK = `/api/alerts/${lateAlert.id}/acknowledge`
   const card = (page: Page, a: AlertResponse) => page.getByRole('article').filter({ hasText: a.message })
 
@@ -18,7 +19,7 @@ test.describe('người nuôi', () => {
 
   test('ghi cách xử lý; phản hồi trễ hạn thì cảnh báo vẫn chuyển cho Quản trị theo dõi', async ({ page, api }) => {
     let rows = [lateAlert]
-    api.get(LIST, () => rows)
+    api.get(LIST, operatorAlertListReply(() => rows))
     api.post(ACK, ({ body }) => {
       const sent = body as AcknowledgeAlertRequest
       rows = [{ ...lateAlert, status: 'Escalated', acknowledgedAt: new Date().toISOString(), acknowledgedBy: 102, responseNote: sent.responseNote, escalatedAt: lateAlert.ackDeadline }]
@@ -68,7 +69,7 @@ test.describe('người nuôi', () => {
   })
 
   test('máy chủ không nhận phản hồi (409) thì lỗi hiện trong hộp thoại và ghi chú còn nguyên để gửi lại', async ({ page, api }) => {
-    api.get(LIST, [lateAlert])
+    api.get(LIST, operatorAlertListReply([lateAlert]))
     api.post(ACK, () => reply(409, { status: 409, detail: 'Cảnh báo đã thay đổi.' }))
     await page.goto('/operator/alerts')
     await page.getByRole('button', { name: 'Ghi cách xử lý' }).click()
@@ -81,7 +82,7 @@ test.describe('người nuôi', () => {
     await expect(page.getByRole('status').filter({ hasText: 'Đã ghi cách xử lý.' })).toHaveCount(0)
   })
 
-  test('các mục lọc ngay trên dữ liệu đã tải; chỉ cảnh báo chưa phản hồi có nút ghi cách xử lý', async ({ page, api }) => {
+  test('mỗi mục do máy chủ lọc; chỉ cảnh báo chưa phản hồi có nút ghi cách xử lý', async ({ page, api }) => {
     await page.goto('/operator/alerts')
     const open = card(page, openAlert)
     const acknowledged = card(page, acknowledgedAlert)
@@ -100,12 +101,12 @@ test.describe('người nuôi', () => {
     await expect(page.getByRole('button', { name: 'Ghi cách xử lý' })).toHaveCount(1)
     await page.getByRole('tab', { name: 'Đã xử lý' }).click()
     await expect(page.getByText('Không có cảnh báo nào ở mục này')).toBeVisible()
-    expect(api.sent('GET', LIST)).toHaveLength(1)
+    expect(api.sent('GET', LIST).filter((c) => c.query.pageSize === '20').map((c) => c.query.group)).toEqual(['Open', 'Acknowledged', undefined, 'Resolved'])
   })
 
   test('lỗi tải thì báo lỗi của máy chủ, thử lại ra danh sách trống thật; trên điện thoại không tràn ngang', async ({ page, api }) => {
     let down = true
-    api.get(LIST, () => (down ? reply(500, { status: 500, detail: 'Không tải được cảnh báo.' }) : []))
+    api.get(LIST, (call) => (down ? reply(500, { status: 500, detail: 'Không tải được cảnh báo.' }) : operatorAlertListReply([])(call)))
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/operator/alerts')
     await expect(page.getByRole('alert')).toContainText('Không tải được cảnh báo.')
@@ -122,7 +123,7 @@ test.describe('người nuôi', () => {
   // nên người đăng nhập kế tiếp trong cùng tab không thấy cảnh báo của người trước.
   test('phiên hết hạn rồi người khác đăng nhập trong cùng tab thì không còn thấy cảnh báo của người trước', async ({ page, api }) => {
     const second: AuthResponse = { accessToken: 'token-ho-thu-hai', expiresAt: '2099-01-01T00:00:00Z', user: userOf('OperatorMember', { userId: 202, email: 'ho-thu-hai@test.local', operatorId: 8 }) }
-    api.get(LIST, ({ auth }) => [{ ...lateAlert, message: auth === `Bearer ${second.accessToken}` ? 'Cảnh báo của hộ thứ hai' : 'Cảnh báo của hộ thứ nhất' }])
+    api.get(LIST, (call) => operatorAlertListReply([{ ...lateAlert, message: call.auth === `Bearer ${second.accessToken}` ? 'Cảnh báo của hộ thứ hai' : 'Cảnh báo của hộ thứ nhất' }])(call))
     // Token của người thứ nhất hết hạn đúng lúc gửi phản hồi: máy chủ trả 401, ứng dụng đăng xuất và về trang đăng nhập.
     api.post(ACK, () => reply(401, { status: 401, detail: 'Phiên đăng nhập đã hết hạn.' }))
     api.post('/api/auth/login', second)

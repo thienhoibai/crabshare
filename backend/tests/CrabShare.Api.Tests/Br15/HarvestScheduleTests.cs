@@ -111,8 +111,8 @@ public sealed class HarvestScheduleTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         var id = pending.GetProperty("id").GetInt64();
         using var admin = f.Admin();
-        var list = await Br15Fixture.Body(await admin.GetAsync("/api/admin/holding-extensions?status=Pending"));
-        Assert.Contains(list.EnumerateArray(), e => e.GetProperty("id").GetInt64() == id);
+        var list = await Br15Fixture.Body(await admin.GetAsync("/api/admin/holding-extensions?status=Pending&pageSize=100"));
+        Assert.Contains(list.GetProperty("items").EnumerateArray(), e => e.GetProperty("id").GetInt64() == id);
         Assert.Equal("holding.extension_reject_note", await Br15Fixture.ErrorCode(
             await Br15Fixture.PostJson(admin, $"/api/admin/holding-extensions/{id}/decision", new { approve = false })));
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/holding-extensions/{id}/decision", new { approve = true, note = "Đồng ý" }));

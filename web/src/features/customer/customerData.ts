@@ -2,7 +2,8 @@
    và ghi nhớ trên máy những mã mà API chưa có danh sách (mã khiếu nại, đánh giá đã gửi). */
 import { useQueries } from '@tanstack/react-query'
 import type {
-  OrderDeliveriesResponse, OrderRatingResponse, PagedResultOfPreorderResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
+  CustomerOrderPage,
+  OrderDeliveriesResponse, OrderRatingResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { http, useGet } from '../../shared/ui/console'
@@ -25,9 +26,6 @@ export const fmtKm = (km: number) => `${kgFormat.format(km)} km`
 
 /** Số lượng của một dòng theo đúng đơn vị khách đã đặt. */
 export const lineQty = (l: Pick<PreorderLineResponse, 'mode' | 'qtyCrabs' | 'qtyKg'>) => (l.mode === 'ByKg' ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`)
-
-/** Đơn còn đang chạy (chưa kết thúc, chưa huỷ). */
-export const OPEN_ORDER = ['PendingPayment', 'Paid', 'PendingDeposit', 'Deposited', 'Confirmed', 'Delivering', 'Delivered', 'CancelRequested']
 
 /** Đơn có thể đã có chuyến giao cần khách theo dõi. */
 export const DELIVERY_ORDER = ['Confirmed', 'Delivering', 'Delivered']
@@ -115,15 +113,18 @@ export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay
 export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
-/** Đơn của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). Người vừa là nhà đầu tư vừa là khách
+/** Đơn của tôi, mới nhất trước (GET /api/preorders); máy chủ lọc theo mục, Lô và từ khoá. Người vừa là nhà đầu tư vừa là khách
     thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua sỉ và mua trực tiếp. */
-export function useMyOrders(page = 1) {
+export function useMyOrders(filter: { state?: 'Open' | 'Closed' | ''; batchCode?: string; q?: string; page?: number; pageSize?: number }) {
   const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const kind = inInvestorPortal() ? 'Offtake' : investor ? 'Direct' : undefined
-  return useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100, ...(kind ? { kind } : {}) }, {
+  return useGet<CustomerOrderPage>('/api/preorders', { page: 1, pageSize: 20, ...filter, ...(kind ? { kind } : {}) }, {
     refetchInterval: q => q.state.data?.items.some(o => o.isPrepaidResale && o.status === 'PendingPayment') ? 5000 : false,
   })
 }
+
+/** Mọi đơn đang xử lý, để dựng việc cần làm và danh sách chuyến giao. */
+export const useOpenOrders = (batchCode?: string) => useMyOrders({ state: 'Open', batchCode, pageSize: 100 })
 
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 

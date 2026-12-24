@@ -6,6 +6,7 @@ import {
   DONE, OPEN, RUN, progressRunning, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
   settlementPaid, viDate, viDateTime, waterReadings,
 } from './support/investor'
+import { settlementSummaryListReply } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -347,7 +348,7 @@ test('mục Quyết toán khi bảng mới công bố để lấy góp ý: số 
     ...settlementPaid, settlementId: 32, batchCode: RUN, batchTitle: running.batch.title, status: 'Proposed', myNetPayout: 31_200_000,
     feedbackDeadline: daysFromNow(5), feedbackOpen: true,
   }
-  api.get('/api/me/settlements', [settlementPaid, proposed])
+  api.get('/api/me/settlements/paged', settlementSummaryListReply([settlementPaid, proposed]))
   await page.goto(lot(RUN, 'settlement'))
   const statement = panel(page, 'Bảng quyết toán')
   await expect(statement.getByText('Đang lấy góp ý')).toBeVisible()

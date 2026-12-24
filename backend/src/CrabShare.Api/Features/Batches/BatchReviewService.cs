@@ -38,12 +38,14 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
     public async Task<PagedResult<AdminBatchResponse>> ListAsync(BatchListQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var page = await db.Batches.AsNoTracking().Include(b => b.Operator)
-            .Where(b => (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode))
-            .OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
-        var items = new List<AdminBatchResponse>();
-        foreach (var b in page.Items) items.Add(await DetailAsync(b, ct, includeCost: false));
-        return new(items, page.Page, page.PageSize, page.Total);
+        var query = db.Batches.AsNoTracking().Include(b => b.Operator)
+            .Where(b => (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
+        if (filter.PhaseStatusList() is { } phaseStatuses) query = query.Where(b => phaseStatuses.Contains(b.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        return page.With(await DetailsAsync(page.Items, includeCost: false, ct));
     }
 
     public async Task<AdminBatchResponse> GetAsync(string code, CancellationToken ct)
@@ -339,13 +341,20 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
         }, ct, IsolationLevel.Serializable);
     }
 
-    private async Task<AdminBatchResponse> DetailAsync(Batch b, CancellationToken ct, bool includeCost = true)
+    private async Task<AdminBatchResponse> DetailAsync(Batch b, CancellationToken ct)
     {
-        var tranches = await db.DisbursementTranches.AsNoTracking().Where(t => t.BatchId == b.BatchId).OrderBy(t => t.TrancheNo)
-            .Select(t => new TrancheResponse(t.TrancheNo, t.MilestoneKind, t.MilestoneName, t.Pct, (long)t.PlannedAmount, t.Status,
-                t.UnlockCondition, t.ReleasedAt)).ToListAsync(ct);
-        var farm = b.Operator ?? await db.Operators.AsNoTracking().SingleAsync(o => o.OperatorId == b.OperatorId, ct);
-        return new AdminBatchResponse(await batches.ResponseAsync(b, ct, b.BatchMode != "P", includeCost), farm.LegalName, farm.Status,
-            b.ApprovedAt, b.ApprovedBy, tranches);
+        b.Operator ??= await db.Operators.AsNoTracking().SingleAsync(o => o.OperatorId == b.OperatorId, ct);
+        return (await DetailsAsync([b], includeCost: true, ct)).Single();
+    }
+
+    private async Task<IReadOnlyList<AdminBatchResponse>> DetailsAsync(IReadOnlyList<Batch> page, bool includeCost, CancellationToken ct)
+    {
+        var batchIds = page.Select(b => b.BatchId).ToList();
+        var tranches = (await db.DisbursementTranches.AsNoTracking().Where(t => batchIds.Contains(t.BatchId)).OrderBy(t => t.TrancheNo)
+            .Select(t => new { t.BatchId, Response = new TrancheResponse(t.TrancheNo, t.MilestoneKind, t.MilestoneName, t.Pct, (long)t.PlannedAmount, t.Status,
+                t.UnlockCondition, t.ReleasedAt) }).ToListAsync(ct)).ToLookup(t => t.BatchId, t => t.Response);
+        var responses = await batches.ResponsesAsync(page, b => b.BatchMode != "P", includeCost, ct);
+        return page.Zip(responses, (b, response) => new AdminBatchResponse(response, b.Operator.LegalName, b.Operator.Status,
+            b.ApprovedAt, b.ApprovedBy, tranches[b.BatchId].ToList())).ToList();
     }
 }

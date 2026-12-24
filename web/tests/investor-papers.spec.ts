@@ -6,6 +6,7 @@ import {
   DONE, LEGAL_NOTICE, OPEN, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
   running, settlementDone, settlementPaid, viDateTime,
 } from './support/investor'
+import { contractListReply, settlementSummaryListReply } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -104,7 +105,7 @@ test.describe('hợp đồng', () => {
   test('mở sẵn hợp đồng đang chờ tôi ký; đồng ý rồi xác nhận ký thì danh sách và hợp đồng cùng chuyển sang đủ chữ ký', async ({ page, api }) => {
     let list: ContractSummary[] = contracts
     let detail: ContractResponse = contractDetail(contractToSign)
-    api.get('/api/me/contracts', () => list)
+    api.get('/api/me/contracts/paged', contractListReply(() => list, 'Investor'))
     api.get('/api/contracts/731', () => detail)
     api.post('/api/contracts/731/sign', () => {
       const signed: ContractSummary = { ...contractToSign, status: 'FullySigned', nextSigner: null, fullySignedAt: daysFromNow(0) }
@@ -174,7 +175,7 @@ test.describe('hợp đồng', () => {
   })
 
   test('chưa có hợp đồng nào thì dẫn sang Lô đang gọi vốn', async ({ page, api }) => {
-    api.get('/api/me/contracts', [])
+    api.get('/api/me/contracts/paged', contractListReply([], 'Investor'))
     await page.goto('/investor/contracts')
     await expect(page.getByText('Bạn chưa có hợp đồng nào')).toBeVisible()
     await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/investor/batches')
@@ -195,7 +196,7 @@ test.describe('quyết toán', () => {
   }
 
   test('danh sách bảng quyết toán đã công bố; bấm một dòng để mở bảng', async ({ page, api }) => {
-    api.get('/api/me/settlements', [proposedRow, settlementPaid])
+    api.get('/api/me/settlements/paged', settlementSummaryListReply([proposedRow, settlementPaid]))
     await page.goto('/investor/settlements')
     await expect(page.getByRole('heading', { name: 'Quyết toán', level: 1 })).toBeVisible()
     await expect(page.getByRole('columnheader')).toHaveText(['Lô', 'Trạng thái', 'Phần của tôi', 'Góp ý'])
@@ -216,7 +217,7 @@ test.describe('quyết toán', () => {
   })
 
   test('chưa có bảng nào được công bố', async ({ page, api }) => {
-    api.get('/api/me/settlements', [])
+    api.get('/api/me/settlements/paged', settlementSummaryListReply([]))
     await page.goto('/investor/settlements')
     await expect(page.getByText('Chưa có bảng quyết toán nào được công bố')).toBeVisible()
   })

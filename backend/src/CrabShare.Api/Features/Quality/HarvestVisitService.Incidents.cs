@@ -1,4 +1,6 @@
+using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -8,6 +10,17 @@ namespace CrabShare.Api.Features.Quality;
 
 public sealed record AdminHarvestIncident(HarvestIncidentView Incident, string BatchTitle, string BatchStatus, string? QcName, long? AssignmentId,
     int ScheduleVersion, DateOnly? ScheduledDate, string? SlotCode, HarvestProgress Progress, bool HarvestStarted = false);
+
+/// <summary>Hàng đợi sự cố của Admin. Ngoài <c>lost</c> và <c>all</c>, mọi mục chỉ gồm sự cố đang mở.</summary>
+public sealed class HarvestIncidentQuery : SearchQuery
+{
+    [AllowedValues(null, "open", "today", "unconfirmed", "late", "gps", "handover", "missing", "urgent", "overdue", "lost", "all")]
+    public string? Filter { get; set; }
+
+    public string? BatchCode { get; set; }
+
+    public string? Kind { get; set; }
+}
 
 /// <summary>Danh sách và xử lý sự cố.</summary>
 public sealed partial class HarvestVisitService
@@ -51,42 +64,59 @@ public sealed partial class HarvestVisitService
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<AdminHarvestIncident>> AdminListAsync(string? filter, string? batchCode, string? kind, CancellationToken ct)
+    public async Task<PagedResult<AdminHarvestIncident>> AdminListAsync(HarvestIncidentQuery filter, PageQuery paging, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
+        var today = HarvestQcRules.VnDay(now);
         var query = db.HarvestIncidents.AsNoTracking().AsQueryable();
-        query = (filter ?? "open") switch
+        if (filter.Filter is not ("lost" or "all")) query = query.Where(i => i.Status == "Open" || i.Status == "AwaitingDeathRecord");
+        query = filter.Filter switch
         {
-            "all" => query,
-            "urgent" => query.Where(i => (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.Severity == "Urgent"),
-            "overdue" => query.Where(i => (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.DueAt != null && i.DueAt <= now),
-            _ => query.Where(i => i.Status == "Open" || i.Status == "AwaitingDeathRecord"),
+            "today" => query.Where(i => db.HarvestVisits.Any(v => v.BatchId == i.BatchId && v.ScheduledDate == today)),
+            "unconfirmed" => query.Where(i => i.Kind == "NoConfirmedQc" || i.Kind == "QcUnavailable"),
+            "late" => query.Where(i => i.Kind == "QcNoShow"),
+            "gps" => query.Where(i => i.Kind == "LocationCheck"),
+            "handover" => query.Where(i => i.Kind == "Handover" || i.Kind == "Interruption"),
+            "missing" => query.Where(i => i.Kind == "MissingCrab"),
+            "urgent" => query.Where(i => i.Severity == "Urgent"),
+            "overdue" => query.Where(i => i.DueAt != null && i.DueAt <= now),
+            "lost" => query.Where(i => i.Kind == "MissingCrab" && (i.Resolution == "Lost" || i.Resolution == "FoundAfterLost")),
+            _ => query,
         };
-        if (!string.IsNullOrWhiteSpace(batchCode))
-            query = query.Where(i => db.Batches.Any(b => b.BatchId == i.BatchId && b.BatchCode == batchCode));
-        if (!string.IsNullOrWhiteSpace(kind)) query = query.Where(i => i.Kind == kind);
-        var rows = await query.OrderByDescending(i => i.Severity == "Urgent").ThenBy(i => i.DueAt ?? DateTimeOffset.MaxValue)
-            .ThenByDescending(i => i.HarvestIncidentId).Take(200).ToListAsync(ct);
+        if (!string.IsNullOrWhiteSpace(filter.BatchCode))
+            query = query.Where(i => db.Batches.Any(b => b.BatchId == i.BatchId && b.BatchCode == filter.BatchCode));
+        if (!string.IsNullOrWhiteSpace(filter.Kind)) query = query.Where(i => i.Kind == filter.Kind);
+        var current = HarvestQcGate.Current(db);
+        if (filter.Term() is { } term)
+            query = query.Where(i =>
+                db.Batches.Any(b => b.BatchId == i.BatchId &&
+                    (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term))) ||
+                db.CrabUnits.Any(c => c.CrabUnitId == i.CrabUnitId && c.CrabCode.Contains(term)) ||
+                current.Any(a => a.TargetId == i.BatchId &&
+                    db.AppUsers.Any(u => u.UserId == a.QcUserId && EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(term))));
+        var page = await query.OrderByDescending(i => i.Severity == "Urgent").ThenBy(i => i.DueAt ?? DateTimeOffset.MaxValue)
+            .ThenByDescending(i => i.HarvestIncidentId).ToPagedAsync(paging, ct);
+        var rows = page.Items;
         var views = await ViewsAsync(rows, Viewer.Admin, ct);
 
         var result = new List<AdminHarvestIncident>(rows.Count);
-        var cache = new Dictionary<long, (Batch Batch, QcAssignment? Assignment, string? Name, HarvestVisit? Visit, HarvestProgress Progress)>();
+        var ids = rows.Select(r => r.BatchId).Distinct().ToList();
+        var batches = await db.Batches.AsNoTracking().Where(b => ids.Contains(b.BatchId)).ToDictionaryAsync(b => b.BatchId, ct);
+        var assignments = await HarvestQcGate.Current(db).AsNoTracking().Where(a => ids.Contains(a.TargetId)).ToDictionaryAsync(a => a.TargetId, ct);
+        var qcIds = assignments.Values.Select(a => a.QcUserId).Distinct().ToList();
+        var names = await db.AppUsers.Where(u => qcIds.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName, ct);
+        var plans = await db.HarvestVisits.AsNoTracking().Where(v => ids.Contains(v.BatchId)).ToDictionaryAsync(v => v.BatchId, ct);
+        var progress = await ProgressAsync(ids, ct);
         for (var index = 0; index < rows.Count; index++)
         {
-            var id = rows[index].BatchId;
-            if (!cache.TryGetValue(id, out var info))
-            {
-                var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == id, ct);
-                var assignment = await HarvestQcGate.CurrentAsync(db, id, ct);
-                var name = assignment is null ? null : await db.AppUsers.Where(u => u.UserId == assignment.QcUserId).Select(u => u.FullName).SingleAsync(ct);
-                var visit = await db.HarvestVisits.AsNoTracking().SingleOrDefaultAsync(v => v.BatchId == id, ct);
-                cache[id] = info = (batch, assignment, name, visit, await ProgressAsync(id, ct));
-            }
-            result.Add(new AdminHarvestIncident(views[index], info.Batch.Title, info.Batch.Status, info.Name, info.Assignment?.QcRecordId,
-                info.Visit?.ScheduleVersion ?? 0, info.Visit?.ScheduledDate, info.Visit?.SlotCode, info.Progress,
-                info.Batch.HarvestStartedAt is not null || info.Visit?.StartedAt is not null));
+            var batch = batches[rows[index].BatchId];
+            var assignment = assignments.GetValueOrDefault(batch.BatchId);
+            var visit = plans.GetValueOrDefault(batch.BatchId);
+            result.Add(new AdminHarvestIncident(views[index], batch.Title, batch.Status, assignment is null ? null : names[assignment.QcUserId],
+                assignment?.QcRecordId, visit?.ScheduleVersion ?? 0, visit?.ScheduledDate, visit?.SlotCode, progress[batch.BatchId],
+                batch.HarvestStartedAt is not null || visit?.StartedAt is not null));
         }
-        return result;
+        return page.With(result);
     }
 
     /// <summary>Phân người cho Lô thu hoạch khi chưa có ai. Trả false nếu Lô không thuộc lịch thu hoạch.</summary>

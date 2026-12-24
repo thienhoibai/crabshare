@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { Search } from '../../../shared/ui/icons'
 import type { PagedResultOfReviewEvidenceSummary } from '../../../shared/api/api.gen'
-import { Input, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
-import { Cell, Pager, extraLabel, riskText } from './shared'
+import { Input, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
+import { Cell, extraLabel, riskText } from './shared'
 
 type Tab = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20

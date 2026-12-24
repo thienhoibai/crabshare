@@ -29,7 +29,7 @@ public class AuditLogQueryDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
     {
         var user = await Admin(); var type = "AQ-" + Guid.NewGuid().ToString("N")[..12]; var ids = await Write(type);
         using var client = Client(user); var response = await client.GetAsync($"/api/admin/audit-log?entityType={type}&pageSize=1"); response.EnsureSuccessStatusCode();
-        var first = (await response.Content.ReadFromJsonAsync<AuditLogPage>())!; Assert.Equal(3, first.Total); Assert.Equal(ids[^1], Assert.Single(first.Items).AuditId); Assert.True(first.Chain.IsValid); Assert.True(response.Headers.CacheControl!.NoStore);
+        var first = (await response.Content.ReadFromJsonAsync<AuditLogPage>())!; Assert.Equal(3, first.Total); Assert.Equal(ids[^1], Assert.Single(first.Items).AuditId); Assert.True(first.Chain!.IsValid); Assert.True(response.Headers.CacheControl!.NoStore);
         await Write(type, 1); var countBefore = await Db(db => db.AuditLogs.CountAsync());
         var second = (await client.GetFromJsonAsync<AuditLogPage>($"/api/admin/audit-log?entityType={type}&pageSize=1&page=2&throughAuditId={first.ThroughAuditId}"))!;
         Assert.Equal(3, second.Total); Assert.Equal(ids[1], Assert.Single(second.Items).AuditId);
@@ -45,7 +45,7 @@ public class AuditLogQueryDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
         try
         {
             var result = (await client.GetFromJsonAsync<AuditLogPage>("/api/admin/audit-log?entityType=NO-MATCH"))!;
-            Assert.Empty(result.Items); Assert.False(result.Chain.IsValid); Assert.Equal(victim, result.Chain.BrokenAuditId);
+            Assert.Empty(result.Items); Assert.False(result.Chain!.IsValid); Assert.Equal(victim, result.Chain.BrokenAuditId);
             var csv = await client.GetStringAsync("/api/admin/audit-log/export?entityType=NO-MATCH"); Assert.Contains($"\"Dòng gãy đầu tiên\",\"{victim}\"", csv); Assert.Contains("False", csv);
         }
         finally
@@ -64,7 +64,7 @@ public class AuditLogQueryDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
     public async Task Empty_prefix_and_out_of_range_boundary_are_explicit()
     {
         using var client = Client(await Admin()); var data = (await client.GetFromJsonAsync<AuditLogPage>("/api/admin/audit-log?throughAuditId=0"))!;
-        Assert.Empty(data.Items); Assert.True(data.Chain.IsValid); Assert.Equal(0, data.Chain.CheckedRows);
+        Assert.Empty(data.Items); Assert.True(data.Chain!.IsValid); Assert.Equal(0, data.Chain.CheckedRows);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/admin/audit-log?throughAuditId={long.MaxValue}")).StatusCode);
     }
     [Fact]
@@ -79,7 +79,7 @@ public class AuditLogQueryDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
         });
         using var client = Client(user);
         var data = (await client.GetFromJsonAsync<AuditLogPage>($"/api/admin/audit-log?entityType={type}"))!;
-        Assert.True(data.Chain.IsValid); Assert.True(data.Chain.CheckedRows >= 5001); Assert.Equal(5001, data.Total); Assert.Equal(20, data.Items.Count);
+        Assert.True(data.Chain!.IsValid); Assert.True(data.Chain.CheckedRows >= 5001); Assert.Equal(5001, data.Total); Assert.Equal(20, data.Items.Count);
         Assert.All(data.Items, row => Assert.Matches("^[a-f0-9]{64}$", row.RowHash));
         Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync($"/api/admin/audit-log/export?entityType={type}")).StatusCode);
     }

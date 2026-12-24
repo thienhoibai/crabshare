@@ -22,13 +22,20 @@ public static class HarvestQcGate
     }
 
     public static Task<QcAssignment?> CurrentAsync(AppDbContext db, long batchId, CancellationToken ct)
-        => db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == QcAssignmentKinds.GradingSession &&
-            a.TargetType == "Batch" && a.TargetId == batchId && a.Status == "Assigned", ct);
+        => Current(db).SingleOrDefaultAsync(a => a.TargetId == batchId, ct);
+
+    /// <summary>Phân công buổi cân đang hiệu lực của mọi Lô; <c>TargetId</c> là mã Lô.</summary>
+    public static IQueryable<QcAssignment> Current(AppDbContext db)
+        => db.QcAssignments.Where(a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" && a.Status == "Assigned");
 
     /// <summary>Cua đang chờ xác minh hộp trống: không cân, không chuyển hộp, không tự ghi chết.</summary>
     public static IQueryable<long> CrabsUnderVerification(AppDbContext db, long batchId)
-        => db.HarvestIncidents.Where(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.MissingCrab &&
-            (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.CrabUnitId != null).Select(i => i.CrabUnitId!.Value);
+        => UnderVerification(db).Where(i => i.BatchId == batchId).Select(i => i.CrabUnitId!.Value);
+
+    /// <summary>Sự cố hộp trống chưa kết luận của mọi Lô.</summary>
+    public static IQueryable<HarvestIncident> UnderVerification(AppDbContext db)
+        => db.HarvestIncidents.Where(i => i.Kind == HarvestIncidentKinds.MissingCrab &&
+            (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.CrabUnitId != null);
 
     public static bool ArrivedToday(QcAssignment? assignment, DateTimeOffset now)
         => assignment?.ArrivedAt is { } at && HarvestQcRules.VnDay(at) == HarvestQcRules.VnDay(now);

@@ -2,6 +2,7 @@ using System.Data;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Evidence;
@@ -248,16 +249,52 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         return (await ResponsesAsync([claim], ct)).Single();
     }
 
-    public async Task<IReadOnlyList<ClaimResponse>> ListAsync(string? status, bool mine, CancellationToken ct)
+    /// <summary>Danh sách không phân trang của hộ nuôi; ứng dụng mobile đã cài đang đọc dạng này.</summary>
+    public async Task<IReadOnlyList<ClaimResponse>> ListForOperatorAsync(string? status, CancellationToken ct)
     {
-        var query = db.CustomerClaims.AsNoTracking();
+        var operatorId = me.RequireOperatorId();
+        var query = db.CustomerClaims.AsNoTracking().Where(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.Batch.OperatorId == operatorId));
         if (!string.IsNullOrWhiteSpace(status)) query = query.Where(c => c.Status == status);
+        return await ResponsesAsync(await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.SalesRecordId).Take(500).ToListAsync(ct), ct);
+    }
+
+    /// <summary>
+    /// Hàng đợi khiếu nại theo trang. Admin phải quyết định (Waiting) khi khiếu nại đã chuyển lên, hoặc người nuôi quá hạn phản hồi;
+    /// các con số của tab tính trên mọi khiếu nại người xem được đọc, không theo bộ lọc đang chọn.
+    /// </summary>
+    public async Task<ClaimPage> PageAsync(ClaimListQuery filter, PageQuery paging, bool mine, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var visible = db.CustomerClaims.AsNoTracking();
         if (mine)
         {
             var operatorId = me.RequireOperatorId();
-            query = query.Where(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.Batch.OperatorId == operatorId));
+            visible = visible.Where(c => db.SalesOrders.Any(o => o.OrderId == c.OrderId && o.Batch.OperatorId == operatorId));
         }
-        return await ResponsesAsync(await query.OrderByDescending(c => c.CreatedAt).Take(500).ToListAsync(ct), ct);
+        var counts = await visible.GroupBy(c => new { c.Status, Overdue = c.Status == "Open" && c.ResponseDueAt < now })
+            .Select(g => new { g.Key.Status, g.Key.Overdue, Count = g.Count() }).ToListAsync(ct);
+
+        var query = visible;
+        if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(c => c.Status == filter.Status);
+        query = filter.Group switch
+        {
+            "Waiting" => query.Where(c => c.Status == "Escalated" || (c.Status == "Open" && c.ResponseDueAt < now)),
+            "Running" => query.Where(c => (c.Status == "Open" && c.ResponseDueAt >= now) || c.Status == "OperatorAccepted" || c.Status == "OperatorRejected"),
+            "Answered" => query.Where(c => c.Status == "OperatorAccepted" || c.Status == "OperatorRejected"),
+            "Closed" => query.Where(c => c.Status == "Accepted" || c.Status == "Rejected"),
+            _ => query,
+        };
+        if (filter.Term() is { } term)
+            query = query.Where(c => c.ClaimNo.Contains(term)
+                || db.SalesOrders.Any(o => o.OrderId == c.OrderId && (o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term)
+                    || EF.Functions.Collate(o.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term)))
+                || db.Shipments.Any(s => s.DeliveryRecordId == c.ShipmentId && s.ShipmentNo.Contains(term)));
+        var page = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.SalesRecordId).ToPagedAsync(paging, ct);
+
+        return new ClaimPage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total,
+            counts.Where(c => c.Status == "Escalated" || c.Overdue).Sum(c => c.Count),
+            counts.Where(c => c.Status is "OperatorAccepted" or "OperatorRejected" || (c.Status == "Open" && !c.Overdue)).Sum(c => c.Count),
+            counts.GroupBy(c => c.Status).Select(g => new StatusCount(g.Key, g.Sum(c => c.Count))).OrderBy(c => c.Status).ToList());
     }
 
     public async Task<(Stream Content, string ContentType)> PhotoAsync(string claimNo, CancellationToken ct)
@@ -302,6 +339,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
 
     private async Task<IReadOnlyList<ClaimResponse>> ResponsesAsync(IReadOnlyList<CustomerClaim> claims, CancellationToken ct)
     {
+        if (claims.Count == 0) return [];
         var orderIds = claims.Select(c => c.OrderId).Distinct().ToList();
         var shipmentIds = claims.Select(c => c.ShipmentId).Distinct().ToList();
         var lineIds = claims.Select(c => c.LineId).Distinct().ToList();

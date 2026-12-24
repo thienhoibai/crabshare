@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Settlement;
 
@@ -71,6 +72,22 @@ public sealed record AuditAnchorResponse(string Milestone, DateTimeOffset Occurr
 public sealed record AdminSettlementSummary(
     string BatchCode, string BatchTitle, string OperatorName, string BatchStatus, long? SettlementId, string? Status, short? RevisionNo,
     long? ActualRevenue, long? RevenuePool, DateTimeOffset? FeedbackDeadline, int OpenFeedback, DateTimeOffset? UpdatedAt);
+
+/// <summary>Bộ lọc: Settling = chờ và đang quyết toán, Selling = đang bán hoặc thanh lý, Closed = đã đóng. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class AdminSettlementQuery : SearchQuery
+{
+    [AllowedValues(null, "Settling", "Selling", "Closed")]
+    public string? Group { get; set; }
+}
+
+/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo mã Lô, tên Lô.</summary>
+public sealed class SettlementListQuery : SearchQuery
+{
+    [StringLength(20)] public string? BatchCode { get; set; }
+}
+
+/// <param name="Settling">Số Lô chờ và đang quyết toán, tính trên mọi Lô.</param>
+public sealed record AdminSettlementPage(IReadOnlyList<AdminSettlementSummary> Items, int Page, int PageSize, int Total, int Settling);
 
 /// <param name="DebtCollected">Khoản nợ người mua trả sau khi đơn đã mất cọc.</param>
 /// <param name="DebtOffset">Khoản nợ trừ vào tiền chia của người mua, không có tiền chuyển vào.</param>

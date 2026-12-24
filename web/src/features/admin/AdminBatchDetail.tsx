@@ -3,8 +3,8 @@
    điều khoản, chào giá, chi phí; Lô đã duyệt có thêm tiến độ, kiểm phẩm, hợp đồng góp vốn (lô P). */
 import { useParams } from 'react-router'
 import { ArrowLeft } from '../../shared/ui/icons'
-import { OpBack, OpHeading, OpNote, OpTabs, QueryView, StatusBadge, label, useGet, type TabItem } from '../../shared/ui/console'
-import { useUrlFilters, type AdminBatch } from './adminPartA'
+import { OpBack, OpHeading, OpNote, OpTabs, QueryView, StatusBadge, label, useGet, useUrlFilters, type TabItem } from '../../shared/ui/console'
+import type { AdminBatch } from './adminPartA'
 import AdminBatchContracts from './AdminBatchContracts'
 import AdminBatchCostEditor from './AdminBatchCostEditor'
 import AdminBatchOps from './AdminBatchOps'
@@ -56,7 +56,7 @@ export default function AdminBatchDetail() {
 
             <AdminBatchReview detail={d} />
 
-            <OpTabs items={tabs} value={tab} onChange={(key) => filters.set({ tab: key })} label="Các mục của Lô" />
+            <OpTabs items={tabs} value={tab} onChange={(key) => filters.set({ tab: key, q: null })} label="Các mục của Lô" />
             {tab === 'terms' && <AdminBatchTerms detail={d} />}
             {tab === 'offers' && <BatchOffersPanel batch={b} />}
             {tab === 'cost' && (

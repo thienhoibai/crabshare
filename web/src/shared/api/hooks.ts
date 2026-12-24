@@ -16,7 +16,10 @@ type Params = Record<string, string | number | boolean | null | undefined>
 const clean = (params?: Params) =>
   params ? Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')) : undefined
 
-/** GET một đường dẫn. Truyền url = null để tạm chưa gọi (ví dụ chưa chọn Lô). */
+const isPaged = (params?: Params) => !!params && Object.keys(params).some((key) => key.toLowerCase() === 'page')
+
+/** GET một đường dẫn. Truyền url = null để tạm chưa gọi (ví dụ chưa chọn Lô).
+    Danh sách có tham số page: đổi trang hoặc từ khoá thì giữ dữ liệu cũ cho tới khi có trang mới (query.isPlaceholderData), không chớp vòng quay. */
 export function useGet<T>(
   url: string | null | undefined | false,
   params?: Params,
@@ -26,6 +29,9 @@ export function useGet<T>(
   return useQuery<T>({
     queryKey: [url, query],
     queryFn: async ({ signal }) => (await http.get<T>(url as string, { params: query, signal })).data,
+    placeholderData: isPaged(query)
+      ? (previous, previousQuery) => (previousQuery?.queryKey[0] === url ? previous : undefined)
+      : undefined,
     ...options,
     enabled: !!url && (options?.enabled ?? true),
   })

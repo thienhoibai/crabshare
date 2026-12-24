@@ -281,6 +281,9 @@
 .op-pager { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 16px; border-top: 1px solid var(--line); font-size: 14px; color: var(--muted); }
 .op-pager > div { display: flex; align-items: center; gap: 10px; color: var(--fg); font-weight: 600; }
 .op-pager .rd-iconbtn:disabled { opacity: 0.3; cursor: not-allowed; }
+/* Đang chờ trang mới của danh sách: dòng cũ mờ đi và không bấm được. Vạch đánh dấu nằm ngoài dòng chảy nên bố cục không xê dịch. */
+.op-busy { position: absolute; width: 0; height: 0; }
+.op-busy ~ * { opacity: 0.55; pointer-events: none; }
 
 /* ---------- hộp thoại (Radix Dialog) ---------- */
 .op-modal__scrim {

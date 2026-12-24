@@ -1,26 +1,22 @@
 /* /operator/contract — Hợp đồng góp vốn của các Lô của hộ nuôi tôi. Hai Bên ký số trên cùng một tệp PDF, bên nào ký trước cũng được:
    nhà đầu tư đã ký thì chỉ còn chữ ký của chủ hộ nuôi (nằm đầu tab Chờ tôi ký).
-   GET /api/operator/contracts, GET /api/contracts/{id}, tệp /api/contracts/{id}/file, POST /api/contracts/{id}/sign.
+   GET /api/operator/contracts/paged, GET /api/contracts/{id}, tệp /api/contracts/{id}/file, POST /api/contracts/{id}/sign.
    Tải bản ký ngoài hệ thống (offline-upload) là quyền của Admin nên không có ở trang này. */
 import { useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { ArrowLeft, FileSignature, FileText } from '../../../shared/ui/icons'
-import type { ContractResponse, ContractSummary } from '../../../shared/api/api.gen'
+import type { ContractPage, ContractResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpBack, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
-  formatDateTime, formatVnd, openFile, useBlobUrl, useGet, useSend,
+  Money, OpBack, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge,
+  countOf, formatDateTime, formatVnd, openFile, useBlobUrl, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { awaitsSignature } from '../../../shared/contracts/contractsApi'
 import './sales.css'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
 
-const FILTERS: Record<Tab, (c: ContractSummary) => boolean> = {
-  mine: (c) => awaitsSignature(c, 'Operator'),
-  investor: (c) => c.status === 'OperatorSigned',
-  done: (c) => c.status === 'FullySigned',
-  all: () => true,
-}
+/** Nhóm hợp đồng gửi máy chủ của từng mục; máy chủ tính "chờ tôi" theo Bên đang đăng nhập. */
+const GROUPS: Record<Tab, string> = { mine: 'AwaitingMe', investor: 'AwaitingOther', done: 'Done', all: '' }
 
 export default function ContractsPage() {
   const [params, setParams] = useSearchParams()
@@ -31,34 +27,40 @@ export default function ContractsPage() {
 }
 
 function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
-  const [picked, setPicked] = useState<Tab | null>(null)
-  const contracts = useGet<ContractSummary[]>('/api/operator/contracts')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  // Mở sẵn mục chờ tôi ký; máy chủ báo mục đó hết việc thì mở mục Tất cả.
+  const [idle, setIdle] = useState(false)
+  const tab: Tab = filters.get('tab') in GROUPS ? filters.get('tab') as Tab : idle ? 'all' : 'mine'
+  const contracts = useGet<ContractPage>('/api/operator/contracts/paged', { group: GROUPS[tab], q, page: filters.page, pageSize: 20 })
+  if (!idle && contracts.data?.awaitingMe === 0) setIdle(true)
   return (
     <>
       <OpHeading eyebrow="Tiền" title="Hợp đồng góp vốn" description="Ai ký trước cũng được. Nhà đầu tư đã ký thì chỉ còn chữ ký của bạn." />
       <QueryView query={contracts}>
-        {(rows) => {
-          if (rows.length === 0) return <OpEmpty title="Chưa có hợp đồng góp vốn nào" />
-          const count = (key: Tab) => rows.filter(FILTERS[key]).length
-          const tab = picked ?? (count('mine') > 0 ? 'mine' : 'all')
+        {({ items, awaitingMe, statuses, page, pageSize, total }) => {
+          if (countOf(statuses) === 0) return <OpEmpty title="Chưa có hợp đồng góp vốn nào" />
           return (
             <>
               <OpTabs<Tab>
                 items={[
-                  { key: 'mine', label: 'Chờ tôi ký', count: count('mine') },
-                  { key: 'investor', label: 'Chờ nhà đầu tư', count: count('investor') },
-                  { key: 'done', label: 'Đủ chữ ký', count: count('done') },
-                  { key: 'all', label: 'Tất cả', count: rows.length },
+                  { key: 'mine', label: 'Chờ tôi ký', count: awaitingMe },
+                  { key: 'investor', label: 'Chờ nhà đầu tư', count: countOf(statuses, 'OperatorSigned') },
+                  { key: 'done', label: 'Đủ chữ ký', count: countOf(statuses, 'FullySigned') },
+                  { key: 'all', label: 'Tất cả', count: countOf(statuses) },
                 ]}
                 value={tab}
-                onChange={setPicked}
+                onChange={(key) => filters.set({ tab: key })}
                 label="Lọc hợp đồng"
               />
+              <div className="op-toolbar">
+                <SearchBox label="Tìm hợp đồng" placeholder="Số hợp đồng, nhà đầu tư, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              </div>
               <OpPanel>
                 <OpTable
-                  rows={rows.filter(FILTERS[tab])}
+                  rows={items}
                   rowKey={(c) => c.contractId}
-                  empty="Không có hợp đồng nào ở mục này"
+                  empty={q ? 'Không có hợp đồng nào khớp' : 'Không có hợp đồng nào ở mục này'}
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
                     { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
@@ -68,6 +70,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                     { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsSignature(c, 'Operator') ? 'Xem và ký' : 'Xem'}</OpBtn> },
                   ]}
                 />
+                <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
               </OpPanel>
             </>
           )

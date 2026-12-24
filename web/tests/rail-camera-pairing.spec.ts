@@ -5,6 +5,7 @@ import type {
 import type { BoxLayoutItem, BoxLayoutResponse } from '../src/features/operator/boxes/boxTypes'
 import { daysFromNow, expect, reply, signIn, test } from './support/app'
 import { mockAdmin } from './support/admin'
+import { deviceListReply } from './support/lists'
 import { deviceOf, mockOperator, noDevReload } from './support/operator'
 
 function makeLayout(tiers: number, cols: number): BoxLayoutResponse {
@@ -79,7 +80,7 @@ test('Admin đăng ký Camera chạy dàn bằng mã ghép nối mở và gỡ k
   })
 
   let list: DeviceResponse[] = [activeBound]
-  api.get('/api/admin/devices', () => list)
+  api.get('/api/admin/devices', deviceListReply(() => list))
   api.post('/api/admin/devices', (call) => {
     const body = call.body as RegisterDeviceRequest
     const created: DeviceResponse = {

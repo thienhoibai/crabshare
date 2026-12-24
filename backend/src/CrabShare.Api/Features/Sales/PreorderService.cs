@@ -548,27 +548,56 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         return await ResponseAsync(order, ct, includeCancellation: true);
     }
 
-    public async Task<PagedResult<PreorderResponse>> MineAsync(PageQuery paging, string? kind, CancellationToken ct)
+    private static readonly string[] OpenStatuses =
+        ["PendingPayment", "Paid", PreorderStatus.PendingDeposit, PreorderStatus.Deposited, PreorderStatus.Confirmed, "Delivering", "Delivered", PreorderStatus.CancelRequested];
+    private static readonly string[] HoldingStatuses = [PreorderStatus.Deposited, PreorderStatus.Confirmed, "Delivering"];
+
+    public async Task<CustomerOrderPage> MineAsync(CustomerOrderQuery filter, PageQuery paging, CancellationToken ct)
     {
         var userId = me.UserId;
-        var page = await CustomerOrders()
-            .Where(o => o.CustomerId == userId && (kind == null || (kind == "Offtake") == (o.OrderType == "PreOrder" && o.SaleReason != Wholesale.SaleReason)))
-            .OrderByDescending(o => o.PlacedAt).ToPagedAsync(paging, ct);
-        var items = new List<PreorderResponse>();
-        foreach (var o in page.Items) items.Add(await ResponseAsync(o, ct));
-        return new(items, page.Page, page.PageSize, page.Total);
+        var now = clock.GetUtcNow();
+        var kind = filter.Kind;
+        var scope = CustomerOrders()
+            .Where(o => o.CustomerId == userId && (kind == null || (kind == "Offtake") == (o.OrderType == "PreOrder" && o.SaleReason != Wholesale.SaleReason)));
+        if (!string.IsNullOrWhiteSpace(filter.BatchCode)) scope = scope.Where(o => o.Batch.BatchCode == filter.BatchCode);
+        // Đơn đã mất cọc nhưng còn nợ tiền hàng vẫn là đơn phải xử lý; gói mua trực tiếp hết giờ giữ chỗ thì không.
+        var debts = SalesLedger.UnpaidDebts(db);
+        var open = scope.Where(o => debts.Any(a => a.OrderId == o.OrderId)
+            || (OpenStatuses.Contains(o.Status) && !(o.OrderType == "InvoicedSale" && o.Status == "PendingPayment" && o.HoldExpiresAt <= now)));
+        var openCount = await open.CountAsync(ct);
+        var closedCount = await scope.CountAsync(ct) - openCount;
+
+        var query = filter.State switch
+        {
+            "Open" => open,
+            "Closed" => scope.Where(o => !open.Any(x => x.OrderId == o.OrderId)),
+            _ => scope,
+        };
+        if (filter.Term() is { } term)
+            query = query.Where(o => o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(o.Batch.Title, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
+        return new CustomerOrderPage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total, openCount, closedCount);
     }
 
     /// <summary>Người nuôi xem các đơn đặt trước của Lô mình vận hành.</summary>
-    public async Task<PagedResult<PreorderResponse>> ForOperatorAsync(string? batchCode, PageQuery paging, CancellationToken ct)
+    public async Task<OperatorOrderPage> ForOperatorAsync(OperatorOrderQuery filter, PageQuery paging, CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        var page = await db.SalesOrders.AsNoTracking()
-            .Where(o => o.OrderType == "PreOrder" && o.Batch.OperatorId == operatorId && (batchCode == null || o.Batch.BatchCode == batchCode))
-            .OrderByDescending(o => o.PlacedAt).ToPagedAsync(paging, ct);
-        var items = new List<PreorderResponse>();
-        foreach (var o in page.Items) items.Add(await ResponseAsync(o, ct));
-        return new(items, page.Page, page.PageSize, page.Total);
+        var scope = db.SalesOrders.AsNoTracking().Where(o => o.OrderType == "PreOrder" && o.Batch.OperatorId == operatorId);
+        if (!string.IsNullOrWhiteSpace(filter.BatchCode)) scope = scope.Where(o => o.Batch.BatchCode == filter.BatchCode);
+        var query = scope;
+        if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(o => o.Status == filter.Status);
+        if (filter.Term() is { } term)
+            query = query.Where(o => o.OrderNo.Contains(term) || o.RecipientPhone.Contains(term) || o.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(o.RecipientName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
+
+        var holding = scope.Where(o => HoldingStatuses.Contains(o.Status));
+        var totals = await holding.GroupBy(_ => 1).Select(g => new { Count = g.Count(), Value = g.Sum(o => o.EstimatedValue ?? o.TotalAmount) }).SingleOrDefaultAsync(ct);
+        var crabs = await db.SalesOrderLines.Where(l => holding.Any(o => o.OrderId == l.OrderId)).SumAsync(l => (int?)l.ConvertedCrabs, ct) ?? 0;
+        return new OperatorOrderPage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total,
+            new OperatorOrderSummary(await scope.CountAsync(ct), totals?.Count ?? 0, crabs, (long)(totals?.Value ?? 0)));
     }
 
     public async Task<AvailabilityResponse> AvailabilityAsync(string batchCode, CancellationToken ct)
@@ -627,40 +656,65 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         throw new ForbiddenException("preorder.not_owner", "Bạn không xem được đơn này.");
     }
 
-    internal async Task<IReadOnlyList<TrancheResponse>> TranchesAsync(long orderId, CancellationToken ct)
+    internal async Task<IReadOnlyList<TrancheResponse>> TranchesAsync(long orderId, CancellationToken ct) => (await TranchesAsync([orderId], ct))[orderId].ToList();
+
+    private async Task<ILookup<long, TrancheResponse>> TranchesAsync(IReadOnlyCollection<long> orderIds, CancellationToken ct)
     {
-        var specs = await db.SalesOrderLines.AsNoTracking().Where(l => l.OrderId == orderId)
+        var specs = await db.SalesOrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId))
             .Select(l => new { LineId = l.SalesRecordId, SpecCode = Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
-        return (await db.DeliveryTranches.AsNoTracking().Include(t => t.Lines).Where(t => t.OrderId == orderId).OrderBy(t => t.Seq).ToListAsync(ct))
-            .Select(t => new TrancheResponse(t.DeliveryRecordId, t.Seq, t.DueDate, t.Status,
+        return (await db.DeliveryTranches.AsNoTracking().Include(t => t.Lines).Where(t => orderIds.Contains(t.OrderId)).OrderBy(t => t.Seq).ToListAsync(ct))
+            .ToLookup(t => t.OrderId, t => new TrancheResponse(t.DeliveryRecordId, t.Seq, t.DueDate, t.Status,
                 t.Lines.Select(l => new TrancheLineResponse(specs.GetValueOrDefault(l.LineId, ""), l.QtyCrabs, l.QtyKg, l.ConvertedCrabs)).ToList(),
-                t.DeliveryFee is { } df ? (long)df : null, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, (long?)t.ScheduleRefund))
-            .ToList();
+                t.DeliveryFee is { } df ? (long)df : null, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, (long?)t.ScheduleRefund));
     }
 
     private async Task<PreorderResponse> ResponseAsync(SalesOrder o, CancellationToken ct, bool includeCancellation = false)
+        => (await ResponsesAsync([o], ct, includeCancellation)).Single();
+
+    /// <summary>Mô tả nhiều đơn; Lô, dòng hàng, đợt giao, trạng thái thanh toán và nợ chỉ nạp một lần cho cả trang.</summary>
+    private async Task<IReadOnlyList<PreorderResponse>> ResponsesAsync(IReadOnlyList<SalesOrder> orders, CancellationToken ct, bool includeCancellation = false)
     {
-        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == o.BatchId, ct);
-        var lines = await db.SalesOrderLines.AsNoTracking().Include(l => l.Spec).Where(l => l.OrderId == o.OrderId).OrderBy(l => l.SalesRecordId)
-            .Select(l => new PreorderLineResponse(l.SalesRecordId, Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode), Wholesale.LineName(l.Spec.Name, l.MinGradeCode), l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs,
-                (long)l.PricePerKg, l.ConversionWeightG, l.MinGradeCode, l.EstimatedKg, (long)l.EstimatedValue)).ToListAsync(ct);
+        if (orders.Count == 0) return [];
+        var orderIds = orders.Select(o => o.OrderId).ToList();
+        var batchIds = orders.Select(o => o.BatchId).Distinct().ToList();
+        var batches = await db.Batches.AsNoTracking().Where(b => batchIds.Contains(b.BatchId)).ToDictionaryAsync(b => b.BatchId, ct);
+        var linesOf = (await db.SalesOrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId)).OrderBy(l => l.SalesRecordId)
+            .Select(l => new { l.OrderId, Line = new PreorderLineResponse(l.SalesRecordId, Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode), Wholesale.LineName(l.Spec.Name, l.MinGradeCode), l.OrderMode, l.QtyCrabs, l.QtyKg, l.ConvertedCrabs,
+                (long)l.PricePerKg, l.ConversionWeightG, l.MinGradeCode, l.EstimatedKg, (long)l.EstimatedValue) }).ToListAsync(ct)).ToLookup(l => l.OrderId, l => l.Line);
+        var tranchesOf = await TranchesAsync(orderIds, ct);
+
+        var directIds = orders.Where(IsDirectPurchase).Select(o => o.OrderId).ToList();
+        var paymentStatusOf = directIds.Count == 0 ? [] : (await db.PaymentRequests.AsNoTracking()
+                .Where(p => p.OrderId != null && directIds.Contains(p.OrderId.Value) && p.Purpose == PaymentPurposes.OrderPayment)
+                .Select(p => new { OrderId = p.OrderId!.Value, p.PaymentRecordId, p.Status }).ToListAsync(ct))
+            .GroupBy(p => p.OrderId).ToDictionary(g => g.Key, g => g.MaxBy(p => p.PaymentRecordId)!.Status);
+        // Early direct purchases tracked individual crabs before tranche lines were introduced.
+        var lineless = directIds.Where(id => !linesOf[id].Any()).ToList();
+        var crabsOf = lineless.Count == 0 ? [] : await db.InventoryAllocations.Where(a => lineless.Contains(a.OrderId))
+            .GroupBy(a => a.OrderId).Select(g => new { OrderId = g.Key, Crabs = g.Select(a => a.CrabUnitId).Distinct().Count() })
+            .ToDictionaryAsync(x => x.OrderId, x => x.Crabs, ct);
+        var forfeitedIds = orders.Where(o => o.Status == PreorderStatus.Forfeited).Select(o => o.OrderId).ToList();
+        var debtOf = forfeitedIds.Count == 0 ? [] : await SalesLedger.UnpaidDebts(db).Where(a => forfeitedIds.Contains(a.OrderId))
+            .GroupBy(a => a.OrderId).Select(g => new { OrderId = g.Key, Debt = g.Sum(a => a.BalanceDue) }).ToDictionaryAsync(x => x.OrderId, x => x.Debt ?? 0, ct);
+
+        var responses = new List<PreorderResponse>();
+        foreach (var o in orders)
+            responses.Add(await ResponseAsync(o, batches[o.BatchId], linesOf[o.OrderId].ToList(), tranchesOf[o.OrderId].ToList(), paymentStatusOf.GetValueOrDefault(o.OrderId),
+                crabsOf.GetValueOrDefault(o.OrderId), debtOf.GetValueOrDefault(o.OrderId), includeCancellation, ct));
+        return responses;
+    }
+
+    private static bool IsDirectPurchase(SalesOrder o) => o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null;
+
+    private async Task<PreorderResponse> ResponseAsync(SalesOrder o, Batch batch, IReadOnlyList<PreorderLineResponse> lines, IReadOnlyList<TrancheResponse> tranches,
+        string? paymentStatus, int linelessCrabs, decimal unpaidDebt, bool includeCancellation, CancellationToken ct)
+    {
         var deposit = o.Status == PreorderStatus.PendingDeposit ? await DepositAsync(o, ct) : null;
         DateTimeOffset? cancellationClosesAt = null;
         long? cancellationDepositLoss = null;
         var returnedDeposit = includeCancellation ? await payments.ReturnedTransfersAsync(o.OrderId, ct) : 0;
-        var directPurchase = o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null;
-        var crabCount = lines.Sum(l => l.ConvertedCrabs);
-        string? paymentStatus = null;
-        if (directPurchase)
-        {
-            paymentStatus = await db.PaymentRequests.AsNoTracking()
-                .Where(p => p.OrderId == o.OrderId && p.Purpose == PaymentPurposes.OrderPayment)
-                .OrderByDescending(p => p.PaymentRecordId).Select(p => p.Status).FirstOrDefaultAsync(ct);
-            // Early direct purchases tracked individual crabs before tranche lines were introduced.
-            if (lines.Count == 0)
-                crabCount = await db.InventoryAllocations.Where(a => a.OrderId == o.OrderId)
-                    .Select(a => a.CrabUnitId).Distinct().CountAsync(ct);
-        }
+        var directPurchase = IsDirectPurchase(o);
+        var crabCount = lines.Count == 0 ? linelessCrabs : lines.Sum(l => l.ConvertedCrabs);
         if (includeCancellation && !directPurchase)
         {
             if (o.Status == PreorderStatus.Confirmed)
@@ -676,11 +730,9 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 .Where(r => r.OrderId == o.OrderId && r.SourceType == "ForfeitedDeposit")
                 .Select(r => (long?)r.Amount).SingleOrDefaultAsync(ct)
                 ?? (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
-        var unpaidDebt = o.Status == PreorderStatus.Forfeited
-            ? await SalesLedger.UnpaidDebts(db).Where(a => a.OrderId == o.OrderId).SumAsync(a => a.BalanceDue, ct) ?? 0 : 0;
         return new PreorderResponse(o.OrderNo, batch.BatchCode, batch.BatchMode, o.Status, (long)(o.EstimatedValue ?? o.TotalAmount), o.DepositRatePct ?? 0,
             (long)(o.DepositAmount ?? 0), crabCount, o.PlacedAt, o.HoldExpiresAt, o.DepositedAt, o.ConfirmedAt,
-            o.ShippingAddress, o.DeliveryDistanceKm, lines, await TranchesAsync(o.OrderId, ct), deposit, o.CancelReason,
+            o.ShippingAddress, o.DeliveryDistanceKm, lines, tranches, deposit, o.CancelReason,
             o.OutsideRadius, o.DeliveryTerms, o.DeliveryFeeTotal is { } dft ? (long)dft : null, o.RecipientName, o.RecipientPhone, o.BackupRecipientPhone,
             o.DeliveryBasisJson == null ? null : JsonSerializer.Deserialize<DeliveryBasis>(o.DeliveryBasisJson), DefaultDueDate(batch, clock.GetUtcNow()),
             batch.Title, directPurchase, cancellationClosesAt, cancellationDepositLoss, paymentStatus, returnedDeposit > 0 ? returnedDeposit : null,

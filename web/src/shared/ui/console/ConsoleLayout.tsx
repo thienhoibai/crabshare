@@ -67,7 +67,7 @@ function NavLinks({ area, active, roles, badges, onPick }: {
 function useNavBadges(area: Area, roles: readonly string[], pathname: string, home: string, bellHref?: string): Record<string, number> | undefined {
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
-  const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 60_000, retry: false })
+  const operatorAlerts = useGet<{ total: number }>(canOperate ? '/api/operators/me/alerts/paged' : null, { group: 'Open', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
 
   const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
   const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 60_000, retry: false })
@@ -77,7 +77,7 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
 
   if (area === 'operator') {
     const operatorDashboard = pathname.replace(/\/+$/, '') === home
-    const count = (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
+    const count = operatorAlerts.data?.total ?? 0
     return !operatorDashboard && bellHref && count > 0 ? { [bellHref]: count } : undefined
   }
   if (isAdmin) {

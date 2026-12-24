@@ -37,6 +37,7 @@ Mọi exception đều nhận **(code, message)** theo đúng thứ tự đó.
 
 - Mã lỗi `code` dạng `<module>.<lý_do>`: `funding.reservation_expired`, `order.out_of_stock`. Web/mobile dựa vào `code` để hiện câu báo lỗi phù hợp.
 - Danh sách có phân trang dùng `PageQuery` + `ToPagedAsync()` (`Common/Paging`).
+- Danh sách có thể dài ra theo thời gian thì phải phân trang và tìm được ở máy chủ: bộ lọc kế thừa `SearchQuery` (tham số `q`), sắp xếp có khoá chính làm tiêu chí cuối, dữ liệu kèm theo nạp một lần cho cả trang. Web dùng `SearchBox`, `Pager`, `useUrlFilters` trong `shared/ui/console`. Endpoint ứng dụng mobile đang đọc ở dạng mảng thì giữ nguyên, thêm đường dẫn `/paged` cho web.
 
 ## 3. Thêm một tính năng — từng bước
 

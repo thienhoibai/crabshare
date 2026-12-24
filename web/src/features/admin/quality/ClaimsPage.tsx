@@ -1,20 +1,17 @@
-/* /admin/claims — Khiếu nại và trả hàng của mọi Lô (GET /api/admin/claims). Admin quyết định cuối khi người nuôi quá hạn phản hồi
-   hoặc khách không đồng ý với phản hồi (BR-174). Tối đa 500 dòng, mới nhất trước. */
-import { useState } from 'react'
-import type { ClaimResponse } from '../../../shared/api/api.gen'
-import { OpBadge, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
+/* /admin/claims — Khiếu nại và trả hàng của mọi Lô (GET /api/admin/claims?q=&group=&page=). Admin quyết định cuối khi người nuôi quá hạn phản hồi
+   hoặc khách không đồng ý với phản hồi (BR-174). Mới nhất trước. */
+import type { ClaimPage } from '../../../shared/api/api.gen'
+import {
+  OpBadge, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDateTime, formatVnd, label, useGet, useUrlFilters,
+} from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
 import EscalatedReturns from './EscalatedReturns'
 import { Cell, formatKg, isPast, needsAdmin } from './shared'
 
 type Tab = 'waiting' | 'running' | 'closed' | 'all'
 
-const FILTERS: Record<Tab, (c: ClaimResponse) => boolean> = {
-  waiting: needsAdmin,
-  running: (c) => !needsAdmin(c) && ['Open', 'OperatorAccepted', 'OperatorRejected'].includes(c.status),
-  closed: (c) => c.status === 'Accepted' || c.status === 'Rejected',
-  all: () => true,
-}
+/** Nhóm khiếu nại mà máy chủ lọc cho từng mục. */
+const GROUPS: Record<Tab, string> = { waiting: 'Waiting', running: 'Running', closed: 'Closed', all: '' }
 
 const EMPTY: Record<Tab, string> = {
   waiting: 'Không có khiếu nại nào chờ bạn quyết định',
@@ -24,10 +21,11 @@ const EMPTY: Record<Tab, string> = {
 }
 
 export default function ClaimsPage() {
-  const claims = useGet<ClaimResponse[]>('/api/admin/claims')
+  const filters = useUrlFilters()
+  const tab: Tab = filters.get('tab') in GROUPS ? filters.get('tab') as Tab : 'waiting'
+  const q = filters.get('q')
+  const claims = useGet<ClaimPage>('/api/admin/claims', { q, group: GROUPS[tab], page: filters.page, pageSize: 20 })
   const { specName } = useSpecName()
-  const [tab, setTab] = useState<Tab>('waiting')
-  const count = (key: Tab) => (claims.data ?? []).filter(FILTERS[key]).length
 
   return (
     <>
@@ -35,21 +33,24 @@ export default function ClaimsPage() {
       <EscalatedReturns />
       <OpTabs
         value={tab}
-        onChange={setTab}
+        onChange={(key) => filters.set({ tab: key === 'waiting' ? null : key })}
         items={[
-          { key: 'waiting', label: 'Chờ quyết định', count: count('waiting') },
-          { key: 'running', label: 'Đang xử lý', count: count('running') },
+          { key: 'waiting', label: 'Chờ quyết định', count: claims.data?.waiting },
+          { key: 'running', label: 'Đang xử lý', count: claims.data?.running },
           { key: 'closed', label: 'Đã chốt' },
           { key: 'all', label: 'Tất cả' },
         ]}
       />
+      <div className="op-toolbar">
+        <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, đơn, chuyến giao, Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+      </div>
       <QueryView query={claims}>
-        {(list) => (
+        {(page) => (
           <OpPanel>
             <OpTable
-              rows={list.filter(FILTERS[tab])}
+              rows={page.items}
               rowKey={(c) => c.claimNo}
-              empty={EMPTY[tab]}
+              empty={q ? 'Không có khiếu nại nào khớp' : EMPTY[tab]}
               columns={[
                 { key: 'no', header: 'Khiếu nại', cell: (c) => <Cell main={<b>{label('issueType', c.issueType)}</b>} sub={`${label('claimType', c.claimType)} · ${c.claimNo}`} /> },
                 { key: 'order', header: 'Đơn', cell: (c) => <Cell main={c.orderNo} sub={specName(c.specCode)} /> },
@@ -80,6 +81,7 @@ export default function ClaimsPage() {
                 },
               ]}
             />
+            <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
           </OpPanel>
         )}
       </QueryView>

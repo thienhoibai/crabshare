@@ -2,12 +2,14 @@
    Tổng quan người nuôi hiển thị số đo nước ghi tay từ nhật ký lô. */
 import { readFile } from 'node:fs/promises'
 import type {
-  AdminDashboardResponse, AdminSettlementSummary, ClaimResponse, ContractResponse, ContractSummary, OperatorDashboardResponse, PagedResultOfAdminKycResponse, PagedResultOfAdminOperatorResponse,
+  AdminDashboardResponse, AdminSettlementSummary, ContractResponse, ContractSummary, OperatorDashboardResponse, PagedResultOfAdminKycResponse, PagedResultOfAdminOperatorResponse,
   PagedResultOfPartySummaryResponse,
 } from '../src/shared/api/api.gen'
 import { TOKEN, dateFromNow, daysFromNow, expect, file, paged, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import { CODE, alerts, batch, batchRaising, dashboard, fact, farm, mockOperator, more, noDevReload, panel, vnDay } from './support/operator'
 import { LEGAL_NOTICE, PDF } from './support/investor'
+import { requestedTranche, requestedTranche2 } from './support/admin'
+import { claimListReply, settlementListReply, trancheListReply } from './support/lists'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
@@ -166,8 +168,8 @@ test.describe('bảng điều khiển của Quản trị', () => {
     ordersByStatus: [{ status: 'Completed', count: 4 }], completedOrderRevenue: 10_000_001,
     payoutsByStatus: [{ status: 'Succeeded', count: 1, amount: 20_000_001 }, { status: 'Created', count: 1, amount: 999 }], succeededPayoutAmount: 20_000_001,
   }
-  const settlement = (status: string): AdminSettlementSummary => ({
-    batchCode: CODE, batchTitle: batch.title, operatorName: farm.legalName, batchStatus: 'Settlement', settlementId: 5, status, revisionNo: 1, actualRevenue: 210_000_000,
+  const settlement = (batchStatus: string, status: string): AdminSettlementSummary => ({
+    batchCode: CODE, batchTitle: batch.title, operatorName: farm.legalName, batchStatus, settlementId: 5, status, revisionNo: 1, actualRevenue: 210_000_000,
     revenuePool: 190_000_000, feedbackDeadline: daysFromNow(3), openFeedback: 0, updatedAt: daysFromNow(-1),
   })
   const count = (total: number) => ({ items: [], page: 1, pageSize: 1, total })
@@ -177,14 +179,13 @@ test.describe('bảng điều khiển của Quản trị', () => {
     const parties: PagedResultOfPartySummaryResponse = count(0)
     const farms: PagedResultOfAdminOperatorResponse = count(4)
     const kyc: PagedResultOfAdminKycResponse = count(0)
-    const claims: ClaimResponse[] = []
     api.get('/api/admin/dashboard', dash)
     api.get('/api/admin/parties', parties)
     api.get('/api/admin/operators', farms)
     api.get('/api/admin/kyc-checks', kyc)
-    api.get('/api/admin/tranches', [{ trancheId: 41 }, { trancheId: 44 }])
-    api.get('/api/admin/settlements', [settlement('Proposed'), settlement('PaidOut')])
-    api.get('/api/admin/claims', claims)
+    api.get('/api/admin/tranches', trancheListReply([requestedTranche, requestedTranche2]))
+    api.get('/api/admin/settlements', settlementListReply([settlement('Settling', 'Proposed'), settlement('Closed', 'PaidOut')]))
+    api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', [])
   }
 
@@ -218,7 +219,7 @@ test.describe('bảng điều khiển của Quản trị', () => {
     await expect(page.getByText('Cần phản hồi chất lượng nước')).toBeVisible()
 
     expect(api.sent('GET', '/api/admin/dashboard').map((c) => ({ ...c.query, auth: c.auth }))).toEqual([{ from: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), to: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), auth: `Bearer ${TOKEN}` }])
-    expect(api.sent('GET', '/api/admin/claims').map((c) => c.query)).toEqual([{ status: 'Escalated' }])
+    expect(api.sent('GET', '/api/admin/claims').map((c) => c.query)).toEqual([{ status: 'Escalated', pageSize: '1' }])
     expect(api.sent('GET', '/api/admin/operators').map((c) => c.query)).toEqual([{ status: 'Submitted', pageSize: '1' }])
     expect(api.writes()).toEqual([])
   })
@@ -278,8 +279,8 @@ test.describe('bảng điều khiển của Quản trị', () => {
     mockAdminDashboard(api)
     api.get('/api/admin/dashboard', () => (failing ? reply(503, { status: 503, detail: 'Báo cáo đang tạm ngưng.' }) : blank))
     api.get('/api/admin/operators', count(0))
-    api.get('/api/admin/tranches', [])
-    api.get('/api/admin/settlements', [])
+    api.get('/api/admin/tranches', trancheListReply([]))
+    api.get('/api/admin/settlements', settlementListReply([]))
     await page.goto('/admin')
     const error = page.getByRole('alert').filter({ hasText: 'Không tải được dữ liệu' })
     await expect(error).toContainText('Báo cáo đang tạm ngưng.')

@@ -13,7 +13,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/kyc-checks` | Result, CheckType, Page, PageSize |  | PagedResultOfAdminKycResponse | Liệt kê hồ sơ xác minh danh tính |
+| GET | `/api/admin/kyc-checks` | Result, CheckType, Q, Page, PageSize |  | PagedResultOfAdminKycResponse | Liệt kê hồ sơ xác minh danh tính |
 | GET | `/api/admin/users/{id}` |  |  | AdminUserDetailResponse | Xem chi tiết tài khoản |
 | GET | `/api/admin/users` | Role, Status, Q, Page, PageSize |  | PagedResultOfAdminUserResponse | Liệt kê tài khoản người dùng |
 | POST | `/api/admin/kyc-checks/{id}/approve-exception` |  | AdminAccountDecisionRequest | AdminKycResponse | Phê duyệt ngoại lệ cho hồ sơ xác minh |
@@ -32,7 +32,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/batches/{code}` |  |  | AdminBatchResponse | Xem hồ sơ lô để quản trị |
-| GET | `/api/admin/batches` | Status, BatchMode, Phase, Page, PageSize |  | PagedResultOfAdminBatchResponse | Liệt kê các lô dành cho quản trị viên |
+| GET | `/api/admin/batches` | Status, BatchMode, Phase, Q, Page, PageSize |  | PagedResultOfAdminBatchResponse | Liệt kê các lô dành cho quản trị viên |
 | POST | `/api/admin/batches/{code}/approve` |  | ApproveBatchRequest | AdminBatchResponse | Phê duyệt lô |
 | POST | `/api/admin/batches/{code}/reject` |  | RejectBatchRequest | AdminBatchResponse | Từ chối lô |
 | POST | `/api/admin/batches/{code}/request-revision` |  | RejectBatchRequest | AdminBatchResponse | Yêu cầu chỉnh sửa hồ sơ lô |
@@ -61,7 +61,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/admin/operators/{id}/farm-photos/{photoId}` |  |  |  |  |
 | GET | `/api/admin/operators/{id}/tax-check` |  |  | TaxCheckResponse | Đối chiếu mã số thuế của hộ nuôi với dữ liệu Thuế |
 | GET | `/api/admin/operators/{id}` |  |  | AdminOperatorResponse | Chi tiết hồ sơ hộ nuôi để xét duyệt |
-| GET | `/api/admin/operators` | Status, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
+| GET | `/api/admin/operators` | Status, Q, Page, PageSize |  | PagedResultOfAdminOperatorResponse | Liệt kê hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/approve` |  | ApproveOperatorRequest | AdminOperatorResponse | Phê duyệt hồ sơ hộ nuôi |
 | POST | `/api/admin/operators/{id}/reinstate` |  | OperatorDecisionRequest | AdminOperatorResponse | Khôi phục hộ nuôi đang tạm dừng |
 | POST | `/api/admin/operators/{id}/reject` |  | OperatorDecisionRequest | AdminOperatorResponse | Từ chối hồ sơ hộ nuôi |
@@ -84,9 +84,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/payment-instructions` | Type, Status, BatchCode |  | PaymentInstructionResponse[] | UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền), lọc theo type, status, batchCode; mới nhất trước, tối đa 200 dòng |
+| GET | `/api/admin/payment-instructions` | Type, Status, BatchCode, SettlementId, Q, Page, PageSize |  | PaymentInstructionPage | UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền) theo trang, lọc theo type, status, batchCode, tìm bằng q; mới nhất trước |
 | GET | `/api/admin/payments/unmatched/{id}/orders` |  |  | MatchOrderOption[] |  |
-| GET | `/api/admin/payments/unmatched` |  |  | UnmatchedTransactionResponse[] | UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay |
+| GET | `/api/admin/payments/unmatched` | Q, Page, PageSize |  | PagedResultOfUnmatchedTransactionResponse | UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay; q tìm theo mã giao dịch, nội dung, số tiền, mã Lô |
 | POST | `/api/admin/payment-instructions/{id}/send` |  |  | PaymentInstructionResponse | UC40 — Gửi lệnh chi qua cổng thanh toán (sandbox xác nhận ngay → Succeeded; bị từ chối → Failed, gửi lại được) |
 | POST | `/api/admin/payments/unmatched/{id}/match` |  | MatchOrderRequest | MatchedOrderResponse |  |
 
@@ -104,7 +104,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/admin/settlements/{id}/sources` |  |  | SettlementSourcesResponse | Nguồn doanh thu, định mức đã khóa và chứng từ của lô đối chiếu với bảng quyết toán |
 | GET | `/api/admin/settlements/{id}` |  |  | SettlementResponse | Bảng quyết toán đầy đủ cho admin: doanh thu, chi phí khoá, Pool, thù lao, từng dòng nhà đầu tư, góp ý |
-| GET | `/api/admin/settlements` |  |  | AdminSettlementSummary[] | Lô đang thu hoạch / chờ quyết toán / đã đóng, kèm bảng quyết toán nếu đã tính |
+| GET | `/api/admin/settlements` | Group, Q, Page, PageSize |  | AdminSettlementPage | Lô đang thu hoạch / chờ quyết toán / đã đóng theo trang, kèm bảng quyết toán nếu đã tính; tìm bằng q, lọc bằng group |
 | POST | `/api/admin/batches/{code}/settlements` |  | CalculateSettlementRequest | SettlementResponse | UC38 — Tính bảng quyết toán nháp (201); tính lại trước khi duyệt thì tăng revision_no (200); đã duyệt → 409 settlement.locked |
 | POST | `/api/admin/settlements/{id}/approve` |  |  | SettlementResponse | UC39 — Duyệt (hết hạn góp ý, không còn góp ý mở) → khoá số liệu, lập lệnh chi: thuế khai thay, người nuôi, từng nhà đầu tư |
 | POST | `/api/admin/settlements/{id}/reconcile-seed-recovery` |  | ReconcileSeedRecoveryRequest | SettlementResponse | 4B — Đối soát tiền hoàn thật hoặc cấn trừ hợp lệ cho khoản tiết kiệm mua cua trước khi duyệt quyết toán |
@@ -115,6 +115,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/alerts` | Status |  | AlertResponse[] | Xem cảnh báo của một lô |
+| GET | `/api/operators/me/alerts/paged` | Group, Q, Page, PageSize |  | AlertPage | Cảnh báo của hộ nuôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang) |
 | GET | `/api/operators/me/alerts` | Status |  | AlertResponse[] | Xem cảnh báo của hộ nuôi đang đăng nhập |
 | POST | `/api/alerts/{id}/acknowledge` |  | AcknowledgeAlertRequest | AlertResponse | Xác nhận đã tiếp nhận cảnh báo |
 
@@ -123,7 +124,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/audit-log/export` | EntityType, From, To, ThroughAuditId |  |  | Xuất nhật ký kiểm toán |
-| GET | `/api/admin/audit-log` | EntityType, From, To, ThroughAuditId, Page, PageSize |  | AuditLogPage | Tra cứu nhật ký kiểm toán |
+| GET | `/api/admin/audit-log` | VerifyChain, EntityType, From, To, ThroughAuditId, Page, PageSize |  | AuditLogPage | Tra cứu nhật ký kiểm toán |
 
 ## Auth
 
@@ -154,9 +155,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/batches/cost-norms` |  |  | CostNormConfigResponse | Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217) |
 | GET | `/api/batches/{code}/supplier-agreement-proof/{docId}/file` |  |  |  | Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin) |
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
-| GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |
+| GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Q, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |
 | GET | `/api/operators/me/batches/{code}` |  |  | BatchResponse | Xem chi tiết một lô của hộ nuôi |
-| GET | `/api/operators/me/batches` | Status, BatchMode, Phase, Page, PageSize |  | PagedResultOfBatchResponse | Liệt kê các lô của hộ nuôi |
+| GET | `/api/operators/me/batches` | Status, BatchMode, Phase, Q, Page, PageSize |  | PagedResultOfBatchResponse | Liệt kê các lô của hộ nuôi |
 | GET | `/api/public/farms` |  |  | PublicFarmProfile[] |  |
 | GET | `/api/specs` | crabType |  | SpecResponse[] | Bảng quy cách hàng (SKU) dùng cho chào giá và đặt trước (BR-043) |
 | POST | `/api/batches/{code}/actual-costs` |  | CostActualRequest |  | Ghi chi phí thực tế kèm chứng từ (BR-037) |
@@ -196,9 +197,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/claims` | status |  | ClaimResponse[] | Liệt kê khiếu nại dành cho quản trị viên |
+| GET | `/api/admin/claims` | Status, Group, Q, Page, PageSize |  | ClaimPage | Khiếu nại dành cho quản trị viên: phân trang, tìm bằng q, lọc theo nhóm việc hoặc trạng thái |
 | GET | `/api/claims/{claimNo}/photo` |  |  |  | Xem ảnh đính kèm khiếu nại |
 | GET | `/api/claims/{claimNo}` |  |  | ClaimResponse | Xem chi tiết khiếu nại |
+| GET | `/api/operators/me/claims/paged` | Status, Group, Q, Page, PageSize |  | ClaimPage | Khiếu nại của hộ nuôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang) |
 | GET | `/api/operators/me/claims` | status |  | ClaimResponse[] | Liệt kê khiếu nại của hộ nuôi |
 | POST | `/api/admin/claims/{claimNo}/decide` |  | AdminClaimDecisionRequest | ClaimResponse | Admin quyết định cuối (BR-174) |
 | POST | `/api/claims/{claimNo}/customer-reply` |  | CustomerReplyRequest | ClaimResponse | Khách đồng ý thì chốt; không đồng ý thì chuyển Admin |
@@ -210,7 +212,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/surplus-cases` |  |  | SurplusAdminCaseResponse[] | Danh sách hồ sơ Admin xử lý khi biểu quyết bán phần dư không thông qua |
+| GET | `/api/admin/surplus-cases` | batchCode |  | SurplusAdminCaseResponse[] | Hồ sơ Admin xử lý khi biểu quyết bán phần dư không thông qua; batchCode để chỉ lấy một Lô |
 | GET | `/api/batches/{code}/decisions` |  |  | DecisionResponse[] | Xem các quyết định tập thể của lô |
 | GET | `/api/batches/{code}/money-summary` |  |  | MoneySummaryResponse | Ba số: đã góp, đã giải ngân theo mốc, còn giữ trong tài khoản của Lô (BR-232) |
 | GET | `/api/batches/{code}/settlement-readiness` |  |  | SettlementReadinessResponse | Sáu điều kiện chờ quyết toán và điều kiện nào còn thiếu (BR-183) |
@@ -224,12 +226,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | DELETE | `/api/contracts/{id}/scan` |  |  | ContractResponse | Bỏ bản ký tay đang chờ đối chiếu, quay lại ký số: bên đã tải tự rút, hoặc Admin trả lại |
-| GET | `/api/admin/batches/{code}/contracts` |  |  | ContractSummary[] | Kho hợp đồng của một lô (admin xem / tải) |
+| GET | `/api/admin/batches/{code}/contracts` | Q, Page, PageSize |  | PagedResultOfContractSummary | Kho hợp đồng của một lô (admin xem / tải) theo trang; q tìm theo số hợp đồng, tên nhà đầu tư |
 | GET | `/api/batches/{code}/contract-preview/content` |  |  | ContractPreviewContentResponse | Nội dung bản xem trước hợp đồng góp vốn của Lô P (mẫu và giá trị đã điền) để hiển thị giao diện xem trước trên web; không lưu gì |
 | GET | `/api/batches/{code}/contract-preview` |  |  |  | Bản nháp hợp đồng góp vốn của Lô P (chưa có nhà đầu tư): người nuôi xem trước khi gửi duyệt, Admin xem khi duyệt, nhà đầu tư xem khi Lô đang gọi vốn; không lưu gì |
 | GET | `/api/contracts/{id}/file` |  |  |  | Tải file PDF hiện hành của hợp đồng (bản cuối khi đã đủ chữ ký); mã băm được kiểm tra lại trước khi trả |
 | GET | `/api/contracts/{id}` |  |  | ContractResponse | Thông tin hợp đồng + chữ ký; nhà đầu tư của khoản góp, hộ nuôi của lô hoặc admin |
+| GET | `/api/me/contracts/paged` | Group, Q, Page, PageSize |  | ContractPage | Hợp đồng của tôi theo trang, chờ tôi ký trước, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang) |
 | GET | `/api/me/contracts` |  |  | ContractSummary[] | Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư) |
+| GET | `/api/operator/contracts/paged` | Group, Q, Page, PageSize |  | ContractPage | Hợp đồng các lô của hộ nuôi tôi theo trang, chờ tôi ký trước, tìm bằng q; dùng cho web |
 | GET | `/api/operator/contracts` |  |  | ContractSummary[] | Hợp đồng các lô của hộ nuôi tôi: chờ ký trước |
 | POST | `/api/contracts/{id}/offline-upload` |  | Record<string, unknown> [form] | ContractResponse | UC15 — Tải bản hợp đồng đã ký ngoài hệ thống (PDF ≤ 10 MB, confirmedBothSigned = true) → FullySigned, OfflineUpload |
 | POST | `/api/contracts/{id}/scan/approve` |  | ApproveScanRequest | ContractResponse | Admin duyệt bản ký tay sau khi đối chiếu đủ chữ ký hai Bên (confirmedBothSigned = true) → FullySigned |
@@ -291,7 +295,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/devices` | operatorId |  | DeviceResponse[] | Liệt kê thiết bị đã đăng ký |
+| GET | `/api/admin/devices` | OperatorId, Type, Status, Q, Page, PageSize |  | DevicePage | Thiết bị đã đăng ký theo trang, lọc theo trại, loại, trạng thái; q tìm theo mã thiết bị, tên trại |
 | GET | `/api/batches/{code}/device-images/paged` | slotCode, Page, PageSize |  | PagedResultOfDeviceImageResponse | Phân trang ảnh thiết bị theo lô |
 | GET | `/api/batches/{code}/device-images` | slotCode |  | DeviceImageResponse[] | Liệt kê ảnh thiết bị theo lô |
 | GET | `/api/batches/{code}/water-readings` | from, to |  | WaterReadingResponse[] | Chỉ số nước của đợt lưu nuôi, chỉ để vẽ biểu đồ (BR-115) |
@@ -339,8 +343,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/tranches` | status |  | TrancheResponse[] | Đợt giải ngân cho admin; mặc định các đợt đang chờ (Requested, NeedsExplanation) |
-| GET | `/api/operator/tranches` |  |  | TrancheResponse[] | Các đợt giải ngân của lô thuộc hộ nuôi tôi, kèm lý do chưa xin được |
+| GET | `/api/admin/tranches` | Status, Q, Page, PageSize |  | TranchePage | Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ (Requested, NeedsExplanation) |
+| GET | `/api/operator/tranches` | batchCode |  | TrancheResponse[] | Các đợt giải ngân của lô thuộc hộ nuôi tôi, kèm lý do chưa xin được; batchCode để chỉ lấy một lô |
 | POST | `/api/admin/tranches/{id}/block` |  | TrancheDecisionRequest | TrancheResponse | Dừng chi đợt này |
 | POST | `/api/admin/tranches/{id}/need-explanation` |  | TrancheDecisionRequest | TrancheResponse | Yêu cầu người nuôi giải trình trong 72 giờ (TL-03 §6.4) |
 | POST | `/api/admin/tranches/{id}/release` |  |  | TrancheResponse | Duyệt giải ngân → lệnh chi Disbursement (Created) tới tài khoản nhận tiền của hộ nuôi |
@@ -387,7 +391,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/funding/batches` |  |  | AdminFundingBatch[] | Vốn vào theo lô: đã giữ chỗ / đã xác nhận / mục tiêu, trạng thái chốt vốn, số lệnh hoàn |
+| GET | `/api/admin/funding/batches` | Stage, Q, Page, PageSize |  | AdminFundingPage | Vốn vào theo lô, phân trang: đã giữ chỗ / đã xác nhận / mục tiêu, trạng thái chốt vốn, số lệnh hoàn; tìm bằng q, lọc bằng stage |
 | POST | `/api/admin/funding/close-due` |  |  | FundingCloseResult | Chạy ngay việc của job chốt vốn (job tự chạy mỗi phút): hết hạn giữ chỗ, chốt hoặc huỷ các lô tới hạn, tự gửi lệnh hoàn của lô không mở |
 
 ## Grading
@@ -424,7 +428,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/harvest-incidents` | filter, batchCode, kind |  | AdminHarvestIncident[] | Sự cố buổi thu hoạch: lọc đang mở, khẩn, quá hạn, theo Lô và loại |
+| GET | `/api/admin/harvest-incidents` | Filter, BatchCode, Kind, Q, Page, PageSize |  | PagedResultOfAdminHarvestIncident | Sự cố buổi thu hoạch theo trang: filter là việc cần làm (mặc định đang mở), batchCode để chỉ lấy một Lô, tìm bằng q |
 | GET | `/api/batches/{batchCode}/harvest-visit` |  |  | HarvestVisitView | Lịch QC thu hoạch của Lô, quyền thao tác của người xem và sự cố đang mở |
 | GET | `/api/harvest-incidents/{id}/photo` | which |  |  | Ảnh hộp trống (which=report) hoặc ảnh giải trình (which=explanation) |
 | POST | `/api/admin/batches/{batchCode}/grading-qc/replace` |  | HarvestReplaceQcRequest | HarvestVisitView | Đổi người kiểm của buổi thu hoạch, bắt buộc có lý do và phân công đang thấy |
@@ -442,7 +446,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/holding-extensions` | status |  | HoldingExtensionResponse[] | Admin xem các đề nghị gia hạn lưu nuôi |
+| GET | `/api/admin/holding-extensions` | Status, Q, Page, PageSize |  | PagedResultOfHoldingExtensionResponse | Admin xem các đề nghị gia hạn lưu nuôi theo trang; q tìm theo mã Lô, tên Lô, tên trại |
 | GET | `/api/batches/{code}/harvest-notice` |  |  | HarvestNoticeResponse | Thay đổi lịch thu hoạch đáng báo cho khách đặt trước và nhà đầu tư (sớm, gia hạn, quá hạn) |
 | GET | `/api/batches/{code}/harvest-window` |  |  | HarvestWindowResponse | Cửa sổ thu hoạch của Lô lưu nuôi: ngày đến hạn, sớm nhất, tối đa và đề nghị gia hạn |
 | POST | `/api/admin/holding-extensions/{id}/decision` |  | HoldingExtensionDecisionRequest | HoldingExtensionResponse | Admin duyệt hoặc từ chối đề nghị gia hạn lưu nuôi |
@@ -488,7 +492,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/intake-exceptions` | status |  | IntakeExceptionResponse[] | Hàng chờ Admin duyệt hồ sơ ngoại lệ thiếu ảnh thả |
+| GET | `/api/admin/intake-exceptions` | Status, Q, Page, PageSize |  | PagedResultOfIntakeExceptionResponse | Hàng chờ Admin duyệt hồ sơ ngoại lệ thiếu ảnh thả, theo trang; tìm bằng q, status=All để xem mọi trạng thái |
 | GET | `/api/batches/{code}/intake-exceptions` |  |  | IntakeExceptionResponse[] | Danh sách hồ sơ ngoại lệ thiếu ảnh thả của một Lô |
 | POST | `/api/admin/intake-exceptions/{id}/review` |  | ReviewIntakeExceptionRequest | IntakeExceptionResponse | Admin độc lập duyệt hoặc từ chối hồ sơ ngoại lệ thiếu ảnh thả |
 | POST | `/api/crab-units/{crabCode}/intake-exceptions` |  | CreateIntakeExceptionRequest | IntakeExceptionResponse | Chủ trại nộp hồ sơ ngoại lệ thiếu ảnh thả cho đúng một mã cua đã nghiệm thu và chết trước khi có ảnh thả |
@@ -633,7 +637,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/availability` |  |  | AvailabilityResponse | Số con còn đặt trước được của Lô, chung và theo quy cách (BR-055, BR-089) |
 | GET | `/api/batches/{code}/delivery-area` | siteId |  | DeliveryAreaResponse | Kiểm tra địa chỉ giao có nằm trong bán kính giao của Lô và có cần cam kết giao xa không |
-| GET | `/api/operators/me/preorders` | batchCode, Page, PageSize |  | PagedResultOfPreorderResponse | Liệt kê đơn đặt trước của hộ nuôi |
+| GET | `/api/operators/me/preorders` | BatchCode, Status, Q, Page, PageSize |  | OperatorOrderPage | Đơn đặt trước của hộ nuôi theo trang, lọc theo Lô, trạng thái, tìm bằng q; kèm số đơn đang giữ hàng |
 
 ## Preorders
 
@@ -641,7 +645,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/preorders/{orderNo}/tranches/{id}/replacements` |  |  | ReplacementBatch[] |  |
 | GET | `/api/preorders/{orderNo}` |  |  | PreorderResponse | Xem chi tiết đơn đặt trước |
-| GET | `/api/preorders` | Page, PageSize, kind |  | PagedResultOfPreorderResponse | Liệt kê đơn của tôi; kind = Offtake chỉ lấy đơn bao tiêu, Direct chỉ lấy đơn mua trực tiếp |
+| GET | `/api/preorders` | Kind, State, BatchCode, Q, Page, PageSize |  | CustomerOrderPage | Đơn của tôi theo trang; kind = Offtake (bao tiêu) hoặc Direct (mua trực tiếp), state = Open hoặc Closed, tìm bằng q |
 | POST | `/api/preorders/{orderNo}/cancel` |  | CancelPreorderRequest | PreorderResponse | Huỷ đơn: chưa cọc không mất gì; đã cọc mà Lô chưa mở thì hoàn đủ cọc; Lô đã mở thì mất cọc (BR-096, BR-097) |
 | POST | `/api/preorders` |  | PreorderRequest | PreorderResponse | Đặt trước theo quy cách, theo số con hoặc kg; giữ đơn chờ cọc (BR-087…092, BR-234) |
 | PUT | `/api/preorders/{orderNo}/tranches` |  | SplitTranchesRequest | PreorderResponse | Chia đơn thành các đợt giao trước khi Lô chuyển Selling (BR-234) |
@@ -686,7 +690,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/me/settlements/paged` | BatchCode, Q, Page, PageSize |  | PagedResultOfSettlementSummary | Bảng quyết toán của tôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang) |
 | GET | `/api/me/settlements` |  |  | SettlementSummary[] | Bảng quyết toán đã công bố của các lô tôi góp vốn (tab Quyết toán của cổng nhà đầu tư) |
+| GET | `/api/operator/settlements/paged` | BatchCode, Q, Page, PageSize |  | PagedResultOfSettlementSummary | Bảng quyết toán các lô của hộ nuôi tôi theo trang, tìm bằng q; dùng cho web |
 | GET | `/api/operator/settlements` |  |  | SettlementSummary[] | Bảng quyết toán đã công bố của các lô thuộc hộ nuôi tôi |
 | GET | `/api/settlements/{id}` |  |  | SettlementResponse | UC35 — Sao kê quyết toán: nhà đầu tư thấy tổng + dòng của mình; người nuôi, admin thấy đủ |
 | POST | `/api/admin/settlement-feedback/{id}/answer` |  | AnswerFeedbackRequest | SettlementResponse | Trả lời góp ý; unresolved = true khi hai bên chưa thống nhất (vẫn chốt được, kèm ghi chú công khai) |
@@ -797,8 +803,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/supplier-adjustments` | status |  | AdminPayableAdjustmentQueueItem[] | Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp |
-| GET | `/api/admin/supplier-payments` | status |  | AdminSupplierPaymentQueueItem[] | Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp |
+| GET | `/api/admin/supplier-adjustments` | Status, Q, Page, PageSize |  | AdminPayableAdjustmentPage | Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp, theo trang; q tìm theo mã đề nghị, mã công nợ, mã Lô, tên vựa |
+| GET | `/api/admin/supplier-payments` | Status, Q, Page, PageSize |  | AdminSupplierPaymentPage | Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp, theo trang; q tìm theo mã báo trả, mã giao dịch, mã Lô, tên vựa, số tiền |
 | GET | `/api/batches/{code}/supplier-payables` | Status, OverdueOnly, DueSoonOnly, MissingDocsOnly, SupplierPartyId |  | BatchSupplierPayablesResponse | Tổng hợp và danh sách công nợ nhà cung cấp của một Lô (theo vựa và từng phiếu nhận) |
 | GET | `/api/supplier-documents/{id}/file` |  |  |  | Tải tệp chứng từ công nợ theo quyền sở hữu Lô (chỉ chủ trại liên quan và Admin) |
 | GET | `/api/supplier-payables/{id}` |  |  | SupplierPayableDetailResponse | Chi tiết một khoản công nợ theo phiếu nhận (QC, giá, chứng từ, lịch sử báo trả và điều chỉnh) |

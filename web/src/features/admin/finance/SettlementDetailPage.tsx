@@ -4,16 +4,16 @@
 import { useState } from 'react'
 import { useParams } from 'react-router'
 import { ArrowLeft } from '../../../shared/ui/icons'
-import type { PaymentInstructionResponse, SettlementResponse } from '../../../shared/api/api.gen'
+import type { PaymentInstructionPage, SettlementResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpBack, OpEmpty, OpFacts, OpHeading, OpPanel, OpTable, OpTabs, QueryView, StatusBadge,
+  Money, OpBack, OpEmpty, OpFacts, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, StatusBadge,
   formatVnd, label, useGet, type Fact, type TabItem,
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
 import SettlementActions from './SettlementActions'
 import SettlementFeedback from './SettlementFeedback'
 import { InvestorLines, SettlementSheet } from './SettlementSheet'
-import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, isLocked } from './financeModel'
 import { SettlementAmountDetail } from './SettlementAmountDetail'
 import { settlementAmounts, type AmountKey } from './settlementAmounts'
 
@@ -38,15 +38,16 @@ function facts(s: SettlementResponse, onDetail: (key: AmountKey) => void): Fact[
 
 /** Các lệnh chi mà việc duyệt bảng đã lập cho Lô này. */
 function SettlementInstructions({ s }: { s: SettlementResponse }) {
-  const instructions = useGet<PaymentInstructionResponse[]>('/api/admin/payment-instructions', { BatchCode: s.batchCode }, {
-    refetchInterval: (query) => (query.state.data?.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
+  const [page, setPage] = useState(1)
+  const instructions = useGet<PaymentInstructionPage>('/api/admin/payment-instructions', { settlementId: s.settlementId, page, pageSize: 20 }, {
+    refetchInterval: (query) => (query.state.data?.statuses.some((x) => awaitingBank(x.status)) ? BANK_POLL_MS : false),
   })
   return (
     <OpPanel action={<a className="op-link" href={`/admin/finance?batch=${encodeURIComponent(s.batchCode)}`}>Gửi lại từng lệnh</a>}>
       <QueryView query={instructions}>
-        {(list) => (
+        {(list) => <>
           <OpTable
-            rows={list.filter((i) => SETTLEMENT_INSTRUCTION_TYPES.includes(i.type))}
+            rows={list.items}
             rowKey={(i) => i.instructionId}
             empty="Bảng này không lập lệnh chi nào"
             columns={[
@@ -56,7 +57,8 @@ function SettlementInstructions({ s }: { s: SettlementResponse }) {
               { key: 'status', header: 'Trạng thái', cell: (i) => <StatusBadge kind="instruction" value={i.status} /> },
             ]}
           />
-        )}
+          <Pager page={list.page} pageSize={list.pageSize} total={list.total} unit="lệnh" onChange={setPage} />
+        </>}
       </QueryView>
     </OpPanel>
   )

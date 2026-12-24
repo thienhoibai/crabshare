@@ -95,7 +95,7 @@ public sealed class HarvestQcHandoverTests(HarvestQcFixture f) : IClassFixture<H
         await Br15Fixture.Body(await PauseAsync(p.Qc, p.Code, "Handover"));
         await ExpectAsync(await ResumeAsync(p.Qc, p.Code), HttpStatusCode.UnprocessableEntity, "harvest.handover_pending");
         using var admin = f.Admin();
-        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}&kind=Handover")))[0];
+        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}&kind=Handover"))).GetProperty("items")[0];
         var progress = listed.GetProperty("progress");
         Assert.Equal((40, 25, 2, 1, 13), (progress.GetProperty("total").GetInt32(), progress.GetProperty("decided").GetInt32(),
             progress.GetProperty("awaitingReview").GetInt32(), progress.GetProperty("awaitingSecondQc").GetInt32(),
@@ -197,7 +197,7 @@ public sealed class HarvestQcHandoverTests(HarvestQcFixture f) : IClassFixture<H
 
         var rows = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}&kind=Handover"));
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin,
-            $"/api/admin/harvest-incidents/{rows[0].GetProperty("incident").GetProperty("id").GetInt64()}/resolve",
+            $"/api/admin/harvest-incidents/{rows.GetProperty("items")[0].GetProperty("incident").GetProperty("id").GetInt64()}/resolve",
             new { action = "Dismiss", note = "Đã liên lạc lại được" }));
         await Br15Fixture.Body(await ResumeAsync(p.Qc, p.Code));
         await using var db = f.OpenDb();

@@ -95,7 +95,7 @@ public sealed class HarvestQcCheckInTests(HarvestQcFixture f) : IClassFixture<Ha
         Assert.Equal("LocationCheck", forFarmer.GetProperty("kind").GetString());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, forFarmer.GetProperty("location").ValueKind);
         using var admin = f.Admin();
-        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}")))[0];
+        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}"))).GetProperty("items")[0];
         Assert.InRange(listed.GetProperty("incident").GetProperty("location").GetProperty("distanceM").GetInt32(), 880, 920);
         var id = listed.GetProperty("incident").GetProperty("id").GetInt64();
 

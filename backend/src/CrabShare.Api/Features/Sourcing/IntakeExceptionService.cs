@@ -2,6 +2,7 @@ using System.Data;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -107,17 +108,20 @@ public sealed class IntakeExceptionService(
         return await MapListAsync(rows, ct);
     }
 
-    public async Task<IReadOnlyList<IntakeExceptionResponse>> ListAdminAsync(string? reviewStatus, CancellationToken ct)
+    public async Task<PagedResult<IntakeExceptionResponse>> ListAdminAsync(ReviewQueueQuery filter, PageQuery paging, CancellationToken ct)
     {
         if (!await IsConfirmedAdminAsync(ct))
             throw new ForbiddenException("intake_exception.admin_only", "Chỉ Admin độc lập mới xem hàng chờ duyệt ngoại lệ.");
-        var statusFilter = string.IsNullOrWhiteSpace(reviewStatus) ? "PendingReview" : reviewStatus.Trim();
-        var rows = await db.IntakeExceptions.AsNoTracking()
-            .Where(e => statusFilter == "All" || e.ReviewStatus == statusFilter)
-            .OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.SupplyRecordId)
-            .Take(200)
-            .ToListAsync(ct);
-        return await MapListAsync(rows, ct);
+        var status = filter.StatusOrPending;
+        var query = db.IntakeExceptions.AsNoTracking();
+        if (status != "All") query = query.Where(e => e.ReviewStatus == status);
+        if (filter.Term() is { } term)
+            query = query.Where(e => e.ExceptionNo.Contains(term)
+                || db.Batches.Any(b => b.BatchId == e.BatchId && b.BatchCode.Contains(term))
+                || db.CrabUnits.Any(c => c.CrabUnitId == e.CrabUnitId && c.CrabCode.Contains(term))
+                || db.GoodsReceipts.Any(r => r.SupplyRecordId == e.ParentSupplyRecordId && r.ReceiptNo.Contains(term)));
+        var page = await query.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.SupplyRecordId).ToPagedAsync(paging, ct);
+        return page.With(await MapListAsync(page.Items, ct));
     }
 
     public async Task<IntakeExceptionResponse> ReviewAsync(long exceptionId, ReviewIntakeExceptionRequest req, CancellationToken ct)
@@ -214,7 +218,7 @@ public sealed class IntakeExceptionService(
     private async Task<bool> IsConfirmedAdminAsync(CancellationToken ct)
         => me.IsInRole(Roles.PlatformAdmin) && await db.AppUserRoles.AnyAsync(r => r.UserId == me.UserId && r.RoleCode == Roles.PlatformAdmin, ct);
 
-    private async Task<IReadOnlyList<IntakeExceptionResponse>> MapListAsync(List<IntakeException> rows, CancellationToken ct)
+    private async Task<IReadOnlyList<IntakeExceptionResponse>> MapListAsync(IReadOnlyList<IntakeException> rows, CancellationToken ct)
     {
         if (rows.Count == 0) return [];
         var batchIds = rows.Select(r => r.BatchId).Distinct().ToList();

@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Jobs;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
@@ -67,6 +68,13 @@ public sealed class HoldingExtensionDecisionRequest
 {
     public bool Approve { get; set; }
     [StringLength(300)] public string? Note { get; set; }
+}
+
+/// <summary>Bộ lọc đề nghị gia hạn. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class HoldingExtensionQuery : SearchQuery
+{
+    [AllowedValues(null, "Pending", "Approved", "Rejected")]
+    public string? Status { get; set; }
 }
 
 public sealed record HoldingExtensionResponse(long Id, string BatchCode, string BatchTitle, string Status, int Days, string ReasonCode, string Reason,
@@ -161,13 +169,16 @@ public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, Tim
         return none;
     }
 
-    public async Task<IReadOnlyList<HoldingExtensionResponse>> ListExtensionsAsync(string? status, CancellationToken ct)
+    public async Task<PagedResult<HoldingExtensionResponse>> ListExtensionsAsync(HoldingExtensionQuery filter, PageQuery paging, CancellationToken ct)
     {
-        var rows = await db.HoldingScheduleChanges.AsNoTracking()
-            .Where(c => c.Kind == "Extension" && (status == null || c.Status == status))
-            .Join(db.Batches, c => c.BatchId, b => b.BatchId, (c, b) => new { c, b })
-            .OrderByDescending(x => x.c.HoldingScheduleChangeId).Take(200).ToListAsync(ct);
-        return rows.Select(x => ToResponse(x.c, x.b)).ToList();
+        var changes = db.HoldingScheduleChanges.AsNoTracking().Where(c => c.Kind == "Extension");
+        if (!string.IsNullOrWhiteSpace(filter.Status)) changes = changes.Where(c => c.Status == filter.Status);
+        var query = changes.Join(db.Batches.AsNoTracking(), c => c.BatchId, b => b.BatchId, (c, b) => new { c, b });
+        if (filter.Term() is { } term)
+            query = query.Where(x => x.b.BatchCode.Contains(term) || EF.Functions.Collate(x.b.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(x.b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.OrderByDescending(x => x.c.HoldingScheduleChangeId).ToPagedAsync(paging, ct);
+        return page.With(page.Items.Select(x => ToResponse(x.c, x.b)).ToList());
     }
 
     // ---------- thu hoạch sớm ----------

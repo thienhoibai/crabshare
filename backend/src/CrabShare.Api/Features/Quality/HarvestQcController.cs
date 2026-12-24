@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -65,9 +66,9 @@ public sealed class HarvestQcController(HarvestVisitService visits) : Controller
     }
 
     [HttpGet("api/admin/harvest-incidents"), Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Sự cố buổi thu hoạch: lọc đang mở, khẩn, quá hạn, theo Lô và loại")]
-    public async Task<ActionResult<IReadOnlyList<AdminHarvestIncident>>> Incidents([FromQuery] string? filter, [FromQuery] string? batchCode,
-        [FromQuery] string? kind, CancellationToken ct) => Ok(await visits.AdminListAsync(filter, batchCode, kind, ct));
+    [EndpointSummary("Sự cố buổi thu hoạch theo trang: filter là việc cần làm (mặc định đang mở), batchCode để chỉ lấy một Lô, tìm bằng q")]
+    public async Task<ActionResult<PagedResult<AdminHarvestIncident>>> Incidents([FromQuery] HarvestIncidentQuery query, [FromQuery] PageQuery paging,
+        CancellationToken ct) => Ok(await visits.AdminListAsync(query, paging, ct));
 
     [HttpPost("api/admin/harvest-incidents/{id:long}/resolve"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin xử lý một sự cố buổi thu hoạch")]

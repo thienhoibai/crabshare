@@ -4,11 +4,10 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from '../../shared/ui/icons'
-import type { AuditLogPage, AuditLogRow } from '../../shared/api/api.gen'
+import type { AuditChainResult, AuditLogPage, AuditLogRow } from '../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, QueryView, Select, formatDateTime, openFile, useGet,
+  Input, OpBadge, OpBtn, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, Pager, QueryView, Select, formatDateTime, openFile, useGet, useUrlFilters,
 } from '../../shared/ui/console'
-import { Pager, useUrlFilters } from './adminPartA'
 
 /** Tên dễ đọc của các loại đối tượng hay gặp; loại khác hiện nguyên mã. */
 const ENTITY: Record<string, string> = {
@@ -38,8 +37,15 @@ export default function AdminAuditLog() {
   const to = filters.get('to')
   const through = filters.get('through')
   const [row, setRow] = useState<AuditLogRow | null>(null)
+  /** Kết quả kiểm chuỗi băm của lần xem trang trước: chuyển trang thì dùng lại, máy chủ khỏi băm lại cả nhật ký. */
+  const [verified, setVerified] = useState<AuditChainResult | null>(null)
   const rangeOk = !from || !to || from <= to
-  const log = useGet<AuditLogPage>(rangeOk ? '/api/admin/audit-log' : null, { entityType, from, to, throughAuditId: through, page: filters.page, pageSize: 50 })
+  const log = useGet<AuditLogPage>(rangeOk ? '/api/admin/audit-log' : null, {
+    entityType, from, to, throughAuditId: through, page: filters.page, pageSize: 50,
+    verifyChain: filters.page > 1 && verified ? false : undefined,
+  })
+
+  const chain = log.data?.chain ?? verified
 
   const exportCsv = () => {
     const query = new URLSearchParams()
@@ -80,10 +86,10 @@ export default function AdminAuditLog() {
         <QueryView query={log}>
           {(page) => (
             <>
-              {!page.chain.isValid && (
-                <OpNote tone="danger">Chuỗi băm gãy ở dòng số {page.chain.brokenAuditId ?? '?'}: {page.chain.problem ?? 'không rõ lý do'}. Hãy xuất CSV và báo người phụ trách.</OpNote>
+              {chain && !chain.isValid && (
+                <OpNote tone="danger">Chuỗi băm gãy ở dòng số {chain.brokenAuditId ?? '?'}: {chain.problem ?? 'không rõ lý do'}. Hãy xuất CSV và báo người phụ trách.</OpNote>
               )}
-              <OpPanel action={page.chain.isValid ? <OpBadge tone="ok">Chuỗi băm còn nguyên · {page.chain.checkedRows} dòng</OpBadge> : undefined}>
+              <OpPanel action={chain?.isValid ? <OpBadge tone="ok">Chuỗi băm còn nguyên · {chain.checkedRows} dòng</OpBadge> : undefined}>
                 <OpTable
                   rows={page.items}
                   rowKey={(r) => r.auditId}
@@ -97,7 +103,7 @@ export default function AdminAuditLog() {
                     { key: 'actor', header: 'Người thực hiện', cell: (r) => (r.actorUserId !== null ? `Tài khoản #${r.actorUserId}` : 'Hệ thống') },
                   ]}
                 />
-                <Pager page={page.page} pageSize={page.pageSize} total={page.total} onPage={(n) => filters.set({ page: n, through: page.throughAuditId })} />
+                <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => { setVerified(chain); filters.set({ page: n, through: page.throughAuditId }) }} />
               </OpPanel>
             </>
           )}

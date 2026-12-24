@@ -67,7 +67,7 @@ public sealed class HarvestQcAdminTests(HarvestQcFixture f) : IClassFixture<Harv
 
         f.Clock.Set(TodayVn(9, 11));
         await f.SweepAsync();
-        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?filter=overdue&batchCode={p.Code}")))[0];
+        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?filter=overdue&batchCode={p.Code}"))).GetProperty("items")[0];
         Assert.Equal(("QcNoShow", true), (listed.GetProperty("incident").GetProperty("kind").GetString(),
             listed.GetProperty("incident").GetProperty("overdue").GetBoolean()));
         Assert.Equal(p.AssignmentId, (await f.CurrentAsync(p.BatchId))!.QcRecordId);
@@ -317,7 +317,7 @@ public sealed class HarvestQcAdminTests(HarvestQcFixture f) : IClassFixture<Harv
         Assert.Equal(p.AssignmentId, (await f.CurrentAsync(p.BatchId))!.QcRecordId);
         // Màn hình Admin cần biết buổi đã bắt đầu để không mời bấm "Đổi lịch".
         await Br15Fixture.Body(await Br15Fixture.PostJson(p.Farmer, $"/api/batches/{p.Code}/harvest-incidents", new { kind = "Interruption", note = "Mất điện" }));
-        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}")))[0];
+        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}"))).GetProperty("items")[0];
         Assert.True(listed.GetProperty("harvestStarted").GetBoolean());
     }
 

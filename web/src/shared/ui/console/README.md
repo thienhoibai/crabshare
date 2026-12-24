@@ -22,6 +22,8 @@ import {
   // bổ sung v1.5
   Field, Input, Select, TextArea, NumberInput, MoneyInput, DecimalInput, RadioCards, Checkbox, OpPhoto,
   OpTabs, OpTable, OpLoading, OpError, OpEmpty, QueryView, StatusBadge, Money, OpKv, OpDl, OpMeter, OpFlow, OpCard, AuthImage, OpConfirm,
+  // danh sách phân trang
+  useUrlFilters, SearchBox, Pager,
   // dữ liệu
   useGet, useSend, useBlobUrl, openFile, errorMessage, toast,
   // nhãn và định dạng
@@ -53,6 +55,27 @@ const upload = useSend<void, { Photo: File; Reason: string }>('post', url, { for
 - Tên trường của form multipart phải đúng tên thuộc tính của DTO bên backend (thường viết hoa chữ đầu). Xem `[form]` trong bảng endpoint.
 - Ảnh từ endpoint cần đăng nhập: `<AuthImage path="/api/device-images/12/file" alt="…" />`. Tệp PDF, CSV: `openFile(path)`.
 - Ảnh chụp tại chỗ theo BR (ảnh hộp, ảnh cua chết, ảnh kiểm phẩm): `<OpPhoto value={file} onChange={setFile} />`.
+
+## Danh sách tìm kiếm và phân trang
+
+Máy chủ tìm, lọc và cắt trang. Trang không tải hết rồi lọc trong trình duyệt, và không đếm bằng `items.length`:
+số trên tab và ô số liệu lấy từ `total`, `summary`, `statuses` vì chúng tính trên cả danh sách.
+
+```tsx
+const filters = useUrlFilters()                                             // bộ lọc nằm trên đường dẫn, đổi bộ lọc thì về trang 1
+const q = filters.get('q')
+const list = useGet<ClaimPage>('/api/admin/claims', { q, page: filters.page, pageSize: 20 })
+
+<div className="op-toolbar">
+  <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, mã đơn, Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+</div>
+<QueryView query={list}>{(page) => <>
+  <OpTable … rows={page.items} />
+  <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
+</>}</QueryView>
+```
+
+`SearchBox` chờ ngừng gõ 300 ms mới hỏi máy chủ. `useGet` có tham số `page` thì giữ trang cũ trên màn hình cho tới khi trang mới về.
 
 ## Bố cục quen dùng
 

@@ -3,7 +3,7 @@
    (GET /api/me/settlements), kèm số đã duyệt của tôi nếu có. */
 import axios from 'axios'
 import { Receipt } from '../../../shared/ui/icons'
-import type { PortfolioDetail, SettlementReadinessResponse, SettlementSummary } from '../../../shared/api/api.gen'
+import type { PagedResultOfSettlementSummary, PortfolioDetail, SettlementReadinessResponse } from '../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../shared/batch/BatchLifecycleFlow'
 import { OpBadge, OpDl, OpError, OpFlow, OpPanel, OpSkeleton, StatusBadge, formatDateTime, formatVnd, useGet } from '../../../shared/ui/console'
 import { batchApi } from '../investorShared'
@@ -23,8 +23,8 @@ export function SettlementTab({ detail }: { detail: PortfolioDetail }) {
   // Số không giải thích được bằng vốn, phần chia và thuế là tiền cua còn nợ đã trừ.
   const approvedDebt = approved ? approved.capitalReturn + approved.profitShare - approved.taxWithheld - approved.netPayout : 0
   const readiness = useGet<SettlementReadinessResponse>(batchApi(batch.code, 'settlement-readiness'), undefined, { retry: false })
-  const statements = useGet<SettlementSummary[]>('/api/me/settlements')
-  const statement = statements.data?.find((s) => s.batchCode === batch.code)
+  const statements = useGet<PagedResultOfSettlementSummary>('/api/me/settlements/paged', { batchCode: batch.code, pageSize: 1 })
+  const statement = statements.data?.items[0]
   const missing = readiness.data?.conditions.filter((c) => !c.met).length ?? 0
   const refused = axios.isAxiosError(readiness.error) && readiness.error.response?.status === 403
   const inSettlement = isSettlementStage(batch.status)

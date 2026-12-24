@@ -4,6 +4,7 @@
 import type { AdminHarvestIncident, HarvestIncidentView, HarvestVisitView } from '../src/shared/api/api.gen'
 import { dateFromNow, expect, photo, reply, signIn, test, type Api } from './support/app'
 import { mockAdmin } from './support/admin'
+import { incidentListReply } from './support/lists'
 import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
 import { batchGrading, draft, hoursAgo, mockQc, summary, taskGrading } from './support/qc'
 
@@ -248,7 +249,7 @@ test.describe('Admin', () => {
     mockAdmin(api)
     api.get('/api/admin/qc-inspectors', [{ userId: 31, fullName: 'Trần Thị Mai', email: 'mai@example.com', grantedAt: hoursAgo(900), approvedCount: 3, acceptedClaimCount: 0 }])
     api.get('/api/admin/qc/regions', { inspectors: [] })
-    api.get(LIST, [late, missing])
+    api.get(LIST, incidentListReply([late, missing]))
     await signIn(page, 'PlatformAdmin')
     await page.goto('/admin/qc')
   })
@@ -286,12 +287,39 @@ test.describe('Admin', () => {
     await expect(dialog.getByText('Người nuôi còn hạn giải trình.')).toBeVisible()
   })
 
+  test('sự cố được lọc, tìm và chuyển trang ở máy chủ; đổi mục hoặc từ khoá thì về trang 1', async ({ page, api }) => {
+    const many = Array.from({ length: 45 }, (_, i) => row({
+      batchTitle: i === 44 ? 'Cua gạch Đầm Dơi' : 'Cua thịt Ngọc Hiển', incident: incident({ id: 100 + i, kind: i % 2 ? 'Handover' : 'LocationCheck' }),
+    }))
+    api.get(LIST, incidentListReply(many))
+    const last = () => api.sent('GET', LIST).at(-1)!.query
+    await page.reload()
+    await expect(page.getByTestId('incident-100')).toBeVisible()
+    await expect(page.getByTestId('incident-120')).toHaveCount(0)
+    expect(last()).toEqual({ filter: 'open', page: '1', pageSize: '20' })
+
+    const pager = page.getByRole('navigation', { name: 'Chuyển trang' })
+    await expect(pager).toContainText('Trang 1 / 3 · 45 dòng')
+    await pager.getByRole('button', { name: 'Trang sau' }).click()
+    await expect(page.getByTestId('incident-120')).toBeVisible()
+    expect(last()).toEqual({ filter: 'open', page: '2', pageSize: '20' })
+
+    await page.getByRole('tab', { name: 'Chờ vị trí' }).click()
+    await expect(pager).toContainText('Trang 1 / 2 · 23 dòng')
+    expect(last()).toEqual({ filter: 'gps', page: '1', pageSize: '20' })
+
+    await page.getByLabel('Tìm sự cố').fill('Đầm Dơi')
+    await expect(page.getByTestId('incident-144')).toBeVisible()
+    await expect(page.getByTestId('incident-100')).toHaveCount(0)
+    expect(last()).toEqual({ filter: 'gps', q: 'Đầm Dơi', page: '1', pageSize: '20' })
+  })
+
   test('buổi đã bắt đầu thì không đổi lịch được, chỉ đổi người', async ({ page, api }) => {
     const running = row({
       harvestStarted: true,
       incident: incident({ id: 62, kind: 'Interruption', kindLabel: 'Buổi kiểm gián đoạn', crabCode: null, slotCode: null }),
     })
-    api.get(LIST, [running])
+    api.get(LIST, incidentListReply([running]))
     await page.reload()
     const card = page.getByTestId('incident-62').locator('xpath=..').locator('xpath=..')
     await expect(card.getByRole('button', { name: 'Đổi người kiểm' })).toBeVisible()
@@ -299,7 +327,7 @@ test.describe('Admin', () => {
   })
 
   test('mục Đã ghi mất giữ cả con tìm thấy lại sau kết luận', async ({ page, api }) => {
-    api.get(LIST, [row({ incident: incident({ id: 72, status: 'Resolved', resolution: 'FoundAfterLost' }) })])
+    api.get(LIST, incidentListReply([row({ incident: incident({ id: 72, status: 'Resolved', resolution: 'FoundAfterLost' }) })]))
     await page.reload()
     await page.getByRole('tab', { name: 'Đã ghi mất' }).click()
     await expect(page.getByTestId('incident-72').getByText('Tìm thấy sau khi đã ghi mất, chờ đối soát')).toBeVisible()

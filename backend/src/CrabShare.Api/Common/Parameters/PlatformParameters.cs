@@ -305,6 +305,10 @@ public sealed class PlatformParameters(AppDbContext db, TimeProvider clock)
                 .OrderByDescending(p => p.EffectiveFrom).Select(p => new { p.EffectiveFrom, p.Value }).ToListAsync(ct))
             .Select(p => (p.EffectiveFrom, p.Value)).ToList();
 
+    /// <summary>Giá trị có hiệu lực tại một thời điểm, tra trong lịch sử đã nạp bằng <see cref="HistoryAsync"/>.</summary>
+    public static decimal? ValueAt(IReadOnlyList<(DateTimeOffset From, decimal Value)> history, DateTimeOffset at)
+        => history.Where(h => h.From <= at).Select(h => (decimal?)h.Value).FirstOrDefault();
+
     /// <summary>Mọi khoá có hiệu lực tại một thời điểm.</summary>
     public async Task<IReadOnlyDictionary<string, decimal>> SnapshotAsync(DateTimeOffset? at = null, CancellationToken ct = default)
     {

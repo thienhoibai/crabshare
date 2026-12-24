@@ -3,16 +3,17 @@
 import type { TrancheDecisionRequest } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
-  fact, mockAdmin, overdueTranche, plannedTranche, releasedTranche, requestedTranche, requestedTranche2, shownDate, shownDateTime, trancheListReply,
+  fact, mockAdmin, overdueTranche, plannedTranche, releasedTranche, requestedTranche, requestedTranche2, shownDate, shownDateTime,
   tranches, type DisbursementTranche,
 } from './support/admin'
+import { trancheListReply } from './support/lists'
 
 const LIST = '/api/admin/tranches'
 
 /** Danh sách mốc có trạng thái: test đổi một mốc khi máy chủ nhận quyết định, lần tải lại sau đó trả bản mới. */
 function serveTranches(api: Api, start: DisbursementTranche[] = tranches) {
   const state = { rows: start }
-  api.get(LIST, (call) => trancheListReply(state.rows)(call))
+  api.get(LIST, trancheListReply(() => state.rows))
   const change = (id: number, patch: Partial<DisbursementTranche>) => {
     state.rows = state.rows.map((t) => (t.trancheId === id ? { ...t, ...patch } : t))
     return state.rows.find((t) => t.trancheId === id)!
@@ -33,7 +34,7 @@ test('hàng chờ xử lý: mỗi mốc hiện Lô, điều kiện mở mốc, s
   await expect(page.getByRole('tab')).toHaveText(['Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
   await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveAttribute('aria-selected', 'true')
   // Mục chờ xử lý không gửi status: máy chủ tự trả các mốc đã xin và các mốc cần giải trình.
-  expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{}])
+  expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])
 
   // Ba con số đầu trang: tiền chờ duyệt chỉ cộng các mốc đã xin.
   await expect(fact(page, 'Chờ duyệt')).toContainText('2')
@@ -90,7 +91,7 @@ test('duyệt giải ngân: hộp xác nhận nêu điều kiện và số tiề
   await page.getByRole('tab', { name: 'Đã giải ngân' }).click()
   const released = page.getByRole('row').filter({ hasText: 'Mốc 2' })
   await expect(released.getByText('Đã giải ngân')).toBeVisible()
-  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Released' })
+  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Released', page: '1', pageSize: '20' })
   await expect(released).toContainText('Lệnh chi chờ gửi')
   // Tiền chưa đi: bước kế tiếp là gửi lệnh chi của đúng Lô này.
   await expect(released.getByRole('link', { name: 'Gửi lệnh chi' })).toHaveAttribute('href', '/admin/finance?type=Disbursement&batch=P-2610-02')
@@ -155,7 +156,7 @@ test('dừng chi: bắt buộc lý do, gửi block, mốc sang mục bị dừng
   await page.getByRole('tab', { name: 'Bị dừng chi' }).click()
   const blocked = row(page, overdueTranche)
   await expect(blocked.getByText('Bị dừng chi')).toBeVisible()
-  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Blocked' })
+  expect(api.sent('GET', LIST).at(-1)!.query).toEqual({ status: 'Blocked', page: '1', pageSize: '20' })
   await expect(blocked.getByRole('button')).toHaveCount(0)
 })
 

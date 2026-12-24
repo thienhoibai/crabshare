@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -6,13 +8,28 @@ namespace CrabShare.Api.Features.Funding;
 /// <summary>Bảng vốn vào theo lô cho AdminFinance (TH-07): đã giữ chỗ / đã xác nhận / mục tiêu, trạng thái chốt vốn, số lệnh hoàn.</summary>
 public sealed class FundingAdminService(AppDbContext db, TimeProvider clock)
 {
-    private static readonly string[] StageOrder = ["AwaitingClose", "Open", "Scheduled", "CapitalClosed", "Cancelled"];
-
-    public async Task<IReadOnlyList<AdminFundingBatch>> ListAsync(CancellationToken ct)
+    public async Task<AdminFundingPage> ListAsync(AdminFundingQuery filter, PageQuery paging, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var rows = await db.Batches.AsNoTracking()
-            .Where(b => b.Status == "Funding" || b.Status == "Cancelled")
+        var all = db.Batches.AsNoTracking().Where(b => b.Status == "Funding" || b.Status == "Cancelled");
+        // Rank là thứ tự trên trang: Lô quá hạn chờ chốt trước, rồi đang mở, chưa mở, đã chốt, đã huỷ. Phải khớp với Stage() bên dưới.
+        var ranked = all.Select(b => new
+        {
+            Batch = b,
+            Rank = b.Status == "Cancelled" ? 4 : b.CapitalClosedAt != null ? 3 : b.FundingDeadline <= now ? 0 : b.FundingOpenAt > now ? 2 : 1,
+        });
+        var query = ranked;
+        if (filter.Stage is { } stage)
+        {
+            var rank = Array.IndexOf(Stages, stage);
+            query = query.Where(x => x.Rank == rank);
+        }
+        if (filter.Term() is { } term)
+            query = query.Where(x => x.Batch.BatchCode.Contains(term) || EF.Functions.Collate(x.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(x.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+
+        var page = await query.OrderBy(x => x.Rank).ThenBy(x => x.Batch.FundingDeadline).ThenBy(x => x.Batch.BatchId)
+            .Select(x => x.Batch)
             .Select(b => new
             {
                 b.BatchCode, b.Title, OperatorName = b.Operator.LegalName, b.Status,
@@ -23,19 +40,27 @@ public sealed class FundingAdminService(AppDbContext db, TimeProvider clock)
                 Refunds = db.PaymentInstructions.Count(i => i.BatchAccount.BatchId == b.BatchId && i.InstructionType == "Refund"),
                 RefundsOpen = db.PaymentInstructions.Count(i => i.BatchAccount.BatchId == b.BatchId && i.InstructionType == "Refund" && i.Status != "Succeeded"),
             })
-            .ToListAsync(ct);
-
-        return rows
+            .ToPagedAsync(paging, ct);
+        var items = page.Items
             .Select(r => new AdminFundingBatch(
                 r.BatchCode, r.Title, r.OperatorName, r.Status,
                 Stage(r.Status, r.CapitalClosedAt, r.FundingOpenAt, r.FundingDeadline, now),
                 (long)r.MinViableCapital, (long)r.TargetCapital, (long)r.MaxCapital, (long)r.Confirmed, (long)r.Reserved, r.Investors,
                 r.FundingOpenAt, r.FundingDeadline, r.CapitalClosedAt, r.TotalConfirmedCapital is { } total ? (long)total : null,
                 r.Refunds, r.RefundsOpen))
-            .OrderBy(b => Array.IndexOf(StageOrder, b.Stage))
-            .ThenBy(b => b.FundingDeadline)
             .ToList();
+
+        var stages = await ranked.GroupBy(x => x.Rank).Select(g => new { Rank = g.Key, Count = g.Count() }).ToListAsync(ct);
+        var confirmed = await db.Contributions.Where(c => c.Status == "Confirmed" && c.Batch.Status == "Funding").SumAsync(c => (decimal?)c.Amount, ct) ?? 0;
+        var refundsOpen = await db.PaymentInstructions.CountAsync(i => i.InstructionType == "Refund" && i.Status != "Succeeded"
+            && (i.BatchAccount.Batch.Status == "Funding" || i.BatchAccount.Batch.Status == "Cancelled"), ct);
+        return new AdminFundingPage(items, page.Page, page.PageSize, page.Total, new AdminFundingSummary(
+            stages.SingleOrDefault(s => Stages[s.Rank] == "Open")?.Count ?? 0, stages.SingleOrDefault(s => Stages[s.Rank] == "AwaitingClose")?.Count ?? 0,
+            (long)confirmed, refundsOpen));
     }
+
+    /// <summary>Vị trí trong mảng là thứ tự ưu tiên trên trang.</summary>
+    private static readonly string[] Stages = ["AwaitingClose", "Open", "Scheduled", "CapitalClosed", "Cancelled"];
 
     private static string Stage(string status, DateTimeOffset? capitalClosedAt, DateTimeOffset? openAt, DateTimeOffset? deadline, DateTimeOffset now)
     {
@@ -56,3 +81,14 @@ public sealed record AdminFundingBatch(
     long MinViableCapital, long TargetCapital, long MaxCapital, long ConfirmedCapital, long ReservedCapital, int InvestorCount,
     DateTimeOffset? FundingOpenAt, DateTimeOffset? FundingDeadline, DateTimeOffset? CapitalClosedAt, long? TotalConfirmedCapital,
     int RefundCount, int RefundOpenCount);
+
+/// <summary>Bộ lọc bảng vốn. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class AdminFundingQuery : SearchQuery
+{
+    [AllowedValues(null, "AwaitingClose", "Open", "Scheduled", "CapitalClosed", "Cancelled")]
+    public string? Stage { get; set; }
+}
+
+/// <summary>Số liệu của cả bảng, không theo bộ lọc. ConfirmedCapital không tính Lô đã huỷ.</summary>
+public sealed record AdminFundingSummary(int OpenCount, int AwaitingCloseCount, long ConfirmedCapital, int RefundOpenCount);
+public sealed record AdminFundingPage(IReadOnlyList<AdminFundingBatch> Items, int Page, int PageSize, int Total, AdminFundingSummary Summary);

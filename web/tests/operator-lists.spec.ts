@@ -1,6 +1,7 @@
 /* Hai danh sách của cổng người nuôi: Lô của tôi (/operator/batches) và Giao hàng ở mọi Lô (/operator/deliveries). */
 import type { OperatorResponse } from '../src/shared/api/api.gen'
-import { expect, paged, reply, signIn, test } from './support/app'
+import { expect, reply, signIn, test } from './support/app'
+import { operatorOrderListReply } from './support/lists'
 import {
   CODE, SHIPMENT_NO, batch, batchDraft, batchFunding, batchOf, batchRaising, batches, farm, mockOperator, noDevReload, orderDone, orderScheduled, orderToShip, trancheScheduled,
   trancheToShip, vnDay,
@@ -19,7 +20,7 @@ test('danh sách đơn đặt trước mở đúng đơn và giữ nguyên bộ 
       { ...orderToShip.tranches[0], trancheId: 9100, seq: 2, deliveryFee: 50000 },
     ] }
   const other = { ...orderScheduled, deliveryDistanceKm: null, deliveryAddress: 'Điểm nhận B', status: 'Cancelled', cancelReason: 'Hết thời gian giữ đơn' }
-  api.get('/api/operators/me/preorders', paged([first, other], 50))
+  api.get('/api/operators/me/preorders', operatorOrderListReply([first, other]))
   await page.goto('/operator/preorders')
   const row = page.getByRole('row').filter({ hasText: first.orderNo })
   await expect(row).toContainText('13:45')
@@ -43,7 +44,7 @@ test('danh sách đơn đặt trước mở đúng đơn và giữ nguyên bộ 
   await expect(second).toContainText(other.cancelReason)
   await second.getByRole('button', { name: 'Đóng' }).click()
   await expect(filter).toHaveValue('Cancelled')
-  await expect(page).toHaveURL(/\/operator\/preorders$/)
+  await expect(page).toHaveURL(/\/operator\/preorders\?status=Cancelled$/)
   expect(api.writes()).toEqual([])
 })
 

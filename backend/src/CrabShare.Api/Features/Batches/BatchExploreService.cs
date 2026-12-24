@@ -8,10 +8,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Batches;
 
-public sealed class ExploreBatchQuery
+/// <summary>Q tìm theo mã Lô, tên Lô, tên trại đã công khai.</summary>
+public sealed class ExploreBatchQuery : SearchQuery
 {
-    /// <summary>open = đang gọi vốn hoặc nhận đặt trước (mặc định); all = mọi Lô đã công bố.</summary>
-    [RegularExpression("^(open|all)$")] public string Scope { get; set; } = "open";
+    /// <summary>open = đang gọi vốn hoặc nhận đặt trước (mặc định); funding = chỉ Lô còn nhận vốn góp; all = mọi Lô đã công bố.</summary>
+    [RegularExpression("^(open|funding|all)$")] public string Scope { get; set; } = "open";
     [RegularExpression("^(FatteningMudCrab|RoeCrab|YoungFemaleCrab|OilRoeCrab)$")] public string? CrabType { get; set; }
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
     /// <summary>Toạ độ địa chỉ giao của khách: chỉ hiện Lô có bán kính giao phủ địa chỉ này (BR-084).</summary>
@@ -42,8 +43,8 @@ public sealed record ExploreBatchResponse(
 /// Trang gọi vốn và trang đặt trước (BR-056, BR-084, BR-220). Chỉ số đã phát sinh, giá và rủi ro; không có lợi nhuận hay lợi suất kỳ vọng
 /// (BR-219). Số liệu công khai chỉ gồm số tổng, không có thông tin cá nhân.
 /// </summary>
-public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PublicFarmProfileService? publicFarms = null,
-    PlatformParameters? parameters = null, CapitalPolicyService? capitalPolicies = null)
+public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBatchLifecycleHooks hooks, PlatformParameters parameters,
+    PublicFarmProfileService? publicFarms = null, CapitalPolicyService? capitalPolicies = null)
 {
     private static readonly string[] PublishedStatuses = ["Funding", "Sourcing", "InProduction", "Harvesting", "Selling", "Settlement", "Closed"];
 
@@ -52,92 +53,115 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         var now = clock.GetUtcNow();
         var batches = db.Batches.AsNoTracking().Where(b => b.ApprovedAt != null && PublishedStatuses.Contains(b.Status) &&
             (query.CrabType == null || b.CrabType == query.CrabType) && (query.BatchMode == null || b.BatchMode == query.BatchMode));
-        if (query.Scope == "open")
+        if (query.Scope != "all")
+        {
+            var fundingOnly = query.Scope == "funding";
             batches = batches.Where(b => b.BatchMode == "P" &&
                 ((b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now) ||
-                 b.Status == "Sourcing" || b.Status == "InProduction"));
-        var rows = await batches.OrderBy(b => b.FundingDeadline ?? b.PreorderDeadline).ThenByDescending(b => b.BatchId).ToListAsync(ct);
-        var result = new List<ExploreBatchResponse>();
-        foreach (var b in rows)
-        {
-            var response = await ResponseAsync(b, query, false, ct);
-            if (response is not null) result.Add(response);
+                 (!fundingOnly && (b.Status == "Sourcing" || b.Status == "InProduction"))));
         }
-        var page = result.Skip((paging.Page - 1) * paging.PageSize).Take(paging.PageSize).ToList();
-        return new PagedResult<ExploreBatchResponse>(page, paging.Page, paging.PageSize, result.Count);
+        if (query.Term() is { } term)
+            batches = batches.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
+                || db.Parties.Any(p => p.PartyId == b.ExecutorPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term)));
+        var ordered = batches.OrderBy(b => b.FundingDeadline ?? b.PreorderDeadline).ThenByDescending(b => b.BatchId);
+
+        // Chọn xong các Lô của trang rồi mới nạp vốn, giá chào, chi phí của đúng các Lô đó.
+        PagedResult<Batch> page;
+        if (query.Latitude is { } lat && query.Longitude is { } lng)
+        {
+            // Lọc theo bán kính giao tính trong bộ nhớ, chỉ cần toạ độ điểm xuất hàng của từng Lô.
+            var inRange = (await ordered.Select(b => new
+                {
+                    Batch = b,
+                    Site = db.PartySites.Where(s => s.PartyRecordId == b.DispatchSiteId).Select(s => new { s.Latitude, s.Longitude }).FirstOrDefault(),
+                }).ToListAsync(ct))
+                .Where(x => x.Site is { Latitude: { } sLat, Longitude: { } sLng } && DistanceKm(lat, lng, sLat, sLng) <= DeliveryRange.RadiusOf(x.Batch))
+                .Select(x => x.Batch).ToList();
+            page = new PagedResult<Batch>(inRange.Skip((int)Math.Min(int.MaxValue, (long)(paging.Page - 1) * paging.PageSize)).Take(paging.PageSize).ToList(),
+                paging.Page, paging.PageSize, inRange.Count);
+        }
+        else if (query.Latitude is not null) return new PagedResult<ExploreBatchResponse>([], paging.Page, paging.PageSize, 0);
+        else page = await ordered.ToPagedAsync(paging, ct);
+
+        return page.With(await ResponsesAsync(page.Items, query, false, ct));
     }
 
     public async Task<ExploreBatchResponse> GetAsync(string code, CancellationToken ct)
     {
         var b = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code && b.ApprovedAt != null && PublishedStatuses.Contains(b.Status), ct)
                 ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô đã công bố.");
-        return (await ResponseAsync(b, new ExploreBatchQuery { Scope = "all" }, true, ct))!;
+        return (await ResponsesAsync([b], new ExploreBatchQuery { Scope = "all" }, true, ct)).Single();
     }
 
-    private async Task<ExploreBatchResponse?> ResponseAsync(Batch b, ExploreBatchQuery query, bool detail, CancellationToken ct)
-    {
-        var site = b.DispatchSiteId is { } sid ? await db.PartySites.AsNoTracking().SingleOrDefaultAsync(s => s.PartyRecordId == sid, ct) : null;
-        decimal? distance = null;
-        if (query.Latitude is { } lat && query.Longitude is { } lng && site?.Latitude is { } sLat && site.Longitude is { } sLng)
-        {
-            distance = DistanceKm(lat, lng, sLat, sLng);
-            if (distance > DeliveryRange.RadiusOf(b)) return null;
-        }
-        else if (query.Latitude is not null)
-            return null;
+    private sealed record Capital(long BatchId, string Status, decimal Amount, long InvestorId);
 
+    private sealed record ExploreFacts(DateTimeOffset Now, BatchFacts Batch, ILookup<long, Capital> Contributions, Dictionary<long, StandardCostVersion> Costs,
+        Dictionary<long, int> Dead, Dictionary<long, int> Restocked, IReadOnlyDictionary<long, int> Deposited,
+        IReadOnlyList<(DateTimeOffset From, decimal Value)> MinOrderCrabs, IReadOnlyList<(DateTimeOffset From, decimal Value)> DepositRates);
+
+    /// <summary>Mô tả nhiều Lô; số truy vấn của danh sách (detail = false) không đổi theo số Lô.</summary>
+    private async Task<IReadOnlyList<ExploreBatchResponse>> ResponsesAsync(IReadOnlyList<Batch> page, ExploreBatchQuery query, bool detail, CancellationToken ct)
+    {
+        if (page.Count == 0) return [];
         var now = clock.GetUtcNow();
-        var contributions = await db.Contributions.AsNoTracking().Where(c => c.BatchId == b.BatchId &&
-                (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)))
-            .Select(c => new { c.Status, c.Amount, c.InvestorId }).ToListAsync(ct);
+        var ids = page.Select(b => b.BatchId).ToList();
+        var producing = page.Where(b => b.BatchMode == "P" && b.FundedQuantity != null).Select(b => b.BatchId).ToList();
+        var facts = new ExploreFacts(now, await BatchFacts.LoadAsync(db, parameters, page, now, ct),
+            (await db.Contributions.AsNoTracking().Where(c => ids.Contains(c.BatchId) && (c.Status == "Confirmed" || (c.Status == "Reserved" && c.ExpiresAt > now)))
+                .Select(c => new Capital(c.BatchId, c.Status, c.Amount, c.InvestorId)).ToListAsync(ct)).ToLookup(c => c.BatchId),
+            await db.StandardCostVersions.AsNoTracking().Include(v => v.StandardCostItems)
+                .Where(v => ids.Contains(v.BatchId) && v.Status == "Locked").ToDictionaryAsync(v => v.BatchId, ct),
+            producing.Count == 0 ? [] : await db.CrabUnits.Where(c => producing.Contains(c.BatchId) && (c.InventoryStatus == "Dead" || c.InventoryStatus == "Lost"))
+                .GroupBy(c => c.BatchId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct),
+            producing.Count == 0 ? [] : await db.BoxAssignments.Where(a => producing.Contains(a.BatchId) && a.Reason == "Restock")
+                .GroupBy(a => a.BatchId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(x => x.Key, x => x.Count, ct),
+            await hooks.DepositedPreorderCrabsAsync(ids, ct),
+            await parameters.HistoryAsync(ParamKeys.MinOrderCrabs, ct), await parameters.HistoryAsync(ParamKeys.DepositRatePct, ct));
+        var result = new List<ExploreBatchResponse>(page.Count);
+        foreach (var b in page) result.Add(await ResponseAsync(b, facts, query, detail, ct));
+        return result;
+    }
+
+    private async Task<ExploreBatchResponse> ResponseAsync(Batch b, ExploreFacts facts, ExploreBatchQuery query, bool detail, CancellationToken ct)
+    {
+        var site = facts.Batch.SiteOf(b);
+        decimal? distance = query.Latitude is { } lat && query.Longitude is { } lng && site?.Latitude is { } sLat && site.Longitude is { } sLng
+            ? DistanceKm(lat, lng, sLat, sLng) : null;
+        var contributions = facts.Contributions[b.BatchId].ToList();
         var confirmed = (long)contributions.Where(c => c.Status == "Confirmed").Sum(c => c.Amount);
         var reserved = (long)contributions.Where(c => c.Status == "Reserved").Sum(c => c.Amount);
-        var cost = await db.StandardCostVersions.AsNoTracking().Include(v => v.StandardCostItems)
-            .Where(v => v.BatchId == b.BatchId && v.Status == "Locked").SingleOrDefaultAsync(ct);
+        var cost = facts.Costs.GetValueOrDefault(b.BatchId);
         var total = cost is null ? 0 : BatchService.CostTotal(cost.StandardCostItems);
         var perCrab = b.StandardCostPerCrab is { } locked ? (long)locked : (long?)null;
         int sellable;
         if (b.BatchMode == "P" && b.FundedQuantity is { } fq)
         {
-            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Dead" || c.InventoryStatus == "Lost"), ct);
-            var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == b.BatchId && a.Reason == "Restock", ct);
-            sellable = Math.Max(0, fq - Math.Max(0, dead - restocked));
+            sellable = Math.Max(0, fq - Math.Max(0, facts.Dead.GetValueOrDefault(b.BatchId) - facts.Restocked.GetValueOrDefault(b.BatchId)));
         }
         else
         {
             sellable = SellableCrabs(b, confirmed);
         }
-        var deposited = await hooks.DepositedPreorderCrabsAsync(b.BatchId, ct);
+        var deposited = facts.Deposited.GetValueOrDefault(b.BatchId);
         var funded = b.BatchMode == "P" ? (b.FundedQuantity ?? sellable) : b.SeedQuantity;
-        var sizeRules = await SpecWeightLabels.LoadSizeRulesAsync(db, b.GradeRuleSetId, b.CrabType, ct);
-        var offers = (await db.Offers.AsNoTracking().Where(o => o.BatchId == b.BatchId).Include(o => o.Spec)
-            .OrderBy(o => o.Spec.SizeRank).ThenByDescending(o => o.Spec.GradeRank)
-            .ToListAsync(ct))
+        var sizeRules = facts.Batch.SizeRulesOf(b);
+        var offers = facts.Batch.OffersOf(b)
             .Select(o => new ExploreOffer(o.Spec.SpecCode,
                 SpecWeightLabels.FormatRange(o.Spec.SizeCode, sizeRules.GetValueOrDefault(o.Spec.SizeCode), o.Spec.Name),
                 o.Spec.SizeCode, o.Spec.GradeCode, (long)o.PricePerKg, o.ConversionWeightG, o.OfferedQuantity))
             .ToList();
-        var names = await db.Parties.AsNoTracking().Where(p => p.PartyId == b.ExecutorPartyId || p.PartyId == b.OfftakeBuyerPartyId)
-            .ToDictionaryAsync(p => p.PartyId, p => p.LegalName, ct);
         var categories = detail && cost is not null
             ? cost.StandardCostItems.Where(i => i.CostBearer is null or "Batch").GroupBy(i => i.Category).OrderBy(g => g.Key)
                 .Select(g => new ExploreCostCategory(g.Key, g.Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice)))).ToList()
             : null;
-        var moment = b.FundingOpenAt ?? b.ApprovedAt ?? now;
-        int? minOrderCrabs = null;
-        decimal? paramDepositRatePct = null;
-        if (parameters is not null)
-        {
-            try { minOrderCrabs = await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct); }
-            catch (BusinessRuleException) { }
-            try { paramDepositRatePct = await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct); }
-            catch (BusinessRuleException) { }
-        }
+        var moment = b.FundingOpenAt ?? b.ApprovedAt ?? facts.Now;
+        var minOrderCrabs = (int?)PlatformParameters.ValueAt(facts.MinOrderCrabs, moment);
+        var paramDepositRatePct = PlatformParameters.ValueAt(facts.DepositRates, moment);
 
         long? peerMedianCostPerCrab = null;
         var peerBatchCount = 0;
         IReadOnlyList<ExploreCostNote>? costNotes = null;
-        var normCfg = parameters is not null && detail && b.BatchMode == "P"
+        var normCfg = detail && b.BatchMode == "P"
             ? await CostNormEvaluator.LoadAsync(parameters, moment, ct)
             : CostNormEvaluator.DefaultConfig;
         var feedPeers = detail && b.BatchMode == "P" && b.HasHolding ? await FeedPricePeers.LoadAsync(db, b.BatchId, ct) : null;
@@ -185,11 +209,11 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         }
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,
-            b.ExecutorPartyId is { } e ? names.GetValueOrDefault(e, "") : "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
+            facts.Batch.PartyOf(b.ExecutorPartyId)?.LegalName ?? "", b.SeedQuantity, b.FundedQuantity, b.HasHolding,
             b.HasHolding ? b.CycleDays : null, b.SaleDays, b.ExpectedAvgWeightG, b.ExpectedGrade, b.ExpectedReceiptDate, DeliveryRange.RadiusOf(b),
             distance is null ? null : decimal.Round(distance.Value, 1), total, perCrab, offers,
             b.FloorPricePerKg is { } floor ? (long)floor : null,
-            b.OfftakeBuyerPartyId is { } buyer ? names.GetValueOrDefault(buyer) : null, b.PlatformFeeRatePct, b.SettlementBasis,
+            facts.Batch.PartyOf(b.OfftakeBuyerPartyId)?.LegalName, b.PlatformFeeRatePct, b.SettlementBasis,
             b.BatchMode == "P" ? target : 0, confirmed, reserved, b.BatchMode == "P" ? Math.Max(0, target - confirmed - reserved) : 0,
             contributions.Where(c => c.Status == "Confirmed").Select(c => c.InvestorId).Distinct().Count(), (long)b.MinContribution,
             sellable, deposited, funded > 0 ? decimal.Round(deposited * 100m / funded, 2) : 0,
@@ -200,7 +224,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
             b.BatchMode == "P" ? b.SurvivalThresholdPct : null,
             b.BatchMode == "P" ? b.BaseRemunerationPct : null,
             peerMedianCostPerCrab, peerBatchCount, costNotes, capitalPlanSummary,
-            await Grade2Pricing.DiscountOfAsync(b, parameters, ct));
+            facts.Batch.Grade2DiscountOf(b));
     }
 
     /// <summary>BR-055: lô P bán trước được số con đã có vốn (phần nguyên của vốn đã xác nhận ÷ Chi phí chuẩn mỗi con);

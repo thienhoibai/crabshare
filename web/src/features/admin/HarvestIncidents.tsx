@@ -1,9 +1,9 @@
-/* Sự cố buổi kiểm thu hoạch (GET /api/admin/harvest-incidents, POST …/{id}/resolve): lọc theo việc cần làm, xem số đã chốt và phần
-   còn lại trước khi đổi người, xử lý đúng thao tác của từng loại. Máy chủ từ chối thao tác trên dữ liệu đã cũ. */
+/* Sự cố buổi kiểm thu hoạch (GET /api/admin/harvest-incidents, POST …/{id}/resolve): máy chủ lọc theo việc cần làm, tìm và chia
+   trang; xem số đã chốt và phần còn lại trước khi đổi người, xử lý đúng thao tác của từng loại. Máy chủ từ chối thao tác trên dữ liệu đã cũ. */
 import { useState } from 'react'
-import type { AdminHarvestIncident, HarvestResolveRequest, QcInspectorResponse } from '../../shared/api/api.gen'
+import type { AdminHarvestIncident, HarvestResolveRequest, PagedResultOfAdminHarvestIncident, QcInspectorResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, OpConfirm, OpKv, OpNote, OpPanel, OpTabs, QueryView, Select, TextArea, formatDateTime, useGet, useSend,
+  Field, Input, OpBtn, OpConfirm, OpEmpty, OpKv, OpNote, OpPanel, OpTabs, Pager, QueryView, SearchBox, Select, TextArea, formatDateTime, useGet, useSend,
 } from '../../shared/ui/console'
 import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
 import { visitWhen } from '../../shared/harvest/visit'
@@ -11,18 +11,6 @@ import { visitWhen } from '../../shared/harvest/visit'
 type Filter = 'open' | 'today' | 'unconfirmed' | 'late' | 'gps' | 'handover' | 'missing' | 'overdue' | 'lost'
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date())
-
-const MATCH: Record<Filter, (x: AdminHarvestIncident) => boolean> = {
-  open: () => true,
-  today: (x) => x.scheduledDate === today(),
-  unconfirmed: (x) => ['NoConfirmedQc', 'QcUnavailable'].includes(x.incident.kind),
-  late: (x) => x.incident.kind === 'QcNoShow',
-  gps: (x) => x.incident.kind === 'LocationCheck',
-  handover: (x) => ['Handover', 'Interruption'].includes(x.incident.kind),
-  missing: (x) => x.incident.kind === 'MissingCrab',
-  overdue: (x) => x.incident.overdue,
-  lost: (x) => x.incident.resolution === 'Lost' || x.incident.resolution === 'FoundAfterLost',
-}
 
 const FILTERS: [Filter, string][] = [
   ['open', 'Đang mở'], ['today', 'Hôm nay'], ['unconfirmed', 'Chưa xác nhận'], ['late', 'Trễ'], ['gps', 'Chờ vị trí'],
@@ -59,23 +47,29 @@ const actionsOf = (x: AdminHarvestIncident): Action[] => {
   return (BY_KIND[i.kind] ?? []).filter((a) => a !== 'Reschedule' || !x.harvestStarted)
 }
 
+/** Nằm trong trang khác nên giữ bộ lọc tại chỗ, không ghi lên đường dẫn của trang đó. */
 export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {
-  const [filter, setFilter] = useState<Filter>('open')
+  const [{ filter, q, page }, setView] = useState({ filter: 'open' as Filter, q: '', page: 1 })
   const [acting, setActing] = useState<{ item: AdminHarvestIncident; action: Action } | null>(null)
-  const list = useGet<AdminHarvestIncident[]>('/api/admin/harvest-incidents',
-    filter === 'lost' ? { filter: 'all', kind: 'MissingCrab', batchCode } : { filter: 'open', batchCode }, { refetchInterval: 20_000 })
+  const list = useGet<PagedResultOfAdminHarvestIncident>('/api/admin/harvest-incidents',
+    { filter, batchCode, q, page, pageSize: 20 }, { refetchInterval: 20_000 })
   const acknowledge = useSend<unknown, { id: number; action: 'Acknowledge' }>('post', (b) => `/api/admin/harvest-incidents/${b.id}/resolve`, { success: 'Đã nhận xử lý.' })
 
   return (
     <OpPanel title="Sự cố buổi thu hoạch">
-      <OpTabs<Filter> items={FILTERS.map(([key, text]) => ({ key, label: text }))} value={filter} onChange={setFilter} label="Lọc sự cố" />
+      <OpTabs<Filter> items={FILTERS.map(([key, text]) => ({ key, label: text }))} value={filter} onChange={(key) => setView((v) => ({ ...v, filter: key, page: 1 }))} label="Lọc sự cố" />
+      {/* Một Lô chỉ có vài sự cố nên không cần ô tìm. */}
+      {!batchCode && (
+        <div className="op-toolbar">
+          <SearchBox label="Tìm sự cố" placeholder="Mã hoặc tên Lô, mã cua, người kiểm" value={q} onSearch={(term) => setView((v) => ({ ...v, q: term, page: 1 }))} />
+        </div>
+      )}
       <QueryView query={list}>
-        {(rows) => {
-          const shown = rows.filter(MATCH[filter])
-          if (shown.length === 0) return <p className="rd-muted">Không có sự cố nào trong mục này.</p>
-          return (
+        {(data) => (
+          <>
+            {data.items.length === 0 && <OpEmpty title={q ? 'Không có sự cố nào khớp' : 'Không có sự cố nào trong mục này'} />}
             <div className="op-stack" style={{ gap: 14 }}>
-              {shown.map((x) => {
+              {data.items.map((x) => {
                 const p = x.progress
                 const loc = x.incident.location
                 return (
@@ -119,8 +113,9 @@ export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {
                 )
               })}
             </div>
-          )
-        }}
+            <Pager page={data.page} pageSize={data.pageSize} total={data.total} onChange={(to) => setView((v) => ({ ...v, page: to }))} />
+          </>
+        )}
       </QueryView>
       {acting && <ResolveDialog {...acting} onClose={() => setActing(null)} />}
     </OpPanel>

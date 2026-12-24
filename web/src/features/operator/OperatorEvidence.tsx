@@ -5,11 +5,10 @@ import { useState } from 'react'
 import { Camera, Flag, ImageIcon } from '../../shared/ui/icons'
 import type { CaptureRequestResponse, EvidenceResponse, PagedResultOfCaptureRequestResponse, PagedResultOfOperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, QueryView, StatusBadge, formatDateTime,
+  Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime,
   tone, useGet,
 } from '../../shared/ui/console'
 import { actionError, uploadBoxPhoto, useAction, verdictLabel } from './opA'
-import Pager from './Pager'
 
 type Status = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20
