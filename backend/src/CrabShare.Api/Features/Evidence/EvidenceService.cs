@@ -269,7 +269,7 @@ public sealed class EvidenceService(AppDbContext db, ICurrentUser me, EvidenceAc
                 var crabCode = request.CrabCode.Trim().ToUpperInvariant();
                 var crab = await db.CrabUnits.AsNoTracking()
                     .Where(c => c.BatchId == batch.BatchId && c.CrabCode == crabCode
-                        && c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed"
+                        && c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Lost"
                         && c.InventoryStatus != "Returned" && c.InventoryStatus != "PendingVerification")
                     .Select(c => new { c.CrabUnitId })
                     .SingleOrDefaultAsync(ct);

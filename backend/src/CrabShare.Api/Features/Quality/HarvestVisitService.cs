@@ -1,6 +1,9 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Features.Evidence;
+using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Infrastructure.Storage;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -11,7 +14,7 @@ namespace CrabShare.Api.Features.Quality;
 
 /// <summary>Buổi QC thu hoạch nhìn từ người dùng: xem lịch, nhận việc, điểm danh, báo và xử lý sự cố.</summary>
 public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    HarvestPlanner planner, HarvestOutbox outbox)
+    HarvestPlanner planner, HarvestOutbox outbox, EvidenceImageProcessor images, IFileStorage files, GradingService grading)
 {
     private enum Viewer { Admin, Farmer, Qc }
 

@@ -41,6 +41,42 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
             }
         }
         await RemindAsync(ct);
+        await FollowUpAsync(ct);
+    }
+
+    /// <summary>Quá hạn giải trình hoặc quá hạn xử lý hộp trống: đánh dấu và báo một lần, không tự kết luận mất, không trừ tiền.</summary>
+    private async Task FollowUpAsync(CancellationToken ct)
+    {
+        await db.InTransactionAsync(async () =>
+        {
+            outbox.Clear();
+            await audit.LockAsync(ct);
+            var now = clock.GetUtcNow();
+            var late = await db.HarvestIncidents.Where(i => i.Kind == HarvestIncidentKinds.MissingCrab &&
+                (i.Status == "Open" || i.Status == "AwaitingDeathRecord") &&
+                (i.ExplainedAt == null && i.ExplanationOverdueAt == null && i.ExplanationDueAt <= now || i.OverdueAt == null && i.DueAt <= now))
+                .ToListAsync(ct);
+            foreach (var incident in late)
+            {
+                var code = await db.Batches.Where(b => b.BatchId == incident.BatchId).Select(b => b.BatchCode).SingleAsync(ct);
+                if (incident.ExplainedAt is null && incident.ExplanationOverdueAt is null && incident.ExplanationDueAt <= now)
+                {
+                    incident.ExplanationOverdueAt = now;
+                    outbox.ToAdmins($"Chưa có giải trình hộp trống · Lô {code}", "Đã quá hạn người nuôi trả lời. Xử lý với chứng cứ hiện có.",
+                        $"harvest:unexplained:{incident.HarvestIncidentId}", Infrastructure.Email.EmailTone.Warning);
+                }
+                if (incident.OverdueAt is null && incident.DueAt <= now)
+                {
+                    incident.OverdueAt = now;
+                    outbox.ToAdmins($"Quá hạn xử lý hộp trống · Lô {code}", "Sự cố đã quá hạn kết luận, Lô chưa thể hoàn tất.",
+                        $"harvest:overdue:{incident.HarvestIncidentId}", Infrastructure.Email.EmailTone.Danger);
+                }
+                incident.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+        await outbox.FlushAsync(ct);
     }
 
     private async Task PlanAsync(long batchId, CancellationToken ct)

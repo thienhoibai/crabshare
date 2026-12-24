@@ -236,6 +236,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     if ((station.Source == "Real" || station.RequiresSessionIdentity) && ((station.WorkOperatorId ?? station.OperatorId) != batch.OperatorId || station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
                         throw new BusinessRuleException("grading.select_work", "Trạm chưa được chọn cho lô này. Chọn trạm để cân đúng lô rồi mở lượt.");
                 }
+                if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).ContainsAsync(crab.CrabUnitId, ct))
+                    throw new BusinessRuleException("grading.crab_under_verification", "Con cua đang được xác minh hộp trống, chưa cân được.");
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))
                     throw new ConflictException("grading.crab_session_open", "Con cua này đang có lượt đo mở.");
                 if (source is null && req.Procedure == "Station" && (numbered || crab.GradeAiTag is not null) &&

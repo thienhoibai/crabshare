@@ -99,7 +99,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
         int sellable;
         if (b.BatchMode == "P" && b.FundedQuantity is { } fq)
         {
-            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == b.BatchId && c.InventoryStatus == "Dead", ct);
+            var dead = await db.CrabUnits.CountAsync(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Dead" || c.InventoryStatus == "Lost"), ct);
             var restocked = await db.BoxAssignments.CountAsync(a => a.BatchId == b.BatchId && a.Reason == "Restock", ct);
             sellable = Math.Max(0, fq - Math.Max(0, dead - restocked));
         }

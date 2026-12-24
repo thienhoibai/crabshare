@@ -46,6 +46,24 @@ public sealed class HarvestQcController(HarvestVisitService visits) : Controller
     public async Task<ActionResult<HarvestVisitView>> Reschedule(string batchCode, HarvestRescheduleRequest request, CancellationToken ct)
         => Ok(await visits.RescheduleAsync(batchCode, request, ct));
 
+    [HttpPost("api/qc/batches/{batchCode}/harvest-incidents/missing-crab"), Authorize(Policy = Policies.Qc), Consumes("multipart/form-data")]
+    [EndpointSummary("Người kiểm báo không tìm thấy cua trong hộp, kèm ảnh")]
+    public async Task<ActionResult<HarvestIncidentView>> Missing(string batchCode, [FromForm] MissingCrabRequest request, CancellationToken ct)
+        => Ok(await visits.ReportMissingAsync(batchCode, request, ct));
+
+    [HttpPost("api/harvest-incidents/{id:long}/explanation"), Authorize, Consumes("multipart/form-data")]
+    [EndpointSummary("Người nuôi giải trình sự cố hộp trống")]
+    public async Task<ActionResult<HarvestIncidentView>> Explain(long id, [FromForm] HarvestExplanationRequest request, CancellationToken ct)
+        => Ok(await visits.ExplainAsync(id, request, ct));
+
+    [HttpGet("api/harvest-incidents/{id:long}/photo"), Authorize]
+    [EndpointSummary("Ảnh hộp trống (which=report) hoặc ảnh giải trình (which=explanation)")]
+    public async Task<IActionResult> Photo(long id, [FromQuery] string? which, CancellationToken ct)
+    {
+        var (content, type) = await visits.PhotoAsync(id, which, ct);
+        return File(content, type);
+    }
+
     [HttpGet("api/admin/harvest-incidents"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Sự cố buổi thu hoạch: lọc đang mở, khẩn, quá hạn, theo Lô và loại")]
     public async Task<ActionResult<IReadOnlyList<AdminHarvestIncident>>> Incidents([FromQuery] string? filter, [FromQuery] string? batchCode,

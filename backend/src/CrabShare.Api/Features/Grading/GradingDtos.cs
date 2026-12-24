@@ -80,7 +80,9 @@ public sealed record SpecCount(string SpecCode, string Size, string Grade, int C
 public sealed record BatchGradingSummary(string BatchCode, string BatchStatus, string CrabType, int? RuleSetVersion, int Received, int NotMeasured,
     int Draft, int Hold, int Approved, int Rejected, int Substandard, IReadOnlyList<SpecCount> BySpec, long? AssignedQcUserId,
     /// <summary>Người cân phân hạng: Unassigned (chưa phân), Assigned (đã phân, chưa tới trại), OnSite (đã điểm danh), Done (xong việc).</summary>
-    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null);
+    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null,
+    /// <summary>Cua đang xác minh hộp trống và cua đã kết luận thất thoát; không nằm trong số chờ cân hay số loại.</summary>
+    int Verifying = 0, int Lost = 0);
 
 public sealed class GradeRuleRequest
 {

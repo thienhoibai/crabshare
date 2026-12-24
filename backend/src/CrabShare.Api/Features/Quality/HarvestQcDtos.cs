@@ -97,6 +97,21 @@ public sealed record HarvestReportRequest
     [MaxLength(20)] public string? RequestedSlotCode { get; set; }
 }
 
+public sealed class MissingCrabRequest
+{
+    [Required, MaxLength(20)] public string CrabCode { get; set; } = "";
+    [MaxLength(500)] public string? Note { get; set; }
+    /// <summary>Ảnh chụp trực tiếp hộp trống, thấy rõ mã hộp.</summary>
+    public IFormFile? Photo { get; set; }
+}
+
+public sealed class HarvestExplanationRequest
+{
+    [Required, RegularExpression("^(Found|MovedNotSynced|NotFound|Other)$")] public string Choice { get; set; } = "";
+    [MaxLength(500)] public string? Note { get; set; }
+    public IFormFile? Photo { get; set; }
+}
+
 public sealed record HarvestResolveRequest
 {
     [Required, MaxLength(30)] public string Action { get; set; } = "";

@@ -197,6 +197,7 @@ public sealed partial class HarvestVisitService
         BatchService.Validate(req);
         await WriteAsync(async () =>
         {
+            startedSelling = null;
             var incident = await db.HarvestIncidents.SingleOrDefaultAsync(i => i.HarvestIncidentId == incidentId, ct)
                 ?? throw new NotFoundException("harvest.incident_not_found", "Không tìm thấy sự cố.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == incident.BatchId, ct);
@@ -205,8 +206,8 @@ public sealed partial class HarvestVisitService
                 new { batch.BatchCode, incident.Kind, incident.Status, req.Note, req.Cause }, ct);
             return true;
         }, ct);
-        var row = await db.HarvestIncidents.AsNoTracking().SingleAsync(i => i.HarvestIncidentId == incidentId, ct);
-        return (await ViewsAsync([row], Viewer.Admin, ct))[0];
+        if (startedSelling is { } s) await grading.NotifyStartedSellingAsync(s.OperatorId, s.BatchCode, ct);
+        return await ViewOfAsync(incidentId, Viewer.Admin, ct);
     }
 
     private static string RequireNote(string? note)
@@ -235,6 +236,11 @@ public sealed partial class HarvestVisitService
             HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption, HarvestIncidentKinds.VisitMissed,
             HarvestIncidentKinds.RescheduleRequest,
         ],
+        ["Found"] = [HarvestIncidentKinds.MissingCrab],
+        ["RequestInfo"] = [HarvestIncidentKinds.MissingCrab],
+        ["ConfirmLost"] = [HarvestIncidentKinds.MissingCrab],
+        ["RecordDeath"] = [HarvestIncidentKinds.MissingCrab],
+        ["FoundAfterLost"] = [HarvestIncidentKinds.MissingCrab],
         ["Dismiss"] =
         [
             HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption, HarvestIncidentKinds.Handover,
@@ -255,9 +261,16 @@ public sealed partial class HarvestVisitService
             await db.SaveChangesAsync(ct);
             return;
         }
-        RequireOpen(incident);
+        // Gửi lại kết luận thất thoát do mất phản hồi: đã ghi rồi thì trả nguyên kết quả.
+        if (req.Action == "ConfirmLost" && incident.Resolution == "Lost") return;
         if (!ActionKinds.TryGetValue(req.Action, out var kinds) || !kinds.Contains(incident.Kind))
             throw new BusinessRuleException("harvest.action_not_allowed", "Thao tác không áp dụng cho loại sự cố này.");
+        if (incident.Kind == HarvestIncidentKinds.MissingCrab)
+        {
+            await ConcludeAsync(batch, incident, req, ct);
+            return;
+        }
+        RequireOpen(incident);
         var note = RequireNote(req.Note);
         switch (req.Action)
         {
