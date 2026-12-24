@@ -218,17 +218,194 @@ public sealed partial class HarvestVisitService
             throw new ConflictException("harvest.incident_closed", "Sự cố đã được xử lý. Tải lại danh sách.");
     }
 
+    /// <summary>Loại sự cố mỗi thao tác áp dụng được. Vắng mặt chỉ có chờ thêm, đổi người hoặc đổi lịch.</summary>
+    private static readonly Dictionary<string, string[]> ActionKinds = new()
+    {
+        ["Approve"] = [HarvestIncidentKinds.LocationCheck],
+        ["Reject"] = [HarvestIncidentKinds.LocationCheck],
+        ["Wait"] = [HarvestIncidentKinds.QcNoShow],
+        ["Replace"] =
+        [
+            HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.QcNoShow, HarvestIncidentKinds.QcUnavailable, HarvestIncidentKinds.LocationCheck,
+            HarvestIncidentKinds.Interruption, HarvestIncidentKinds.Handover,
+        ],
+        ["Reschedule"] =
+        [
+            HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.QcNoShow, HarvestIncidentKinds.QcUnavailable, HarvestIncidentKinds.LocationCheck,
+            HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption, HarvestIncidentKinds.VisitMissed,
+            HarvestIncidentKinds.RescheduleRequest,
+        ],
+        ["Dismiss"] =
+        [
+            HarvestIncidentKinds.SiteNotReady, HarvestIncidentKinds.FarmerAbsent, HarvestIncidentKinds.Interruption,
+            HarvestIncidentKinds.RescheduleRequest,
+        ],
+    };
+
     private async Task ApplyAsync(Batch batch, HarvestIncident incident, HarvestResolveRequest req, CancellationToken ct)
     {
+        var now = clock.GetUtcNow();
+        if (req.Action == "Acknowledge")
+        {
+            if (incident.Status is not ("Open" or "AwaitingDeathRecord"))
+                throw new ConflictException("harvest.incident_closed", "Sự cố đã được xử lý. Tải lại danh sách.");
+            incident.AcknowledgedAt ??= now;
+            incident.AcknowledgedBy ??= me.UserId;
+            incident.UpdatedAt = now;
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        RequireOpen(incident);
+        if (!ActionKinds.TryGetValue(req.Action, out var kinds) || !kinds.Contains(incident.Kind))
+            throw new BusinessRuleException("harvest.action_not_allowed", "Thao tác không áp dụng cho loại sự cố này.");
+        var note = RequireNote(req.Note);
         switch (req.Action)
         {
             case "Approve":
             case "Reject":
-                await VerifyLocationAsync(batch, incident, req.Action == "Approve", RequireNote(req.Note), ct);
+                await VerifyLocationAsync(batch, incident, req.Action == "Approve", note, ct);
+                break;
+            case "Wait":
+                await WaitAsync(batch, incident, req, note, ct);
+                break;
+            case "Replace":
+                if (req.Cause is not null) incident.Cause = req.Cause;
+                await ReplaceQcAsync(batch, req.ExpectedAssignmentId, req.QcUserId, note, ct);
+                break;
+            case "Reschedule":
+                if (req.Cause is not null) incident.Cause = req.Cause;
+                await MoveVisitAsync(batch, req.Date ?? throw new BusinessRuleException("harvest.invalid_slot", "Chọn ngày mới."),
+                    req.SlotCode, note, null, req.SiteId, req.QcUserId, ct);
                 break;
             default:
-                throw new BusinessRuleException("harvest.action_not_allowed", "Thao tác không áp dụng cho loại sự cố này.");
+                HarvestPlanner.Close(incident, "Handled", me.UserId, note, req.Cause, now);
+                await db.SaveChangesAsync(ct);
+                break;
         }
+    }
+
+    /// <summary>Chờ người cũ có hạn: vẫn đúng một người được phân, tới hạn mà chưa điểm danh thì tác vụ nền báo lại.</summary>
+    private async Task WaitAsync(Batch batch, HarvestIncident incident, HarvestResolveRequest req, string note, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        if (req.ExpectedArrivalAt is not { } arrival || req.RecheckAt is not { } recheck || arrival <= now || recheck <= now)
+            throw new BusinessRuleException("harvest.invalid_time", "Nhập giờ dự kiến đến và giờ kiểm tra lại sau thời điểm hiện tại.");
+        var visit = await db.HarvestVisits.SingleAsync(v => v.BatchId == batch.BatchId, ct);
+        var at = arrival.ToOffset(TimeSpan.FromHours(7)).ToString("HH:mm dd/MM");
+        visit.WaitUntil = recheck;
+        visit.UpdatedAt = now;
+        incident.DueAt = recheck;
+        incident.AcknowledgedAt = now;
+        incident.AcknowledgedBy = me.UserId;
+        incident.ResolutionNote = $"Chờ, dự kiến đến {at}: {note}" is { Length: > 500 } text ? text[..500] : $"Chờ, dự kiến đến {at}: {note}";
+        incident.Cause = req.Cause ?? incident.Cause;
+        incident.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        outbox.ToFarmer(batch.OperatorId, batch.BatchCode, $"Đang chờ người kiểm · Lô {batch.BatchCode}",
+            $"Quản trị viên đã liên hệ, người kiểm dự kiến đến lúc {at}.",
+            $"harvest:wait:{incident.HarvestIncidentId}:{recheck.ToUnixTimeSeconds()}", mail: false);
+    }
+
+    private static void RequireRunnable(Batch batch)
+    {
+        if (!HarvestQcGate.Applies(batch) || batch.Status is not ("InProduction" or "Harvesting" or "Liquidating"))
+            throw new BusinessRuleException("harvest.not_applicable", "Lô không còn buổi kiểm thu hoạch nào để điều phối.");
+    }
+
+    /// <summary>Đổi người: thu hồi quyền cũ trước, mời người mới phải nhận lịch và điểm danh lại. Không đổi kết quả đã chốt.</summary>
+    private async Task ReplaceQcAsync(Batch batch, long? expectedAssignmentId, long? qcUserId, string reason, CancellationToken ct)
+    {
+        RequireRunnable(batch);
+        var now = clock.GetUtcNow();
+        var current = await HarvestQcGate.CurrentAsync(db, batch.BatchId, ct);
+        if (current?.QcRecordId != expectedAssignmentId)
+            throw new ConflictException("harvest.assignment_changed", "Người kiểm của Lô đã thay đổi. Tải lại rồi quyết định.");
+        var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct)
+            ?? throw new BusinessRuleException("harvest.no_visit", "Lô chưa có lịch thu hoạch. Dùng Phân công hoặc Dời lịch.");
+        if (qcUserId is not null && qcUserId == current?.QcUserId)
+            throw new BusinessRuleException("harvest.same_qc", "Chọn một người khác người đang được phân.");
+        var today = HarvestQcRules.VnDay(now);
+        if (visit.StartedAt is null && visit.SlotCode is { } slot && QcScheduleSlots.EndTimeVn(visit.ScheduledDate, slot) <= now)
+            throw new BusinessRuleException("harvest.slot_passed", "Khung hẹn đã qua. Dời lịch để mời người kiểm.");
+        if (visit.StartedAt is not null && visit.ScheduledDate < today)
+        {
+            // Buổi đang dở từ ngày trước: người mới được điều phối khẩn trong hôm nay.
+            visit.ScheduledDate = today;
+            visit.SlotCode = null;
+            visit.ScheduleVersion++;
+        }
+
+        if (current is not null) await planner.ReleaseAsync(current, "Reassigned", reason, ct);
+        await planner.ResolveOpenAsync(batch.BatchId, [HarvestIncidentKinds.LocationCheck], "Superseded", me.UserId, reason, null, ct, "Cancelled");
+        await planner.ResolveOpenAsync(batch.BatchId,
+            [
+                HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.QcNoShow, HarvestIncidentKinds.QcUnavailable,
+                HarvestIncidentKinds.Interruption, HarvestIncidentKinds.Handover,
+            ], "Replaced", me.UserId, reason, null, ct);
+        var next = await planner.AssignByAdminAsync(batch, visit, qcUserId, current?.QcUserId, ct);
+        visit.WaitUntil = null;
+        visit.UpdatedAt = now;
+        if (visit.StartedAt is not null)
+        {
+            // Người mới xem phần việc còn lại rồi bấm Tiếp tục; trước đó không ai ghi được.
+            visit.PausedAt ??= now;
+            visit.PauseReason = "Handover";
+            visit.PausedBy = me.UserId;
+        }
+        await db.SaveChangesAsync(ct);
+        if (current is not null)
+        {
+            outbox.ToQc(current.QcUserId, batch.BatchCode, $"Lô {batch.BatchCode} đã giao cho người khác", reason,
+                $"harvest:replaced:{current.QcRecordId}");
+            outbox.ToFarmer(batch.OperatorId, batch.BatchCode, $"Đổi người kiểm · Lô {batch.BatchCode}",
+                "Quản trị viên đã phân người kiểm khác. Người mới sẽ nhận lịch và điểm danh tại trại.", $"harvest:replaced:{current.QcRecordId}");
+        }
+        await audit.WriteAsync("qc_assignment", next.QcRecordId, "harvest_replace", new { current?.QcRecordId, current?.QcUserId },
+            new { batch.BatchCode, next.QcUserId, reason }, ct);
+    }
+
+    private async Task MoveVisitAsync(Batch batch, DateOnly date, string? slot, string reason, int? version, long? siteId, long? qcUserId,
+        CancellationToken ct)
+    {
+        RequireRunnable(batch);
+        var now = clock.GetUtcNow();
+        slot = string.IsNullOrWhiteSpace(slot) ? null : slot;
+        if (date < HarvestQcRules.VnDay(now) ||
+            slot is not null && (!QcScheduleSlots.IsValid(slot) || HarvestQcRules.SlotStart(date, slot) <= now))
+            throw new BusinessRuleException("harvest.invalid_slot", "Chọn ngày và khung giờ còn ở phía trước.");
+        var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct)
+            ?? await planner.EnsureVisitAsync(batch, date, slot, now, ct);
+        if (version is { } expected && expected != visit.ScheduleVersion)
+            throw new ConflictException("harvest.schedule_changed", "Lịch vừa được đổi. Tải lại rồi quyết định.");
+        if (siteId is { } id) HarvestPlanner.Snapshot(visit, await planner.RequireSiteAsync(batch, id, ct));
+        else if (visit.SiteLatitude is null) HarvestPlanner.Snapshot(visit, await planner.MeetingSiteAsync(batch, ct));
+
+        var old = await planner.MoveAsync(batch, visit, date, slot, me.UserId, reason, ct);
+        if (qcUserId is not null) await planner.AssignByAdminAsync(batch, visit, qcUserId, null, ct);
+        else await planner.AutoAssignAsync(batch, visit, ct, old?.QcUserId);
+    }
+
+    public async Task<HarvestVisitView> ReplaceAsync(string batchCode, HarvestReplaceQcRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        await WriteAsync(async () =>
+        {
+            await ReplaceQcAsync(await BatchAsync(batchCode, ct), req.ExpectedAssignmentId, req.QcUserId, RequireNote(req.Reason), ct);
+            return true;
+        }, ct);
+        return await ViewAsync(batchCode, ct);
+    }
+
+    public async Task<HarvestVisitView> RescheduleAsync(string batchCode, HarvestRescheduleRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        await WriteAsync(async () =>
+        {
+            await MoveVisitAsync(await BatchAsync(batchCode, ct), req.Date, req.SlotCode, RequireNote(req.Reason), req.ScheduleVersion, req.SiteId,
+                req.QcUserId, ct);
+            return true;
+        }, ct);
+        return await ViewAsync(batchCode, ct);
     }
 
     /// <summary>Chỉ có hiệu lực cho đúng người, lịch và phiên bản đã gửi yêu cầu. Không điền toạ độ giả hay sửa giờ.</summary>

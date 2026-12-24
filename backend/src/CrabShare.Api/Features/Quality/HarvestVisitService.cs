@@ -306,6 +306,12 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
     /// <summary>Đã có mặt: đóng cảnh báo vắng và yêu cầu xác minh, báo người nuôi.</summary>
     private async Task ArrivedAsync(Batch batch, QcAssignment assignment, DateTimeOffset at, CancellationToken ct)
     {
+        var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct);
+        if (visit is { WaitUntil: not null })
+        {
+            visit.WaitUntil = null;
+            await db.SaveChangesAsync(ct);
+        }
         await planner.ResolveOpenAsync(batch.BatchId, [HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.LocationCheck],
             "Arrived", null, null, null, ct);
         // Đến sau khi đã báo vắng: ghi là đến muộn do người kiểm.

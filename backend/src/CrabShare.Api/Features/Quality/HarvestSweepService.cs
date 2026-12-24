@@ -69,7 +69,9 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
 
         var current = await HarvestQcGate.CurrentAsync(db, batchId, ct);
         if (current is { ResponseStatus: "Pending", ResponseDueAt: { } due } && due < now) current = await ExpireAsync(batch, visit, current, ct);
-        if (current is null && await HasCrabAsync(batchId, ct) &&
+        // Lịch đã dời ra xa thì tới mốc 48 giờ mới mời lại.
+        var soon = visit.SlotCode is not { } next || HarvestQcRules.SlotStart(visit.ScheduledDate, next) - now <= HarvestQcRules.PlanLead;
+        if (current is null && soon && await HasCrabAsync(batchId, ct) &&
             !await db.HarvestIncidents.AnyAsync(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.NoConfirmedQc && i.Status == "Open", ct))
             current = await planner.AutoAssignAsync(batch, visit, ct);
 

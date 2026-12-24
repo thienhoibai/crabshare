@@ -76,7 +76,8 @@ public sealed class HarvestQcFixture : Br15Fixture
     public async Task<HttpResponseMessage> CheckInAsync(HttpClient qc, string batchCode, double metres = 40, int accuracy = 10,
         bool requestVerification = false, long? assignmentId = null, int? scheduleVersion = null, int sampleAgeSeconds = 3)
     {
-        var view = await VisitAsync(qc, batchCode);
+        // Chỉ đọc màn hình khi test không tự đưa mã: người đã bị thay không còn quyền xem.
+        var view = assignmentId is null || scheduleVersion is null ? await VisitAsync(qc, batchCode) : default;
         return await PostJson(qc, $"/api/qc/batches/{batchCode}/grading/check-in", new
         {
             assignmentId = assignmentId ?? view.GetProperty("assignmentId").GetInt64(),
