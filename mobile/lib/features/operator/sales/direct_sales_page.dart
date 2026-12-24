@@ -12,6 +12,7 @@ import '../../../shared/widgets/vietqr_sheet.dart';
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
 import '../measure/work_common.dart';
+import 'direct_sale_rule.dart';
 
 /// Màn Bán trực tiếp có hoá đơn & Đơn hàng cuối (`/o/batches/:code/sales`).
 class DirectSalesPage extends ConsumerStatefulWidget {
@@ -23,7 +24,6 @@ class DirectSalesPage extends ConsumerStatefulWidget {
 }
 
 class _DirectSalesPageState extends ConsumerState<DirectSalesPage> {
-  static const _sellingStatuses = {'Selling', 'Liquidating'};
 
   List<SellableCrabItem>? _crabs;
   List<DirectSaleItem>? _sales;
@@ -411,19 +411,10 @@ class _DirectSalesPageState extends ConsumerState<DirectSalesPage> {
     final substandard = crabs.where((c) => c.isSubstandard).length;
     final collected = orders.where((o) => o.status == 'Completed').fold<int>(0, (n, o) => n + o.totalAmount);
 
-    final finalOrder = orders.where((o) => o.isFinalOrder && o.status != 'Cancelled').firstOrNull;
-    final finalDeclined = orders.any((o) => o.isFinalOrder && o.status == 'Cancelled');
-    final isP = b?.batchMode == 'P';
-    final surplusBlocked = b?.status == 'Liquidating'
-        ? null
-        : !finalDeclined
-        ? 'Bên cam kết chưa từ chối'
-        : (isP && !_surplusVotePassed)
-        ? 'Cần biểu quyết thông qua'
-        : null;
-    final canSell = b != null && _sellingStatuses.contains(b.status);
-    final canInvoice = canSell && crabs.isNotEmpty && (substandard > 0 || _forfeited.isNotEmpty || surplusBlocked == null);
-    final canFinal = b != null && b.status == 'Selling' && b.offtakeBuyerPartyId != null && finalOrder == null && !finalDeclined && crabs.isNotEmpty;
+    final surplusBlocked = b == null ? null : surplusBlockedReason(batch: b, sales: orders, surplusVotePassed: _surplusVotePassed);
+    final canInvoice = b != null &&
+        canInvoiceSale(batch: b, crabs: crabs, sales: orders, hasForfeited: _forfeited.isNotEmpty, surplusVotePassed: _surplusVotePassed);
+    final canFinal = b != null && canFinalOrder(batch: b, crabs: crabs, sales: orders);
 
     return Scaffold(
       body: SafeArea(

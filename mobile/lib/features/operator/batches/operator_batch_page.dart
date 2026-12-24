@@ -15,6 +15,7 @@ import '../data/holding_models.dart';
 import '../data/holding_repository.dart';
 import '../data/operator_models.dart';
 import '../data/operator_repository.dart';
+import '../sales/direct_sale_rule.dart';
 import 'assign_box_sheet.dart';
 import 'box_tile.dart';
 import 'crab_sheet.dart';
@@ -326,12 +327,12 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
   }
 }
 
-class _BatchToolStrip extends StatelessWidget {
+class _BatchToolStrip extends ConsumerWidget {
   const _BatchToolStrip({required this.batch});
   final FarmBatch batch;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final palette = AppPalette.of(context);
     final code = batch.code;
     final canEdit = batch.mode == 'P' && (batch.status == 'Draft' || batch.status == 'NeedsRevision');
@@ -341,7 +342,9 @@ class _BatchToolStrip extends StatelessWidget {
       (icon: Icons.account_balance_wallet_outlined, label: 'Tiền & Chi phí', route: Routes.operatorBatchMoney(code)),
       (icon: Icons.sensors_rounded, label: 'Thiết bị & Nước', route: Routes.operatorBatchDevices(code)),
       (icon: Icons.scale_outlined, label: 'Phân hạng', route: Routes.operatorMeasure(code)),
-      (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
+      // Chỉ hiện khi Lô có cua để bán theo cách này (cùng luật với web); đường dẫn từ thông báo vẫn mở được.
+      if (ref.watch(directSaleUsefulProvider(code)).value ?? false)
+        (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
     ];
 
     return SingleChildScrollView(
