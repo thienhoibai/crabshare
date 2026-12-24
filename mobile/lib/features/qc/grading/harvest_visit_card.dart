@@ -170,7 +170,10 @@ class _HarvestVisitCardState extends ConsumerState<HarvestVisitCard> {
             ],
             if (returned) const QcNote('Bạn đã xin trả lịch. Chờ Quản trị viên điều phối.'),
             if (v.verificationPending) const QcNote('Đang chờ Quản trị viên xác minh vị trí. Chưa tính là đã điểm danh.'),
-            if (waitingWindow) QcNote('Điểm danh mở từ ${formatTime(v.checkInOpensAt!)}, chỉ trong ngày hẹn.'),
+            if (waitingWindow)
+              v.endsAt?.isBefore(DateTime.now()) == true
+                  ? const QcNote('Đã quá khung giờ hẹn. Liên hệ Quản trị viên để đổi lịch.', color: AppColors.warning)
+                  : QcNote('Điểm danh mở từ ${formatTime(v.checkInOpensAt!)}, chỉ trong ngày hẹn.'),
             if (v.canCheckIn) ...[
               if (_refused != null) ...[
                 const SizedBox(height: 8),

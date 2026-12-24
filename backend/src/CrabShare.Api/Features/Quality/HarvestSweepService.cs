@@ -108,6 +108,14 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
                 await planner.AutoAssignAsync(batch, visit, ct);
         }
 
+        // Thanh lý sớm không chờ lịch đặt từ lúc còn nuôi: dời về hôm nay, điều phối khẩn. Admin đặt lại sau đó thì giữ.
+        if (batch.Status == "Liquidating" && batch.HarvestStartedAt is null && visit.StartedAt is null && visit.SlotCode is not null &&
+            visit.ScheduledDate != HarvestQcRules.VnDay(now) && batch.LiquidationStartedAt is { } since && visit.UpdatedAt < since)
+        {
+            var old = await planner.MoveAsync(batch, visit, HarvestQcRules.VnDay(now), null, null, "Lô chuyển sang thanh lý sớm", ct);
+            await planner.AutoAssignAsync(batch, visit, ct, old?.QcUserId);
+        }
+
         var current = await HarvestQcGate.CurrentAsync(db, batchId, ct);
         if (current is { ResponseStatus: "Pending", ResponseDueAt: { } due } && due < now) current = await ExpireAsync(batch, visit, current, ct);
         // Lịch đã dời ra xa thì tới mốc 48 giờ mới mời lại.

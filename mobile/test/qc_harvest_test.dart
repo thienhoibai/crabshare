@@ -1,4 +1,7 @@
+import 'dart:convert';
+
 import 'package:crabshare_mobile/core/capture/location_reader.dart';
+import 'package:crabshare_mobile/features/operator/data/holding_models.dart' show crabEventLabel, leaveReasonLabel;
 import 'package:crabshare_mobile/features/operator/measure/work_common.dart';
 import 'package:crabshare_mobile/features/operator/measure/measure_page.dart';
 import 'package:crabshare_mobile/features/operator/measure/measure_repository.dart';
@@ -10,6 +13,7 @@ import 'package:crabshare_mobile/features/qc/data/qc_repository.dart';
 import 'package:crabshare_mobile/features/qc/data/weigh_repository.dart';
 import 'package:crabshare_mobile/features/qc/grading/grading_batch_page.dart';
 import 'package:crabshare_mobile/features/qc/widgets/task_rows.dart';
+import 'package:crabshare_mobile/shared/status_labels.dart' show statusLabel;
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +43,7 @@ HarvestVisit _visit({
   bool canReportQcMissing = false,
   String? startBlockedReason,
   List<HarvestIncident> incidents = const [],
+  DateTime? endsAt,
 }) => HarvestVisit(
   batchCode: _code,
   applies: true,
@@ -63,6 +68,8 @@ HarvestVisit _visit({
   canReportQcMissing: canReportQcMissing,
   startBlockedReason: startBlockedReason,
   incidents: incidents,
+  checkInOpensAt: endsAt?.subtract(const Duration(hours: 3)),
+  endsAt: endsAt,
 );
 
 class _Tasks extends FakeTaskRepository {
@@ -89,6 +96,12 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  test('a lost crab reads in Vietnamese wherever its history is shown', () {
+    expect(statusLabel('crabInventory', 'Lost'), 'Thất thoát');
+    expect(crabEventLabel('Lost'), 'Thất thoát');
+    expect(leaveReasonLabel('Lost'), 'Thất thoát');
+  });
+
   test('repository: every harvest call carries the data the server checks', () async {
     final (dio, requests) = recordingDio((o) => o.path.endsWith('/check-in') ? {'status': 'CheckedIn'} : null);
     final repo = ApiHarvestRepository(dio);
@@ -107,6 +120,8 @@ void main() {
     await repo.explain(71, choice: 'Found', photo: qcPhoto());
 
     expect(arrived, isTrue);
+    // Máy chủ đọc độ chính xác là số nguyên: "12.0" trong JSON bị từ chối trước khi tới nghiệp vụ.
+    expect(jsonEncode(requests[2].data), contains('"accuracyM":12,'));
     expect(requests.map((r) => '${r.method} ${r.path}'), [
       'GET /api/batches/$_code/harvest-visit',
       'POST /api/qc/harvest-assignments/1/respond',
@@ -123,7 +138,7 @@ void main() {
       'scheduleVersion': 3,
       'latitude': 8.602,
       'longitude': 104.958,
-      'accuracyM': 12.0,
+      'accuracyM': 12,
       'sampledAt': '2026-11-12T01:00:00.000Z',
       'requestVerification': false,
       'note': null,
@@ -186,6 +201,14 @@ void main() {
     expect(_button('Duyệt'), findsNothing);
   });
 
+  testWidgets('after the slot has passed it says to contact Admin, not when check-in opens', (tester) async {
+    final harvest = FakeHarvestRepository(_visit(endsAt: DateTime.now().subtract(const Duration(hours: 1))));
+    await pumpQc(tester, _page, _overrides(_measure()), harvest: harvest);
+
+    expect(find.text('Đã quá khung giờ hẹn. Liên hệ Quản trị viên để đổi lịch.'), findsOneWidget);
+    expect(find.textContaining('Điểm danh mở từ'), findsNothing);
+  });
+
   testWidgets('pause to hand over', (tester) async {
     final harvest = FakeHarvestRepository(_visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canPause: true));
     await pumpQc(tester, _page, _overrides(_measure()), harvest: harvest);
@@ -230,6 +253,18 @@ void main() {
     expect(tester.widget<ButtonStyleButton>(_button('Bắt đầu thu hoạch')).onPressed, isNull);
     await _tap(tester, _button('Báo người kiểm chưa đến'));
     expect(harvest.calls, ['report:QcNoShow:']);
+  });
+
+  testWidgets('the farmer starts harvest on a lot under early liquidation', (tester) async {
+    usePhoneScreen(tester);
+    final harvest = FakeHarvestRepository(_visit(arrivedToday: true, canStartHarvest: true));
+    final repo = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson(status: 'Liquidating')));
+    await tester.pumpWidget(workApp(const MeasurePage(batchCode: _code), measure: repo, harvest: harvest));
+    await tester.pumpAndSettle();
+
+    await _tap(tester, _button('Bắt đầu thu hoạch'));
+    await _tap(tester, _button('Bắt đầu thu hoạch'));
+    expect(repo.calls, contains('start:$_code'));
   });
 
   testWidgets('the farmer explains an empty box', (tester) async {

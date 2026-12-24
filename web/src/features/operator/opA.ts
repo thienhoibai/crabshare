@@ -43,10 +43,11 @@ export const crabEventLabel = text({
   Delivered: 'Đã giao',
   Returned: 'Trả về tồn',
   Sold: 'Đã bán',
+  Lost: 'Thất thoát',
 })
 
 export const crabEventTone = (code: string): Tone =>
-  code === 'Died' || code === 'Destroyed' ? 'danger' : code === 'AbnormalFeeding' ? 'warn' : code === 'Molted' || code === 'Moved' ? 'info' : 'mute'
+  code === 'Died' || code === 'Destroyed' || code === 'Lost' ? 'danger' : code === 'AbnormalFeeding' ? 'warn' : code === 'Molted' || code === 'Moved' ? 'info' : 'mute'
 
 /** Sự kiện người nuôi tự ghi được (POST /api/crab-units/{code}/events). */
 export const RECORDABLE_EVENTS = [
@@ -58,7 +59,7 @@ export const RECORDABLE_EVENTS = [
 export type RecordableEvent = (typeof RECORDABLE_EVENTS)[number]['value']
 
 export const boxReasonLabel = text({ Stock: 'Thả ban đầu', Restock: 'Thả bù', Move: 'Chuyển hộp' })
-export const leaveReasonLabel = text({ Moved: 'Chuyển hộp', Died: 'Cua chết', Harvested: 'Thu hoạch' })
+export const leaveReasonLabel = text({ Moved: 'Chuyển hộp', Died: 'Cua chết', Harvested: 'Thu hoạch', Lost: 'Thất thoát' })
 export const holdingStatusLabel = text({ Active: 'Đang lưu nuôi', Harvesting: 'Đang thu hoạch', Ended: 'Đã kết thúc', Closed: 'Đã kết thúc' })
 export const eventSourceLabel = text({ App: 'Người nuôi ghi', Qc: 'Nhân viên kiểm phẩm', Device: 'Thiết bị', System: 'Hệ thống' })
 

@@ -228,4 +228,35 @@ public sealed class HarvestQcUpgradeTests(HarvestQcFixture f) : IClassFixture<Ha
         var done = await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/batches/{set.Batch.Code}/grading/check-in", new { }));
         Assert.Equal("CheckedIn", done.GetProperty("status").GetString());
     }
+
+    [Fact]
+    public async Task A_lot_liquidated_in_the_middle_of_harvest_keeps_its_start_and_can_be_finished()
+    {
+        var (set, qcUserId, _) = await LegacyAsync("Liquidating", assigned: true, checkedIn: true);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.HarvestStartedAt, TodayVn(6, addDays: -1)));
+        await f.SweepAsync();
+
+        var qc = f.Qc(qcUserId!.Value);
+        await Br15Fixture.Body(await f.CheckInAsync(qc, set.Batch.Code));
+        Assert.True((await f.VisitAsync(qc, set.Batch.Code)).GetProperty("canMeasure").GetBoolean());
+    }
+
+    [Fact]
+    public async Task A_liquidating_lot_is_not_weighed_before_harvest_is_started()
+    {
+        var (set, qcUserId, assignmentId) = await LegacyAsync("Liquidating", assigned: true);
+        await f.SweepAsync();
+        var qc = f.Qc(qcUserId!.Value);
+        await Br15Fixture.Body(await f.RespondAsync(qc, assignmentId!.Value));
+        await Br15Fixture.Body(await f.CheckInAsync(qc, set.Batch.Code));
+        var weigh = new { crabCode = set.CrabCodes[0], procedure = "Manual" };
+
+        await ExpectAsync(await Br15Fixture.PostJson(qc, "/api/measurement-sessions", weigh),
+            HttpStatusCode.UnprocessableEntity, "harvest.not_started");
+
+        await Br15Fixture.Body(await set.Batch.Farmer.Client(f).PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, "/api/measurement-sessions", weigh));
+    }
 }

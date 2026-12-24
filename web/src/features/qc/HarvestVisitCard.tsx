@@ -98,7 +98,9 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {returned && <OpNote tone="warn">Bạn đã xin trả lịch. Chờ Quản trị viên điều phối.</OpNote>}
       {v.verificationPending && <OpNote tone="info">Đang chờ Quản trị viên xác minh vị trí. Chưa tính là đã điểm danh.</OpNote>}
       {!v.arrivedToday && v.responseStatus === 'Accepted' && !v.canCheckIn && v.checkInOpensAt && !v.harvestStartedAt && (
-        <OpNote tone="info">Điểm danh mở từ {atTime(v.checkInOpensAt)}, chỉ trong ngày hẹn.</OpNote>
+        v.endsAt && new Date(v.endsAt).getTime() < Date.now()
+          ? <OpNote tone="warn">Đã quá khung giờ hẹn. Liên hệ Quản trị viên để đổi lịch.</OpNote>
+          : <OpNote tone="info">Điểm danh mở từ {atTime(v.checkInOpensAt)}, chỉ trong ngày hẹn.</OpNote>
       )}
       {v.canCheckIn && (
         <>

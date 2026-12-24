@@ -21,7 +21,7 @@ const MATCH: Record<Filter, (x: AdminHarvestIncident) => boolean> = {
   handover: (x) => ['Handover', 'Interruption'].includes(x.incident.kind),
   missing: (x) => x.incident.kind === 'MissingCrab',
   overdue: (x) => x.incident.overdue,
-  lost: (x) => x.incident.resolution === 'Lost',
+  lost: (x) => x.incident.resolution === 'Lost' || x.incident.resolution === 'FoundAfterLost',
 }
 
 const FILTERS: [Filter, string][] = [
@@ -55,7 +55,8 @@ const actionsOf = (x: AdminHarvestIncident): Action[] => {
   const i = x.incident
   if (!isOpenIncident(i)) return i.kind === 'MissingCrab' && i.resolution === 'Lost' ? ['FoundAfterLost'] : []
   if (i.status === 'AwaitingDeathRecord') return ['Found']
-  return BY_KIND[i.kind] ?? []
+  // Buổi đã bắt đầu thì máy chủ không cho đổi lịch.
+  return (BY_KIND[i.kind] ?? []).filter((a) => a !== 'Reschedule' || !x.harvestStarted)
 }
 
 export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {

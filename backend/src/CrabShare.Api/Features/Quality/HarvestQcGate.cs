@@ -58,6 +58,10 @@ public static class HarvestQcGate
             throw new BusinessRuleException(blocker.Code, blocker.Message);
         visit!.StartedAt ??= now;
         visit.UpdatedAt = now;
+        // Lời xin đổi lịch gửi trước buổi không còn tác dụng khi đã bắt đầu.
+        var asked = await db.HarvestIncidents.Where(i => i.BatchId == batch.BatchId && i.Kind == HarvestIncidentKinds.RescheduleRequest && i.Status == "Open")
+            .ToListAsync(ct);
+        foreach (var incident in asked) HarvestPlanner.Close(incident, "Superseded", null, null, null, now, "Cancelled");
     }
 
     /// <summary>Mở lượt, ghi số, duyệt, giữ, loại và điều khiển trạm của người kiểm đang được phân.</summary>
@@ -66,6 +70,9 @@ public static class HarvestQcGate
         var holding = Applies(batch);
         if (holding ? !ArrivedToday(assignment, now) : assignment.ArrivedAt is null)
             throw new BusinessRuleException("grading.checkin_required", "Điểm danh có mặt tại trại trước khi cân phân hạng.");
+        // Lô đang thu hoạch thì trạng thái đã nói rõ; Lô thanh lý có thể chưa bấm bắt đầu.
+        if (holding && batch.Status == "Liquidating" && batch.HarvestStartedAt is null)
+            throw new BusinessRuleException("harvest.not_started", "Chưa bắt đầu thu hoạch. Người nuôi bấm Bắt đầu thu hoạch rồi mới cân được.");
         if (holding && !allowPaused && await db.HarvestVisits.AsNoTracking().AnyAsync(v => v.BatchId == batch.BatchId && v.PausedAt != null, ct))
             throw new BusinessRuleException("harvest.session_paused", "Buổi kiểm đang tạm dừng. Bấm Tiếp tục trước khi ghi thêm.");
     }

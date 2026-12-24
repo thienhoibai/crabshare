@@ -70,6 +70,7 @@ class HarvestVisit {
     this.canRespond = false,
     this.canCheckIn = false,
     this.checkInOpensAt,
+    this.endsAt,
     this.canStartHarvest = false,
     this.startBlockedReason,
     this.canMeasure = false,
@@ -110,6 +111,9 @@ class HarvestVisit {
   final bool canRespond;
   final bool canCheckIn;
   final DateTime? checkInOpensAt;
+
+  /// Hết khung giờ hẹn; rỗng với buổi điều phối khẩn.
+  final DateTime? endsAt;
   final bool canStartHarvest;
   final String? startBlockedReason;
   final bool canMeasure;
@@ -160,6 +164,7 @@ class HarvestVisit {
       canRespond: boolOf(j, 'canRespond'),
       canCheckIn: boolOf(j, 'canCheckIn'),
       checkInOpensAt: dateOrNull(j, 'checkInOpensAt'),
+      endsAt: dateOrNull(j, 'endsAt'),
       canStartHarvest: boolOf(j, 'canStartHarvest'),
       startBlockedReason: strOrNull(j, 'startBlockedReason'),
       canMeasure: boolOf(j, 'canMeasure'),
@@ -241,7 +246,7 @@ class ApiHarvestRepository implements HarvestRepository {
         if (location != null) ...{
           'latitude': location.latitude,
           'longitude': location.longitude,
-          'accuracyM': location.accuracyM,
+          'accuracyM': location.accuracyM.round(),
           'sampledAt': location.sampledAt.toUtc().toIso8601String(),
         },
         'requestVerification': requestVerification,

@@ -302,4 +302,28 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         var incidents = await db.HarvestIncidents.CountAsync(i => i.CrabUnitId == unit.CrabUnitId && i.Status == "Open");
         Assert.Equal(1, sessions + incidents);
     }
+
+    [Fact]
+    public async Task Lost_crabs_are_reported_apart_from_dead_ones()
+    {
+        var p = await RunningAsync(crabs: 2);
+        using var admin = f.Admin();
+        var ids = new List<long>();
+        foreach (var code in p.Set.CrabCodes)
+        {
+            ids.Add(await ReportAsync(p, code));
+            await Br15Fixture.Body(await ResolveAsync(admin, ids[^1], new { action = "ConfirmLost", note = "Đã đối chiếu" }));
+        }
+        await Br15Fixture.Body(await ResolveAsync(admin, ids[0], new { action = "FoundAfterLost", note = "Thấy ở hộp bên cạnh" }));
+
+        var progress = await Br15Fixture.Body(await p.Farmer.GetAsync($"/api/batches/{p.Code}/progress"));
+        Assert.Equal((2, 0), (progress.GetProperty("lostCrabs").GetInt32(), progress.GetProperty("deadCrabs").GetInt32()));
+
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == p.BatchId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "AwaitingSettlement"));
+        var sheet = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{p.Code}/settlements", new { }));
+        var breakdown = sheet.GetProperty("breakdown");
+        Assert.Equal((2, 1, 0), (breakdown.GetProperty("lostCount").GetInt32(), breakdown.GetProperty("lostFoundCount").GetInt32(),
+            breakdown.GetProperty("deadCount").GetInt32()));
+    }
 }

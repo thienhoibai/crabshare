@@ -297,4 +297,58 @@ public sealed class HarvestQcAdminTests(HarvestQcFixture f) : IClassFixture<Harv
         await using var db = f.OpenDb();
         Assert.Equal(0, await db.UserNotifications.CountAsync(n => n.DedupeKey!.StartsWith($"harvest:remind:{id}:")));
     }
+
+    [Fact]
+    public async Task A_session_that_already_started_cannot_be_rescheduled()
+    {
+        var p = await f.PlanAsync(inspectors: 2);
+        var asked = await Br15Fixture.Body(await Br15Fixture.PostJson(p.Farmer, $"/api/batches/{p.Code}/harvest-incidents",
+            new { kind = "RescheduleRequest", note = "Xin dời sang mai", requestedDate = DateOnly.FromDateTime(TodayVn(0, addDays: 1).DateTime) }));
+        f.Clock.Set(TodayVn(8));
+        await Br15Fixture.Body(await f.CheckInAsync(p.Qc, p.Code));
+        await Br15Fixture.Body(await p.Farmer.PostAsync($"/api/batches/{p.Code}/start-harvest", null));
+
+        // Lời xin đổi lịch gửi trước đó hết hiệu lực khi buổi đã bắt đầu.
+        Assert.Equal("Cancelled", (await IncidentAsync(asked.GetProperty("id").GetInt64())).Status);
+        using var admin = f.Admin();
+        await ExpectAsync(await RescheduleAsync(admin, p.Code, TodayVn(0, addDays: 1), "S08_10", 1),
+            HttpStatusCode.UnprocessableEntity, "harvest.already_started");
+        Assert.Equal(p.AssignmentId, (await f.CurrentAsync(p.BatchId))!.QcRecordId);
+        // Màn hình Admin cần biết buổi đã bắt đầu để không mời bấm "Đổi lịch".
+        await Br15Fixture.Body(await Br15Fixture.PostJson(p.Farmer, $"/api/batches/{p.Code}/harvest-incidents", new { kind = "Interruption", note = "Mất điện" }));
+        var listed = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/harvest-incidents?batchCode={p.Code}")))[0];
+        Assert.True(listed.GetProperty("harvestStarted").GetBoolean());
+    }
+
+    [Fact]
+    public async Task The_admin_can_set_the_date_of_a_lot_that_has_no_visit_yet()
+    {
+        f.Clock.Reset();
+        await f.OnlyInspectorsAsync(1);
+        var set = await Br15Scenario.CrabsAsync(f, 1);
+        await using (var db = f.OpenDb())
+            await db.HoldingOperations.Where(h => h.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(s => s.SetProperty(h => h.ExpectedEndDate, DateOnly.FromDateTime(TodayVn(5).DateTime).AddDays(30)));
+        f.Clock.Set(TodayVn(5));
+        using var admin = f.Admin();
+
+        await Br15Fixture.Body(await RescheduleAsync(admin, set.Batch.Code, TodayVn(0, addDays: 1), "S08_10", 0));
+
+        await using var check = f.OpenDb();
+        var visit = await check.HarvestVisits.SingleAsync(v => v.BatchId == set.Batch.BatchId);
+        Assert.Equal((DateOnly.FromDateTime(TodayVn(0, addDays: 1).DateTime), "S08_10"), (visit.ScheduledDate, visit.SlotCode));
+    }
+
+    [Fact]
+    public async Task Checking_in_closes_the_earlier_request_to_give_up_the_job()
+    {
+        var p = await f.PlanAsync();
+        await Br15Fixture.Body(await f.RespondAsync(p.Qc, p.AssignmentId, "Return", "Bận việc nhà"));
+        var id = await IncidentIdAsync(p.BatchId, "QcUnavailable");
+        f.Clock.Set(TodayVn(8));
+
+        await Br15Fixture.Body(await f.CheckInAsync(p.Qc, p.Code));
+
+        Assert.Equal(("Resolved", "Arrived"), await IncidentAsync(id));
+    }
 }

@@ -317,8 +317,8 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
             visit.WaitUntil = null;
             await db.SaveChangesAsync(ct);
         }
-        await planner.ResolveOpenAsync(batch.BatchId, [HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.LocationCheck],
-            "Arrived", null, null, null, ct);
+        await planner.ResolveOpenAsync(batch.BatchId,
+            [HarvestIncidentKinds.NoConfirmedQc, HarvestIncidentKinds.LocationCheck, HarvestIncidentKinds.QcUnavailable], "Arrived", null, null, null, ct);
         // Đến sau khi đã báo vắng: ghi là đến muộn do người kiểm.
         await planner.ResolveOpenAsync(batch.BatchId, [HarvestIncidentKinds.QcNoShow], "Arrived", null, null, "Qc", ct);
         outbox.ToFarmer(batch.OperatorId, batch.BatchCode, $"Người kiểm đã có mặt · Lô {batch.BatchCode}",

@@ -71,7 +71,8 @@ public sealed class HarvestPlanner(AppDbContext db, TimeProvider clock, IAuditLo
         visit = new HarvestVisit
         {
             BatchId = batch.BatchId, ScheduledDate = date, SlotCode = slot, ScheduleVersion = 1,
-            StartedAt = batch.Status is "Harvesting" ? batch.HarvestStartedAt ?? now : null, CreatedAt = now, UpdatedAt = now,
+            // Lô đã bắt đầu thu hoạch (kể cả đã sang thanh lý) thì không bắt đầu lại.
+            StartedAt = batch.HarvestStartedAt ?? (batch.Status is "Harvesting" ? now : null), CreatedAt = now, UpdatedAt = now,
         };
         Snapshot(visit, await MeetingSiteAsync(batch, ct));
         db.HarvestVisits.Add(visit);
@@ -251,7 +252,7 @@ public sealed class HarvestPlanner(AppDbContext db, TimeProvider clock, IAuditLo
     /// Đổi ngày hoặc khung: tăng phiên bản, thu hồi lời mời cũ và đóng cảnh báo của lịch cũ. Trả phân công vừa thu hồi; bên gọi quyết
     /// định có mời lại ngay không.
     /// </summary>
-    public async Task<QcAssignment?> MoveAsync(Batch batch, HarvestVisit visit, DateOnly date, string? slot, long resolvedBy, string reason,
+    public async Task<QcAssignment?> MoveAsync(Batch batch, HarvestVisit visit, DateOnly date, string? slot, long? resolvedBy, string reason,
         CancellationToken ct)
     {
         var now = clock.GetUtcNow();

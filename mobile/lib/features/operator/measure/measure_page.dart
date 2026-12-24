@@ -114,6 +114,10 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
     final g = board.summary;
     final openSessions = [for (final s in board.sessions) if (s.isOpenOrReceived) s];
     final weigherNote = batch.canMeasure && g.notMeasured + g.waitingQc > 0 ? _weigherNotes[g.qcStage] : null;
+    // Lô thanh lý sớm chưa bắt đầu thu hoạch thì vẫn phải bắt đầu rồi mới cân.
+    final canStart =
+        batch.canStartHarvest ||
+        (batch.hasHolding && batch.status == 'Liquidating' && visit != null && visit.harvestStartedAt == null);
     return [
       if (active != null)
         SessionCard(
@@ -149,7 +153,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
           ),
           const SizedBox(height: 12),
         ],
-        if (batch.canStartHarvest)
+        if (canStart)
           AppCard(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,7 +187,7 @@ class _MeasurePageState extends ConsumerState<MeasurePage> {
           )
         else if (!batch.canMeasure && board.decisions.isEmpty)
           const EmptyState(icon: Icons.scale_outlined, title: 'Lô chưa tới lúc thu hoạch'),
-        if (visit != null && (batch.canStartHarvest || visit.harvestStartedAt != null || visit.incidents.isNotEmpty)) ...[
+        if (visit != null && (canStart || visit.harvestStartedAt != null || visit.incidents.isNotEmpty)) ...[
           const SizedBox(height: 12),
           HarvestFarmerCard(visit: visit),
         ],

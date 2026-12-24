@@ -26,6 +26,16 @@ test('hiện tiến độ chi ngay trên bảng; đã gửi hết thì không g�
   await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toHaveCount(0)
 })
 
+test('cua thất thoát hiện riêng với cua chết, kèm số con đã tìm thấy lại cần đối soát', async ({ page, api }) => {
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, {
+    ...draftSettlement, breakdown: { ...draftSettlement.breakdown, lostCount: 3, lostFoundCount: 1 },
+  })
+  api.get('/api/admin/payment-instructions', [])
+  await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
+  await page.getByText('Số liệu đối chiếu').click()
+  await expect(page.getByText('3 con, 1 con đã tìm thấy lại, cần đối soát')).toBeVisible()
+})
+
 test.beforeEach(async ({ page, api }) => {
   mockAdmin(api)
   await signIn(page, 'PlatformAdmin')

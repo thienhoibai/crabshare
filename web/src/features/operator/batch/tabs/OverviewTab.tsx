@@ -238,6 +238,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               { label: 'Cua đang ở trại', value: `${p.crabsAlive} con`, tone: 'ok' },
               { label: 'Ngày nuôi', value: p.daysRaised ?? '—' },
               { label: 'Đã chết', value: p.deadCrabs ?? 0, tone: p.deadCrabs ? 'danger' : undefined },
+              ...(p.lostCrabs ? [{ label: 'Thất thoát', value: p.lostCrabs, tone: 'danger' as const }] : []),
               { label: 'Đã duyệt hạng', value: p.gradedCrabs ?? 0, tone: 'info' },
             ]}
           />

@@ -213,6 +213,13 @@ test.describe('người kiểm', () => {
     await expect(dialog).toHaveCount(0)
     expect(api.sent('POST', missing).map((c) => [c.multipart, c.body])).toEqual([[true, { crabCode: 'C-000101', photo: 'file:hop-trong.png' }]])
   })
+
+  test('quá khung giờ hẹn thì bảo liên hệ Quản trị viên, không hứa giờ mở điểm danh', async ({ page, api }) => {
+    serve(api, qcView({ batchStatus: 'InProduction', checkInOpensAt: hoursAgo(3), endsAt: hoursAgo(1), canCheckIn: false }))
+    await page.goto(PAGE)
+    await expect(page.getByText('Đã quá khung giờ hẹn. Liên hệ Quản trị viên để đổi lịch.')).toBeVisible()
+    await expect(page.getByText('Điểm danh mở từ', { exact: false })).toHaveCount(0)
+  })
 })
 
 /* ---------- Admin ---------- */
@@ -267,5 +274,24 @@ test.describe('Admin', () => {
     await dialog.getByLabel('Căn cứ xử lý').fill('Đã kiểm lại hộp và camera')
     await dialog.getByRole('button', { name: 'Xác nhận thất thoát' }).click()
     await expect(dialog.getByText('Người nuôi còn hạn giải trình.')).toBeVisible()
+  })
+
+  test('buổi đã bắt đầu thì không đổi lịch được, chỉ đổi người', async ({ page, api }) => {
+    const running = row({
+      harvestStarted: true,
+      incident: incident({ id: 62, kind: 'Interruption', kindLabel: 'Buổi kiểm gián đoạn', crabCode: null, slotCode: null }),
+    })
+    api.get(LIST, [running])
+    await page.reload()
+    const card = page.getByTestId('incident-62').locator('xpath=..').locator('xpath=..')
+    await expect(card.getByRole('button', { name: 'Đổi người kiểm' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Đổi lịch' })).toHaveCount(0)
+  })
+
+  test('mục Đã ghi mất giữ cả con tìm thấy lại sau kết luận', async ({ page, api }) => {
+    api.get(LIST, [row({ incident: incident({ id: 72, status: 'Resolved', resolution: 'FoundAfterLost' }) })])
+    await page.reload()
+    await page.getByRole('tab', { name: 'Đã ghi mất' }).click()
+    await expect(page.getByTestId('incident-72').getByText('Tìm thấy sau khi đã ghi mất, chờ đối soát')).toBeVisible()
   })
 })

@@ -3,6 +3,7 @@
    Lô P: còn lại = doanh thu − phí nền tảng − chi phí trừ (BR-187, BR-188); thù lao theo bậc tỷ lệ sống (BR-191); lỗ vượt vốn do người nuôi chịu (BR-196).
    Lô T: kết quả thương vụ của nền tảng (BR-200). Lô A: hoa hồng trên hàng đã thu tiền, còn lại trả nhà cung cấp (BR-201). */
 import type { SettlementResponse } from '../../../shared/api/api.gen'
+import { lostText } from '../../../shared/settlement/lostText'
 import { Money, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, formatDateTime, formatVnd } from '../../../shared/ui/console'
 import { Cell, extraLabel, formatNumber } from '../quality/shared'
 import { sum, supplierPayout } from './financeModel'
@@ -85,11 +86,13 @@ export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDeta
           { label: 'Đã hoàn cho khách', value: formatVnd(b.customerRefunds) },
           { label: 'Cua nhận đạt kiểm đầu vào', value: `${b.receivedCount} con` },
           { label: 'Cua chết', value: `${b.deadCount} con` },
+          ...(b.lostCount ? [{ label: 'Cua thất thoát', value: lostText(b) }] : []),
         ] : [
           { label: 'Chi phí thực tế có chứng từ', value: formatVnd(b.actualCostTotal) },
           { label: 'Đã hoàn cho khách', value: formatVnd(b.customerRefunds) },
           { label: 'Cua nhận đạt kiểm đầu vào', value: `${b.receivedCount} con` },
           { label: 'Cua chết', value: `${b.deadCount} con` },
+          ...(b.lostCount ? [{ label: 'Cua thất thoát', value: lostText(b) }] : []),
         ]} />
       </OpMore>
       {s.auditAnchors.length > 0 && (

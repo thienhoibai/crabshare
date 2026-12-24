@@ -7,7 +7,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Quality;
 
 public sealed record AdminHarvestIncident(HarvestIncidentView Incident, string BatchTitle, string BatchStatus, string? QcName, long? AssignmentId,
-    int ScheduleVersion, DateOnly? ScheduledDate, string? SlotCode, HarvestProgress Progress);
+    int ScheduleVersion, DateOnly? ScheduledDate, string? SlotCode, HarvestProgress Progress, bool HarvestStarted = false);
 
 /// <summary>Danh sách và xử lý sự cố.</summary>
 public sealed partial class HarvestVisitService
@@ -83,7 +83,8 @@ public sealed partial class HarvestVisitService
                 cache[id] = info = (batch, assignment, name, visit, await ProgressAsync(id, ct));
             }
             result.Add(new AdminHarvestIncident(views[index], info.Batch.Title, info.Batch.Status, info.Name, info.Assignment?.QcRecordId,
-                info.Visit?.ScheduleVersion ?? 0, info.Visit?.ScheduledDate, info.Visit?.SlotCode, info.Progress));
+                info.Visit?.ScheduleVersion ?? 0, info.Visit?.ScheduledDate, info.Visit?.SlotCode, info.Progress,
+                info.Batch.HarvestStartedAt is not null || info.Visit?.StartedAt is not null));
         }
         return result;
     }
@@ -387,9 +388,13 @@ public sealed partial class HarvestVisitService
         if (date < HarvestQcRules.VnDay(now) ||
             slot is not null && (!QcScheduleSlots.IsValid(slot) || HarvestQcRules.SlotStart(date, slot) <= now))
             throw new BusinessRuleException("harvest.invalid_slot", "Chọn ngày và khung giờ còn ở phía trước.");
-        var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct)
-            ?? await planner.EnsureVisitAsync(batch, date, slot, now, ct);
-        if (version is { } expected && expected != visit.ScheduleVersion)
+        var existing = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct);
+        // Đang cân thì không đổi lịch: lịch mới sẽ tước quyền người đang làm mà không khoá lượt đo dở.
+        if (batch.HarvestStartedAt is not null || existing?.StartedAt is not null)
+            throw new BusinessRuleException("harvest.already_started", "Buổi kiểm đã bắt đầu nên không đổi lịch được. Cần thì đổi người kiểm.");
+        var visit = existing ?? await planner.EnsureVisitAsync(batch, date, slot, now, ct);
+        // Lô chưa có kế hoạch thì màn hình chưa có phiên bản lịch nào để so.
+        if (existing is not null && version is { } expected && expected != visit.ScheduleVersion)
             throw new ConflictException("harvest.schedule_changed", "Lịch vừa được đổi. Tải lại rồi quyết định.");
         if (siteId is { } id) HarvestPlanner.Snapshot(visit, await planner.RequireSiteAsync(batch, id, ct));
         else if (visit.SiteLatitude is null) HarvestPlanner.Snapshot(visit, await planner.MeetingSiteAsync(batch, ct));

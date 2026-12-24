@@ -185,4 +185,39 @@ public sealed class HarvestQcSweepTests(HarvestQcFixture f) : IClassFixture<Harv
         Assert.Equal(("Resolved", "Arrived", "Qc"), (only.Status, only.Resolution, only.Cause));
         Assert.Equal(TodayVn(8, 40), (await f.CurrentAsync(p.BatchId))!.ArrivedAt);
     }
+
+    [Fact]
+    public async Task A_visit_booked_before_liquidation_is_pulled_to_today_once()
+    {
+        var p = await f.PlanAsync();
+        using var admin = f.Admin();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{p.Code}/harvest-visit/reschedule",
+            new { date = DateOnly.FromDateTime(TodayVn(0, addDays: 2).DateTime), slotCode = "S08_10", reason = "Theo trại", scheduleVersion = 1 }));
+        f.Clock.Set(TodayVn(6));
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == p.BatchId).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.Status, "Liquidating").SetProperty(b => b.LiquidationStartedAt, TodayVn(6)));
+
+        await f.SweepAsync();
+        await f.SweepAsync();
+
+        await using var check = f.OpenDb();
+        var visit = await check.HarvestVisits.SingleAsync(v => v.BatchId == p.BatchId);
+        Assert.Equal((DateOnly.FromDateTime(TodayVn(6).DateTime), (string?)null, 3), (visit.ScheduledDate, visit.SlotCode, visit.ScheduleVersion));
+        var current = await f.CurrentAsync(p.BatchId);
+        Assert.NotNull(current);
+        Assert.Null(current!.ScheduledSlotCode);
+    }
+
+    [Fact]
+    public async Task An_invitation_sent_outside_working_hours_counts_its_answer_time_from_opening_time()
+    {
+        var p = await f.PlanAsync(accept: false, planAt: TodayVn(3));
+        var assignment = (await f.CurrentAsync(p.BatchId))!;
+        Assert.Equal(TodayVn(6, 30), assignment.ResponseDueAt);
+
+        f.Clock.Set(TodayVn(5, 59));
+        await f.SweepAsync();
+        Assert.Equal("Pending", (await f.CurrentAsync(p.BatchId))!.ResponseStatus);
+    }
 }

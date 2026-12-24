@@ -139,6 +139,7 @@ export interface AdminHarvestIncident {
   scheduledDate: string | null
   slotCode: string | null
   progress: HarvestProgress
+  harvestStarted?: boolean
 }
 
 export interface AdminKycResponse {
@@ -508,6 +509,7 @@ export interface BatchProgressResponse {
   deliveredOrSoldCrabs: number | null
   stockedAt?: string | null
   midCycleEligibleAt?: string | null
+  lostCrabs?: number | null
 }
 
 export interface BatchRequest {
@@ -1162,6 +1164,7 @@ export interface DecisionBatchFacts {
   sellingStartedAt: string | null
   salesCloseAt: string | null
   adminReviewHours: number
+  lostCrabs?: number
 }
 
 export interface DecisionResponse {
@@ -2543,6 +2546,7 @@ export interface OverviewRaising {
   feedKg: number
   avgInG: number | null
   avgOutG: number | null
+  lost?: number
 }
 
 export interface OverviewRevenue {
@@ -4102,6 +4106,8 @@ export interface SettlementBreakdown {
   seedRecoveryPaidVnd?: number
   seedRecoveryOutstandingVnd?: number
   reconciliationStatus?: string | null
+  lostCount?: number
+  lostFoundCount?: number
 }
 
 export interface SettlementCostDocument {
