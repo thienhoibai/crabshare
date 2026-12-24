@@ -57,6 +57,9 @@ class _SessionCardState extends ConsumerState<SessionCard> {
   Timer? _timer;
   bool _busy = false;
 
+  /// Đổi để bỏ số đang nhập khi người nhập chuyển sang xem bản mới.
+  int _round = 0;
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +95,11 @@ class _SessionCardState extends ConsumerState<SessionCard> {
     });
     if (detail.session.isWaitingStation) _timer = Timer(_pollEvery, _load);
     if (notify || (before != null && before != detail.session.status)) widget.onChanged();
+  }
+
+  Future<void> _viewLatest() async {
+    await _load();
+    if (mounted) setState(() => _round++);
   }
 
   Future<void> _cancel(MeasureSession s) async {
@@ -159,12 +167,21 @@ class _SessionCardState extends ConsumerState<SessionCard> {
     final d = detail.decision;
     final text = Theme.of(context).textTheme;
     final manualOpen = s.isManual && s.status == 'Open';
-    final canAddValues = s.status == 'Measured' && (d == null || d.status == 'Draft' || d.status == 'Hold');
+    final pending = d == null || d.status == 'Draft' || d.status == 'Hold';
+    // Đề xuất của lượt này đã bị thay, hoặc đã chuyển người thứ hai, thì ghi thêm sẽ đổi số người kiểm đang dựa vào.
+    final replaced = d != null && !d.isCurrent && pending;
+    final lengthOnly = d != null && d.qcHeld && d.lacksLength;
+    final frozen = d != null && d.qcHeld && !lengthOnly;
+    final measured = s.status == 'Measured' && pending;
+    final canAddValues = measured && !replaced && !frozen;
     final form = ManualValuesForm(
-      key: ValueKey('${s.sessionNo}-${detail.values.length}'),
+      key: ValueKey('${s.sessionNo}-$_round'),
       session: s,
       roe: widget.roe,
       primary: manualOpen,
+      decision: d,
+      lengthOnly: lengthOnly,
+      onViewLatest: _viewLatest,
       onSaved: (saved) => _apply(saved, notify: true),
     );
 
@@ -210,6 +227,15 @@ class _SessionCardState extends ConsumerState<SessionCard> {
           ],
           if (s.isWaitingStation && widget.footer != null) ...[const SizedBox(height: 14), widget.footer!],
           if (manualOpen && !widget.readOnly) ...[const SizedBox(height: 14), form],
+          if (measured && !canAddValues && !widget.readOnly) ...[
+            const SizedBox(height: 10),
+            Text(
+              replaced
+                  ? 'Đề xuất của lượt đo này đã được thay bằng bản mới hơn nên không sửa số ở đây.'
+                  : 'Đã chuyển người kiểm thứ hai nên không sửa số đo. Người kiểm thứ hai sẽ quyết định con này.',
+              style: text.bodySmall,
+            ),
+          ],
           if (canAddValues && !widget.readOnly)
             MoreSection(
               label: s.isManual ? 'Sửa số đo tay' : 'Bổ sung số đo thước kẹp',

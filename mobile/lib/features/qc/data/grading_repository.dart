@@ -39,8 +39,15 @@ abstract interface class GradingRepository {
     required CapturedPhoto photo,
   });
 
-  /// Nhập số thước kẹp cho lượt đo; máy chủ tính lại đề xuất.
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm});
+  /// Nhập số thước kẹp cho lượt đo; máy chủ tính lại đề xuất. Kèm phiên bản đề xuất đang xem để không ghi chồng.
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  });
 }
 
 class ApiGradingRepository implements GradingRepository {
@@ -134,13 +141,25 @@ class ApiGradingRepository implements GradingRepository {
   );
 
   @override
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm}) async =>
-      SessionMeasurements.fromJson(
-        await dio.postJson(
-          '${_session(sessionNo)}/values',
-          data: {'carapaceLengthCm': lengthCm, 'carapaceWidthCm': widthCm, 'edgeBandMm': edgeBandMm},
-        ),
-      );
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  }) async => SessionMeasurements.fromJson(
+    await dio.postJson(
+      '${_session(sessionNo)}/values',
+      data: {
+        'carapaceLengthCm': lengthCm,
+        'carapaceWidthCm': widthCm,
+        'edgeBandMm': edgeBandMm,
+        'expectedDecisionNo': ?expectedDecisionNo,
+        'expectedVersionNo': ?expectedVersionNo,
+      },
+    ),
+  );
 }
 
 final gradingRepositoryProvider = Provider<GradingRepository>((ref) => ApiGradingRepository(ref.watch(dioProvider)));
