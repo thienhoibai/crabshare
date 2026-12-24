@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -55,8 +56,20 @@ class WorkBatch {
   );
 }
 
+const measurementConflict = 'Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.';
+
+/// Máy chủ từ chối vì trạng thái đã khác bản người gửi đang xem.
+bool isConflict(Object error) => error is DioException && error.response?.statusCode == 409;
+
+/// Việc ứng dụng tự từ chối làm, kèm lý do để hiện cho người dùng.
+class WorkRefusal implements Exception {
+  const WorkRefusal(this.message);
+  final String message;
+}
+
 /// Câu báo lỗi của máy chủ, bỏ mã quy tắc trong ngoặc ở cuối câu để màn hình không hiện mã nội bộ.
-String workError(Object error) => apiErrorMessage(error).replaceAll(RegExp(r'\s*\((BR|UC)-?\d+[^)]*\)'), '');
+String workError(Object error) =>
+    error is WorkRefusal ? error.message : apiErrorMessage(error).replaceAll(RegExp(r'\s*\((BR|UC)-?\d+[^)]*\)'), '');
 
 /// So sánh mã hộp: mã toàn số thì so theo số ("99" trước "100"), còn lại so theo chữ.
 int compareCodes(String a, String b) {

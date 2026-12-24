@@ -7,7 +7,7 @@ import {
 } from '../src/features/qc/manualGrading'
 import { ruleSizeRange } from '../src/shared/lib/weightRange'
 import { expect, paged, photo, reply, signIn, test, type Page } from './support/app'
-import { CODE, GradingServer, LIST, PAGE, SESSIONS, crabs, ruleSetV4 } from './support/manualGrading'
+import { CODE, GradingServer, LIST, PAGE, SESSIONS, crabs, ruleSetV4, versionOf } from './support/manualGrading'
 import { crabOf, decisionOf, deviceOf, measurementsOf, sessionOf } from './support/operator'
 import { ME, OTHER_QC, mockQc, pick, taskSecondA } from './support/qc'
 
@@ -230,7 +230,8 @@ test('QC-08, QC-09: đo lại giữ lượt cũ, chỉ gửi số đã đổi v�
   await weight(page).fill('405')
   await button(page, 'Xem đề xuất').click()
   await expect(main(page).locator('.qc-measured')).toHaveText('405 gMai 8,2 cmTừ 400 g')
-  expect(api.sent('POST', `${SESSIONS}/MS-1/values`).at(-1)!.body).toEqual({ weightG: 405, carapaceLengthCm: null, carapaceWidthCm: null, edgeBandMm: null })
+  expect(api.sent('POST', `${SESSIONS}/MS-1/values`).at(-1)!.body)
+    .toEqual({ weightG: 405, carapaceLengthCm: null, carapaceWidthCm: null, edgeBandMm: null, ...versionOf(server.decisions[0]) })
   await button(page, 'Duyệt và cân con tiếp').click()
   await expect(toast(page, 'Đã duyệt CUB001 · 405 g · Đạt')).toBeVisible()
   expect(server.decisions.map((d) => [d.decisionNo, d.sessionNo, d.weightG, d.status])).toEqual([['GD-1', 'MS-1', 420, 'Superseded'], ['GD-2', 'MS-1', 405, 'Approved']])
@@ -531,7 +532,7 @@ test('QC-19: cửa sổ khác đo lại hoặc chốt thì khoá bản đang xem
   await weigh(page, '420')
   await page.clock.runFor(1000)
   await expect(button(page, 'Duyệt và cân con tiếp')).toBeEnabled()
-  server.record('MS-1', { weightG: 280 })
+  server.otherWindow('MS-1', { weightG: 280 })
   await page.clock.fastForward(21_000)
   await expect(page.getByText('Con này vừa có bản đề xuất mới.', { exact: false })).toBeVisible()
   await expect(button(page, /^Duyệt/)).toHaveCount(0)
@@ -540,7 +541,7 @@ test('QC-19: cửa sổ khác đo lại hoặc chốt thì khoá bản đang xem
 
   // Bấm duyệt đúng lúc bản vừa bị thay: máy chủ từ chối, màn hình tải bản mới.
   await page.clock.runFor(1000)
-  server.record('MS-1', { weightG: 290 })
+  server.otherWindow('MS-1', { weightG: 290 })
   await button(page, 'Duyệt và cân con tiếp').click()
   await button(page, 'Xem bản mới').click()
   await expect(main(page).locator('.qc-measured')).toContainText('290 g')

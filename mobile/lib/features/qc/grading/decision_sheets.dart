@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/capture/captured_photo.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
+import '../../operator/measure/work_common.dart' show isConflict, measurementConflict;
 import '../data/grading_models.dart';
 import '../data/grading_repository.dart';
 import '../data/qc_models.dart';
@@ -17,6 +19,9 @@ import '../widgets/qc_parts.dart';
 mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool busy = false;
   String? error;
+
+  /// Máy chủ đã từ chối vì bản đã đổi: không gửi lại từ hộp này.
+  bool refused = false;
 
   Future<void> send(GradeDecision d, Future<GradeDecision?> Function(GradingRepository repo) action, String Function(GradeDecision? updated) done) async {
     setState(() {
@@ -37,7 +42,11 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       Navigator.of(context).pop(updated);
     } catch (e) {
       if (mounted) {
+        // Máy chủ từ chối thì màn hình đang cũ: tải lại để thẻ phía sau hiện đúng việc cần làm.
+        final status = e is DioException ? e.response?.statusCode : null;
+        if (status == 409 || status == 422) ref.invalidate(gradeDecisionsProvider(d.batchCode));
         setState(() {
+          refused = isConflict(e);
           error = qcErrorMessage(e);
           busy = false;
         });
@@ -203,9 +212,12 @@ class _HoldSheetState extends ConsumerState<HoldSheet> with _DecisionSend {
   }
 }
 
-/// Nhập số thước kẹp khi ảnh lỗi hoặc AI chưa chắc; máy chủ tính lại đề xuất và trả phiên bản mới.
+/// Nhập số thước kẹp khi ảnh lỗi hoặc AI chưa chắc; máy chủ tính lại đề xuất và trả phiên bản mới. Đề xuất đã chuyển
+/// người thứ hai mà còn thiếu chiều dài mai thì chỉ bổ sung đúng số đó. Bản đề xuất đổi trong lúc nhập thì khoá lưu.
 class CaliperSheet extends ConsumerStatefulWidget {
   const CaliperSheet({super.key, required this.decision});
+
+  /// Bản đề xuất đang xem lúc mở hộp.
   final GradeDecision decision;
   @override
   ConsumerState<CaliperSheet> createState() => _CaliperSheetState();
@@ -224,43 +236,79 @@ class _CaliperSheetState extends ConsumerState<CaliperSheet> with _DecisionSend 
     super.dispose();
   }
 
-  static bool _ok(String text, double? value, double min, double max) =>
-      text.trim().isEmpty || (value != null && value >= min && value <= max);
+  /// Cùng khoảng và số chữ số thập phân với API; để trống là không gửi.
+  static bool _ok(String text, double? value, double min, double max, [int decimals = 2]) {
+    final typed = text.trim().replaceAll(',', '.');
+    if (typed.isEmpty) return true;
+    final parts = typed.split('.');
+    return value != null && value >= min && value <= max && (parts.length < 2 || parts[1].length <= decimals);
+  }
 
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
+    final supplement = d.qcHeld;
     final length = parseDecimal(_length.text);
     final width = parseDecimal(_width.text);
     final band = parseDecimal(_band.text);
     final ready =
-        (length != null || width != null || band != null) &&
-        _ok(_length.text, length, 1, 30) &&
-        _ok(_width.text, width, 1, 40) &&
-        _ok(_band.text, band, 0, 50);
+        (supplement ? length != null : length != null || width != null || band != null) &&
+        _ok(_length.text, length, 3, 20) &&
+        _ok(_width.text, width, 4, 28) &&
+        _ok(_band.text, band, 0, 20, 1) &&
+        (width == null || length == null || width > length);
+    final list = ref.watch(gradeDecisionsProvider(d.batchCode)).value;
+    final latest = list?.where((x) => x.crabCode == d.crabCode).firstOrNull;
+    final changed =
+        list != null && (latest == null || latest.decisionNo != d.decisionNo || latest.isHandled || latest.qcHeld != supplement);
+    // Đang gửi thì bản mới chính là số của mình.
+    final conflicted = refused || (changed && !busy);
     return QcSheet(
-      title: 'Thước kẹp ${d.crabCode}',
+      title: supplement ? 'Bổ sung chiều dài mai · ${d.crabCode}' : 'Thước kẹp ${d.crabCode}',
+      message: supplement ? 'Khối lượng và lý do giữ lại được giữ nguyên.' : null,
       confirmLabel: 'Ghi số đo',
       busy: busy,
-      error: error,
-      onConfirm: !ready
+      error: conflicted ? null : error,
+      onConfirm: !ready || conflicted
           ? null
           : () => send(
               d,
-              (repo) async => (await repo.caliper(d.sessionNo, lengthCm: length, widthCm: width, edgeBandMm: band)).decision,
+              (repo) async => (await repo.caliper(
+                d.sessionNo,
+                lengthCm: length,
+                widthCm: width,
+                edgeBandMm: band,
+                expectedDecisionNo: d.decisionNo,
+                expectedVersionNo: d.versionNo,
+              )).decision,
               (_) => 'Đã ghi số đo. Đề xuất được tính lại.',
             ),
       children: [
         const SizedBox(height: 14),
-        QcNumberField(controller: _length, label: 'Dài mai, 1 đến 30', unit: 'cm', autofocus: true, large: true, onChanged: (_) => setState(() {})),
-        MoreSection(
-          label: 'Số đo khác',
-          children: [
-            QcNumberField(controller: _width, label: 'Rộng mai, 1 đến 40', unit: 'cm', onChanged: (_) => setState(() {})),
-            const SizedBox(height: 10),
-            QcNumberField(controller: _band, label: 'Dải mép soi đỏ, 0 đến 50', unit: 'mm', onChanged: (_) => setState(() {})),
-          ],
-        ),
+        QcNumberField(controller: _length, label: 'Dài mai, 3 đến 20', unit: 'cm', autofocus: true, large: true, onChanged: (_) => setState(() {})),
+        if (!supplement)
+          MoreSection(
+            label: 'Số đo khác',
+            children: [
+              QcNumberField(controller: _width, label: 'Rộng mai, 4 đến 28', unit: 'cm', onChanged: (_) => setState(() {})),
+              const SizedBox(height: 10),
+              QcNumberField(controller: _band, label: 'Dải mép soi đỏ, 0 đến 20', unit: 'mm', onChanged: (_) => setState(() {})),
+            ],
+          ),
+        if (conflicted) ...[
+          const SizedBox(height: 12),
+          Text(
+            refused ? error ?? measurementConflict : measurementConflict,
+            style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
+          ),
+          TextButton(
+            onPressed: () {
+              ref.invalidate(gradeDecisionsProvider(d.batchCode));
+              Navigator.of(context).pop();
+            },
+            child: const Text('Xem bản mới'),
+          ),
+        ],
       ],
     );
   }

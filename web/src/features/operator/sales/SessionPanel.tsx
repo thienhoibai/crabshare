@@ -1,6 +1,7 @@
 /* Chi tiết một lượt đo (BR-151, BR-153, BR-224, BR-226), mở từ kết quả trạm hoặc lịch sử cân.
    Số đo chi tiết, kết quả AI và giờ giấc gấp lại; ô nhập thước kẹp tự mở khi đề xuất bị giữ vì ảnh hoặc AI.
    Giới hạn, lỗi và cảnh báo số đo tay dùng chung với luồng cân tay của kiểm phẩm (features/qc/ManualMeasureForm).
+   Số đo gửi kèm phiên bản đề xuất người nhập đang xem; đề xuất đã chuyển người thứ hai thì chỉ bổ sung được chiều dài mai còn thiếu.
    GET /api/measurement-sessions/{no}/measurements, /images/{white|red}, POST /cancel, /values, /process. */
 import { useState } from 'react'
 import { Ban, RefreshCw, Ruler } from '../../../shared/ui/icons'
@@ -11,6 +12,9 @@ import {
   AuthImage, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, StatusBadge,
   formatDateTime, label, useGet, useSend, type FlowStep,
 } from '../../../shared/ui/console'
+import { errorMessage } from '../../../shared/api/http'
+import { isConflict } from '../../qc/decisionSend'
+import { MEASUREMENT_CONFLICT, versionKeys } from '../../qc/manualGrading'
 import { enc, fmtNum } from './common'
 import './sales.css'
 import { useSizeName } from '../../../shared/api/useSizeName'
@@ -70,6 +74,13 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
   const [cancelling, setCancelling] = useState(false)
   const cancel = useSend<SessionResponse, void>('post', `${path}/cancel`, { success: 'Đã huỷ lượt đo.', quietError: true, onSuccess: () => setCancelling(false) })
   const reprocess = useSend<SessionMeasurementsResponse, void>('post', `${path}/process`, { success: 'Đã xử lý lại lượt đo.' })
+  // Biểu mẫu mở sẵn khi cần thước kẹp; đã mở rồi thì không tự gập, dù bản mới đã có đủ số.
+  const [keepOpen, setKeepOpen] = useState(false)
+  const needCaliper = !!data.data?.decision?.holdReasons.some((r) => CALIPER_HOLDS.includes(r))
+  if (needCaliper && !keepOpen) setKeepOpen(true)
+  /** Đổi để bỏ số đang nhập: sau khi ghi xong hoặc khi xem bản mới. */
+  const [round, setRound] = useState(0)
+  const nextRound = () => setRound((r) => r + 1)
 
   return (
     <QueryView query={data}>
@@ -77,9 +88,16 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
         const manual = s.procedure === 'Manual'
         // Con đã chốt thì không mở lại biểu mẫu nhập số; điều chỉnh ở tab Đã xử lý của kiểm phẩm.
         const settled = decision?.status === 'Approved' || decision?.status === 'Rejected'
-        const canEnter = !readOnly && !settled && (manual ? s.status === 'Open' || s.status === 'Measured' : s.status === 'Measured')
-        const needCaliper = !!decision && decision.holdReasons.some((r) => CALIPER_HOLDS.includes(r))
-        const form = <ManualValuesForm key={`${s.sessionNo}-${values.length}`} session={s} roe={roe} />
+        // Đề xuất của lượt này đã bị thay, hoặc đã chuyển người thứ hai, thì ghi thêm sẽ đổi số người kiểm đang dựa vào.
+        const replaced = !!decision && !decision.isCurrent && !settled
+        const held = !!decision && decision.holdReasons.includes('QcHold')
+        const lengthOnly = held && decision.holdReasons.includes('CaliperRequired')
+        const open = !readOnly && !settled && (manual ? s.status === 'Open' || s.status === 'Measured' : s.status === 'Measured')
+        const canEnter = open && !replaced && (!held || lengthOnly)
+        const form = (
+          <ManualValuesForm key={`${s.sessionNo}-${round}`} session={s} roe={roe} decision={decision ?? null} lengthOnly={lengthOnly}
+            onSaved={nextRound} onViewLatest={() => { void data.refetch().then(nextRound) }} />
+        )
         return (
           <OpPanel
             accent
@@ -95,9 +113,15 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
               </div>
             )}
 
+            {open && !canEnter && (
+              <OpNote tone="info">
+                {replaced ? 'Đề xuất của lượt đo này đã được thay bằng bản mới hơn nên không sửa số ở đây.'
+                  : 'Đã chuyển người kiểm thứ hai nên không sửa số đo. Người kiểm thứ hai sẽ quyết định con này.'}
+              </OpNote>
+            )}
             {canEnter && (manual && s.status === 'Open'
               ? form
-              : <OpMore label={manual ? 'Sửa số đo tay' : 'Bổ sung số đo thước kẹp'} defaultOpen={needCaliper}>{form}</OpMore>)}
+              : <OpMore label={manual ? 'Sửa số đo tay' : 'Bổ sung số đo thước kẹp'} defaultOpen={keepOpen}>{form}</OpMore>)}
 
             {(values.length > 0 || inferences.length > 0) && (
               <OpMore label="Số đo chi tiết" count={values.length}>
@@ -212,23 +236,43 @@ export function ManualWarnings({ weightG, lengthCm }: Pick<ManualValues, 'weight
 }
 
 /** Nhập số đo tay: lượt đo tay cần khối lượng trước; lượt đo bằng trạm chỉ bổ sung số thước kẹp. */
-function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boolean }) {
+function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewLatest }: {
+  session: SessionResponse
+  roe: boolean
+  /** Đề xuất của lượt đo theo lần tải mới nhất. */
+  decision: GradeDecisionResponse | null
+  /** Đã chuyển người thứ hai mà còn thiếu chiều dài mai: chỉ ghi được đúng số đó. */
+  lengthOnly: boolean
+  onSaved: () => void
+  onViewLatest: () => void
+}) {
   const manual = session.procedure === 'Manual'
   const [weightG, setWeightG] = useState<number | null>(null)
   const [lengthCm, setLengthCm] = useState<number | null>(null)
   const [widthCm, setWidthCm] = useState<number | null>(null)
   const [bandMm, setBandMm] = useState<number | null>(null)
+  // Đề xuất đang xem lúc bắt đầu gõ: bản đó đổi thì số đang gõ không còn căn cứ.
+  const [source, setSource] = useState<{ decision: GradeDecisionResponse | null } | null>(null)
+  const typed = (set: (value: number | null) => void) => (value: number | null) => { setSource((old) => old ?? { decision }); set(value) }
   const save = useSend<SessionMeasurementsResponse, MeasurementValuesRequest>('post', `/api/measurement-sessions/${enc(session.sessionNo)}/values`, {
     success: 'Đã ghi số đo.',
+    quietError: true,
+    onSuccess: onSaved,
   })
   const needWeight = manual && session.status === 'Open'
   const errors = manualErrors({ weightG, lengthCm, widthCm, bandMm })
   const hasError = Object.values(errors).some(Boolean)
   const any = weightG !== null || lengthCm !== null || widthCm !== null || bandMm !== null
-  const valid = any && !hasError && (!needWeight || weightG !== null)
+  const refused = isConflict(save.error)
+  const changed = !!source && (source.decision?.decisionNo ?? null) !== (decision?.decisionNo ?? null)
+  // Đang gửi hoặc vừa ghi xong thì bản mới chính là số của mình.
+  const conflicted = refused || (changed && !save.isPending && !save.isSuccess)
+  const valid = any && !hasError && !conflicted && (!needWeight || weightG !== null)
   const numberProps = { maxLength: 8 }
   const band = <Field label="Dải mép khi soi đỏ" error={errors.bandMm} hint="0–20 mm">
-    <DecimalInput value={bandMm} onChange={setBandMm} unit="mm" {...numberProps} /></Field>
+    <DecimalInput value={bandMm} onChange={typed(setBandMm)} unit="mm" {...numberProps} /></Field>
+  const length = <Field label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
+    <DecimalInput value={lengthCm} onChange={typed(setLengthCm)} unit="cm" {...numberProps} /></Field>
 
   return (
     <form
@@ -236,25 +280,40 @@ function ManualValuesForm({ session, roe }: { session: SessionResponse; roe: boo
       noValidate
       onSubmit={(e) => {
         e.preventDefault()
-        if (valid) save.mutate({ weightG: manual ? weightG : null, carapaceLengthCm: lengthCm, carapaceWidthCm: widthCm, edgeBandMm: bandMm })
+        if (!valid) return
+        const seen = versionKeys(source ? source.decision : decision)
+        save.mutate(lengthOnly
+          ? { carapaceLengthCm: lengthCm, ...seen }
+          : { weightG: manual ? weightG : null, carapaceLengthCm: lengthCm, carapaceWidthCm: widthCm, edgeBandMm: bandMm, ...seen })
       }}
     >
-      <div className="op-form__row">
-        {manual && <Field label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–1.500 g">
-          <DecimalInput value={weightG} onChange={setWeightG} unit="g" {...numberProps} /></Field>}
-        <Field label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
-          <DecimalInput value={lengthCm} onChange={setLengthCm} unit="cm" {...numberProps} /></Field>
-        {roe && band}
-      </div>
-      <ManualWarnings weightG={weightG} lengthCm={lengthCm} />
-      <OpMore label="Tuỳ chọn thêm" defaultOpen={!!errors.widthCm || (!roe && !!errors.bandMm)}>
-        <div className="op-form__row">
-          <Field label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
-            <DecimalInput value={widthCm} onChange={setWidthCm} unit="cm" {...numberProps} /></Field>
-          {!roe && band}
-        </div>
-      </OpMore>
+      {lengthOnly ? (
+        <>
+          <OpNote tone="warn">Thiếu chiều dài mai. Chỉ bổ sung đúng số này; khối lượng và lý do giữ lại được giữ nguyên.</OpNote>
+          <div className="op-form__row">{length}</div>
+        </>
+      ) : (
+        <>
+          <div className="op-form__row">
+            {manual && <Field label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–1.500 g">
+              <DecimalInput value={weightG} onChange={typed(setWeightG)} unit="g" {...numberProps} /></Field>}
+            {length}
+            {roe && band}
+          </div>
+          <ManualWarnings weightG={weightG} lengthCm={lengthCm} />
+          <OpMore label="Tuỳ chọn thêm" defaultOpen={!!errors.widthCm || (!roe && !!errors.bandMm)}>
+            <div className="op-form__row">
+              <Field label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
+                <DecimalInput value={widthCm} onChange={typed(setWidthCm)} unit="cm" {...numberProps} /></Field>
+              {!roe && band}
+            </div>
+          </OpMore>
+        </>
+      )}
+      {conflicted && <div role="alert"><OpNote tone="warn">{refused ? errorMessage(save.error) : MEASUREMENT_CONFLICT}</OpNote></div>}
+      {!conflicted && save.isError && <div role="alert"><OpNote tone="danger">{errorMessage(save.error)}</OpNote></div>}
       <div className="op-formfoot">
+        {conflicted && <OpBtn type="button" variant="ghost" onClick={onViewLatest}><RefreshCw size={15} /> Xem bản mới</OpBtn>}
         <OpBtn type="submit" variant="primary" disabled={!valid || save.isPending}><Ruler size={17} /> {save.isPending ? 'Đang ghi…' : 'Ghi số đo'}</OpBtn>
       </div>
     </form>

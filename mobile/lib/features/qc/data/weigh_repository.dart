@@ -90,20 +90,20 @@ class ApiWeighRepository implements WeighRepository {
 
 final weighRepositoryProvider = Provider<WeighRepository>((ref) => ApiWeighRepository(ref.watch(dioProvider)));
 
-typedef WeighKey = ({String batchCode, String status, String crabType});
+typedef WeighKey = ({String batchCode, String status, String crabType, bool hasHolding});
 
 /// Cua còn chờ cân, kết quả và trạm của trại, cho người đã điểm danh.
 final weighBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, WeighKey>((ref, key) async {
   final measure = ref.watch(measureRepositoryProvider);
   final code = key.batchCode;
-  // Lô đang thu hoạch là Lô có lưu nuôi; Lô không lưu nuôi cân khi đang mua nguồn hoặc đang bán.
+  // Loại lô lấy từ máy chủ: lô thanh lý sớm có thể thuộc cả hai loại.
   final batch = WorkBatch(
     code: code,
     title: '',
     status: key.status,
     mode: '',
     crabType: key.crabType,
-    hasHolding: key.status == 'Harvesting',
+    hasHolding: key.hasHolding,
   );
   final (summary, decisions, crabs, stations, sessions) = await (
     measure.summary(code),

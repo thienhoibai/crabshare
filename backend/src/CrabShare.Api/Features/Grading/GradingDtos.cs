@@ -13,6 +13,14 @@ public sealed class MeasurementValuesRequest : IValidatableObject
     [Range(typeof(decimal), "4", "28", ErrorMessage = "Chiều rộng mai phải từ 4 đến 28 cm.")] public decimal? CarapaceWidthCm { get; set; }
     [Range(typeof(decimal), "0", "20", ErrorMessage = "Dải mép phải từ 0 đến 20 mm.")] public decimal? EdgeBandMm { get; set; }
 
+    /// <summary>
+    /// Mã quyết định của đề xuất đang xem khi nhập. Bắt buộc (cùng <see cref="ExpectedVersionNo"/>) khi con cua đã có đề xuất;
+    /// bỏ trống cả hai chỉ ở lần ghi đầu. Lệch bản hiện hành thì máy chủ trả 409 và không ghi gì.
+    /// </summary>
+    public string? ExpectedDecisionNo { get; set; }
+    /// <summary>Số phiên bản (versionNo) của đề xuất đang xem khi nhập.</summary>
+    public int? ExpectedVersionNo { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (CarapaceWidthCm is { } w && CarapaceLengthCm is { } l && w <= l)
@@ -79,6 +87,9 @@ public sealed record SpecCount(string SpecCode, string Size, string Grade, int C
 /// <summary>Tổng hợp phân hạng của Lô: số con đã nhận, chờ đo, chờ duyệt, đã duyệt theo quy cách, loại bỏ, dưới chuẩn.</summary>
 public sealed record BatchGradingSummary(string BatchCode, string BatchStatus, string CrabType, int? RuleSetVersion, int Received, int NotMeasured,
     int Draft, int Hold, int Approved, int Rejected, int Substandard, IReadOnlyList<SpecCount> BySpec, long? AssignedQcUserId,
+    /// <summary>Lô có lưu nuôi: cua chờ cân đang ở hộp (Holding); không lưu nuôi thì vừa nhận (Received). Không suy được từ trạng thái Lô,
+    /// vì Lô thanh lý sớm (Liquidating) thuộc cả hai loại.</summary>
+    bool HasHolding,
     /// <summary>Người cân phân hạng: Unassigned (chưa phân), Assigned (đã phân, chưa tới trại), OnSite (đã điểm danh), Done (xong việc).</summary>
     string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null,
     /// <summary>Cua đang xác minh hộp trống và cua đã kết luận thất thoát; không nằm trong số chờ cân hay số loại.</summary>

@@ -178,6 +178,9 @@ public sealed partial class GradingService
             await RequireDeciderAsync(d, ct);
             if (d.Status is not ("Draft" or "Hold"))
                 throw new BusinessRuleException("grading.not_pending", "Chỉ giữ lại quyết định đang chờ.");
+            // Người thứ hai không đo được: chuyển đi khi còn thiếu số đo thì không ai duyệt nổi (BR-226).
+            if (reasons.Contains(HoldReasons.CaliperRequired))
+                throw new BusinessRuleException("grading.caliper_required", "Đo chiều dài mai trước khi chuyển cho QC thứ hai.");
             var now = clock.GetUtcNow();
             reasons.Add(HoldReasons.QcHold);
             d.Status = "Hold";
@@ -209,6 +212,8 @@ public sealed partial class GradingService
             if (d.SecondConfirmedAt is not null)
                 throw new ConflictException("grading.hold_confirmed", "Giữ lại đã được xác nhận.");
             await RequireDeciderAsync(d, ct);
+            if (HoldReasons.Parse(d.HoldReasons).Contains(HoldReasons.CaliperRequired))
+                throw new BusinessRuleException("grading.caliper_required", "Còn thiếu chiều dài mai; chờ QC buổi cân bổ sung rồi mới xác nhận.");
             var now = clock.GetUtcNow();
             d.SecondQcId = me.UserId;
             d.SecondConfirmedAt = d.UpdatedAt = now;

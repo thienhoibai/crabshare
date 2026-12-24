@@ -1,14 +1,17 @@
 /* Biểu mẫu số đo của đúng một con đang cân tay: nhập lần đầu (lượt Open) hoặc đo lại (cùng lượt, nạp sẵn số đã lưu).
    POST /api/measurement-sessions/{no}/values lưu số đo và trả đề xuất; việc lưu không bao giờ kèm duyệt.
-   Mất phản hồi thì đọc lại GET …/measurements trước khi cho gửi lần nữa, để không sinh thêm phiên bản. */
+   Mất phản hồi thì đọc lại GET …/measurements trước khi cho gửi lần nữa, để không sinh thêm phiên bản.
+   Số đo gửi kèm phiên bản đề xuất lúc mở biểu mẫu; bản đó đổi ở cửa sổ khác thì khoá lưu, giữ số đang nhập cho tới khi QC xem bản mới. */
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { MeasurementValuesRequest, SessionMeasurementsResponse } from '../../shared/api/api.gen'
 import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, http } from '../../shared/ui/console'
 import { RefreshCw } from '../../shared/ui/icons'
 import { ManualWarnings, manualErrors } from '../operator/sales/SessionPanel'
-import { isUncertain } from './decisionSend'
-import { VALUE_KEYS, isLocked, latestValues, lockedDecision, valuesRecorded, type ManualLock, type ValueKey, type Values } from './manualGrading'
+import { isConflict, isUncertain } from './decisionSend'
+import {
+  MEASUREMENT_CONFLICT, VALUE_KEYS, isLocked, latestValues, lockedDecision, valuesRecorded, versionKeys, type ManualLock, type ValueKey, type Values,
+} from './manualGrading'
 
 const shown = (value: number | null) => (value === null ? '' : String(value).replace('.', ','))
 
@@ -21,12 +24,16 @@ const FIELDS: Record<ValueKey, { label: string; unit: string; hint: string }> = 
 
 export const measurementsPath = (sessionNo: string) => `/api/measurement-sessions/${encodeURIComponent(sessionNo)}/measurements`
 
-export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', onSaved, onRefused, onDirty, onBusy, children }: {
+export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', conflict, onViewLatest, onSaved, onRefused, onDirty, onBusy, children }: {
   lock: ManualLock
   data: SessionMeasurementsResponse
   /** Quy tắc của lô có dùng dải mép: mở sẵn phần số đo bổ sung. */
   needsBand: boolean
   focus?: ValueKey
+  /** Đề xuất của con này đã khác bản lúc mở biểu mẫu. */
+  conflict: boolean
+  /** Bỏ số đang nhập để xem bản mới nhất. */
+  onViewLatest: () => void
   /** Máy chủ đã ghi; phản hồi đầy đủ gồm đề xuất mới. */
   onSaved: (res: SessionMeasurementsResponse) => void
   onRefused: () => void
@@ -37,10 +44,10 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
   children?: ReactNode
 }) {
   const queryClient = useQueryClient()
-  const first = data.session.status === 'Open'
-  // Số đã lưu tính tại lúc mở biểu mẫu; lần tự tải lại sau đó không đổi số đang nhập.
+  // Số đã lưu và đề xuất đang xem tính tại lúc mở biểu mẫu; lần tự tải lại sau đó không đổi số đang nhập.
+  const [first] = useState(() => data.session.status === 'Open')
   const [saved] = useState<Values>(() => latestValues(data))
-  const [before] = useState(() => lockedDecision(data, lock)?.decisionNo ?? null)
+  const [before] = useState(() => lockedDecision(data, lock))
   const [values, setValues] = useState<Values>(saved)
   const [raw, setRaw] = useState<Record<ValueKey, string>>(() => ({
     weightG: shown(saved.weightG), carapaceLengthCm: shown(saved.carapaceLengthCm), carapaceWidthCm: shown(saved.carapaceWidthCm), edgeBandMm: shown(saved.edgeBandMm),
@@ -50,6 +57,8 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
   const [phase, setPhase] = useState<'idle' | 'sending' | 'checking' | 'unknown'>('idle')
   const [error, setError] = useState<unknown>(null)
   const [note, setNote] = useState<string | null>(null)
+  /** Lý do máy chủ từ chối vì bản đã đổi. */
+  const [refused, setRefused] = useState<string | null>(null)
   const gate = useRef(false)
   const sent = useRef<MeasurementValuesRequest>({})
   const formRef = useRef<HTMLFormElement>(null)
@@ -68,6 +77,8 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
   const changed = VALUE_KEYS.filter((key) => values[key] !== null && values[key] !== saved[key])
   const dirty = VALUE_KEYS.some((key) => values[key] !== saved[key] || (raw[key] !== '' && values[key] === null))
   const locked = phase !== 'idle'
+  // Đang gửi thì bản mới có thể chính là số của mình: chỉ xét xung đột khi không có gì đang bay.
+  const conflicted = refused !== null || (conflict && phase === 'idle')
 
   useEffect(() => { onDirty(dirty); return () => onDirty(false) }, [dirty, onDirty])
   const sending = phase === 'sending' || phase === 'checking'
@@ -105,11 +116,11 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
     try {
       const real = (await http.get<SessionMeasurementsResponse>(measurementsPath(lock.sessionNo))).data
       const now = lockedDecision(real, lock)
-      if (valuesRecorded(real, lock, sent.current, before)) return accept(real)
-      if (!isLocked(real.session, lock) || !['Open', 'Measured'].includes(real.session.status) || (now?.decisionNo ?? null) !== before) {
+      if (valuesRecorded(real, lock, sent.current, before?.decisionNo ?? null)) return accept(real)
+      if (!isLocked(real.session, lock) || !['Open', 'Measured'].includes(real.session.status) || (now?.decisionNo ?? null) !== (before?.decisionNo ?? null)) {
         // Lượt đã bị huỷ hoặc có người ghi số khác: để thẻ hiện trạng thái thật.
         queryClient.setQueryData([measurementsPath(lock.sessionNo), undefined], real)
-        setNote('Số đo của con này vừa được thay đổi ở nơi khác. Xem lại bản mới nhất trước khi làm tiếp.')
+        setRefused(MEASUREMENT_CONFLICT)
         setPhase('idle')
         return onRefused()
       }
@@ -128,6 +139,7 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
     const pick = (key: ValueKey) => (changed.includes(key) ? values[key] : null)
     const body: MeasurementValuesRequest = {
       weightG: pick('weightG'), carapaceLengthCm: pick('carapaceLengthCm'), carapaceWidthCm: pick('carapaceWidthCm'), edgeBandMm: pick('edgeBandMm'),
+      ...versionKeys(before),
     }
     sent.current = body
     setPhase('sending')
@@ -142,13 +154,14 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
       if (isUncertain(failure)) return void recheck()
       gate.current = false
       setPhase('idle')
-      setError(failure)
+      if (isConflict(failure)) setRefused(errorMessage(failure))
+      else setError(failure)
       onRefused()
     }
   }
 
   const submit = () => {
-    if (locked) return
+    if (locked || conflicted) return
     setTried(true)
     const bad = VALUE_KEYS.find((key) => errorOf(key)) ?? (first && values.weightG === null ? 'weightG' as const : undefined)
     if (bad) return focusOn(bad)
@@ -187,11 +200,13 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', on
       </OpMore>
       {phase === 'checking' && <OpNote tone="info">Mất phản hồi, đang đọc lại từ máy chủ…</OpNote>}
       {note && <div role="alert"><OpNote tone="warn">{note}</OpNote></div>}
+      {conflicted && <div role="alert"><OpNote tone="warn">{refused ?? MEASUREMENT_CONFLICT}</OpNote></div>}
       {error != null && <div role="alert"><OpNote tone="danger">{errorMessage(error)}</OpNote></div>}
       <div className="qc-acts">
         {phase === 'unknown'
           ? <OpBtn key="recheck" type="button" onClick={() => void recheck()}><RefreshCw size={17} /> Kiểm tra lại</OpBtn>
-          : <OpBtn key="propose" type="submit" disabled={locked || (!first && !dirty)}>{phase === 'sending' ? 'Đang lưu…' : 'Xem đề xuất'}</OpBtn>}
+          : <OpBtn key="propose" type="submit" disabled={locked || conflicted || (!first && !dirty)}>{phase === 'sending' ? 'Đang lưu…' : 'Xem đề xuất'}</OpBtn>}
+        {conflicted && <OpBtn key="latest" type="button" onClick={onViewLatest}><RefreshCw size={16} /> Xem bản mới</OpBtn>}
         {children}
       </div>
     </form>

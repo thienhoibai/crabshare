@@ -118,6 +118,12 @@ class SpecCount {
   factory SpecCount.fromJson(Json j) => SpecCount(size: str(j, 'size'), grade: str(j, 'grade'), count: intOf(j, 'count'));
 }
 
+/// Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+/// Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái.
+String? stockToWeigh(String batchStatus, bool hasHolding) => hasHolding
+    ? (const {'Harvesting', 'Liquidating'}.contains(batchStatus) ? 'Holding' : null)
+    : (const {'Liquidating', 'Sourcing', 'Selling'}.contains(batchStatus) ? 'Received' : null);
+
 /// Tổng hợp phân hạng của Lô.
 class GradingSummary {
   const GradingSummary({
@@ -130,9 +136,13 @@ class GradingSummary {
     required this.approved,
     required this.rejected,
     required this.bySpec,
+    this.hasHolding,
   });
   final String batchCode;
   final String batchStatus;
+
+  /// Lô có lưu nuôi hay không; null khi máy chủ không trả về.
+  final bool? hasHolding;
   final String crabType;
   final int notMeasured;
   final int draft;
@@ -145,6 +155,7 @@ class GradingSummary {
   factory GradingSummary.fromJson(Json j) => GradingSummary(
     batchCode: str(j, 'batchCode'),
     batchStatus: str(j, 'batchStatus'),
+    hasHolding: j['hasHolding'] as bool?,
     crabType: str(j, 'crabType'),
     notMeasured: intOf(j, 'notMeasured'),
     draft: intOf(j, 'draft'),

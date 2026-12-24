@@ -339,7 +339,8 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
   const queryClient = useQueryClient()
   const data = useGet<SessionMeasurementsResponse>(measurementsPath(lock.sessionNo))
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const [editing, setEditing] = useState<ValueKey | null>(null)
+  /** Biểu mẫu số đo đang mở và đề xuất lúc mở (null: nhập lần đầu). Giữ tới khi lưu hoặc QC bỏ, để bản ghi nơi khác không thay mất số đang gõ. */
+  const [draft, setDraft] = useState<{ base: GradeDecisionResponse | null; focus: ValueKey } | null>(null)
   /** Quyết định QC đang xem (null: chưa có đề xuất, undefined: chưa đọc lượt). Bản khác tới thì khoá và để QC tự mở, không thay ngay dưới tay. */
   const [seen, setSeen] = useState<string | null | undefined>(undefined)
   const [cancelling, setCancelling] = useState(false)
@@ -353,10 +354,14 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
 
   const res = data.data
   const decision = res ? lockedDecision(res, lock) : null
-  if (res && seen === undefined) setSeen(decision?.decisionNo ?? null)
+  if (res && seen === undefined) {
+    setSeen(decision?.decisionNo ?? null)
+    if (res.session.status === 'Open') setDraft({ base: null, focus: 'weightG' })
+  }
+  const entering = draft ?? (res?.session.status === 'Open' ? { base: null, focus: 'weightG' as const } : null)
 
   // Đổi từ nhập số sang duyệt thì đưa tiêu điểm lên đầu thẻ.
-  const reviewing = !!decision && !editing && res?.session.status === 'Measured'
+  const reviewing = !!decision && !entering && res?.session.status === 'Measured'
   const wasReviewing = useRef<boolean | null>(null)
   useEffect(() => {
     if (reviewing && wasReviewing.current === false) showCard(titleRef.current)
@@ -389,7 +394,13 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
 
   const rule = ruleSetOf(standards.data, summary.crabType, decision?.ruleSetVersion ?? summary.ruleSetVersion ?? -1)
   const needsBand = rule ? rule.rules.some((r) => r.metric === 'EdgeBandMm') : summary.crabType.includes('Roe')
-  const saved = (next: SessionMeasurementsResponse) => { setSeen(lockedDecision(next, lock)?.decisionNo ?? null); setEditing(null) }
+  const saved = (next: SessionMeasurementsResponse) => { setSeen(lockedDecision(next, lock)?.decisionNo ?? null); setDraft(null) }
+  const viewLatest = () => {
+    void data.refetch().then((r) => {
+      setSeen((r.data ? lockedDecision(r.data, lock) : null)?.decisionNo ?? null)
+      setDraft(null)
+    })
+  }
 
   // Bản hiện hành của con này trong danh sách của Lô, có thể thuộc lượt đo khác.
   const listed = decisions.find((d) => d.crabCode === lock.crabCode)
@@ -406,11 +417,20 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {cancelBox}
     </>)
 
-  if (res.session.status === 'Open') return (
+  const role = latest ? roleOf(latest) : null
+  if (role === 'holder') return leave('Bạn đã giữ lại con này. Chờ người kiểm thứ hai.', 'info', 'Cân con khác')
+  if (latest && role !== 'session') return leave('Con này không còn phân cho bạn duyệt ở đây.', 'info', 'Cân con khác',
+    role === 'second' ? <OpBtn type="button" variant="ghost" onClick={() => { onLock(null); onQueue(latest.decisionNo) }}>Mở Chờ duyệt</OpBtn> : undefined)
+
+  if (entering) return (
     <>
       {shell(
-        <ManualMeasureForm lock={lock} data={res} needsBand={needsBand} onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
-          <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setCancelling(true)}>Hủy lượt</OpBtn>
+        <ManualMeasureForm key={entering.base?.decisionNo ?? 'first'} lock={lock} data={res} needsBand={needsBand} focus={entering.focus}
+          conflict={(latest?.decisionNo ?? null) !== (entering.base?.decisionNo ?? null)} onViewLatest={viewLatest}
+          onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
+          {res.session.status === 'Open'
+            ? <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setCancelling(true)}>Hủy lượt</OpBtn>
+            : entering.base && <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>Bỏ sửa</OpBtn>}
         </ManualMeasureForm>,
       )}
       {cancelBox}
@@ -423,17 +443,6 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {cancelBox}
       <div className="qc-acts"><OpBtn type="button" disabled={data.isFetching} onClick={() => void data.refetch()}><RefreshCw size={16} /> Tải lại</OpBtn></div>
     </>,
-  )
-  const role = roleOf(latest)
-  if (role === 'holder') return leave('Bạn đã giữ lại con này. Chờ người kiểm thứ hai.', 'info', 'Cân con khác')
-  if (role !== 'session') return leave('Con này không còn phân cho bạn duyệt ở đây.', 'info', 'Cân con khác',
-    role === 'second' ? <OpBtn type="button" variant="ghost" onClick={() => { onLock(null); onQueue(latest.decisionNo) }}>Mở Chờ duyệt</OpBtn> : undefined)
-
-  if (editing) return shell(
-    <ManualMeasureForm key={`edit-${decision.decisionNo}`} lock={lock} data={res} needsBand={needsBand} focus={editing}
-      onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
-      <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Bỏ sửa</OpBtn>
-    </ManualMeasureForm>,
   )
 
   const stale = !!newer || decision.decisionNo !== seen || !isPending(decision)
@@ -449,7 +458,7 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {!stale && (
         <ManualReviewCard key={decision.decisionNo} decision={decision} crabType={summary.crabType} ruleSet={rule} reloadRules={() => void standards.refetch()}
           values={latestValues(res)} recordedAt={res.values.at(-1)?.recordedAt ?? res.session.capturedAt} hasNext={hasNext}
-          onRemeasure={setEditing} onCommitted={onDone} onRefused={refuse} onBusy={report} />
+          onRemeasure={(focus) => setDraft({ base: decision, focus })} onCommitted={onDone} onRefused={refuse} onBusy={report} />
       )}
     </>,
   )

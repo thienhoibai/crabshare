@@ -225,7 +225,7 @@ export const grading: BatchGradingSummary = {
     { specCode: 'RC-XL-SP', size: 'XL', grade: 'SPECIAL', count: 23 },
     { specCode: 'SUBSTANDARD', size: 'M', grade: 'BELOW', count: 3 },
   ],
-  assignedQcUserId: null, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
+  assignedQcUserId: null, hasHolding: true, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
 }
 
 export const decisionOf = (extra: Partial<GradeDecisionResponse> = {}): GradeDecisionResponse => ({

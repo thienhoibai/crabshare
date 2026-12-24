@@ -93,8 +93,9 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
                     throw new ConflictException("device.work_busy", "Hoàn tất con hiện tại và nhấc cua khỏi cân trước khi đổi lượt.");
                 if (req.Mode == "Intake" && (device.Source != "Real" || !await Receipts(device, owner).Select(r => r.ReceiptNo).ContainsAsync(req.Reference!, ct)))
                     throw new BusinessRuleException("device.invalid_receipt", "Chọn phiếu đang kiểm đầu vào trên trạm thật của trại.");
+                // Thanh lý sớm vẫn còn cua phải cân, cùng điều kiện với lúc mở lượt đo.
                 if (req.Mode == "Grading" && !await db.Batches.AnyAsync(b => b.OperatorId == owner && b.BatchCode == req.Reference &&
-                    (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling" || b.Status == "GradingTest"), ct))
+                    (b.Status == "Liquidating" || (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling" || b.Status == "GradingTest")), ct))
                     throw new BusinessRuleException("device.invalid_batch", "Lô chưa sẵn sàng để phân hạng.");
                 device.WorkId = req.Mode is null ? null : Guid.NewGuid();
                 device.WorkOperatorId = req.Mode is null ? null : owner;

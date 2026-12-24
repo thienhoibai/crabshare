@@ -491,6 +491,7 @@ export interface BatchGradingSummary {
   substandard: number
   bySpec: SpecCount[]
   assignedQcUserId: number | null
+  hasHolding: boolean
   qcStage?: string
   qcArrivedAt?: string | null
   verifying?: number
@@ -2266,6 +2267,8 @@ export interface MeasurementValuesRequest {
   carapaceLengthCm?: number | null
   carapaceWidthCm?: number | null
   edgeBandMm?: number | null
+  expectedDecisionNo?: string | null
+  expectedVersionNo?: number | null
 }
 
 export interface MeResponse {
