@@ -135,4 +135,3 @@ test('trang Lô công khai: mục Đang gọi vốn và loại cua do máy chủ
   await expect(page).toHaveURL(/filter=funding/)
   await expect(page).toHaveURL(/crabType=RoeCrab/)
 })
-
