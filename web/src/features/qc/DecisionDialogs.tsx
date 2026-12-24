@@ -1,15 +1,17 @@
 /* Hộp xác nhận cho từng thao tác trên một quyết định phân hạng (BR-155…157, BR-017, BR-226):
-   duyệt, giữ lại, xác nhận giữ, loại bỏ (multipart, kèm ảnh), đổi size hoặc hạng (multipart, kèm ảnh), nhập số thước kẹp.
+   duyệt, giữ lại, xác nhận giữ, loại bỏ (multipart, kèm ảnh), đổi size hoặc hạng (multipart, kèm ảnh), nhập số thước kẹp (CaliperDialog, gửi kèm phiên bản đề xuất đang xem).
    Mỗi hộp chỉ hiện ô bắt buộc; ô tuỳ chọn nằm trong phần gấp lại. Lỗi quy tắc từ API hiện ngay trong hộp. */
 import { useState, type ReactNode } from 'react'
 import type {
   GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, useSend,
+  DecimalInput, Field, OpBtn, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, errorMessage, label, useSend,
 } from '../../shared/ui/console'
+import { manualErrors } from '../operator/sales/SessionPanel'
 import { ApproveFields, useApproveForm } from './ApproveForm'
-import { SendNote, closeOrRecheck, useDecisionSend } from './decisionSend'
+import { SendNote, closeOrRecheck, isConflict, useDecisionSend } from './decisionSend'
+import { MEASUREMENT_CONFLICT, versionKeys } from './manualGrading'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
 import {
@@ -17,7 +19,7 @@ import {
 } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
 
-export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 'caliper'
+export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise'
 
 interface DialogProps {
   decision: GradeDecisionResponse
@@ -28,8 +30,6 @@ interface DialogProps {
   onCommitted?: (decision: GradeDecisionResponse) => void
   /** Máy chủ từ chối hoặc quyết định đã đổi: nơi gọi tải lại bản mới. */
   onRefused?: () => void
-  /** Sau khi nhập thước kẹp, hệ thống tạo phiên bản đề xuất mới; trả mã quyết định mới để trang bám theo. */
-  onRemeasured?: (decisionNo: string | null) => void
 }
 
 const url = (d: GradeDecisionResponse, action: string) => `/api/grade-decisions/${encodeURIComponent(d.decisionNo)}/${action}`
@@ -228,47 +228,73 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   )
 }
 
-function CaliperDialog({ decision: d, onClose, onRemeasured }: DialogProps) {
+/** Nhập số thước kẹp cho một đề xuất đang chờ. `decision` là bản QC đang xem lúc mở hộp; bản hiện hành đổi trong lúc nhập thì khoá lưu.
+    Đề xuất đã chuyển người thứ hai mà còn thiếu chiều dài mai thì chỉ bổ sung đúng số đó. */
+export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRemeasured }: {
+  decision: GradeDecisionResponse
+  /** Quyết định hiện hành của con này theo lần tải mới nhất. */
+  latest: GradeDecisionResponse | undefined
+  onClose: () => void
+  onViewLatest: () => void
+  /** Hệ thống tạo phiên bản đề xuất mới; trả mã quyết định mới để trang bám theo. */
+  onRemeasured: (decisionNo: string | null) => void
+}) {
+  const supplement = d.holdReasons.includes('QcHold')
   const [length, setLength] = useState<number | null>(null)
   const [width, setWidth] = useState<number | null>(null)
   const [band, setBand] = useState<number | null>(null)
-  const inRange = (v: number | null, min: number, max: number) => v === null || (v >= min && v <= max)
-  const valid = (length !== null || width !== null || band !== null) && inRange(length, 1, 30) && inRange(width, 1, 40) && inRange(band, 0, 50)
+  const errors = manualErrors({ weightG: null, lengthCm: length, widthCm: width, bandMm: band })
+  const valid = (supplement ? length !== null : length !== null || width !== null || band !== null) && !Object.values(errors).some(Boolean)
   const send = useSend<SessionMeasurementsResponse, MeasurementValuesRequest>('post', `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}/values`, {
     quietError: true,
     success: 'Đã ghi số đo. Đề xuất được tính lại.',
-    onSuccess: (res) => { onRemeasured?.(res.decision?.decisionNo ?? null); onClose() },
+    onSuccess: (res) => { onRemeasured(res.decision?.decisionNo ?? null); onClose() },
   })
+  const changed = !latest || latest.decisionNo !== d.decisionNo || latest.status === 'Approved' || latest.status === 'Rejected'
+    || latest.holdReasons.includes('QcHold') !== supplement
+  const refused = isConflict(send.error)
+  // Đang gửi hoặc vừa ghi xong thì bản mới chính là số của mình.
+  const conflicted = refused || (changed && !send.isPending && !send.isSuccess)
   return (
     <OpConfirm
-      title={`Thước kẹp ${d.crabCode}`}
+      title={supplement ? `Bổ sung chiều dài mai · ${d.crabCode}` : `Thước kẹp ${d.crabCode}`}
       confirmLabel="Ghi số đo"
       variant="primary"
       pending={send.isPending}
-      error={send.error}
-      disabled={!valid}
-      onConfirm={() => send.mutate({ carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band })}
+      error={conflicted ? null : send.error}
+      disabled={!valid || conflicted}
+      onConfirm={() => send.mutate(supplement
+        ? { carapaceLengthCm: length, ...versionKeys(d) }
+        : { carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band, ...versionKeys(d) })}
       onClose={onClose}
     >
-      <Field label="Dài mai (CL)" hint="1 đến 30 cm">
+      <Field label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
         <DecimalInput value={length} onChange={setLength} unit="cm" autoFocus />
       </Field>
-      <OpMore label="Tuỳ chọn thêm">
-        <div className="op-form__row">
-          <Field label="Rộng mai (CW)" hint="1 đến 40 cm">
-            <DecimalInput value={width} onChange={setWidth} unit="cm" />
-          </Field>
-          <Field label="Dải mép soi đỏ" hint="0 đến 50 mm">
-            <DecimalInput value={band} onChange={setBand} unit="mm" />
-          </Field>
+      {supplement ? <OpNote>Khối lượng và lý do giữ lại được giữ nguyên.</OpNote> : (
+        <OpMore label="Tuỳ chọn thêm">
+          <div className="op-form__row">
+            <Field label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
+              <DecimalInput value={width} onChange={setWidth} unit="cm" />
+            </Field>
+            <Field label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
+              <DecimalInput value={band} onChange={setBand} unit="mm" />
+            </Field>
+          </div>
+        </OpMore>
+      )}
+      {conflicted && (
+        <div role="alert" className="op-stack" style={{ gap: 10 }}>
+          <OpNote tone="warn">{refused ? errorMessage(send.error) : MEASUREMENT_CONFLICT}</OpNote>
+          <OpBtn type="button" variant="ghost" onClick={onViewLatest}>Xem bản mới</OpBtn>
         </div>
-      </OpMore>
+      )}
     </OpConfirm>
   )
 }
 
 const DIALOGS: Record<DialogKind, (props: DialogProps) => ReactNode> = {
-  approve: ApproveDialog, hold: HoldDialog, confirm: ConfirmHoldDialog, reject: RejectDialog, revise: ReviseDialog, caliper: CaliperDialog,
+  approve: ApproveDialog, hold: HoldDialog, confirm: ConfirmHoldDialog, reject: RejectDialog, revise: ReviseDialog,
 }
 
 export function DecisionDialog({ kind, ...props }: DialogProps & { kind: DialogKind }) {

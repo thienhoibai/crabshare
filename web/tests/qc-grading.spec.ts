@@ -256,29 +256,31 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
     /AI · đèn trắng.*carapace-seg 0\.3 · 41% · Mai bị che một phần.*Ảnh kém.*AI chưa chắc/,
   ])
 
-  // Nút Duyệt nhường chỗ cho nút nhập thước kẹp; vẫn giữ lại hoặc loại bỏ được.
+  // Nút Duyệt nhường chỗ cho nút nhập thước kẹp; loại bỏ được, còn giữ lại thì phải đo chiều dài mai trước.
   await expect(main.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
-  await expect(main.getByRole('button', { name: 'Giữ lại', exact: true })).toBeEnabled()
+  await expect(main.getByRole('button', { name: 'Giữ lại', exact: true })).toBeDisabled()
   await expect(main.getByRole('button', { name: 'Loại bỏ', exact: true })).toBeEnabled()
   await main.getByRole('button', { name: 'Nhập thước kẹp' }).click()
   const dialog = page.getByRole('dialog', { name: `Thước kẹp ${first.crabCode}` })
   const save = dialog.getByRole('button', { name: 'Ghi số đo' })
   await expect(save).toBeDisabled()
   const length = dialog.getByLabel('Dài mai (CL)')
-  for (const outOfRange of ['31', '0,5']) {
+  for (const outOfRange of ['31', '0,5', '2', '21']) {
     await length.fill(outOfRange)
     await expect(save, `dài mai ${outOfRange} cm`).toBeDisabled()
   }
   await length.fill('7,8')
   await dialog.getByText('Tuỳ chọn thêm').click()
   await dialog.getByLabel('Rộng mai (CW)').fill('11,2')
-  await dialog.getByLabel('Dải mép soi đỏ').fill('51')
+  await dialog.getByLabel('Dải mép soi đỏ').fill('21')
   await expect(save).toBeDisabled()
   await dialog.getByLabel('Dải mép soi đỏ').fill('')
   await save.click()
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo. Đề xuất được tính lại.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  const body: MeasurementValuesRequest = { carapaceLengthCm: 7.8, carapaceWidthCm: 11.2, edgeBandMm: null }
+  const body: MeasurementValuesRequest = {
+    carapaceLengthCm: 7.8, carapaceWidthCm: 11.2, edgeBandMm: null, expectedDecisionNo: first.decisionNo, expectedVersionNo: first.versionNo,
+  }
   expect(api.sent('POST', values).map((c) => c.body)).toEqual([body])
 
   // Bản đề xuất mới của đúng con đó nằm cuối hàng chờ; trang nhảy theo nó thay vì ở lại vị trí đầu.

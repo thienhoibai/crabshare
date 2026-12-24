@@ -478,6 +478,7 @@ export interface BatchGradingSummary {
   substandard: number
   bySpec: SpecCount[]
   assignedQcUserId: number | null
+  hasHolding: boolean
   qcStage?: string
   qcArrivedAt?: string | null
 }
@@ -2094,6 +2095,8 @@ export interface MeasurementValuesRequest {
   carapaceLengthCm?: number | null
   carapaceWidthCm?: number | null
   edgeBandMm?: number | null
+  expectedDecisionNo?: string | null
+  expectedVersionNo?: number | null
 }
 
 export interface MeResponse {
@@ -2136,7 +2139,6 @@ export interface MoneySummaryResponse {
   batch: MoneyFigures
   mine: MoneyFigures | null
   note: string
-  /** Tiền khách đã trả vào tài khoản của Lô cho các đơn (cọc và phần còn lại); không gồm tiền góp vốn. */
   salesReceived?: number
 }
 

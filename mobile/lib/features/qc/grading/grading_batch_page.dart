@@ -24,7 +24,7 @@ enum GradingTab { weigh, waiting, handled }
 /// Cân và duyệt phân hạng của một Lô. Người được phân điểm danh tại trại rồi cân từng con ở tab "Cân".
 /// Hàng chờ duyệt: mỗi lần một con trên một thẻ lớn; làm xong con này thì con kế tiếp hiện ra.
 /// Buổi đo: người được phân việc của Lô duyệt, giữ lại, loại, nhập thước kẹp. Con đã bị giữ lại: chỉ người kiểm
-/// thứ hai xác nhận giữ rồi duyệt hoặc loại. Đổi size, hạng chỉ làm với con đã duyệt nên nằm ở tab "Đã xử lý".
+/// thứ hai xác nhận giữ rồi duyệt hoặc loại; hồ sơ cũ còn thiếu chiều dài mai thì người được cân lô bổ sung trước. Đổi size, hạng chỉ làm với con đã duyệt nên nằm ở tab "Đã xử lý".
 class GradingBatchPage extends ConsumerStatefulWidget {
   const GradingBatchPage({super.key, required this.batchCode});
   final String batchCode;
@@ -92,12 +92,22 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
       });
     final handled = [for (final d in all) if (d.isHandled) d]
       ..sort((a, b) => (b.decidedAt ?? b.createdAt).compareTo(a.decidedAt ?? a.createdAt));
-    final canWeigh = session != null && const {'Harvesting', 'Sourcing', 'Selling'}.contains(summary?.batchStatus);
-    final tab =
+    // Chưa đọc được loại lô thì không đoán.
+    final hasHolding = summary?.hasHolding;
+    final stock = summary == null || hasHolding == null ? null : stockToWeigh(summary.batchStatus, hasHolding);
+    final canWeigh = session != null && stock != null;
+    final unsure = session != null && summary != null && hasHolding == null;
+    // Được phân, còn cua chưa cân mà trạng thái lô không cho mở lượt mới: nói rõ lý do.
+    final closed = session != null && summary != null && hasHolding != null && stock == null
+        ? 'Lô "${statusLabel('batch', summary.batchStatus)}" nên không mở lượt cân mới.'
+        : null;
+    final chosen =
         _tab ??
-        (canWeigh && decisions.hasValue && queue.isEmpty && (summary!.notMeasured > 0 || session.arrivedAt == null)
+        ((canWeigh || unsure) && decisions.hasValue && queue.isEmpty && (unsure || summary!.notMeasured > 0 || session.arrivedAt == null)
             ? GradingTab.weigh
             : GradingTab.waiting);
+    // Lô đổi trạng thái khi đang đứng ở tab Cân thì về hàng chờ, không để màn trống.
+    final tab = chosen == GradingTab.weigh && !canWeigh && !unsure ? GradingTab.waiting : chosen;
     final crabType = summary?.crabType ?? head?.crabType;
     final caption = [?head?.title, if (summary != null) statusLabel('crabType', summary.crabType)].join(' · ');
 
@@ -129,7 +139,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                 value: tab,
                 onChanged: (v) => setState(() => _tab = v),
                 options: [
-                  if (canWeigh) (GradingTab.weigh, 'Cân · ${summary!.notMeasured}'),
+                  if (canWeigh || unsure) (GradingTab.weigh, 'Cân · ${summary!.notMeasured}'),
                   (GradingTab.waiting, 'Chờ duyệt · ${queue.length}'),
                   (GradingTab.handled, 'Đã xử lý · ${handled.length}'),
                 ],
@@ -140,11 +150,26 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                 value: keepData(decisions),
                 onRefresh: _refresh,
                 data: (_) {
+                  if (tab == GradingTab.weigh && unsure) {
+                    return ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+                      children: [
+                        const EmptyState(
+                          icon: Icons.sync_problem_rounded,
+                          title: 'Chưa đọc được loại lô',
+                          message: 'Chưa mở được lượt cân mới. Tải lại để thử tiếp.',
+                        ),
+                        OutlinedButton(onPressed: _refresh, child: const Text('Tải lại')),
+                      ],
+                    );
+                  }
                   if (tab == GradingTab.weigh && canWeigh) {
                     return WeighTab(
                       batchCode: code,
                       status: summary!.batchStatus,
                       crabType: summary.crabType,
+                      hasHolding: hasHolding!,
                       arrivedAt: session.arrivedAt,
                       onOpen: () => _tab = GradingTab.weigh,
                     );
@@ -161,11 +186,20 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                         EmptyState(
                           icon: Icons.check_circle_outline_rounded,
                           title: 'Không có con nào chờ duyệt',
-                          message: summary != null && summary.notMeasured > 0 ? 'Còn ${summary.notMeasured} con chưa cân.' : null,
+                          message: summary != null && summary.notMeasured > 0
+                              ? ['Còn ${summary.notMeasured} con chưa cân.', ?closed].join(' ')
+                              : null,
                         )
                       else ...[
                         if (queue.length > 1) _Pager(index: index, total: queue.length, onGo: _go),
-                        _waitingCard(queue[index], role(queue[index]), ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion), !tasks.hasValue, crabType),
+                        _waitingCard(
+                          queue[index],
+                          role(queue[index]),
+                          ruleSetOf(ruleSets, summary?.crabType, queue[index].ruleSetVersion),
+                          !tasks.hasValue,
+                          crabType,
+                          session == null ? Weigher.none : (session.arrivedAt == null ? Weigher.assigned : Weigher.arrived),
+                        ),
                       ],
                     ],
                   );
@@ -178,13 +212,13 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     );
   }
 
-  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking, String? crabType) {
+  Widget _waitingCard(GradeDecision d, DecisionRole role, GradeRuleSet? ruleSet, bool checking, String? crabType, Weigher weigher) {
     void pin(String crabCode) => setState(() => _pinnedCrab = crabCode);
     return DecisionCard(
       key: ValueKey(d.decisionNo),
       decision: d,
       ruleSet: ruleSet,
-      actions: DecisionActions(decision: d, role: role, checking: checking, onRemeasured: pin, crabType: crabType),
+      actions: DecisionActions(decision: d, role: role, checking: checking, weigher: weigher, onRemeasured: pin, crabType: crabType),
       extra: role == DecisionRole.session && !d.needsCaliper
           ? Padding(padding: const EdgeInsets.only(top: 8), child: CaliperButton(decision: d, onRemeasured: pin))
           : null,

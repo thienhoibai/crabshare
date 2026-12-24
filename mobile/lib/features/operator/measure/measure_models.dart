@@ -149,9 +149,13 @@ class GradeDecision {
     required this.finalGrade,
     required this.reason,
     required this.createdAt,
+    this.versionNo = 1,
+    this.isCurrent = true,
   });
 
   final String decisionNo;
+  final int versionNo;
+  final bool isCurrent;
   final String crabCode;
   final String sessionNo;
   final String status;
@@ -172,8 +176,14 @@ class GradeDecision {
   /// Lý do giữ lại gỡ được bằng thước kẹp.
   bool get needsCaliper => holdReasons.any(const {'CaliperRequired', 'ImageQuality', 'LowConfidence'}.contains);
 
+  /// Đã chuyển người kiểm thứ hai: không sửa số đo, trừ chiều dài mai còn thiếu của hồ sơ cũ.
+  bool get qcHeld => holdReasons.contains('QcHold');
+  bool get lacksLength => holdReasons.contains('CaliperRequired');
+
   factory GradeDecision.fromJson(Json j) => GradeDecision(
     decisionNo: str(j, 'decisionNo'),
+    versionNo: intOf(j, 'versionNo', 1),
+    isCurrent: boolOf(j, 'isCurrent', true),
     crabCode: str(j, 'crabCode'),
     sessionNo: str(j, 'sessionNo'),
     status: str(j, 'status'),
@@ -243,7 +253,18 @@ class GradingSummary {
 
 /// Số đo nhập tay gửi lên máy chủ; ô để trống thì không gửi.
 class ManualValues {
-  const ManualValues({this.weightG, this.carapaceLengthCm, this.carapaceWidthCm, this.edgeBandMm});
+  const ManualValues({
+    this.weightG,
+    this.carapaceLengthCm,
+    this.carapaceWidthCm,
+    this.edgeBandMm,
+    this.expectedDecisionNo,
+    this.expectedVersionNo,
+  });
+
+  /// Đề xuất người nhập đang xem; bỏ trống ở lần ghi đầu.
+  final String? expectedDecisionNo;
+  final int? expectedVersionNo;
   final double? weightG;
   final double? carapaceLengthCm;
   final double? carapaceWidthCm;
@@ -256,6 +277,8 @@ class ManualValues {
     'carapaceLengthCm': carapaceLengthCm,
     'carapaceWidthCm': carapaceWidthCm,
     'edgeBandMm': edgeBandMm,
+    'expectedDecisionNo': ?expectedDecisionNo,
+    'expectedVersionNo': ?expectedVersionNo,
   };
 }
 

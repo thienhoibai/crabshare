@@ -27,6 +27,7 @@ class WeighTab extends ConsumerStatefulWidget {
     required this.batchCode,
     required this.status,
     required this.crabType,
+    required this.hasHolding,
     required this.arrivedAt,
     required this.onOpen,
   });
@@ -34,6 +35,7 @@ class WeighTab extends ConsumerStatefulWidget {
   final String batchCode;
   final String status;
   final String crabType;
+  final bool hasHolding;
   final DateTime? arrivedAt;
 
   /// Đã vào tab này thì trang cha giữ nguyên, không nhảy sang Chờ duyệt khi con vừa cân có đề xuất.
@@ -47,7 +49,8 @@ class _WeighTabState extends ConsumerState<WeighTab> {
   bool _busy = false;
   String? _stationNote;
 
-  WeighKey get _key => (batchCode: widget.batchCode, status: widget.status, crabType: widget.crabType);
+  WeighKey get _key =>
+      (batchCode: widget.batchCode, status: widget.status, crabType: widget.crabType, hasHolding: widget.hasHolding);
 
   @override
   void initState() {
@@ -81,7 +84,15 @@ class _WeighTabState extends ConsumerState<WeighTab> {
   /// Mở lượt cho một con. Trạm phải được giữ cho đúng Lô này trước; trạm đang bận việc khác thì máy chủ từ chối.
   Future<MeasureSession> _open(MeasureBoard board, WaitingCrab crab, String? station) async {
     if (_stationNote != null) setState(() => _stationNote = null);
-    if (station == null) return ref.read(measureRepositoryProvider).openSession(crabCode: crab.crabCode);
+    if (station == null) {
+      final measure = ref.read(measureRepositoryProvider);
+      // Con đã có đề xuất thì đo lại trên đúng lượt đo tay cũ; lượt mới sẽ bị máy chủ từ chối ghi số.
+      final pending = board.decisions.where((d) => d.crabCode == crab.crabCode && (d.status == 'Draft' || d.status == 'Hold')).firstOrNull;
+      if (pending == null) return measure.openSession(crabCode: crab.crabCode);
+      final old = (await measure.session(pending.sessionNo)).session;
+      if (!old.isManual) throw const WorkRefusal('Con này đã có đề xuất từ trạm. Sửa số đo ở tab Chờ duyệt.');
+      return old;
+    }
     final repo = ref.read(weighRepositoryProvider);
     final code = widget.batchCode;
     final work = await repo.work(code, station);
