@@ -15,6 +15,7 @@ import '../../operator/measure/measure_repository.dart';
 import '../../operator/measure/session_card.dart';
 import '../../operator/measure/work_common.dart';
 import '../data/grading_repository.dart';
+import '../data/harvest_repository.dart';
 import '../data/qc_repository.dart';
 import '../data/weigh_repository.dart';
 import '../widgets/qc_parts.dart';
@@ -30,6 +31,9 @@ class WeighTab extends ConsumerStatefulWidget {
     required this.hasHolding,
     required this.arrivedAt,
     required this.onOpen,
+    this.visit,
+    this.checking = false,
+    this.header,
   });
 
   final String batchCode;
@@ -37,6 +41,13 @@ class WeighTab extends ConsumerStatefulWidget {
   final String crabType;
   final bool hasHolding;
   final DateTime? arrivedAt;
+
+  /// Buổi thu hoạch của Lô lưu nuôi; điểm danh và tạm dừng nằm ở thẻ [header].
+  final HarvestVisit? visit;
+
+  /// Chưa biết Lô có lịch thu hoạch hay không.
+  final bool checking;
+  final Widget? header;
 
   /// Đã vào tab này thì trang cha giữ nguyên, không nhảy sang Chờ duyệt khi con vừa cân có đề xuất.
   final VoidCallback onOpen;
@@ -117,7 +128,20 @@ class _WeighTabState extends ConsumerState<WeighTab> {
 
   @override
   Widget build(BuildContext context) {
-    final arrived = widget.arrivedAt;
+    if (widget.checking) return const Center(child: CircularProgressIndicator());
+    final visit = widget.visit;
+    if (visit != null && !visit.canMeasure) {
+      return _page([
+        QcNote(
+          !visit.arrivedToday
+              ? 'Điểm danh ở thẻ Buổi thu hoạch phía trên rồi mới cân được.'
+              : visit.paused
+              ? 'Buổi kiểm đang tạm dừng.'
+              : 'Chờ người nuôi bắt đầu thu hoạch.',
+        ),
+      ]);
+    }
+    final arrived = visit != null ? visit.arrivedAt ?? DateTime.now() : widget.arrivedAt;
     if (arrived == null) return _page([_checkInCard(context)]);
     final provider = weighBoardProvider(_key);
     return AsyncContent<MeasureBoard>(
@@ -130,7 +154,7 @@ class _WeighTabState extends ConsumerState<WeighTab> {
   Widget _page(List<Widget> children) => ListView(
     physics: const AlwaysScrollableScrollPhysics(),
     padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
-    children: children,
+    children: [?widget.header, ...children],
   );
 
   Widget _checkInCard(BuildContext context) => AppCard(
@@ -150,7 +174,23 @@ class _WeighTabState extends ConsumerState<WeighTab> {
     ),
   );
 
-  List<Widget> _content(MeasureBoard board, DateTime arrived) {
+  /// Con đang chờ xác minh hộp trống không được mở lượt.
+  MeasureBoard _workable(MeasureBoard board) {
+    final held = widget.visit?.underCheck ?? const <String>{};
+    if (held.isEmpty) return board;
+    return MeasureBoard(
+      batch: board.batch,
+      summary: board.summary,
+      decisions: board.decisions,
+      crabs: [for (final c in board.crabs) if (!held.contains(c.crabCode)) c],
+      stations: board.stations,
+      sessions: board.sessions,
+    );
+  }
+
+  List<Widget> _content(MeasureBoard full, DateTime arrived) {
+    final board = _workable(full);
+    final verifying = widget.visit?.verifying ?? 0;
     final sessions = ref.read(activeSessionsProvider.notifier);
     final picked = ref.watch(activeSessionsProvider.select((all) => all[widget.batchCode]));
     // Mở lại ứng dụng vẫn thấy lượt đang chờ, vì trạm chỉ nhận một lượt mỗi lần.
@@ -179,6 +219,8 @@ class _WeighTabState extends ConsumerState<WeighTab> {
           },
           onChanged: _changed,
         )
+      else if (board.summary.notMeasured == 0 && verifying > 0)
+        QcNote('Còn $verifying con chờ xác minh hộp trống, chưa xong buổi kiểm.')
       else if (board.summary.notMeasured == 0)
         const EmptyState(
           icon: Icons.check_circle_outline_rounded,

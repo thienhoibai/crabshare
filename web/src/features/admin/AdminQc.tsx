@@ -12,6 +12,7 @@ import {
   Field, Input, OpBtn, OpConfirm, OpFacts, OpHeading, OpNote, OpPanel, OpTable, QueryView, RadioCards, StatusBadge,
   formatDate, http, toast, useGet, useSend,
 } from '../../shared/ui/console'
+import { HarvestIncidentsPanel } from './HarvestIncidents'
 
 export default function AdminQc() {
   const queryClient = useQueryClient()
@@ -43,6 +44,8 @@ export default function AdminQc() {
         description="Hệ thống phân việc ngẫu nhiên cho người trong pool."
         action={<OpBtn onClick={() => setAdding(true)}><Plus size={17} /> Thêm vào pool</OpBtn>}
       />
+
+      <HarvestIncidentsPanel />
 
       <QueryView query={pool}>
         {(rows) => (

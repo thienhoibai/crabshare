@@ -32,8 +32,11 @@ public static class MidCycleObligation
             .Where(i => i.InstructionType == "Disbursement" && ids.Contains(i.TrancheId))
             .Select(i => new { i.TrancheId, i.Status, i.Amount, i.BatchAccountId }).ToListAsync(ct);
         var accountId = await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct);
-        // Thanh lý sớm hoặc đóng vì hết cua dừng các mốc chưa chi (BR-210): đó là quyết định cuối.
-        var stoppedLot = batch.LiquidationStartedAt is not null || batch.Status is "Liquidating" or NoStockClosure.Status;
+        // Thanh lý sớm hoặc đóng vì hết cua dừng các mốc chưa chi (BR-210): đó là quyết định cuối. Hết cua xét theo từng con chứ không
+        // theo trạng thái Lô: Lô đóng vì cua bị loại hết hoặc mất hết vẫn phải quyết toán được sau khi đã sang chờ quyết toán.
+        var crabStatuses = await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId).Select(c => c.InventoryStatus).Distinct().ToListAsync(ct);
+        var noStock = crabStatuses.Count > 0 && crabStatuses.All(s => s is "Dead" or "Destroyed" or "Returned" or "Lost");
+        var stoppedLot = noStock || batch.LiquidationStartedAt is not null || batch.Status is "Liquidating" or NoStockClosure.Status;
 
         foreach (var tranche in midCycle)
         {

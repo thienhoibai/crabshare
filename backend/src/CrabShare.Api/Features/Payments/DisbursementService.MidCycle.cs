@@ -68,7 +68,7 @@ public sealed partial class DisbursementService
             .ToListAsync(ct);
         var crabs = await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId)
             .Select(c => new { c.CrabUnitId, c.CrabCode, c.InventoryStatus }).ToListAsync(ct);
-        var alive = crabs.Count(c => c.InventoryStatus is not ("PendingVerification" or "Dead" or "Destroyed" or "Returned"));
+        var alive = crabs.Count(c => c.InventoryStatus is not ("PendingVerification" or "Dead" or "Destroyed" or "Returned" or "Lost"));
         if (live)
         {
             var boxed = open.Select(a => a.CrabUnitId).ToHashSet();

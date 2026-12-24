@@ -72,12 +72,17 @@ export function useArmed(ms = 600) {
 
 /** Kết quả khi không còn con nào phải phân hạng. Trạng thái lô lấy từ máy chủ, web không tự suy ra lô đã mở bán. */
 export function BatchOutcome({ summary: s }: { summary: BatchGradingSummary }) {
+  const verifying = s.verifying ?? 0
+  const lost = s.lost ?? 0
   return (
     <>
-      <OpEmpty title="Đã phân hạng hết cua hiện có" icon={<Check size={26} />} />
+      {verifying > 0
+        ? <OpNote tone="warn">Còn {verifying} con chờ xác minh hộp trống nên lô chưa hoàn tất. Đã chốt {s.approved + s.rejected} con.</OpNote>
+        : <OpEmpty title="Đã phân hạng hết cua hiện có" icon={<Check size={26} />} />}
       <OpFacts items={[
         { label: 'Đã duyệt', value: s.approved, tone: 'ok' },
         { label: 'Loại bỏ', value: s.rejected, tone: s.rejected > 0 ? 'danger' : undefined },
+        ...(lost > 0 ? [{ label: 'Thất thoát', value: lost, tone: 'danger' as const }] : []),
         { label: 'Trạng thái lô', value: <StatusBadge kind="batch" value={s.batchStatus} /> },
       ]} />
     </>

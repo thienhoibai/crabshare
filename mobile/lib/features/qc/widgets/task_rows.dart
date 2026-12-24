@@ -286,14 +286,27 @@ class GradingTaskRow extends ConsumerWidget {
     final summary = ref.watch(gradingSummaryProvider(task.batchCode)).value;
     final second = task.kind == QcKinds.second;
     final waiting = second ? count : summary?.waiting;
+    // Lời mời buổi thu hoạch chưa trả lời: mở Lô để nhận hoặc từ chối.
+    final invited = task.schedulePurpose == 'Harvest' && (task.responseStatus ?? 'Pending') == 'Pending';
+    final date = task.scheduledDate?.split('-');
+    final appointment = task.schedulePurpose != 'Harvest' || date == null || date.length != 3
+        ? null
+        : '${task.scheduledSlotLabel ?? 'Điều phối khẩn'} · ${date[2]}/${date[1]}';
     return QcRowCard(
       icon: second ? Icons.verified_user_outlined : Icons.straighten_rounded,
       title: task.batchCode,
       subtitle: [
+        ?appointment,
         if (head != null) head.title,
         if (!second && summary != null && summary.notMeasured > 0) '${summary.notMeasured} con chưa đo',
       ].join(' · '),
-      trailing: waiting == null
+      trailing: invited
+          ? InfoChip(
+              label: 'Chờ bạn nhận lịch',
+              background: AppColors.warning.withValues(alpha: 0.14),
+              foreground: AppColors.accentText,
+            )
+          : waiting == null
           ? null
           : InfoChip(
               label: second ? '$waiting chờ xác nhận' : '$waiting chờ duyệt',

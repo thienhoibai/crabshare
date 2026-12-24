@@ -90,7 +90,7 @@ public sealed class StationRuntimeController(AppDbContext db, TimeProvider clock
     [HttpGet("api/qc/batches/{batchCode}/devices/{code}/station-state")]
     public async Task<ActionResult<StationRuntimeResponse>> Read(string code, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        var owner = await weigher.StationUserAsync(batchCode, ct, allowPaused: true);
         var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code &&
             d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");

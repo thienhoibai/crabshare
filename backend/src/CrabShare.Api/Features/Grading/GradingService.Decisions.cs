@@ -108,7 +108,7 @@ public sealed partial class GradingService
             }
             else throw new BusinessRuleException("grading.not_pending", "Quyết định này không loại được nữa.");
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == d.CrabUnitId, ct);
-            if (crab.InventoryStatus is "Shipped" or "Delivered" or "Sold" or "Destroyed" or "Dead" or "Returned")
+            if (crab.InventoryStatus is "Shipped" or "Delivered" or "Sold" or "Destroyed" or "Dead" or "Returned" or "Lost")
                 throw new BusinessRuleException("grading.crab_closed", "Con cua đã ra khỏi tồn.");
             var photo = await StorePhotoAsync(req.Photo!, ct);
             var now = clock.GetUtcNow();

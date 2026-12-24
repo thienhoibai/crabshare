@@ -78,6 +78,8 @@ public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f) : IClassFixt
         Assert.Equal("Assigned", summary.GetProperty("qcStage").GetString());
 
         using var weigher = await Br15Scenario.WeigherAsync(f, batch.Code);
+        // Không phải xếp hộp, nhưng như mọi Lô lưu nuôi vẫn phải bắt đầu thu hoạch sau khi người kiểm đã có mặt.
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{batch.Code}/start-harvest", null));
         foreach (var code in codes) await WeighAndApproveAsync(weigher, code);
 
         await using var after = f.OpenDb();

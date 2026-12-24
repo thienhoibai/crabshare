@@ -604,7 +604,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0) - uncollectedFees),
             (long?)s.SeedBudgetVnd, (long?)s.ActualSeedObligationVnd, (long)s.SeedSavingsVnd, (long)s.SeedOverageVnd,
             (long?)s.BaseStandardCostDeductible, (long)s.SeedRecoveryRequiredVnd, (long)s.SeedRecoveryOffsetVnd,
-            (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus);
+            (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus,
+            // Thất thoát tách khỏi số chết; chưa vào công thức tỷ lệ sống nên phải hiện để đối soát.
+            await db.CrabUnits.CountAsync(c => c.BatchId == s.BatchId && c.InventoryStatus == "Lost", ct),
+            await db.HarvestIncidents.CountAsync(i => i.BatchId == s.BatchId && i.Resolution == "FoundAfterLost", ct));
         return new SettlementResponse(
             s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Batch.Operator.LegalName, s.Batch.Status, s.Status, s.RevisionNo,
             byType.GetValueOrDefault("PreOrderDelivered") + byType.GetValueOrDefault("InvoicedSale") + byType.GetValueOrDefault("FinalOrder"),

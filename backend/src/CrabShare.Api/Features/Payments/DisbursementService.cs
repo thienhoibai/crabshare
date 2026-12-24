@@ -465,6 +465,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     c.InventoryStatus != "PendingVerification" &&
                     c.InventoryStatus != "Dead" &&
                     c.InventoryStatus != "Destroyed" &&
+                    c.InventoryStatus != "Lost" &&
                     c.InventoryStatus != "Returned", ct);
                 if (batch.HasHolding && aliveInBatch == 0)
                     return new GateResult("tranche.no_alive_crabs", "Không còn con cua sống nào đang lưu nuôi trong Lô; cần xử lý sự cố thay vì giải ngân giữa vụ.", "Admin", M1InstructionStatus: m1Status);
@@ -775,6 +776,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                 c.InventoryStatus != "PendingVerification" &&
                 c.InventoryStatus != "Dead" &&
                 c.InventoryStatus != "Destroyed" &&
+                c.InventoryStatus != "Lost" &&
                 c.InventoryStatus != "Returned", ct);
             if (aliveInBatch == 0)
                 return ("Không còn con cua sống nào đang lưu nuôi; chuyển luồng xử lý sự cố, không mở mốc bằng ngoại lệ.", summary, stockPhotoEvidenceIds);

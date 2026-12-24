@@ -191,6 +191,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await f.CreateUserAsync("Kiểm phẩm", Roles.QcInspector);
         var set = await Br15Scenario.CrabsAsync(f, 2);
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         foreach (var c in set.CrabCodes) await GradeAsync(set.Batch.BatchId, c);
 

@@ -332,6 +332,7 @@ const MAPS = {
     Dead: ['Đã chết', 'danger'],
     Destroyed: ['Đã loại bỏ', 'danger'],
     Returned: ['Trả về tồn', 'warn'],
+    Lost: ['Thất thoát', 'danger'],
   },
   crabCondition: {
     Healthy: ['Khoẻ', 'ok'],

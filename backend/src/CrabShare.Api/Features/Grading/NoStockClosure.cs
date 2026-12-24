@@ -13,8 +13,10 @@ public sealed class NoStockClosure(AppDbContext db, QcAssignmentService qc, IAud
     // Include a selling batch if QC subsequently rejects its last approved crab.
     public IQueryable<Batch> Candidates() => db.Batches.Where(b =>
         (b.Status == "Harvesting" || (!b.HasHolding && b.Status == "Sourcing") || b.Status == "Selling") &&
-        db.GradeDecisions.Any(d => d.BatchId == b.BatchId && d.IsCurrent && d.Status == "Rejected") &&
-        !db.CrabUnits.Any(c => c.BatchId == b.BatchId && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Dead" && c.InventoryStatus != "Returned") &&
+        (db.GradeDecisions.Any(d => d.BatchId == b.BatchId && d.IsCurrent && d.Status == "Rejected") ||
+         db.CrabUnits.Any(c => c.BatchId == b.BatchId && c.InventoryStatus == "Lost")) &&
+        !db.CrabUnits.Any(c => c.BatchId == b.BatchId && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Dead" &&
+            c.InventoryStatus != "Returned" && c.InventoryStatus != "Lost") &&
         !db.GoodsReceipts.Any(r => r.BatchId == b.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged")) &&
         !db.ProcurementOrders.Any(p => p.BatchId == b.BatchId && p.Status != "Received" && p.Status != "Cancelled"));
 

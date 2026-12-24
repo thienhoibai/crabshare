@@ -272,6 +272,9 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     })
     // Trang Lô của nhà đầu tư hỏi số con còn bao tiêu được và các Lô đã góp. Mặc định: Lô không nhận bao tiêu, chưa góp Lô nào.
     api.get(/^\/api\/batches\/[^/]+\/availability$/, { sellableCrabs: 0, committedCrabs: 0, remainingCrabs: 0, minOrderCrabs: 10, depositRatePct: 20, holdMinutes: 30, acceptingPreorders: false, specs: [] })
+    // Lô không có buổi kiểm thu hoạch và chưa có sự cố nào; spec về buổi thu hoạch tự ghi đè.
+    api.get(/^\/api\/batches\/[^/]+\/harvest-visit$/, { applies: false, incidents: [] })
+    api.get('/api/admin/harvest-incidents', [])
     api.get(/^\/api\/batches\/[^/]+\/harvest-notice$/, { batchCode: '', kind: 'None', originalDueDate: null, dueDate: null, days: 0, reason: null })
     // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })

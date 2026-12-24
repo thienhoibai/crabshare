@@ -11,7 +11,7 @@ namespace CrabShare.Api.Features.Holding;
 /// <param name="RestockedCrabs">Chỉ có với người tham gia Lô (BR-143).</param>
 public sealed record BatchProgressResponse(string BatchCode, string Status, int CrabsAlive, int? DaysRaised, bool IsParticipant,
     int? DeadCrabs, int? RestockedCrabs, int? GradedCrabs, int? DeliveredOrSoldCrabs,
-    DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null);
+    DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null, int? LostCrabs = null);
 
 /// <summary>
 /// Tiến độ Lô theo quyền xem (BR-142, BR-143, BR-220): người không tham gia Lô chỉ thấy số cua đang nuôi và số ngày đã nuôi; số cua chết,
@@ -43,7 +43,8 @@ public sealed class BatchProgressService(AppDbContext db, ICurrentUser me, TimeP
         var restocked = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.ReplacesCrabUnitId != null && c.InventoryStatus != "Returned", ct);
         var graded = await db.GradeDecisions.CountAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && d.Status == "Approved", ct);
         return new BatchProgressResponse(batch.BatchCode, batch.Status, alive, days, true, counts.GetValueOrDefault("Dead") + counts.GetValueOrDefault("Destroyed"),
-            restocked, graded, counts.GetValueOrDefault("Delivered") + counts.GetValueOrDefault("Sold"), since, midCycleEligibleAt);
+            restocked, graded, counts.GetValueOrDefault("Delivered") + counts.GetValueOrDefault("Sold"), since, midCycleEligibleAt,
+            counts.GetValueOrDefault("Lost"));
     }
 
     private async Task<bool> ParticipantAsync(long batchId, long operatorId, CancellationToken ct)

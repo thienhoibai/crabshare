@@ -60,7 +60,7 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var inSettlementStage = SettlementStages.Contains(batch.Status);
         var totalCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id, ct);
         var openCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
-            || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed" || c.InventoryStatus == "Returned"), ct);
+            || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed" || c.InventoryStatus == "Returned" || c.InventoryStatus == "Lost"), ct);
         var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed" or NoStockClosure.Status) && openCrabs == 0;
         var openSurplusCase = batch.SurplusAdminCaseStatus is "PendingReview" or "Escalated" && openCrabs > 0;
         var crabsPending = openCrabs > 0 ? openCrabs : (crabsMet ? 0 : Math.Max(1, batch.FundedQuantity ?? batch.SeedQuantity));

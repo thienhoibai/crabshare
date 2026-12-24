@@ -56,7 +56,8 @@ function DecisionContext({ kind, facts, stockBelow, mineBelow }: { kind: string;
   const priced = facts.unsold.filter((g) => g.listPricePerKg != null)
   const listValue = priced.reduce((n, g) => n + g.kg * g.listPricePerKg!, 0)
   const surplus = kind === 'SurplusSale'
-  const alive = facts.totalCrabs - facts.soldCrabs - facts.deadCrabs
+  const lost = facts.lostCrabs ?? 0
+  const alive = facts.totalCrabs - facts.soldCrabs - facts.deadCrabs - lost
   const choice = choiceLabels(kind)
   return (
     <>
@@ -67,6 +68,7 @@ function DecisionContext({ kind, facts, stockBelow, mineBelow }: { kind: string;
           ...(stockBelow ? [] : [{ label: surplus ? 'Cua chưa có người mua' : 'Cua còn sống ở trại', value: surplus ? `${left}/${facts.totalCrabs} con, ${formatKg(kg)}` : `${alive}/${facts.totalCrabs} con` }]),
           { label: 'Đã bán', value: `${facts.soldCrabs} con` },
           ...(stockBelow ? [] : [{ label: 'Cua chết', value: `${facts.deadCrabs} con` }]),
+          ...(lost ? [{ label: 'Cua thất thoát', value: `${lost} con` }] : []),
           { label: 'Vốn của Lô', value: `${formatVnd(facts.totalCapital)}, ${facts.investorCount} nhà đầu tư` },
           ...(facts.myCapital != null && !mineBelow ? [{ label: 'Vốn của bạn', value: `${formatVnd(facts.myCapital)}, ${Math.round((facts.myCapital * 1000) / facts.totalCapital) / 10}%` }] : []),
         ]}

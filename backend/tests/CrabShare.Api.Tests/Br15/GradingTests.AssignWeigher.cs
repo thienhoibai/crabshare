@@ -53,8 +53,13 @@ public sealed partial class GradingTests
 
         Assert.Equal("Assigned", Text(summary, "qcStage"));
         Assert.Equal(await AssignedQcAsync(set.Batch.BatchId), summary.GetProperty("assignedQcUserId").GetInt64());
-        // Người vừa được phân điểm danh rồi cân được ngay.
+        // Người vừa được phân điểm danh rồi cân được; Lô có lưu nuôi còn phải được người nuôi bắt đầu thu hoạch trước.
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        if (hasHolding)
+        {
+            using var farmer = set.Batch.Farmer.Client(f);
+            await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        }
         var decision = await DecisionOfAsync(weigher, await MeasureManuallyAsync(weigher, set.CrabCodes[0], 410m, 8.3m));
         Assert.Equal("Draft", Text(decision, "status"));
     }

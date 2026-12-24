@@ -20,7 +20,7 @@ import BoxPhotoForm from '../../BoxPhotoForm'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
-const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold']
+const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold', 'Lost']
 /** Cua đã duyệt hạng mà chưa rời trại vẫn ở trong hộp (quyết định 4A). */
 const AWAITING_DISPATCH = ['Graded', 'Allocated']
 const evidenceImage = (id: number) => `/api/operators/me/evidence/${id}/image`

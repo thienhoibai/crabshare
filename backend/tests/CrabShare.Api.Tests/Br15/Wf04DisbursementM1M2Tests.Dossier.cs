@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Settlement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -86,6 +87,29 @@ public sealed partial class Wf04DisbursementM1M2Tests
     {
         using var admin = f.Admin();
         return await Br15Fixture.PostJson(admin, $"/api/admin/batches/{ctx.Code}/settlements", new { });
+    }
+
+    /// <summary>Cua đã kết luận thất thoát ở buổi QC thu hoạch không còn là cua sống trong hồ sơ mốc.</summary>
+    [Fact]
+    public async Task ACrabWrittenOffAsLostIsNotCountedAliveInTheDossier()
+    {
+        var ctx = await PrepareM2ReadyBatchAsync();
+        int total;
+        await using (var db = f.OpenDb())
+        {
+            total = await db.CrabUnits.CountAsync(c => c.BatchId == ctx.BatchId);
+            var lost = await db.CrabUnits.Where(c => c.BatchId == ctx.BatchId).OrderBy(c => c.CrabCode).FirstAsync();
+            lost.InventoryStatus = "Lost";
+            await db.BoxAssignments.Where(a => a.CrabUnitId == lost.CrabUnitId && a.LeftAt == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.LeftAt, f.Clock.GetUtcNow()).SetProperty(a => a.LeaveReason, "Lost"));
+            await db.SaveChangesAsync();
+        }
+
+        var trancheId = await RequestM2Async(ctx);
+
+        await using var check = f.OpenDb();
+        var dossier = await check.TrancheDossiers.AsNoTracking().SingleAsync(d => d.PaymentRecordId == trancheId);
+        Assert.Equal(total - 1, MidCycleSnapshot.Parse(dossier.SnapshotJson).AliveCrabs);
     }
 
     [Fact]
