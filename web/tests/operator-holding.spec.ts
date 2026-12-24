@@ -966,3 +966,20 @@ test('cua đã duyệt hạng không còn liên kết hộp: nhận lại vào h
   await expect.poll(() => api.sent('POST', '/api/crab-units/C-000101/move').length).toBe(1)
   expect(api.sent('POST', '/api/crab-units/C-000101/move')[0]!.body).toEqual({ slotCode: '0101', reason: 'Khách trả lại, đã kiểm còn sống' })
 })
+
+test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, mà báo chờ cân thẳng', async ({ page, api }) => {
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: '350-450g', quantity: 2, unitPrice: 150_000, status: 'PartiallyReceived', receivedCount: 1,
+  }])
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding: true }))
+
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await expect(fact(page, 'Chờ cân, chưa xếp hộp')).toHaveText('1 con')
+  await expect(page.getByText('Chờ xếp hộp', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xếp cua vào hộp' })).toHaveCount(0)
+
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
+  await expect(page.getByText('Thả bù tối đa')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toHaveCount(0)
+})

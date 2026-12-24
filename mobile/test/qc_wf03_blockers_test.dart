@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:crabshare_mobile/features/operator/measure/measure_models.dart' show WaitingCrab;
 import 'package:crabshare_mobile/features/operator/measure/measure_repository.dart';
 import 'package:crabshare_mobile/features/operator/measure/session_card.dart';
 import 'package:crabshare_mobile/features/operator/measure/work_common.dart';
@@ -16,7 +17,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'helpers/qc_fakes.dart' hide crabJson, decisionJson;
 import 'helpers/qc_fakes.dart' as qc show crabJson, decisionJson;
-import 'helpers/work_fakes.dart' show FakeMeasureRepository, decisionJson, sessionDetailJson, sessionJson, workBatchJson;
+import 'helpers/work_fakes.dart' show FakeMeasureRepository, crabJson, decisionJson, sessionDetailJson, sessionJson, workBatchJson;
 import 'qc_weigh_test.dart' show FakeWeighRepository;
 
 /// Ba lỗi của luồng cân và duyệt từng con (WF-03) trên điện thoại: lô thanh lý sớm mất tab Cân (L1),
@@ -79,6 +80,20 @@ class _Server implements HttpClientAdapter {
   Dio get dio => Dio(BaseOptions(baseUrl: 'http://localhost'))..httpClientAdapter = this;
 }
 
+/// Lọc theo trạng thái tồn như máy chủ: lô còn cả hai loại thì app đọc từng loại rồi ghép.
+class _StockedRepository extends FakeMeasureRepository {
+  _StockedRepository(List<Map<String, dynamic>> crabs) : super(batchValue: WorkBatch.fromJson(workBatchJson()), crabs: crabs);
+
+  @override
+  Future<List<WaitingCrab>> waitingCrabs(String batchCode, String inventoryStatus) async {
+    calls.add('crabs:$inventoryStatus');
+    return [
+      for (final j in crabs)
+        if (j['inventoryStatus'] == inventoryStatus) WaitingCrab.fromJson(j),
+    ];
+  }
+}
+
 List<Override> _overrides(
   _Server server, {
   FakeMeasureRepository? measure,
@@ -119,17 +134,31 @@ Future<void> _tap(WidgetTester tester, Finder finder) async {
 
 void main() {
   group('L1 · thanh lý sớm', () {
-    for (final (holding, stock) in [(true, 'Holding'), (false, 'Received')]) {
-      testWidgets('lô thanh lý sớm ${holding ? 'còn' : 'không'} lưu nuôi vẫn có tab Cân và lấy cua ở $stock', (tester) async {
+    for (final (holding, stock) in [(true, ['Holding', 'Received']), (false, ['Received'])]) {
+      testWidgets('lô thanh lý sớm ${holding ? 'còn' : 'không'} lưu nuôi vẫn có tab Cân và lấy cua ở ${stock.join(', ')}', (tester) async {
         final server = _Server()..summary = {...summaryJson(draft: 0, notMeasured: 3), 'batchStatus': 'Liquidating', 'hasHolding': holding};
         final measure = FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()));
         await pumpQc(tester, _page, _overrides(server, measure: measure));
 
         expect(find.text('Cân · 3'), findsOneWidget);
         expect(find.text('Chọn cua cần đo'), findsOneWidget);
-        expect(measure.calls.where((c) => c.startsWith('crabs:')), ['crabs:$stock']);
+        expect(measure.calls.where((c) => c.startsWith('crabs:')), [for (final s in stock) 'crabs:$s']);
       });
     }
+
+    testWidgets('lô lưu nuôi thanh lý sớm mời cân cả cua ở hộp lẫn cua chưa xếp hộp, bỏ cua đã ra khỏi chờ cân', (tester) async {
+      final server = _Server()..summary = {...summaryJson(draft: 0, notMeasured: 2), 'batchStatus': 'Liquidating', 'hasHolding': true};
+      final measure = _StockedRepository([
+        crabJson('CU2611P103', '1703'),
+        crabJson('CU2611P104', null),
+        {...crabJson('CU2611P105', null), 'inventoryStatus': 'Graded'},
+      ]);
+      await pumpQc(tester, _page, _overrides(server, measure: measure));
+
+      expect(find.text('Hộp 1703'), findsOneWidget);
+      expect(find.text('CU2611P104'), findsOneWidget);
+      expect(find.text('CU2611P105'), findsNothing);
+    });
 
     testWidgets('chưa đọc được loại lô thì không đoán, cho tải lại', (tester) async {
       final server = _Server()..summary = ({...summaryJson(draft: 0, notMeasured: 3), 'batchStatus': 'Liquidating'}..remove('hasHolding'));

@@ -28,6 +28,7 @@ chiều dài mai CL (cm)³ (bảng 3.3), dải xuyên sáng viền mai cho cua g
 `GET /api/crab-units/{code}/grade-decisions`, `GET /api/grade-decisions/{no}` và `/photo`.
 `GET /api/batches/{code}/grading` trả `hasHolding`: Lô có lưu nuôi thì cua chờ cân ở hộp (Holding), không thì vừa nhận (Received).
 Lô thanh lý sớm (`Liquidating`) thuộc cả hai loại nên client không suy từ trạng thái Lô.
+Riêng Lô lưu nuôi đang `Liquidating` thì cân cả cua ở hộp lẫn cua vừa nhận chưa xếp hộp, cân thẳng không cần xếp hộp.
 
 ## Admin
 `GET /api/grading/standards` (công khai; `?includeRetired=true` thêm bộ đã ngừng áp dụng để đọc quy tắc của Lô khoá phiên bản cũ), `GET|POST /api/admin/grade-rule-sets`, `PUT /{id}/rules`, `POST /{id}/activate` (bộ đang dùng không sửa được),

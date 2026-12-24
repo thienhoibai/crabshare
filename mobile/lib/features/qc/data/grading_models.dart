@@ -129,10 +129,15 @@ class SpecCount {
 }
 
 /// Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+/// Lô lưu nuôi thanh lý sớm không xếp hộp được nữa nên cân thẳng cả cua chưa xếp (Received).
 /// Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái.
-String? stockToWeigh(String batchStatus, bool hasHolding) => hasHolding
-    ? (const {'Harvesting', 'Liquidating'}.contains(batchStatus) ? 'Holding' : null)
-    : (const {'Liquidating', 'Sourcing', 'Selling'}.contains(batchStatus) ? 'Received' : null);
+List<String>? stockToWeigh(String batchStatus, bool hasHolding) {
+  if (hasHolding) {
+    if (batchStatus == 'Liquidating') return const ['Holding', 'Received'];
+    return batchStatus == 'Harvesting' ? const ['Holding'] : null;
+  }
+  return const {'Liquidating', 'Sourcing', 'Selling'}.contains(batchStatus) ? const ['Received'] : null;
+}
 
 /// Tổng hợp phân hạng của Lô.
 class GradingSummary {

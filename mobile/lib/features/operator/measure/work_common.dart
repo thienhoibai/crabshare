@@ -7,6 +7,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
+import '../../qc/data/grading_models.dart' show stockToWeigh;
 
 /// Phần dùng chung của nhóm việc tại trạm và giao hàng: Lô của người nuôi, số có dấu phẩy, tên quy cách, ô nhập số.
 
@@ -34,11 +35,11 @@ class WorkBatch {
   /// Lô thử trạm, cua không đem bán: người nuôi tự cân để kiểm tra trạm.
   bool get isTest => status == 'GradingTest';
 
-  /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua.
-  bool get canMeasure => hasHolding ? status == 'Harvesting' : status == 'Sourcing' || status == 'Selling' || isTest;
+  /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua; Lô thanh lý sớm cân tiếp cua còn lại.
+  bool get canMeasure => stockToWeigh(status, hasHolding) != null || (!hasHolding && isTest);
 
-  /// Trạng thái tồn của con cua còn chờ đo.
-  String get waitingCrabStatus => hasHolding ? 'Holding' : 'Received';
+  /// Trạng thái tồn của cua còn chờ đo. Lô không còn mở lượt mới (lượt dở, lô thử trạm) thì theo loại của lô.
+  List<String> get waitingCrabStatuses => stockToWeigh(status, hasHolding) ?? [hasHolding ? 'Holding' : 'Received'];
 
   /// Cua gạch cần thêm số đo dải mép khi soi đỏ.
   bool get isRoe => crabType.contains('Roe');

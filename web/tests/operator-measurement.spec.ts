@@ -59,6 +59,17 @@ for (const [qcStage, text] of [
   })
 }
 
+for (const hasHolding of [true, false]) {
+  test(`Lô thanh lý sớm ${hasHolding ? 'có' : 'không'} lưu nuôi còn cua chưa cân: người nuôi vẫn thấy tình trạng kiểm phẩm`, async ({ page, api }) => {
+    api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding }))
+    api.get(`/api/batches/${CODE}/grading`, { ...grading, batchStatus: 'Liquidating', hasHolding, draft: 0, hold: 0, qcStage: 'Unassigned', qcArrivedAt: null })
+    api.get(`/api/batches/${CODE}/grade-decisions`, [])
+    await page.goto(URL)
+    await expect(page.getByText('Chưa có nhân viên kiểm phẩm nào được phân cho lô.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
+  })
+}
+
 test('người nuôi mở một lượt đo chỉ để xem: không nhập số đo, không huỷ, không xử lý lại', async ({ page, api }) => {
   const held = decisions[1]
   const path = `${SESSIONS}/${held.sessionNo}`
