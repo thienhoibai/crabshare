@@ -323,7 +323,8 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     <>
       <OpFacts items={[
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
-        { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
+        // Thanh lý sớm không xếp hộp nữa: cua chưa xếp được cân thẳng.
+        { label: b.status === 'Liquidating' ? 'Chờ cân, chưa xếp hộp' : 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
         ...(h?.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(h.stockedAt), tone: 'info' as const }] : []),
         ...(legacyRestock

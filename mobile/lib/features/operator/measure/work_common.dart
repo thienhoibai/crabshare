@@ -38,8 +38,8 @@ class WorkBatch {
   /// Lô có lưu nuôi cân khi thu hoạch; Lô không lưu nuôi cân ngay sau khi nhận cua; Lô thanh lý sớm cân tiếp cua còn lại.
   bool get canMeasure => stockToWeigh(status, hasHolding) != null || (!hasHolding && isTest);
 
-  /// Trạng thái tồn của con cua còn chờ đo.
-  String get waitingCrabStatus => hasHolding ? 'Holding' : 'Received';
+  /// Trạng thái tồn của cua còn chờ đo. Lô không còn mở lượt mới (lượt dở, lô thử trạm) thì theo loại của lô.
+  List<String> get waitingCrabStatuses => stockToWeigh(status, hasHolding) ?? [hasHolding ? 'Holding' : 'Received'];
 
   /// Cua gạch cần thêm số đo dải mép khi soi đỏ.
   bool get isRoe => crabType.contains('Roe');

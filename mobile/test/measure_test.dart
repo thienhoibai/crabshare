@@ -93,7 +93,7 @@ void main() {
     expect(specLabel('LE'), 'LE');
     expect(compareCodes('99', '100'), lessThan(0));
     expect(compareCodes('A2', 'A10'), greaterThan(0));
-    expect(WorkBatch.fromJson(workBatchJson(status: 'Sourcing', hasHolding: false)).waitingCrabStatus, 'Received');
+    expect(WorkBatch.fromJson(workBatchJson(status: 'Sourcing', hasHolding: false)).waitingCrabStatuses, ['Received']);
     final busy = DioException(
       requestOptions: RequestOptions(),
       response: Response(

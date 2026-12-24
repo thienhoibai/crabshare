@@ -1,15 +1,13 @@
 using System.Net.Http.Json;
-using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
-using Xunit.Abstractions;
 
 namespace CrabShare.Api.Tests.Br15;
 
-/// <summary>Lô lưu nuôi thanh lý sớm khi còn cua đã nhận mà chưa xếp hộp: con cua đó phải còn đường đi tiếp.</summary>
+/// <summary>Lô lưu nuôi thanh lý sớm khi còn cua đã nhận mà chưa xếp hộp: cân thẳng con cua đó, không bắt xếp hộp.</summary>
 [Trait("Category", "Database")]
-public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f, ITestOutputHelper output) : IClassFixture<Br15Fixture>
+public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
     private static object Inspection() => new
     {
@@ -21,7 +19,7 @@ public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f, ITestOutputH
     [InlineData("Sourcing")] // chưa xếp con nào
     [InlineData("InProduction")] // đã xếp một con, còn một con chưa xếp
     [InlineData("ReceiptOpen")] // phiếu nhận còn đang kiểm lúc biểu quyết thông qua
-    public async Task Unboxed_crab_of_a_liquidating_holding_batch_can_still_be_processed(string start)
+    public async Task Unboxed_crab_of_a_liquidating_holding_batch_is_weighed_without_a_box(string start)
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true, slots: 250);
         var investorId = await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 200 * Br15Scenario.CostPerCrab);
@@ -72,21 +70,51 @@ public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f, ITestOutputH
         }
 
         var unboxed = codes[^1];
-        await using (var db = f.OpenDb())
-            Assert.Equal("Received", await db.CrabUnits.Where(c => c.CrabCode == unboxed).Select(c => c.InventoryStatus).SingleAsync());
+        Assert.Equal("Received", await CrabStatusAsync(unboxed));
 
-        var box = await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/box-assignments", new { crabCode = unboxed, slotCode = "0002" });
-        var boxError = box.IsSuccessStatusCode ? null : await Br15Fixture.ErrorCode(box);
-        using var weigher = await Br15Scenario.WeigherAsync(f, batch.Code);
-        var weigh = await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = unboxed, procedure = "Manual" });
-        var weighError = weigh.IsSuccessStatusCode ? null : await Br15Fixture.ErrorCode(weigh);
+        // Admin phân người cân dù Lô chỉ còn cua chưa xếp hộp (Sourcing, ReceiptOpen) hoặc còn cả hai loại (InProduction).
         using var admin = f.Admin();
-        var readiness = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batch.Code}/settlement-readiness"));
-        output.WriteLine($"{start}: xếp hộp = {boxError ?? "được"}; cân = {weighError ?? "được"}");
-        output.WriteLine(JsonSerializer.Serialize(readiness, new JsonSerializerOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping }));
+        var summary = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/batches/{batch.Code}/grading-qc", null));
+        Assert.Equal("Assigned", summary.GetProperty("qcStage").GetString());
 
-        Assert.True(box.IsSuccessStatusCode || weigh.IsSuccessStatusCode,
-            $"Cua {unboxed} kẹt ở Received: xếp hộp bị {boxError}, cân bị {weighError}.");
+        using var weigher = await Br15Scenario.WeigherAsync(f, batch.Code);
+        foreach (var code in codes) await WeighAndApproveAsync(weigher, code);
+
+        await using var after = f.OpenDb();
+        foreach (var code in codes) Assert.Equal("Graded", await CrabStatusAsync(code));
+        // Cân xong con cuối thì việc cân của Lô được chốt và mọi con vào phạm vi thanh lý.
+        Assert.Equal("Completed", await after.QcAssignments.Where(a => a.BatchId == batch.BatchId && a.AssignmentKind == "GradingSession")
+            .Select(a => a.Status).SingleAsync());
+        Assert.Equal(codes.Count, await after.DecisionCrabScopes.CountAsync(x => x.BatchId == batch.BatchId));
+    }
+
+    [Fact]
+    public async Task Unboxed_crab_of_a_harvesting_holding_batch_still_waits_for_its_box()
+    {
+        var set = await Br15Scenario.CrabsAsync(f, 1, boxed: false);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.HasHolding, true).SetProperty(b => b.Status, "Harvesting"));
+        using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+
+        var response = await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode = set.CrabCodes[0], procedure = "Manual" });
+
+        Assert.Equal("grading.crab_not_ready", await Br15Fixture.ErrorCode(response));
+    }
+
+    private static async Task WeighAndApproveAsync(HttpClient weigher, string crabCode)
+    {
+        var session = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, "/api/measurement-sessions", new { crabCode, procedure = "Manual" }));
+        var measured = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher,
+            $"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/values", new { weightG = 410m, carapaceLengthCm = 8.3m }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigher,
+            $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
+    }
+
+    private async Task<string> CrabStatusAsync(string crabCode)
+    {
+        await using var db = f.OpenDb();
+        return await db.CrabUnits.Where(c => c.CrabCode == crabCode).Select(c => c.InventoryStatus).SingleAsync();
     }
 
     private async Task<string> StatusAsync(long batchId)

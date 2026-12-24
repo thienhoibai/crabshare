@@ -6,6 +6,7 @@ import type {
 } from '../../../shared/api/api.gen'
 import { http, errorMessage } from '../../../shared/api/http'
 import { Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
+import { stockQuery, waitingStock } from '../../qc/manualGrading'
 
 function tagNumber(tag: string | null | undefined, prefix: string): number | null {
   if (!tag?.toUpperCase().startsWith(`${prefix}-`)) return null
@@ -23,7 +24,7 @@ export function GradeAiOpenSessionForm({
   onChangeBatch,
   busy = false,
 }: {
-  batch: Pick<BatchResponse, 'batchCode' | 'hasHolding'>
+  batch: Pick<BatchResponse, 'batchCode' | 'hasHolding' | 'status'>
   stationCode: string
   measured: Set<string>
   activeOpen?: SessionResponse
@@ -33,9 +34,8 @@ export function GradeAiOpenSessionForm({
   busy?: boolean
 }) {
   const batchPath = `/api/batches/${encodeURIComponent(batch.batchCode)}`
-  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`, {
-    status: batch.hasHolding ? 'Holding' : 'Received',
-  })
+  const stock = waitingStock(batch.status, batch.hasHolding)
+  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`, stockQuery(stock))
 
   const [startFromNumber, setStartFromNumber] = useState<number | null>(null)
   const [customDraft, setCustomDraft] = useState('')
@@ -56,7 +56,9 @@ export function GradeAiOpenSessionForm({
     },
   })
 
-  const units = [...(crabs.data ?? [])].sort((a, b) => a.crabCode.localeCompare(b.crabCode))
+  // Một loại thì API đã lọc theo trạng thái; hai loại thì đọc mọi cua nên lọc ở đây.
+  const units = (crabs.data ?? []).filter((c) => stock.length === 1 || (stock as string[]).includes(c.inventoryStatus))
+    .sort((a, b) => a.crabCode.localeCompare(b.crabCode))
   const prefix = (units.find(unit => unit.gradeAiPrefix)?.gradeAiPrefix ?? batch.batchCode).trim().toUpperCase()
   const codeFor = (n: number) => `${prefix}-${String(n).padStart(3, '0')}`
 

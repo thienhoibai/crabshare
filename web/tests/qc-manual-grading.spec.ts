@@ -880,7 +880,7 @@ test.describe('hàm chọn con và đối chiếu', () => {
     const open = (crabCode: string, procedure: string) => sessionOf({ sessionNo: `S-${crabCode}`, crabCode, procedure })
     const found = candidatesOf({
       crabs: [unit('C-1', '1'), unit('C-2', '2'), unit('C-3', '3'), unit('C-4', '4'), unit('C-5', '5', 'Dead'), unit('C-6', '6'), unit('C-7', '7')],
-      stock: 'Holding', decisions: [decisionOf({ crabCode: 'C-1', status: 'Hold' })], done: new Set(['C-2']),
+      stock: ['Holding'], decisions: [decisionOf({ crabCode: 'C-1', status: 'Hold' })], done: new Set(['C-2']),
       // C-1 còn một lượt tay cũ nhưng đã có đề xuất ở lượt khác: thuộc Chờ duyệt, không mời tiếp tục. C-7: trạm đã gửi số, đang xử lý.
       open: [open('C-3', 'Station'), open('C-4', 'Manual'), open('C-1', 'Manual'), { ...open('C-7', 'Station'), status: 'Received' }],
     })

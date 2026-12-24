@@ -32,16 +32,17 @@ test.beforeEach(async ({ page, api }) => {
 /* ---------- L1 · thanh lý sớm ---------- */
 
 test('L1: cua chờ cân nằm ở đâu theo loại lô, không suy từ trạng thái', () => {
-  expect(grading.stockToWeigh('Harvesting', true)).toBe('Holding')
-  expect(grading.stockToWeigh('Liquidating', true)).toBe('Holding')
-  expect(grading.stockToWeigh('Liquidating', false)).toBe('Received')
-  expect(grading.stockToWeigh('Sourcing', false)).toBe('Received')
-  expect(grading.stockToWeigh('Selling', false)).toBe('Received')
+  expect(grading.stockToWeigh('Harvesting', true)).toEqual(['Holding'])
+  // Lô lưu nuôi thanh lý sớm cân cả cua ở hộp lẫn cua chưa xếp hộp.
+  expect(grading.stockToWeigh('Liquidating', true)).toEqual(['Holding', 'Received'])
+  expect(grading.stockToWeigh('Liquidating', false)).toEqual(['Received'])
+  expect(grading.stockToWeigh('Sourcing', false)).toEqual(['Received'])
+  expect(grading.stockToWeigh('Selling', false)).toEqual(['Received'])
   for (const [status, holding] of [['Selling', true], ['Sourcing', true], ['Harvesting', false], ['InProduction', true], ['GradingTest', false], ['Completed', false]] as const)
     expect(grading.stockToWeigh(status, holding), `${status} ${holding}`).toBeNull()
 })
 
-test('L1-01: lô thanh lý sớm còn lưu nuôi vẫn có Cân cua, lấy cua ở hộp, dù trang công khai của lô trả 404', async ({ page, api }) => {
+test('L1-01: lô thanh lý sớm còn lưu nuôi vẫn có Cân cua, cân cua ở hộp, dù trang công khai của lô trả 404', async ({ page, api }) => {
   const server = new GradingServer(api)
   server.batchStatus = 'Liquidating'
   api.get(BATCH, reply(404))
@@ -51,7 +52,21 @@ test('L1-01: lô thanh lý sớm còn lưu nuôi vẫn có Cân cua, lấy cua �
   await weigh(page, '420')
   await button(page, 'Duyệt và cân con tiếp').click()
   await expect(head(page)).toHaveText('Hộp 0042 · CUB002')
-  expect(new Set(api.sent('GET', `${BATCH}/crab-units`).map((c) => c.query.status))).toEqual(new Set(['Holding']))
+})
+
+test('L1-07: lô lưu nuôi thanh lý sớm cân cua ở hộp trước, rồi cân thẳng cua chưa xếp hộp; cua đã ra khỏi chờ cân thì không mời', async ({ page, api }) => {
+  const [boxed, unboxed, graded] = crabs(3)
+  const server = new GradingServer(api, {
+    crabs: [boxed, { ...unboxed, inventoryStatus: 'Received', currentSlotCode: null }, { ...graded, inventoryStatus: 'Graded' }],
+  })
+  server.batchStatus = 'Liquidating'
+  await page.goto(PAGE)
+  await expect(head(page)).toHaveText('Hộp 0041 · CUB001')
+  await weigh(page, '420')
+  await button(page, 'Duyệt và cân con tiếp').click()
+  await expect(head(page)).toHaveText('CUB002')
+  await expect(page.getByText('Chưa có vị trí hộp, đối chiếu theo mã cua.')).toBeVisible()
+  await expect(main(page).getByRole('option', { name: /CUB003/ })).toHaveCount(0)
 })
 
 test('L1-02: lô thanh lý sớm không lưu nuôi lấy cua vừa nhận', async ({ page, api }) => {
