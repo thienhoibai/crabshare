@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
+import '../../../shared/survival.dart';
 import 'batch_repository.dart' show optional;
 import 'portfolio_repository.dart';
 
@@ -23,6 +24,10 @@ class Decision {
     required this.canVote,
     this.decidedAt,
     this.myChoice,
+    this.source,
+    this.triggerThresholdPct,
+    this.closeReason,
+    this.survival,
   });
   final String decisionNo, batchCode, kind, proposal, status;
   final DateTime closesAt;
@@ -31,6 +36,11 @@ class Decision {
   final double yesPct, noPct;
   final String? myChoice;
   final bool canVote;
+
+  /// `AutoSurvival` (hệ thống mở), `Operator` hoặc `AutoSurplus`.
+  final String? source, closeReason;
+  final int? triggerThresholdPct;
+  final SurvivalVote? survival;
 
   bool get isOpen => status == 'Open';
 
@@ -49,12 +59,19 @@ class Decision {
     noPct: doubleOf(j, 'noPct'),
     myChoice: strOrNull(j, 'myChoice'),
     canVote: boolOf(j, 'canVote'),
+    source: strOrNull(j, 'source'),
+    triggerThresholdPct: intOrNull(j, 'triggerThresholdPct'),
+    closeReason: strOrNull(j, 'closeReason'),
+    survival: SurvivalVote.fromJson(j['survival']),
   );
 }
 
 abstract interface class DecisionRepository {
   /// Các cuộc biểu quyết của một Lô đã chốt vốn, cũ trước.
   Future<List<Decision>> list(String batchCode);
+
+  /// Tỷ lệ sống hiện tại của Lô, có cả khi chưa có phiếu nào.
+  Future<SurvivalStatus> survival(String batchCode);
 
   /// [choice] là `Yes` hoặc `No`. Trả về cuộc biểu quyết sau khi ghi phiếu.
   Future<Decision> vote(String decisionNo, String choice);
@@ -68,6 +85,10 @@ class ApiDecisionRepository implements DecisionRepository {
   Future<List<Decision>> list(String batchCode) async => [
     for (final d in await _dio.getList('/api/batches/${Uri.encodeComponent(batchCode)}/decisions')) Decision.fromJson(d),
   ];
+
+  @override
+  Future<SurvivalStatus> survival(String batchCode) async =>
+      SurvivalStatus.fromJson(await _dio.getJson('/api/batches/${Uri.encodeComponent(batchCode)}/survival-status'));
 
   @override
   Future<Decision> vote(String decisionNo, String choice) async => Decision.fromJson(
@@ -110,6 +131,15 @@ class BatchDecisions extends AsyncNotifier<List<Decision>> {
 
 final batchDecisionsProvider = AsyncNotifierProvider.autoDispose.family<BatchDecisions, List<Decision>, String>(
   BatchDecisions.new,
+  retry: (_, _) => null,
+);
+
+final survivalStatusProvider = FutureProvider.autoDispose.family<SurvivalStatus, String>(
+  (ref, batchCode) {
+    requireInvestor(ref);
+    ref.watch(voteRevisionProvider);
+    return ref.watch(decisionRepositoryProvider).survival(batchCode);
+  },
   retry: (_, _) => null,
 );
 

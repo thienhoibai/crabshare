@@ -499,6 +499,7 @@ const MAPS = {
     HarvestDue: ['Đến hạn thu hoạch', 'info'],
     HarvestOverdue: ['Quá hạn thu hoạch', 'danger'],
     TransportLoss: ['Hao hụt vận chuyển vượt ngưỡng', 'warn'],
+    SurvivalVote: ['Tỷ lệ sống và biểu quyết', 'warn'],
   },
   costCategory: {
     Seed: ['Mua cua nguồn', 'mute'],

@@ -3,7 +3,8 @@
    Phần còn lại nằm trong các mục chọn bằng ?tab=: Toàn cảnh, Khoản góp, Bao tiêu, Nhật trình, Thiết bị, Biểu quyết, Quyết toán. */
 import { useParams, useSearchParams } from 'react-router'
 import { ArrowLeft, ShoppingBag } from '../../shared/ui/icons'
-import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail } from '../../shared/api/api.gen'
+import type { BatchProgressResponse, DecisionResponse, MoneySummaryResponse, PortfolioDetail, SurvivalStatusResponse } from '../../shared/api/api.gen'
+import { SurvivalSummary } from '../../shared/batch/survival'
 import BatchTimeline from '../timeline/BatchTimeline'
 import {
   OpBack, OpBadge, OpEmpty, OpError, OpFacts, OpHeading, OpNote, OpPanel, OpSkeleton, OpStat, OpTabs, PageTransition, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet,
@@ -81,11 +82,19 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
 
 function DecisionsTab({ code, frozen }: { code: string; frozen: boolean }) {
   const decisions = useGet<DecisionResponse[]>(frozen ? batchApi(code, 'decisions') : null, undefined, { retry: false })
+  const survival = useGet<SurvivalStatusResponse>(frozen ? batchApi(code, 'survival-status') : null, undefined, { retry: false })
   if (!frozen) return <OpEmpty title="Lô chưa chốt vốn nên chưa có biểu quyết" />
   if (decisions.isPending) return <OpSkeleton variant="panel" rows={3} />
   if (decisions.isError) return <OpError error={decisions.error} onRetry={() => void decisions.refetch()} />
-  if (decisions.data.length === 0) return <OpEmpty title="Lô này chưa có cuộc biểu quyết nào" />
-  return <DecisionList decisions={[...decisions.data].reverse()} />
+  return (
+    <div className="op-stack">
+      {survival.data && <SurvivalSummary status={survival.data} audience="investor" />}
+      {survival.isError && <OpError error={survival.error} onRetry={() => void survival.refetch()} />}
+      {decisions.data.length === 0
+        ? <OpEmpty title="Lô này chưa có cuộc biểu quyết nào" />
+        : <DecisionList decisions={[...decisions.data].reverse()} />}
+    </div>
+  )
 }
 
 export default function PortfolioDetailPage() {

@@ -6,6 +6,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/format/dates.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
+import '../../../shared/survival.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/lifecycle_stepper.dart';
@@ -13,6 +14,7 @@ import '../../investor/data/settlement_repository.dart';
 import '../measure/work_common.dart';
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
+import 'propose_vote_sheet.dart';
 
 /// Màn Tiền, Chi phí, Biểu quyết & Thăm trại của một Lô (`/o/batches/:code/money`).
 class OperatorMoneyPage extends ConsumerStatefulWidget {
@@ -32,6 +34,8 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
   List<OperatorDecisionItem>? _decisions;
   List<SiteVisitItem>? _visits;
   List<SettlementConditionItem>? _readiness;
+  SurvivalStatus? _survival;
+  Object? _survivalError;
   bool _loading = true;
   Object? _error;
 
@@ -50,6 +54,16 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
       final repo = ref.read(operatorExtendedRepositoryProvider);
       final batch = await repo.batchDetail(widget.batchCode);
       final inSettlement = _closingStages.contains(batch.status);
+      SurvivalStatus? survival;
+      Object? survivalError;
+      if (batch.batchMode == 'P') {
+        try {
+          survival = await repo.survivalStatus(widget.batchCode);
+        } catch (e) {
+          // Phần còn lại của màn vẫn dùng được; khối tỷ lệ sống báo lỗi riêng.
+          survivalError = e;
+        }
+      }
       final (money, decisions, visits, readiness) = await (
         repo.moneySummary(widget.batchCode).catchError((_) => const BatchMoneySummary(contributed: 0, disbursed: 0, heldInAccount: 0)),
         batch.batchMode == 'P' ? repo.decisions(widget.batchCode).catchError((_) => const <OperatorDecisionItem>[]) : Future.value(const <OperatorDecisionItem>[]),
@@ -63,6 +77,8 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
         _decisions = decisions;
         _visits = visits;
         _readiness = readiness;
+        _survival = survival;
+        _survivalError = survivalError;
         _loading = false;
       });
     } catch (e) {
@@ -166,97 +182,21 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
   }
 
   Future<void> _proposeVote(String batchStatus) async {
-    const liquidationStages = {'Sourcing', 'InProduction', 'Harvesting', 'Selling'};
-    var kind = liquidationStages.contains(batchStatus) ? 'EarlyLiquidation' : 'SurplusSale';
-    final propCtrl = TextEditingController();
-    final hrsCtrl = TextEditingController(text: '72');
-    var busy = false;
-    String? err;
-
+    // Phiếu thanh lý bị bác gần nhất: mốc so sánh khi đề nghị lại.
+    final rejected = [
+      for (final d in _decisions ?? const <OperatorDecisionItem>[])
+        if (d.kind == 'EarlyLiquidation' && d.status == 'Rejected') d,
+    ]..sort((a, b) => (b.decidedAt ?? b.closesAt ?? DateTime(0)).compareTo(a.decidedAt ?? a.closesAt ?? DateTime(0)));
     final ok = await showModalBottomSheet<bool>(
       context: context,
       isScrollControlled: true,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModal) {
-          final hrs = int.tryParse(hrsCtrl.text.trim()) ?? 72;
-          final valid = propCtrl.text.trim().length >= 10 && hrs >= 1 && hrs <= 336;
-          return SafeArea(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(20, 12, 20, 20 + MediaQuery.of(ctx).viewInsets.bottom),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text('Mở biểu quyết nhà đầu tư', style: Theme.of(ctx).textTheme.titleLarge),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Thanh lý sớm'),
-                          selected: kind == 'EarlyLiquidation',
-                          onSelected: !liquidationStages.contains(batchStatus) ? null : (_) => setModal(() => kind = 'EarlyLiquidation'),
-                        ),
-                        ChoiceChip(
-                          label: const Text('Bán phần dư'),
-                          selected: kind == 'SurplusSale',
-                          onSelected: (_) => setModal(() => kind = 'SurplusSale'),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: propCtrl,
-                      maxLines: 3,
-                      maxLength: 1000,
-                      decoration: const InputDecoration(labelText: 'Nội dung đề xuất (tối thiểu 10 ký tự)'),
-                      onChanged: (_) => setModal(() {}),
-                    ),
-                    const SizedBox(height: 8),
-                    TextField(
-                      controller: hrsCtrl,
-                      keyboardType: TextInputType.number,
-                      decoration: const InputDecoration(labelText: 'Thời gian biểu quyết (giờ, 1–336)'),
-                      onChanged: (_) => setModal(() {}),
-                    ),
-                    if (err != null) Text(err!, style: const TextStyle(color: AppColors.danger)),
-                    const SizedBox(height: 12),
-                    FilledButton(
-                      onPressed: (!valid || busy)
-                          ? null
-                          : () async {
-                              setModal(() {
-                                busy = true;
-                                err = null;
-                              });
-                              try {
-                                await ref.read(operatorExtendedRepositoryProvider).proposeDecision(
-                                  widget.batchCode,
-                                  kind: kind,
-                                  proposal: propCtrl.text.trim(),
-                                  votingHours: hrs,
-                                );
-                                if (ctx.mounted) Navigator.of(ctx).pop(true);
-                              } catch (e) {
-                                setModal(() {
-                                  busy = false;
-                                  err = apiErrorMessage(e);
-                                });
-                              }
-                            },
-                      child: Text(busy ? 'Đang mở…' : 'Mở biểu quyết'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
+      builder: (_) => ProposeVoteSheet(
+        batchCode: widget.batchCode,
+        batchStatus: batchStatus,
+        survival: _survival,
+        lastRejected: rejected.firstOrNull,
       ),
     );
-    propCtrl.dispose();
-    hrsCtrl.dispose();
     if (ok == true) {
       await _load();
       if (mounted) showAppToast(context, 'Đã mở biểu quyết.');
@@ -301,6 +241,14 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
                     ],
                   ),
                 const SizedBox(height: 14),
+                if (_survivalError != null) ...[
+                  ErrorView(message: apiErrorMessage(_survivalError!), onRetry: _load),
+                  const SizedBox(height: 12),
+                ],
+                if (_survival?.applies ?? false) ...[
+                  SurvivalSummaryCard(status: _survival!, forOperator: true),
+                  const SizedBox(height: 12),
+                ],
                 if (plan != null) ...[
                   AppCard(
                     child: Column(
@@ -391,10 +339,23 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
                             ),
                             const SizedBox(height: 6),
                             Text(d.proposal),
+                            if (d.survival != null) ...[
+                              const SizedBox(height: 6),
+                              Text(
+                                '${d.source == 'AutoSurvival' ? 'Hệ thống mở ở mốc ${d.triggerThresholdPct}%. ' : ''}'
+                                'Lúc mở: ${aliveText(d.survival!.baseCount, d.survival!.deadAtOpen)}. '
+                                '${d.status == 'Open' ? 'Hiện tại' : 'Lúc chốt'}: ${aliveText(d.survival!.baseCount, d.survival!.deadLatest)}.',
+                                style: Theme.of(context).textTheme.bodySmall,
+                              ),
+                            ],
+                            if (closeNotes[d.closeReason] != null) Text(closeNotes[d.closeReason]!, style: Theme.of(context).textTheme.bodySmall),
                             const SizedBox(height: 8),
-                            SoftProgressBar(value: d.yesPct / 100, color: palette.success),
+                            SoftProgressBar(value: d.yesPct / 100, color: d.kind == 'EarlyLiquidation' ? palette.danger : palette.success),
                             const SizedBox(height: 4),
-                            Text('Đồng ý ${d.yesPct.toStringAsFixed(1)}% · Không ${d.noPct.toStringAsFixed(1)}%', style: Theme.of(context).textTheme.bodySmall),
+                            Text(
+                              '${choiceLabels(d.kind)['Yes']} ${d.yesPct.toStringAsFixed(1)}% · ${choiceLabels(d.kind)['No']} ${d.noPct.toStringAsFixed(1)}%',
+                              style: Theme.of(context).textTheme.bodySmall,
+                            ),
                           ],
                         ),
                       ),

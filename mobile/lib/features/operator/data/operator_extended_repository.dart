@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
+import '../../../shared/survival.dart';
 import '../../investor/data/device_repository.dart';
 import '../../investor/data/settlement_repository.dart';
 import '../batches/ras_batch_model.dart';
@@ -241,7 +242,16 @@ abstract interface class OperatorExtendedRepository {
     String? note,
   });
   Future<List<OperatorDecisionItem>> decisions(String batchCode);
-  Future<OperatorDecisionItem> proposeDecision(String batchCode, {required String kind, required String proposal, required int votingHours});
+  Future<OperatorDecisionItem> proposeDecision(
+    String batchCode, {
+    required String kind,
+    required String proposal,
+    required int votingHours,
+    int? incidentAlertId,
+    int? incidentEvidenceId,
+    String? idempotencyKey,
+  });
+  Future<SurvivalStatus> survivalStatus(String batchCode);
   Future<List<SiteVisitItem>> siteVisits(String batchCode);
   Future<List<SettlementConditionItem>> settlementReadiness(String batchCode);
 
@@ -1057,9 +1067,28 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   ];
 
   @override
-  Future<OperatorDecisionItem> proposeDecision(String batchCode, {required String kind, required String proposal, required int votingHours}) async =>
+  Future<SurvivalStatus> survivalStatus(String batchCode) async =>
+      SurvivalStatus.fromJson(await dio.getJson('${_b(batchCode)}/survival-status'));
+
+  @override
+  Future<OperatorDecisionItem> proposeDecision(
+    String batchCode, {
+    required String kind,
+    required String proposal,
+    required int votingHours,
+    int? incidentAlertId,
+    int? incidentEvidenceId,
+    String? idempotencyKey,
+  }) async =>
       OperatorDecisionItem.fromJson(
-        await dio.postJson('${_b(batchCode)}/decisions', data: {'kind': kind, 'proposal': proposal, 'votingHours': votingHours}),
+        await dio.postJson('${_b(batchCode)}/decisions', data: {
+          'kind': kind,
+          'proposal': proposal,
+          'votingHours': votingHours,
+          'incidentAlertId': ?incidentAlertId,
+          'incidentEvidenceId': ?incidentEvidenceId,
+          'idempotencyKey': ?idempotencyKey,
+        }),
       );
 
   @override

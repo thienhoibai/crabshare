@@ -53,6 +53,7 @@ class _PortfolioDetailPageState extends ConsumerState<PortfolioDetailPage> {
     ref.invalidate(moneySummaryProvider(code));
     ref.invalidate(batchProgressProvider(code));
     ref.invalidate(batchDecisionsProvider(code));
+    ref.invalidate(survivalStatusProvider(code));
     ref.invalidate(boxImagesProvider(code));
     ref.invalidate(settlementReadinessProvider(code));
     ref.invalidate(mySettlementsProvider);
