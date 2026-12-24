@@ -17,7 +17,10 @@ export function AllocatedCrabs({ crabs }: { crabs: AllocationResponse[] }) {
   return (
     <OpMore label="Cua đã phân bổ" count={crabs.length} defaultOpen>
       <OpTable rows={crabs} rowKey={(a) => a.crabCode} columns={[
-        { key: 'box', header: 'Hộp', cell: (a) => a.slotCode ? <b className="op-mono">{a.slotCode}</b> : 'Chưa ghi' },
+        { key: 'box', header: 'Hộp', cell: (a) => a.slotCode
+          // Cua chưa xuất mà không còn ở hộp (bị trả về, hoặc duyệt trước khi giữ hộp) thì số này chỉ là hộp cũ.
+          ? <><b className="op-mono">{a.slotCode}</b>{a.inBox === false && a.status === 'Active' && <><br /><small className="rd-muted">Hộp cũ, cần kiểm</small></>}</>
+          : 'Chưa ghi' },
         { key: 'crab', header: 'Mã cua', cell: (a) => <span className="op-mono">{a.crabCode}</span> },
         ...(specs.size > 1 || crabs.some((a) => a.isSubstitution) ? [{
           key: 'spec', header: 'Quy cách', cell: (a: AllocationResponse) => <>{specName(a.crabSpecCode ?? a.lineSpecCode) || '—'}{a.isSubstitution && <> <OpBadge tone="gold">Thay hạng</OpBadge></>}</>,

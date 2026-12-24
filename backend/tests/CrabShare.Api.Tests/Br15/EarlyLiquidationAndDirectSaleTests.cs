@@ -13,7 +13,7 @@ namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>Kiểm thử Lỗi 4, 5, 6 (ID 13–16, 20–24): thanh lý sớm, phạm vi quyết định, tự mở biểu quyết dư, hồ sơ Admin 24h, đối soát hoá đơn đa thương lái.</summary>
 [Trait("Category", "Database")]
-public sealed class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : IClassFixture<Br15Fixture>
+public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
     private async Task<(Br15Scenario.BatchHandle Batch, List<string> CrabCodes, long InvestorId, HttpClient Farmer, HttpClient Admin)> SeedSellingPBatchAsync(bool expired14d, int crabCount = 4)
     {

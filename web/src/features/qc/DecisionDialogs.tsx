@@ -39,7 +39,7 @@ function ApproveDialog({ decision: d, crabType, onClose, onCommitted, onRefused 
   const sizeName = useSizeName(crabType)
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.`,
+    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
   })
   return (

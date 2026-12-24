@@ -944,3 +944,25 @@ test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI
   await dialog.getByRole('button', { name: 'Xong' }).click()
   await expect(page.getByRole('dialog', { name: 'Con cua C-000101' })).toBeVisible()
 })
+
+test('cua đã duyệt hạng không còn liên kết hộp: nhận lại vào hộp phải chọn hộp và ghi lý do (4A)', async ({ page, api }) => {
+  const returned = crabOf('C-000101', null, { inventoryStatus: 'Graded' })
+  api.get(`/api/batches/${CODE}/crab-units`, [returned])
+  api.get('/api/crab-units/C-000101', returned)
+  api.post('/api/crab-units/C-000101/move', crabOf('C-000101', '0101', { inventoryStatus: 'Graded' }))
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByText('Từng con cua').click()
+  await page.getByRole('cell', { name: 'C-000101' }).click()
+  await page.getByRole('dialog', { name: 'Con cua C-000101' }).getByRole('button', { name: 'Nhận lại vào hộp' }).click()
+
+  const form = page.getByRole('dialog', { name: 'Nhận lại vào hộp' })
+  const submit = form.getByRole('button', { name: 'Nhận lại vào hộp', exact: true })
+  await expect(submit).toBeDisabled()
+  await form.getByRole('button', { name: /Hộp 0101/ }).click()
+  await expect(submit).toBeDisabled()
+  await form.getByLabel('Lý do').fill('Khách trả lại, đã kiểm còn sống')
+  await submit.click()
+
+  await expect.poll(() => api.sent('POST', '/api/crab-units/C-000101/move').length).toBe(1)
+  expect(api.sent('POST', '/api/crab-units/C-000101/move')[0]!.body).toEqual({ slotCode: '0101', reason: 'Khách trả lại, đã kiểm còn sống' })
+})

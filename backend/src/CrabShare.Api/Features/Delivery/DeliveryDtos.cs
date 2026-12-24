@@ -105,7 +105,7 @@ public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason,
-    decimal? WeightG, string? SlotCode);
+    decimal? WeightG, string? SlotCode, bool InBox = false);
 
 // ---------- Khiếu nại, đánh giá (BR-172 – BR-176) ----------
 

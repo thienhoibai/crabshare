@@ -109,8 +109,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
             IReadOnlyList<string>? requiredCodes = null;
             if (!isRemoteVerify && batch.HasHolding)
             {
-                var activeSlotIds = (await db.BoxAssignments.AsNoTracking()
-                    .Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
+                var activeSlotIds = (await BoxLinks.Culturing(db, batch.BatchId)
                     .Select(a => a.SlotId)
                     .Distinct()
                     .ToListAsync(ct)).ToHashSet();

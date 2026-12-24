@@ -147,7 +147,7 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
           : () => send(
               d,
               (repo) => repo.approve(d.decisionNo, finalGrade: _grade, roeAssessment: _roe, sensoryNote: _clean(_sensory), reason: _clean(_reason)),
-              (res) => 'Đã duyệt ${d.crabCode}: ${specName(null, res?.finalSize, res?.finalGrade)}.',
+              (res) => 'Đã duyệt ${d.crabCode}: ${specName(null, res?.finalSize, res?.finalGrade)}.${res?.boxCode == null ? '' : ' Trả cua về hộp ${res!.boxCode}.'}',
             ),
       children: [
         if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: _onRoeChanged),

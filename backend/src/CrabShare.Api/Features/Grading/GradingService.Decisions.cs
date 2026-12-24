@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -63,7 +64,8 @@ public sealed partial class GradingService
             d.QcInspectionId = inspection.QcRecordId;
             crab.InventoryStatus = "Graded";
             crab.UpdatedAt = now;
-            await LeaveBoxAsync(crab, "Harvested", now, ct);
+            // Quyết định 4A: Lô lưu nuôi giữ con cua ở hộp gốc tới khi nó rời trại; Lô khác trả hộp như cũ.
+            if (!BoxLinks.KeptAfterGrading(batch)) await LeaveBoxAsync(crab, "Harvested", now, ct);
             db.InventoryEvents.Add(Event(crab, "Graded", now, $"{size} {final}"));
             await db.SaveChangesAsync(ct);
             if (reasons.Contains(HoldReasons.QcHold))
@@ -394,14 +396,9 @@ public sealed partial class GradingService
         Reason = reason is { Length: > 300 } ? reason[..300] : reason, CreatedAt = at,
     };
 
-    /// <summary>Thu hoạch xong hoặc tiêu huỷ thì con cua rời hộp (BR-150).</summary>
-    private async Task LeaveBoxAsync(CrabUnit crab, string reason, DateTimeOffset now, CancellationToken ct)
-    {
-        var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
-        if (box is null) return;
-        box.LeftAt = now;
-        box.LeaveReason = reason;
-    }
+    /// <summary>Tiêu huỷ, hoặc Lô không giữ cua sau phân hạng, thì con cua rời hộp (BR-150).</summary>
+    private Task LeaveBoxAsync(CrabUnit crab, string reason, DateTimeOffset now, CancellationToken ct)
+        => BoxLinks.CloseAsync(db, [crab.CrabUnitId], reason, now, ct);
 
     /// <summary>
     /// BR-152: mọi con cua đã nhận có quyết định đã chốt (duyệt hoặc loại) hoặc đã chết thì Lô chuyển Selling. Lô có lưu nuôi đi từ Harvesting;

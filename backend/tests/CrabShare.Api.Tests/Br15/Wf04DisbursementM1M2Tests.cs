@@ -1457,7 +1457,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         return await db.PhysicalSlots.Where(s => s.OperatorId == ctx.Farmer.OperatorId && s.SlotCode == slotCode).Select(s => s.SlotId).SingleAsync();
     }
 
-    /// <summary>Kiểm phẩm cân đo rồi duyệt hạng con cua của hộp: con cua rời hộp.</summary>
+    /// <summary>Kiểm phẩm cân đo rồi duyệt hạng con cua của hộp: con cua vẫn ở trong hộp nhưng không còn là con đang nuôi (quyết định 4A).</summary>
     private async Task GradeOutAsync(BatchCtx ctx, string slotCode)
     {
         var slot = await SlotIdAsync(ctx, slotCode);
@@ -1470,7 +1470,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/measurement-sessions/{no}/values", new { weightG = 412m, carapaceLengthCm = 8.3m }));
         var decision = (await Br15Fixture.Body(await weigher.GetAsync($"/api/measurement-sessions/{no}/measurements"))).GetProperty("decision").GetProperty("decisionNo").GetString();
         await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/grade-decisions/{decision}/approve", new { sensoryNote = "Chắc" }));
-        Assert.False(await db.BoxAssignments.AnyAsync(a => a.SlotId == slot && a.LeftAt == null));
+        Assert.True(await db.BoxAssignments.AnyAsync(a => a.SlotId == slot && a.LeftAt == null));
     }
 
     [Fact]
@@ -1481,7 +1481,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         await StartHarvestAsync(ctx);
         await AssertM2BlockedAsync(ctx, "tranche.missing_box_photos", "0001");
 
-        // BR-145 tính theo "hộp đang nuôi": con cua đã được kiểm phẩm cân tận tay và rời hộp thì hộp đó không cần ảnh nữa.
+        // BR-145 tính theo "hộp đang nuôi": con cua đã được kiểm phẩm cân tận tay thì hộp đó không cần ảnh nữa, dù cua còn chờ giao trong hộp.
         await GradeOutAsync(ctx, "0001");
 
         Assert.True((await M2Async(ctx)).GetProperty("canRequest").GetBoolean());

@@ -367,6 +367,8 @@ class FakeGradingRepository implements GradingRepository {
   String? approvedGrade;
   String? approvedRoe;
   String? approveReason;
+  /// Hộp còn giữ cua sau khi duyệt (4A); null là cua không có hộp.
+  String? boxAfterApprove;
 
   GradeDecision _find(String no) => list.firstWhere((d) => d.decisionNo == no);
   GradeDecision _store(GradeDecision d) {
@@ -400,9 +402,10 @@ class FakeGradingRepository implements GradingRepository {
     approveReason = reason;
     final d = _find(decisionNo);
     return _store(
-      GradeDecision.fromJson(
-        decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
-      ),
+      GradeDecision.fromJson({
+        ...decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
+        'boxCode': boxAfterApprove,
+      }),
     );
   }
 

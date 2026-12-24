@@ -37,8 +37,24 @@
 
 ## Task 2: Lỗi 02 + 07, M2 theo 1A, 2A
 
-Chi tiết bổ sung sau khi đọc `DisbursementService` và `Settlement/*`.
+**Quyết định:**
+- Áp cho mốc `MidCycle` của Lô P có lưu nuôi; lô khác giữ cách tính cũ.
+- Bảng `tranche_dossier` (V112): phiên bản, `first_submitted_at`, `source`, `snapshot_json` (ID nhật ký, hộp – cua – ảnh, biên bản).
+- Chưa có hồ sơ: gom bằng chứng tại giờ gửi (`Requested` cũ: giờ `request` trong audit). Đã có: chỉ kiểm lại đúng bộ đã chốt.
+- `MidCycleObligation.CheckAsync` là chỗ duy nhất; chặn ở điều kiện 7, tính, công bố quyết toán (duyệt đi qua điều kiện).
+- Không làm: quyền miễn chứng từ cho Admin, chính sách định đoạt tiền của mốc `Blocked`, nhắc SLA mới. Báo người dùng.
+
+**Test:** `Br15/Wf04DisbursementM1M2Tests.Dossier.cs` (M03, M04, M05 ×2, M06, M07, M08, M10, M12 ×2); M01/M02/M09 đã có ở GN04–GN07.
 
 ## Task 3: 4A, giữ cua trong hộp tới khi rời trại
 
-Chi tiết bổ sung sau khi rà mọi đường ghi `BoxAssignment.LeftAt`.
+**Quyết định:**
+- Lô P có lưu nuôi (`BoxLinks.KeptAfterGrading`): `ApproveAsync` không gỡ cua khỏi hộp. Loại bỏ (`Destroyed`) và chết (`Died`) vẫn gỡ.
+- `BoxLinks.CloseAsync` gỡ liên kết hộp khi cua rời trại: xuất chuyến (`Shipped`), bán trực tiếp đã giao (`Sold`). Dùng lại `leave_reason = Harvested`, không cần migration.
+- Cua `Graded`/`Allocated` còn trong hộp chuyển hộp được (bảo trì). Cua bị trả về không còn hộp thì nhận lại bằng `move`, bắt buộc ghi lý do (`holding.rebox_reason_required`).
+- Lô `Selling`/`Liquidating`: hộp còn cua vẫn nhận ảnh và hiện trên sơ đồ (pha `Graded`). Không mở lại thăm trại giữa vụ ở `Selling`.
+- API thêm trường: `BoxStateResponse.crabStatus`, `AllocationResponse.inBox`, `GradeDecisionResponse.boxCode`.
+
+**Đường ghi `LeftAt` hiện có:** `GradingService.Decisions` (duyệt, loại), `HoldingService` (chuyển hộp, chết), `SourcingService.RemoteIntake` (trả vựa), `DeliveryService` (xuất chuyến), `DirectSaleService` (hai nhánh `Sold`).
+
+**Chưa làm:** dữ liệu cũ đã mất vị trí không tự hồi sinh; chưa có quy tắc kiểm lại trước khi bán lại cua bị trả về.

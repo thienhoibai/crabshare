@@ -406,7 +406,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/grade-decisions/{decisionNo}/confirm-hold` |  |  | GradeDecisionResponse | Xác nhận kết quả kiểm tra lại đối với cua tạm giữ |
 | POST | `/api/grade-decisions/{decisionNo}/hold` |  | HoldDecisionRequest | GradeDecisionResponse | Giữ lại để kiểm thêm; cần Nhân viên kiểm phẩm thứ hai xác nhận (BR-017) |
 | POST | `/api/grade-decisions/{decisionNo}/reject` |  | { LiveStatus?: string FoodSafety?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Loại bỏ cua chết, yếu nặng hoặc không an toàn, kèm ảnh chụp trong app (BR-156) |
-| POST | `/api/grade-decisions/{decisionNo}/revise` |  | { FinalSize?: string FinalGrade?: string RoeAssessment?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Đổi size hoặc hạng cuối: tạo phiên bản quyết định mới kèm ảnh và lý do (BR-157) |
+| POST | `/api/grade-decisions/{decisionNo}/revise` |  | { FinalSize?: string WeightG?: number CarapaceLengthCm?: number FinalGrade?: string RoeAssessment?: string Reason?: string Photo?: IFormFile } [form] | GradeDecisionResponse | Đổi size hoặc hạng cuối: tạo phiên bản quyết định mới kèm ảnh và lý do (BR-157) |
 | POST | `/api/measurement-sessions/{sessionNo}/process` |  |  | SessionMeasurementsResponse | Chạy lại xử lý lượt đo đã nhận bản tin của trạm mà chưa có số đo |
 | POST | `/api/measurement-sessions/{sessionNo}/values` |  | MeasurementValuesRequest | SessionMeasurementsResponse | Nhập số đo tay: cân tay và thước kẹp (lượt đo Manual) hoặc thước kẹp khi ảnh lỗi, AI không chắc (BR-226) |
 

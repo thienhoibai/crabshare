@@ -218,7 +218,8 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
         Assert.NotNull(batch.SellingStartedAt);
         Assert.NotNull(batch.GradeRuleSetId);
         Assert.All(await db.CrabUnits.Where(c => c.BatchId == batch.BatchId).ToListAsync(), c => Assert.Equal("Graded", c.InventoryStatus));
-        Assert.False(await db.BoxAssignments.AnyAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
+        // Quyết định 4A: duyệt xong cua vẫn ở đúng hộp gốc tới khi rời trại.
+        Assert.Equal(2, await db.BoxAssignments.CountAsync(a => a.BatchId == batch.BatchId && a.LeftAt == null));
         Assert.Equal(2, await db.QcInspections.CountAsync(i => i.BatchId == batch.BatchId && i.InspectionKind == "Grading" && i.Conclusion == "Accepted"));
         Assert.Equal("Completed", await db.QcAssignments.Where(a => a.BatchId == batch.BatchId && a.AssignmentKind == "GradingSession").Select(a => a.Status).SingleAsync());
         Assert.Equal(2, await db.InventoryEvents.CountAsync(e => e.BatchId == batch.BatchId && e.EventType == "Graded"));

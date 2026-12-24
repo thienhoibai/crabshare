@@ -130,11 +130,18 @@ public sealed partial class GradingService
                 .Select(r => new { r.RuleSetId, r.UpperBound }).ToListAsync(ct))
             .GroupBy(r => r.RuleSetId).ToDictionary(g => g.Key, g => g.Max(r => r.UpperBound));
         var specs = await db.ProductSpecifications.Where(s => specIds.Contains(s.OfferRecordId)).ToDictionaryAsync(s => s.OfferRecordId, s => s.SpecCode, ct);
+        // Quyết định 4A: cua còn ở trại vẫn nằm trong hộp, QC cần mã hộp để nhắc trả cua về đúng chỗ sau khi cân.
+        var boxCodes = (await (
+                from a in db.BoxAssignments.AsNoTracking()
+                join p in db.PhysicalSlots.AsNoTracking() on a.SlotId equals p.SlotId
+                where crabIds.Contains(a.CrabUnitId) && a.LeftAt == null
+                select new { a.CrabUnitId, p.SlotCode }).ToListAsync(ct))
+            .ToDictionary(x => x.CrabUnitId, x => x.SlotCode);
         return list.Select(d => new GradeDecisionResponse(d.DecisionNo, batches[d.BatchId], crabs[d.CrabUnitId], sessions[d.MeasurementSessionId],
             rules[d.RuleSetId], d.VersionNo, d.Status, d.IsCurrent, d.WeightG, d.CarapaceLengthCm, d.CIndex, d.EdgeBandMm, d.ProposedSize,
             d.ProposedCLevel, d.ProposedSensory, d.ProposedGrade, HoldReasons.Parse(d.HoldReasons), d.FinalSize, d.FinalGrade,
             d.SpecId is { } sid ? specs[sid] : null, d.IsSubstandard, d.LiveStatus, d.FoodSafety, d.RoeAssessment, d.SensoryNote, d.Reason, d.PhotoUri is not null,
             d.DecidedBy, d.DecidedAt, d.HeldBy, d.SecondQcId, d.SecondConfirmedAt, d.CreatedAt, d.CrabUnitId,
-            passMarks.GetValueOrDefault(d.RuleSetId))).ToList();
+            passMarks.GetValueOrDefault(d.RuleSetId), boxCodes.GetValueOrDefault(d.CrabUnitId))).ToList();
     }
 }

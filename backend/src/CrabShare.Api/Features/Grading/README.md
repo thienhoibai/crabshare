@@ -20,7 +20,8 @@ chiều dài mai CL (cm)³ (bảng 3.3), dải xuyên sáng viền mai cho cua g
      (gửi thêm số khác → 422 `grading.caliper_only`); bản mới giữ người giữ và lý do, người thứ hai phải xác nhận lại.
    - `POST /reject` (multipart: LiveStatus, FoodSafety, Reason, Photo): cua chết, yếu nặng, không an toàn → tiêu huỷ (BR-156).
    - `POST /revise` (multipart: FinalGrade, Reason, Photo; tuỳ chọn WeightG, CarapaceLengthCm, RoeAssessment): tạo phiên bản quyết định mới, giữ quyết định cũ (BR-157). Khoảng cân luôn tính từ số gram theo bộ quy tắc của quyết định; muốn đổi khoảng thì gửi số cân lại. `FinalSize` chỉ còn để tương thích: khác khoảng tính lại thì 422 `grading.size_from_weight`.
-5. Duyệt xong: cua Graded, rời hộp, được phân bổ ngay cho đợt giao sớm nhất cùng quy cách (Features/Delivery). Mọi con đã nhận có quyết định chốt thì Lô Selling (BR-152).
+5. Duyệt xong: cua Graded, được phân bổ ngay cho đợt giao sớm nhất cùng quy cách (Features/Delivery). Mọi con đã nhận có quyết định chốt thì Lô Selling (BR-152).
+   Lô P có lưu nuôi: cua vẫn ở đúng hộp gốc, lượt ở hộp chỉ đóng khi con cua rời trại (xuất chuyến, bán đã giao), chết hoặc bị loại (`Features/Holding/BoxLinks.cs`). QC cân xong trả cua về hộp `boxCode`. Lô khác rời hộp ngay khi duyệt.
 
 ## Đọc
 `GET /api/measurement-sessions/{no}/measurements`, `/images/white|red`, `GET /api/batches/{code}/grading`, `/grade-decisions?status=`,

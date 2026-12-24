@@ -84,7 +84,9 @@ public sealed record GradeDecisionResponse(string DecisionNo, string BatchCode, 
     string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? RoeAssessment, string? SensoryNote, string? Reason, bool HasPhoto,
     long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt, long CrabUnitId,
     /// <summary>Mốc chỉ số C để Đạt (chắc thịt) theo bộ quy tắc của quyết định: C dưới mốc này là Chưa đạt. Null nếu bộ quy tắc không dùng C.</summary>
-    decimal? CPassMark = null);
+    decimal? CPassMark = null,
+    /// <summary>Hộp RAS đang giữ con cua (quyết định 4A). Null khi cua không ở hộp nào.</summary>
+    string? BoxCode = null);
 
 public sealed record SessionMeasurementsResponse(SessionResponse Session, IReadOnlyList<MeasurementValueResponse> Values,
     IReadOnlyList<AiInferenceResponse> Inferences, GradeDecisionResponse? Decision);

@@ -22,6 +22,8 @@ Tiền hàng = Σ kg nghiệm thu × giá mỗi kg; cọc tính trên cả đơn
 biên bản trại ghi trong `AcceptanceConfirmHours` (mặc định 12 giờ) và không gửi biên bản riêng thì hệ thống tự xác nhận theo biên bản đó.
 Khách đã nhập số cân mà trại không trả lời trong cùng hạn đó thì tính là trại đồng ý; yêu cầu trả cả chuyến vì lỗi trại thì chuyển Admin quyết
 (`GET /api/admin/shipment-returns`, `POST /api/admin/shipments/{no}/return-decision` `{accept, decision}`): chấp nhận thì hoàn cọc, không thì khách nhập số cân hoặc bỏ hàng và mất cọc.
+Lô P có lưu nuôi: cua đã phân bổ còn nằm trong hộp; lúc `dispatch` (và khi bán trực tiếp ghi `Sold`) lượt ở hộp của đúng các con rời trại mới đóng. `GET /api/batches/{code}/allocations` trả `inBox` để phiếu lấy hàng phân biệt hộp đang giữ cua với hộp cũ.
+
 Trả đủ rồi mới giao cua: chốt số cân xong khách có `HandoverPaymentMinutes` phút (mặc định 30) để trả, chuyến vẫn `Dispatched`. Quá hạn thì trại chọn chờ thêm hay mang cua về; bỏ quên quá `AcceptanceConfirmHours` giờ thì hệ thống tự đóng như mang cua về. Hệ thống chốt số cân thay một bên im lặng thì hạn trả là `BalancePaymentHours` giờ.
 
 Đơn giao trước V109 (đã nhận cua, chưa trả đủ) giữ luật cũ. Quá hạn trả phần còn lại thì đơn mất cọc (BR-168, BR-169): cua chưa giao quay về tồn để bán lại; đợt đã nghiệm thu vẫn là hàng đã giao, giữ hoá đơn,

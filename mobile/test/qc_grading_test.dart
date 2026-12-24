@@ -145,6 +145,20 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('a crab still in its box: approving tells QC which box to put it back in', (tester) async {
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', crab: 'CU00000001'))], withImages: true)..boxAfterApprove = 'A-01-03';
+    await pumpQc(tester, _page, _overrides(repo));
+
+    await tester.tap(find.text('Duyệt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gạch nhiều (Đầy)'));
+    await tester.pump();
+    await tester.tap(find.text('Duyệt hạng'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Trả cua về hộp A-01-03.'), findsOneWidget);
+  });
+
   testWidgets('small phone: the card, its detail section and the sheets lay out without overflow', (tester) async {
     final repo = FakeGradingRepository([
       _d(decisionJson(no: 'GD1', status: 'Hold', holds: ['NearThreshold', 'LowConfidence', 'ImageQuality', 'SensoryPending'])),

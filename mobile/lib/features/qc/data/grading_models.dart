@@ -35,6 +35,7 @@ class GradeDecision {
     this.decidedAt,
     this.heldBy,
     this.secondConfirmedAt,
+    this.boxCode,
   });
   final String decisionNo;
   final String batchCode;
@@ -69,6 +70,9 @@ class GradeDecision {
   final DateTime? decidedAt;
   final int? heldBy;
   final DateTime? secondConfirmedAt;
+
+  /// Hộp đang giữ con cua; dùng để nhắc trả cua về đúng hộp sau khi cân.
+  final String? boxCode;
   final DateTime createdAt;
 
   bool get isWaiting => status == 'Draft' || status == 'Hold';
@@ -108,6 +112,7 @@ class GradeDecision {
     sensoryNote: strOrNull(j, 'sensoryNote'),
     reason: strOrNull(j, 'reason'),
     hasPhoto: boolOf(j, 'hasPhoto'),
+    boxCode: strOrNull(j, 'boxCode'),
     decidedAt: dateOrNull(j, 'decidedAt'),
     heldBy: intOrNull(j, 'heldBy'),
     secondConfirmedAt: dateOrNull(j, 'secondConfirmedAt'),
