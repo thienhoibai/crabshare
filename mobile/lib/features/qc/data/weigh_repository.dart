@@ -108,7 +108,7 @@ final weighBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, Weigh
   final (summary, decisions, crabs, stations, sessions) = await (
     measure.summary(code),
     measure.decisions(code),
-    measure.waitingCrabs(code, batch.waitingCrabStatus),
+    waitingCrabsOf(measure, batch),
     ref.watch(weighRepositoryProvider).stations(code),
     measure.batchSessions(code, pageSize: 100),
   ).wait;

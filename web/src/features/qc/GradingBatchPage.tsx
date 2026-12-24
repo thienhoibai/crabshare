@@ -214,7 +214,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
         />
         {shown === 'weigh' && canWeigh && (
           <WeighTab
-            batch={{ batchCode, hasHolding: s.hasHolding }}
+            batch={{ batchCode, hasHolding: s.hasHolding, status: s.batchStatus }}
             task={session}
             manual={{
               summary: s, decisions: all, standards, roleOf, lock, onLock: changeLock, done, onDone: commit, synced, onDirty: setDirty, onSending: setSending, onQueue: openQueue,

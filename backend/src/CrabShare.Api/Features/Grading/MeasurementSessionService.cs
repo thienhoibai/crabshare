@@ -302,13 +302,17 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             s.TofMm, s.CameraHeightMm, s.WhiteImageUri is not null, s.RedImageUri is not null, s.FailReason, crab.GradeAiTag, s.RoeSign);
     }
 
-    /// <summary>Lô có lưu nuôi đo khi thu hoạch (hoặc đang thanh lý sớm); lô không lưu nuôi đo sau khi nhận (BR-151).</summary>
+    /// <summary>
+    /// Trạng thái tồn của cua đang chờ cân theo trạng thái Lô; rỗng là Lô không mở lượt cân (BR-151). Lô có lưu nuôi đo khi thu hoạch,
+    /// lô không lưu nuôi đo sau khi nhận. Lô lưu nuôi đang thanh lý sớm cân thẳng cả cua chưa xếp hộp: từ đó không xếp hộp được nữa.
+    /// </summary>
+    internal static string[] WaitingStock(Batch batch) => batch.HasHolding
+        ? batch.Status switch { "Harvesting" => ["Holding"], "Liquidating" => ["Holding", "Received"], _ => [] }
+        : batch.Status is "Sourcing" or "Selling" or "GradingTest" or "Liquidating" ? ["Received"] : [];
+
     internal static void RequireReadyToWeigh(Batch batch, CrabUnit crab)
     {
-        var ready = batch.HasHolding
-            ? batch.Status is "Harvesting" or "Liquidating" && crab.InventoryStatus == "Holding"
-            : batch.Status is "Sourcing" or "Selling" or "GradingTest" or "Liquidating" && crab.InventoryStatus == "Received";
-        if (!ready)
+        if (!WaitingStock(batch).Contains(crab.InventoryStatus))
             throw new BusinessRuleException("grading.crab_not_ready", batch.HasHolding
                 ? "Lô phải đang thu hoạch và con cua phải đang ở hộp."
                 : "Con cua phải vừa nhận, chưa phân hạng.");
