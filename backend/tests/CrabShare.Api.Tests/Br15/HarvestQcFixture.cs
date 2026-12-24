@@ -46,8 +46,12 @@ public sealed class HarvestQcFixture : Br15Fixture
     public async Task<List<long>> OnlyInspectorsAsync(int count)
     {
         await using (var db = OpenDb())
+        {
             await db.AppUsers.Where(u => u.AppUserRoles.Any(r => r.RoleCode == Roles.QcInspector))
                 .ExecuteUpdateAsync(s => s.SetProperty(u => u.Status, "Locked"));
+            // Lô của ca trước không được lần quét sau mời mất người kiểm của ca này.
+            await db.Batches.ExecuteUpdateAsync(s => s.SetProperty(b => b.HasHolding, false));
+        }
         var ids = new List<long>();
         for (var i = 0; i < count; i++) ids.Add(await CreateUserAsync("Kiểm phẩm", Roles.QcInspector));
         return ids;
@@ -89,12 +93,12 @@ public sealed class HarvestQcFixture : Br15Fixture
     }
 
     /// <summary>Lô lưu nuôi đến hạn hôm nay, một người kiểm đã được phân ở khung 08:00 và (tuỳ chọn) đã nhận lịch.</summary>
-    public async Task<Planned> PlanAsync(int crabs = 2, int inspectors = 1, bool accept = true)
+    public async Task<Planned> PlanAsync(int crabs = 2, int inspectors = 1, bool accept = true, DateTimeOffset? planAt = null)
     {
         Clock.Reset();
         var qcs = await OnlyInspectorsAsync(inspectors);
         var set = await Br15Scenario.CrabsAsync(this, crabs);
-        Clock.Set(TodayVn(5));
+        Clock.Set(planAt ?? TodayVn(5));
         await SweepAsync();
         var assignment = await CurrentAsync(set.Batch.BatchId) ?? throw new InvalidOperationException("Chưa phân được người kiểm.");
         var qc = Qc(assignment.QcUserId);

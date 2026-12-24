@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Jobs;
 using CrabShare.Api.Infrastructure.Persistence;
+using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Quality;
@@ -39,6 +40,7 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
                 db.ChangeTracker.Clear();
             }
         }
+        await RemindAsync(ct);
     }
 
     private async Task PlanAsync(long batchId, CancellationToken ct)
@@ -58,16 +60,139 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
             }
             else
             {
-                if (!await db.CrabUnits.AnyAsync(c => c.BatchId == batchId && c.InventoryStatus == "Holding", ct)) return;
+                // Lô đang thu hoạch hoặc thanh lý chưa có kế hoạch (dữ liệu trước bản này): lập buổi điều phối khẩn, không bắt đầu lại.
+                if (!await HasCrabAsync(batchId, ct)) return;
                 visit = await planner.EnsureVisitAsync(batch, HarvestQcRules.VnDay(now), null, now, ct);
             }
             await planner.AutoAssignAsync(batch, visit, ct);
-            return;
         }
-        if (await HarvestQcGate.CurrentAsync(db, batchId, ct) is null &&
-            !await db.HarvestIncidents.AnyAsync(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.NoConfirmedQc && i.Status == "Open", ct) &&
-            await db.CrabUnits.AnyAsync(c => c.BatchId == batchId && c.InventoryStatus == "Holding", ct))
-            await planner.AutoAssignAsync(batch, visit, ct);
+
+        var current = await HarvestQcGate.CurrentAsync(db, batchId, ct);
+        if (current is { ResponseStatus: "Pending", ResponseDueAt: { } due } && due < now) current = await ExpireAsync(batch, visit, current, ct);
+        if (current is null && await HasCrabAsync(batchId, ct) &&
+            !await db.HarvestIncidents.AnyAsync(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.NoConfirmedQc && i.Status == "Open", ct))
+            current = await planner.AutoAssignAsync(batch, visit, ct);
+
+        if (visit.StartedAt is null && batch.Status is "InProduction" or "Liquidating") await MilestonesAsync(batch, visit, current, now, ct);
+    }
+
+    private Task<bool> HasCrabAsync(long batchId, CancellationToken ct)
+        => db.CrabUnits.AnyAsync(c => c.BatchId == batchId && c.InventoryStatus == "Holding", ct);
+
+    /// <summary>Hết hạn trả lời: mời người khác nếu lượt do hệ thống mời; lời mời của Admin thì trả về cho Admin.</summary>
+    private async Task<QcAssignment?> ExpireAsync(Batch batch, HarvestVisit visit, QcAssignment current, CancellationToken ct)
+    {
+        current.ResponseStatus = "TimedOut";
+        await planner.ReleaseAsync(current, "Reassigned", "Hết hạn trả lời lịch", ct);
+        outbox.ToQc(current.QcUserId, batch.BatchCode, $"Lời mời kiểm Lô {batch.BatchCode} đã hết hạn",
+            "Lịch đã được chuyển cho người khác hoặc Quản trị viên.", $"harvest:timeout:{current.QcRecordId}", mail: false);
+        if (current.AssignmentSource is QcResponsePolicy.SourceAutoSchedule or QcResponsePolicy.SourceAutoReassign)
+            return await planner.AutoAssignAsync(batch, visit, ct);
+        await planner.OpenAsync(batch, visit, HarvestIncidentKinds.NoConfirmedQc, urgent: true, "Người được mời khẩn không trả lời.", ct);
+        return null;
+    }
+
+    private async Task MilestonesAsync(Batch batch, HarvestVisit visit, QcAssignment? current, DateTimeOffset now, CancellationToken ct)
+    {
+        var accepted = current?.ResponseStatus == "Accepted";
+        var arrived = accepted && HarvestQcGate.ArrivedToday(current, now);
+        DateTimeOffset? start = visit.SlotCode is { } slot ? HarvestQcRules.SlotStart(visit.ScheduledDate, slot) : null;
+        DateTimeOffset? end = visit.SlotCode is { } code ? QcScheduleSlots.EndTimeVn(visit.ScheduledDate, code) : null;
+
+        // Lịch tạo muộn thì chờ hết hạn trả lời của lời mời đầu tiên, trừ khi đã sát giờ hẹn; đã phải mời lại thì báo ngay.
+        if (!accepted && start is { } s && now >= s - HarvestQcRules.UnconfirmedLead &&
+            (current is null || current.AssignedAt < s - HarvestQcRules.UnconfirmedLead || now >= s - TimeSpan.FromHours(2) ||
+                current.AssignmentSource == QcResponsePolicy.SourceAutoReassign))
+            await planner.OpenAsync(batch, visit, HarvestIncidentKinds.NoConfirmedQc, now >= s - TimeSpan.FromHours(2),
+                $"Chưa có người kiểm nhận lịch {QcScheduleSlots.Label(visit.SlotCode)} ngày {visit.ScheduledDate:dd/MM/yyyy}.", ct);
+
+        if (accepted && start is { } t && now >= t - HarvestQcRules.ReminderLead && now < t && visit.NotifiedT60At is null)
+        {
+            visit.NotifiedT60At = now;
+            var name = await db.AppUsers.Where(u => u.UserId == current!.QcUserId).Select(u => u.FullName).SingleAsync(ct);
+            var where = visit.SiteName is null ? "" : $" tại {visit.SiteName}";
+            var key = $"harvest:t60:{visit.HarvestVisitId}:{visit.ScheduleVersion}";
+            outbox.ToQc(current!.QcUserId, batch.BatchCode, $"Sắp đến giờ kiểm Lô {batch.BatchCode}",
+                $"Hẹn {QcScheduleSlots.Label(visit.SlotCode)} hôm nay{where}. Điểm danh trên web khi tới trại.", key);
+            outbox.ToFarmer(batch.OperatorId, batch.BatchCode, $"Sắp đến giờ thu hoạch Lô {batch.BatchCode}",
+                $"Người kiểm {name} hẹn {QcScheduleSlots.Label(visit.SlotCode)} hôm nay{where}.", key);
+            await db.SaveChangesAsync(ct);
+        }
+
+        if (accepted && !arrived)
+        {
+            var from = start ?? current!.RespondedAt ?? now;
+            var acceptedAt = current!.RespondedAt ?? from;
+            var pending = await db.HarvestIncidents.AnyAsync(i => i.BatchId == batch.BatchId && i.Kind == HarvestIncidentKinds.LocationCheck && i.Status == "Open", ct);
+            if (HarvestQcRules.IsLate(now, from, acceptedAt) && visit.NotifiedT15At is null && (end is null || now <= end))
+            {
+                visit.NotifiedT15At = now;
+                var key = $"harvest:t15:{visit.HarvestVisitId}:{visit.ScheduleVersion}";
+                outbox.ToQc(current.QcUserId, batch.BatchCode, $"Bạn chưa điểm danh Lô {batch.BatchCode}",
+                    "Đã quá giờ hẹn 15 phút. Điểm danh khi tới trại hoặc báo Quản trị viên.", key, Infrastructure.Email.EmailTone.Warning);
+                outbox.ToFarmer(batch.OperatorId, batch.BatchCode, $"Người kiểm chưa đến · Lô {batch.BatchCode}",
+                    "Người kiểm chưa điểm danh. Hệ thống đang theo dõi; bạn có thể báo Quản trị viên trên trang Lô.", key,
+                    Infrastructure.Email.EmailTone.Warning);
+                await db.SaveChangesAsync(ct);
+            }
+            if (HarvestQcRules.IsNoShow(now, from, acceptedAt))
+            {
+                if (pending)
+                    await planner.OpenAsync(batch, visit, HarvestIncidentKinds.LocationCheck, urgent: true, null, ct);
+                else if (visit.WaitUntil is not { } wait || now >= wait)
+                {
+                    var incident = await planner.OpenAsync(batch, visit, HarvestIncidentKinds.QcNoShow, urgent: true,
+                        "Người kiểm đã nhận lịch nhưng chưa điểm danh sau 30 phút.", ct);
+                    if (visit.WaitUntil is not null) await RealertAsync(batch, visit, incident, now, ct);
+                }
+            }
+        }
+
+        if (end is { } last && now > last)
+            await planner.OpenAsync(batch, visit, HarvestIncidentKinds.VisitMissed, urgent: true,
+                "Đã qua khung hẹn mà chưa bắt đầu thu hoạch. Đổi lịch hoặc điều phối lại.", ct);
+    }
+
+    /// <summary>Hết hạn chờ Admin đã đặt mà người kiểm vẫn vắng: báo lại và đưa vào danh sách quá hạn.</summary>
+    private async Task RealertAsync(Batch batch, HarvestVisit visit, HarvestIncident incident, DateTimeOffset now, CancellationToken ct)
+    {
+        var until = visit.WaitUntil!.Value;
+        visit.WaitUntil = null;
+        incident.AcknowledgedAt = null;
+        incident.AcknowledgedBy = null;
+        incident.ReminderCount = 0;
+        incident.LastRemindedAt = now;
+        incident.DueAt = until;
+        incident.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        outbox.ToAdmins($"Quá hạn chờ người kiểm · Lô {batch.BatchCode}", "Đã tới giờ kiểm tra lại mà người kiểm chưa điểm danh.",
+            $"harvest:wait-over:{incident.HarvestIncidentId}:{until.ToUnixTimeSeconds()}", Infrastructure.Email.EmailTone.Danger);
+    }
+
+    /// <summary>Sự cố khẩn chưa ai nhận: nhắc lại có giới hạn, không lặp vô tận.</summary>
+    private async Task RemindAsync(CancellationToken ct)
+    {
+        await db.InTransactionAsync(async () =>
+        {
+            outbox.Clear();
+            await audit.LockAsync(ct);
+            var now = clock.GetUtcNow();
+            var before = now - HarvestQcRules.AckRemindAfter;
+            var waiting = await db.HarvestIncidents.Where(i => i.Status == "Open" && i.Severity == "Urgent" && i.AcknowledgedAt == null &&
+                i.ReminderCount < HarvestQcRules.MaxAckReminders && (i.LastRemindedAt ?? i.OpenedAt) <= before).ToListAsync(ct);
+            foreach (var incident in waiting)
+            {
+                var code = await db.Batches.Where(b => b.BatchId == incident.BatchId).Select(b => b.BatchCode).SingleAsync(ct);
+                incident.ReminderCount++;
+                incident.LastRemindedAt = now;
+                incident.UpdatedAt = now;
+                outbox.ToAdmins($"Nhắc: {HarvestIncidentKinds.Label(incident.Kind)} · Lô {code}", "Sự cố khẩn chưa có người nhận xử lý.",
+                    $"harvest:remind:{incident.HarvestIncidentId}:{incident.ReminderCount}", Infrastructure.Email.EmailTone.Danger);
+            }
+            await db.SaveChangesAsync(ct);
+            return true;
+        }, ct);
+        await outbox.FlushAsync(ct);
     }
 }
 

@@ -16,6 +16,11 @@ public sealed class HarvestQcController(HarvestVisitService visits) : Controller
     public async Task<ActionResult<HarvestVisitView>> Respond(long id, HarvestRespondRequest request, CancellationToken ct)
         => Ok(await visits.RespondAsync(id, request, ct));
 
+    [HttpPost("api/batches/{batchCode}/harvest-incidents"), Authorize]
+    [EndpointSummary("Báo sự cố buổi thu hoạch: người kiểm chưa đến, gián đoạn, xin đổi lịch, trại chưa sẵn sàng")]
+    public async Task<ActionResult<HarvestIncidentView>> Report(string batchCode, HarvestReportRequest request, CancellationToken ct)
+        => Ok(await visits.ReportAsync(batchCode, request, ct));
+
     [HttpGet("api/admin/harvest-incidents"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Sự cố buổi thu hoạch: lọc đang mở, khẩn, quá hạn, theo Lô và loại")]
     public async Task<ActionResult<IReadOnlyList<AdminHarvestIncident>>> Incidents([FromQuery] string? filter, [FromQuery] string? batchCode,

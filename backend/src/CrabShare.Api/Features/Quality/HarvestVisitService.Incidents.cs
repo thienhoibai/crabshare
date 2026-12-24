@@ -122,6 +122,76 @@ public sealed partial class HarvestVisitService
         return true;
     }
 
+    /// <summary>Người nuôi hoặc người kiểm báo một sự cố. Lô, người báo và thời điểm do máy chủ suy ra.</summary>
+    public async Task<HarvestIncidentView> ReportAsync(string batchCode, HarvestReportRequest req, CancellationToken ct)
+    {
+        BatchService.Validate(req);
+        var note = req.Note?.Trim();
+        var (id, viewer) = await WriteAsync(async () =>
+        {
+            var batch = await BatchAsync(batchCode, ct);
+            var now = clock.GetUtcNow();
+            var visit = await db.HarvestVisits.SingleOrDefaultAsync(v => v.BatchId == batch.BatchId, ct);
+            var current = await HarvestQcGate.CurrentAsync(db, batch.BatchId, ct);
+            if (!HarvestQcGate.Applies(batch))
+                throw new BusinessRuleException("harvest.not_applicable", "Lô này không có lịch thu hoạch.");
+            var running = batch.Status is "Harvesting" or "Liquidating" && visit?.StartedAt is not null;
+            var by = me.UserId;
+
+            if (req.Kind is HarvestIncidentKinds.SiteNotReady or HarvestIncidentKinds.FarmerAbsent)
+            {
+                var mine = await MineAsync(batch, ct);
+                if (!HarvestQcGate.ArrivedToday(mine, now))
+                    throw new BusinessRuleException("grading.checkin_required", "Điểm danh có mặt tại trại trước khi báo sự cố tại trại.");
+                if (string.IsNullOrWhiteSpace(note)) throw new BusinessRuleException("harvest.note_required", "Mô tả ngắn tình trạng tại trại.");
+                var atFarm = await planner.OpenAsync(batch, visit, req.Kind, urgent: true, note, ct, by, "Qc");
+                await audit.WriteAsync("harvest_incident", atFarm.HarvestIncidentId, "report", null, new { batch.BatchCode, req.Kind }, ct);
+                return (atFarm.HarvestIncidentId, Viewer.Qc);
+            }
+
+            await access.RequireOperatorAsync(batch, ct);
+            HarvestIncident incident;
+            switch (req.Kind)
+            {
+                case HarvestIncidentKinds.QcNoShow:
+                    if (visit is not { SlotCode: { } slot, StartedAt: null } || current is not { ResponseStatus: "Accepted" } ||
+                        HarvestQcGate.ArrivedToday(current, now) ||
+                        !HarvestQcRules.IsLate(now, HarvestQcRules.SlotStart(visit.ScheduledDate, slot),
+                            current.RespondedAt ?? HarvestQcRules.SlotStart(visit.ScheduledDate, slot)))
+                        throw new BusinessRuleException("harvest.too_early_to_report",
+                            "Chỉ báo người kiểm chưa đến khi đã quá giờ hẹn 15 phút mà họ chưa điểm danh.");
+                    incident = await planner.OpenAsync(batch, visit, req.Kind, urgent: false, note, ct, by, "Farmer");
+                    outbox.ToAdmins($"Người nuôi báo người kiểm chưa đến · Lô {batch.BatchCode}", note ?? "Cần liên hệ người kiểm.",
+                        $"harvest:reported:{incident.HarvestIncidentId}");
+                    break;
+                case HarvestIncidentKinds.Interruption:
+                    if (!running) throw new BusinessRuleException("harvest.not_running", "Buổi kiểm chưa diễn ra.");
+                    incident = await planner.OpenAsync(batch, visit, req.Kind, urgent: true, note, ct, by, "Farmer");
+                    break;
+                case HarvestIncidentKinds.RescheduleRequest:
+                    if (batch.Status != "InProduction" || visit?.StartedAt is not null)
+                        throw new BusinessRuleException("harvest.not_reschedulable", "Chỉ xin đổi lịch trước khi bắt đầu thu hoạch.");
+                    if (string.IsNullOrWhiteSpace(note)) throw new BusinessRuleException("harvest.reason_required", "Ghi lý do ngắn.");
+                    if (req.RequestedDate is { } wanted && wanted < HarvestQcRules.VnDay(now) ||
+                        req.RequestedSlotCode is { } code && !QcScheduleSlots.IsValid(code))
+                        throw new BusinessRuleException("harvest.invalid_slot", "Ngày hoặc khung giờ đề nghị không hợp lệ.");
+                    incident = await planner.OpenAsync(batch, visit, req.Kind, urgent: false, note, ct, by, "Farmer", i =>
+                    {
+                        i.RequestedDate = req.RequestedDate;
+                        i.RequestedSlotCode = req.RequestedSlotCode;
+                    });
+                    outbox.ToAdmins($"Người nuôi xin đổi lịch thu hoạch · Lô {batch.BatchCode}", note, $"harvest:reported:{incident.HarvestIncidentId}");
+                    break;
+                default:
+                    throw new BusinessRuleException("harvest.action_not_allowed", "Người nuôi không báo được loại sự cố này.");
+            }
+            await audit.WriteAsync("harvest_incident", incident.HarvestIncidentId, "report", null, new { batch.BatchCode, req.Kind }, ct);
+            return (incident.HarvestIncidentId, Viewer.Farmer);
+        }, ct);
+        var row = await db.HarvestIncidents.AsNoTracking().SingleAsync(i => i.HarvestIncidentId == id, ct);
+        return (await ViewsAsync([row], viewer, ct))[0];
+    }
+
     public async Task<HarvestIncidentView> ResolveAsync(long incidentId, HarvestResolveRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
