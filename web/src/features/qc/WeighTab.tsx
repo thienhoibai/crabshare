@@ -19,9 +19,10 @@ import type { StationWork } from '../operator/devices/StationWorkPicker'
 import { SessionView } from '../operator/sales/SessionPanel'
 import '../operator/devices/devices.css'
 import { ManualGradingFlow, type ManualContext } from './ManualGradingFlow'
+import { waitingStock } from './manualGrading'
 import { QcLocationCard } from './parts'
 
-type WeighBatch = { batchCode: string; hasHolding: boolean }
+type WeighBatch = { batchCode: string; hasHolding: boolean; status: string }
 
 /** Nút điểm danh của lô không lưu nuôi (không có lịch thu hoạch); chưa điểm danh thì máy chủ từ chối mọi thao tác cân. */
 function CheckIn({ batchCode, task }: { batchCode: string; task: QcTaskResponse }) {
@@ -163,7 +164,7 @@ function Weighing({ batch, manual, measured, onWeighed }: {
 
   if (mode === 'manual' && way === null && !devices.data) return <QueryView query={devices}>{() => null}</QueryView>
   if (mode === 'manual' || (devices.data && stations.length === 0)) return (
-    <ManualGradingFlow {...manual} batchCode={batch.batchCode} stock={batch.hasHolding ? 'Holding' : 'Received'} switcher={switcher} />
+    <ManualGradingFlow {...manual} batchCode={batch.batchCode} stock={waitingStock(batch.status, batch.hasHolding)} switcher={switcher} />
   )
   return (
     <StationWeighing batch={batch} stations={stations} devicesPath={devicesPath} summary={manual.summary} measured={measured}

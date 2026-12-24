@@ -944,3 +944,20 @@ test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI
   await dialog.getByRole('button', { name: 'Xong' }).click()
   await expect(page.getByRole('dialog', { name: 'Con cua C-000101' })).toBeVisible()
 })
+
+test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, mà báo chờ cân thẳng', async ({ page, api }) => {
+  api.get(`/api/batches/${CODE}/procurement-orders`, [{
+    poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
+    orderedOn: '2026-12-06', agreedSpec: '350-450g', quantity: 2, unitPrice: 150_000, status: 'PartiallyReceived', receivedCount: 1,
+  }])
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding: true }))
+
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await expect(fact(page, 'Chờ cân, chưa xếp hộp')).toHaveText('1 con')
+  await expect(page.getByText('Chờ xếp hộp', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Xếp cua vào hộp' })).toHaveCount(0)
+
+  await page.goto(`/operator/batches/${CODE}/sourcing`)
+  await expect(page.getByText('Thả bù tối đa')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toHaveCount(0)
+})

@@ -14,6 +14,13 @@ public static class HarvestQcGate
     /// <summary>Lô không lưu nuôi (cân sau nhập nguồn) và Lô thử trạm không qua lịch thu hoạch.</summary>
     public static bool Applies(Batch batch) => batch.HasHolding && batch.Status != "GradingTest";
 
+    /// <summary>Lô còn cua cần người kiểm: cua ở hộp; Lô thanh lý sớm tính cả cua chưa xếp hộp vì những con đó cân thẳng.</summary>
+    public static Task<bool> HasCrabAsync(AppDbContext db, Batch batch, CancellationToken ct)
+    {
+        var stock = batch.Status == "Liquidating" ? Grading.MeasurementSessionService.WaitingStock(batch) : ["Holding"];
+        return db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && stock.Contains(c.InventoryStatus), ct);
+    }
+
     public static Task<QcAssignment?> CurrentAsync(AppDbContext db, long batchId, CancellationToken ct)
         => db.QcAssignments.SingleOrDefaultAsync(a => a.AssignmentKind == QcAssignmentKinds.GradingSession &&
             a.TargetType == "Batch" && a.TargetId == batchId && a.Status == "Assigned", ct);

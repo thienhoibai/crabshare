@@ -18,7 +18,8 @@ import { ManualReviewCard } from './ManualReviewCard'
 import { MissingCrabDialog } from './MissingCrabDialog'
 import { isUncertain } from './decisionSend'
 import {
-  candidatesOf, isDecided, isLocked, isPending, latestValues, lockedDecision, newerOf, type Candidate, type ManualLock, type ValueKey,
+  candidatesOf, isDecided, isLocked, isPending, latestValues, lockedDecision, newerOf, stockQuery, type Candidate, type ManualLock,
+  type ValueKey, type WaitingStock,
 } from './manualGrading'
 import { BatchOutcome, useArmed } from './parts'
 import { ruleSetOf } from './qc'
@@ -101,12 +102,12 @@ function CrabHead({ crabCode, slotCode, badge = true, titleRef }: {
 
 export function ManualGradingFlow({ batchCode, stock, switcher, ...ctx }: ManualContext & {
   batchCode: string
-  /** Trạng thái tồn của con còn chờ cân: Holding với lô lưu nuôi, Received với lô không lưu nuôi. */
-  stock: 'Holding' | 'Received'
+  /** Trạng thái tồn của con còn chờ cân (stockToWeigh). */
+  stock: WaitingStock[]
   /** Bộ chọn cách cân, chỉ hiện khi chưa mở lượt nào. */
   switcher?: ReactNode
 }) {
-  const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batchCode)}/crab-units`, { status: stock })
+  const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batchCode)}/crab-units`, stockQuery(stock))
   const open = useUnfinished(batchCode)
   const { lock } = ctx
   const candidates = crabs.data && open.data

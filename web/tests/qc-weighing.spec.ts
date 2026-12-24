@@ -201,3 +201,18 @@ test('người chỉ xác nhận lần hai không thấy tab cân', async ({ pag
   await expect(page.getByRole('tab', { name: /^Chờ duyệt/ })).toBeVisible()
   await expect(page.getByRole('tab', { name: /^Cân cua/ })).toHaveCount(0)
 })
+
+test('lô lưu nuôi thanh lý sớm: trạm đưa cả cua ở hộp lẫn cua chưa xếp hộp, bỏ cua không còn chờ cân', async ({ page, api }) => {
+  const stock = [
+    crabOf('C-000103', '0103'),
+    crabOf('C-000104', null, { inventoryStatus: 'Received' }),
+    crabOf('C-000105', null, { inventoryStatus: 'Graded' }),
+  ]
+  api.get(`/api/batches/${CODE}/grading`, {
+    ...summary, batchStatus: 'Liquidating', hasHolding: true, received: 3, notMeasured: 2, draft: 0, hold: 0, approved: 1, rejected: 0, bySpec: [],
+  })
+  api.get(`/api/batches/${CODE}/crab-units`, ({ query }) => stock.filter((c) => !query.status || c.inventoryStatus === query.status))
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  await page.goto(PAGE)
+  await expect(page.getByTitle('Tiến độ lô: đã xong 0/2 con')).toBeVisible()
+})

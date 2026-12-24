@@ -97,7 +97,7 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
             else
             {
                 // Lô đang thu hoạch hoặc thanh lý chưa có kế hoạch (dữ liệu trước bản này): lập buổi điều phối khẩn, không bắt đầu lại.
-                if (!await HasCrabAsync(batchId, ct)) return;
+                if (!await HarvestQcGate.HasCrabAsync(db, batch, ct)) return;
                 visit = await planner.EnsureVisitAsync(batch, HarvestQcRules.VnDay(now), null, now, ct);
             }
             // Buổi đang cân mà chưa có người: để Admin chọn, không tự đưa người lạ vào giữa chừng.
@@ -120,15 +120,12 @@ public sealed class HarvestSweepService(AppDbContext db, TimeProvider clock, IAu
         if (current is { ResponseStatus: "Pending", ResponseDueAt: { } due } && due < now) current = await ExpireAsync(batch, visit, current, ct);
         // Lịch đã dời ra xa thì tới mốc 48 giờ mới mời lại.
         var soon = visit.SlotCode is not { } next || HarvestQcRules.SlotStart(visit.ScheduledDate, next) - now <= HarvestQcRules.PlanLead;
-        if (current is null && soon && await HasCrabAsync(batchId, ct) &&
+        if (current is null && soon && await HarvestQcGate.HasCrabAsync(db, batch, ct) &&
             !await db.HarvestIncidents.AnyAsync(i => i.BatchId == batchId && i.Kind == HarvestIncidentKinds.NoConfirmedQc && i.Status == "Open", ct))
             current = await planner.AutoAssignAsync(batch, visit, ct);
 
         if (visit.StartedAt is null && batch.Status is "InProduction" or "Liquidating") await MilestonesAsync(batch, visit, current, now, ct);
     }
-
-    private Task<bool> HasCrabAsync(long batchId, CancellationToken ct)
-        => db.CrabUnits.AnyAsync(c => c.BatchId == batchId && c.InventoryStatus == "Holding", ct);
 
     /// <summary>Hết hạn trả lời: mời người khác nếu lượt do hệ thống mời; lời mời của Admin thì trả về cho Admin.</summary>
     private async Task<QcAssignment?> ExpireAsync(Batch batch, HarvestVisit visit, QcAssignment current, CancellationToken ct)

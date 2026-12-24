@@ -7,7 +7,8 @@ namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>
 /// Admin phân (lại) người cân cho Lô thanh lý sớm chỉ còn cua chưa cân: chưa có đề xuất nào chờ duyệt mà vẫn còn cua phải cân.
-/// Cua chờ cân theo đúng điều kiện mở lượt đo: Lô lưu nuôi là cua ở hộp (Holding), Lô không lưu nuôi là cua vừa nhận (Received).
+/// Cua chờ cân theo đúng điều kiện mở lượt đo: Lô lưu nuôi là cua ở hộp (Holding) lẫn cua chưa xếp hộp (Received, cân thẳng),
+/// Lô không lưu nuôi là cua vừa nhận (Received).
 /// </summary>
 public sealed partial class GradingTests
 {
@@ -26,13 +27,14 @@ public sealed partial class GradingTests
 
     /// <param name="previous">Trạng thái phân công cũ của Lô; null là chưa từng phân (lúc đó pool trống).</param>
     [Theory]
-    [InlineData(true, null)]
-    [InlineData(false, null)]
-    [InlineData(true, "Cancelled")]
-    [InlineData(false, "Completed")]
-    public async Task Admin_assigns_a_weigher_to_a_liquidating_lot_that_only_has_crabs_to_weigh(bool hasHolding, string? previous)
+    [InlineData(true, true, null)]
+    [InlineData(true, false, null)]
+    [InlineData(false, false, null)]
+    [InlineData(true, true, "Cancelled")]
+    [InlineData(false, false, "Completed")]
+    public async Task Admin_assigns_a_weigher_to_a_liquidating_lot_that_only_has_crabs_to_weigh(bool hasHolding, bool boxed, string? previous)
     {
-        var set = await LiquidatingUnweighedAsync(hasHolding, boxed: hasHolding);
+        var set = await LiquidatingUnweighedAsync(hasHolding, boxed);
         if (previous is not null)
         {
             var former = await f.CreateUserAsync("Kiểm phẩm cũ", Roles.QcInspector);
@@ -63,7 +65,6 @@ public sealed partial class GradingTests
     }
 
     [Theory]
-    [InlineData(true, false)] // Lô lưu nuôi: cua chưa xếp hộp thì chưa cân được.
     [InlineData(false, true)] // Lô không lưu nuôi: chỉ cua vừa nhận mới chờ cân.
     public async Task Admin_cannot_assign_a_weigher_when_no_crab_of_a_liquidating_lot_can_be_weighed(bool hasHolding, bool boxed)
     {

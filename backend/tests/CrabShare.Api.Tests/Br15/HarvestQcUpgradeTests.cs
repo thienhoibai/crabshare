@@ -211,6 +211,22 @@ public sealed class HarvestQcUpgradeTests(HarvestQcFixture f) : IClassFixture<Ha
         Assert.Equal("Liquidating", (await db.Batches.SingleAsync(b => b.BatchId == set.Batch.BatchId)).Status);
     }
 
+    [Fact]
+    public async Task A_liquidating_lot_whose_crabs_were_never_boxed_still_gets_an_inspector()
+    {
+        f.Clock.Reset();
+        await f.OnlyInspectorsAsync(1);
+        var set = await Br15Scenario.CrabsAsync(f, 2, boxed: false);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "Liquidating").SetProperty(b => b.HasHolding, true));
+        f.Clock.Set(TodayVn(9));
+
+        await f.SweepAsync();
+
+        Assert.NotNull(await f.CurrentAsync(set.Batch.BatchId));
+    }
+
     [Theory]
     [InlineData("GradingTest", true)]
     [InlineData("Sourcing", false)]

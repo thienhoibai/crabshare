@@ -99,7 +99,7 @@ public sealed partial class HarvestVisitService
             var locked = await BatchAsync(batchCode, ct);
             if (await HarvestQcGate.CurrentAsync(db, locked.BatchId, ct) is not null) return true;
             if (locked.Status is not ("InProduction" or "Harvesting" or "Liquidating") ||
-                !await db.CrabUnits.AnyAsync(c => c.BatchId == locked.BatchId && c.InventoryStatus == "Holding", ct) &&
+                !await HarvestQcGate.HasCrabAsync(db, locked, ct) &&
                 !await db.GradeDecisions.AnyAsync(d => d.BatchId == locked.BatchId && d.IsCurrent && (d.Status == "Draft" || d.Status == "Hold"), ct))
                 throw new BusinessRuleException("grading.nothing_to_review", "Lô không có con cua nào đang chờ cân hoặc chờ duyệt hạng.");
             var now = clock.GetUtcNow();

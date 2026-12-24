@@ -6,12 +6,25 @@ import type {
 
 /* ---------- cua còn chờ cân ---------- */
 
+export type WaitingStock = 'Holding' | 'Received'
+
 /** Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+    Lô lưu nuôi thanh lý sớm không xếp hộp được nữa nên cân thẳng cả cua chưa xếp (Received).
     Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái. */
-export function stockToWeigh(batchStatus: string, hasHolding: boolean): 'Holding' | 'Received' | null {
-  if (hasHolding) return batchStatus === 'Harvesting' || batchStatus === 'Liquidating' ? 'Holding' : null
-  return batchStatus === 'Liquidating' || batchStatus === 'Sourcing' || batchStatus === 'Selling' ? 'Received' : null
+export function stockToWeigh(batchStatus: string, hasHolding: boolean): WaitingStock[] | null {
+  if (hasHolding) {
+    if (batchStatus === 'Liquidating') return ['Holding', 'Received']
+    return batchStatus === 'Harvesting' ? ['Holding'] : null
+  }
+  return batchStatus === 'Liquidating' || batchStatus === 'Sourcing' || batchStatus === 'Selling' ? ['Received'] : null
 }
+
+/** Loại cua dùng để đọc danh sách. Lô không còn mở lượt mới (lượt dở, lô thử trạm) thì đọc theo loại của lô. */
+export const waitingStock = (batchStatus: string, hasHolding: boolean): WaitingStock[] =>
+  stockToWeigh(batchStatus, hasHolding) ?? [hasHolding ? 'Holding' : 'Received']
+
+/** API chỉ lọc được một trạng thái; cần cả hai loại thì đọc mọi cua của lô rồi lọc ở giao diện. */
+export const stockQuery = (stock: WaitingStock[]) => (stock.length === 1 ? { status: stock[0] } : undefined)
 
 /* ---------- khoá lượt đang thao tác ---------- */
 
@@ -88,8 +101,8 @@ export interface Candidates {
 
 export function candidatesOf({ crabs, stock, decisions, done, open, excluded }: {
   crabs: CrabUnitResponse[]
-  /** Trạng thái tồn của con còn chờ cân: Holding (lô lưu nuôi) hoặc Received. */
-  stock: string
+  /** Trạng thái tồn của con còn chờ cân (stockToWeigh). */
+  stock: WaitingStock[]
   /** Quyết định hiện hành của Lô. */
   decisions: GradeDecisionResponse[]
   /** Con vừa xử lý trong lần làm việc này, để danh sách cũ chưa kịp tải lại không gợi ý lại. */
@@ -107,7 +120,7 @@ export function candidatesOf({ crabs, stock, decisions, done, open, excluded }: 
     byBox({ crabCode: a.crabCode, currentSlotCode: a.slotCode }, { crabCode: b.crabCode, currentSlotCode: b.slotCode })
 
   const waiting = crabs
-    .filter((c) => c.inventoryStatus === stock && !done.has(c.crabCode) && !current.has(c.crabCode) && !excluded?.has(c.crabCode))
+    .filter((c) => stock.includes(c.inventoryStatus as WaitingStock) && !done.has(c.crabCode) && !current.has(c.crabCode) && !excluded?.has(c.crabCode))
     .map((c): Candidate => ({ crabCode: c.crabCode, slotCode: c.currentSlotCode, open: openOf.get(c.crabCode) ?? null }))
   return {
     // Lấy từ danh sách lượt mở chứ không từ danh sách cua, để lượt dở nào cũng quay lại được. Con đã có đề xuất (kể cả ở lượt khác)
