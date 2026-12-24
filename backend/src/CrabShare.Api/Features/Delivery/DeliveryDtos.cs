@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Delivery;
 
@@ -105,7 +106,7 @@ public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason,
-    decimal? WeightG, string? SlotCode);
+    decimal? WeightG, string? SlotCode, bool InBox = false);
 
 // ---------- Khiếu nại, đánh giá (BR-172 – BR-176) ----------
 
@@ -145,6 +146,23 @@ public sealed class AdminClaimDecisionRequest
 public sealed record ClaimResponse(string ClaimNo, string OrderNo, string ShipmentNo, string SpecCode, string ClaimType, string IssueType, int? AffectedCrabs,
     decimal? AffectedKg, string Description, string Status, DateTimeOffset ResponseDueAt, string? OperatorResponse, DateTimeOffset? OperatorRespondedAt,
     bool? CustomerAgreed, string? AdminDecision, DateTimeOffset? DecidedAt, decimal? RefundKg, long? RefundAmount, DateTimeOffset CreatedAt);
+
+/// <summary>
+/// Bộ lọc hàng đợi khiếu nại. Group: Waiting = Admin phải quyết định, Running = đang trong hạn phản hồi hoặc chờ khách,
+/// Answered = người nuôi đã trả lời, Closed = đã chốt. Q tìm theo mã khiếu nại, mã đơn, mã chuyến, mã Lô, tên trại.
+/// </summary>
+public sealed class ClaimListQuery : SearchQuery
+{
+    [AllowedValues(null, "Open", "OperatorAccepted", "OperatorRejected", "Escalated", "Accepted", "Rejected")]
+    public string? Status { get; set; }
+
+    [AllowedValues(null, "Waiting", "Running", "Answered", "Closed")]
+    public string? Group { get; set; }
+}
+
+/// <param name="Waiting">Số khiếu nại chờ Admin quyết định, tính trên cả hàng đợi.</param>
+/// <param name="Running">Số khiếu nại đang xử lý trong hạn, tính trên cả hàng đợi.</param>
+public sealed record ClaimPage(IReadOnlyList<ClaimResponse> Items, int Page, int PageSize, int Total, int Waiting, int Running, IReadOnlyList<StatusCount> Statuses);
 
 public sealed class RateOrderRequest
 {

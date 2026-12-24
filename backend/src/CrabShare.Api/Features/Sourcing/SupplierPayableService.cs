@@ -5,6 +5,7 @@ using System.Text.Json;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Evidence;
@@ -593,22 +594,45 @@ public sealed partial class SupplierPayableService(
         }
     }
 
-    public async Task<IReadOnlyList<AdminSupplierPaymentQueueItem>> ListAdminPaymentsAsync(string? reviewStatus, CancellationToken ct)
+    public async Task<AdminSupplierPaymentPage> ListAdminPaymentsAsync(ReviewQueueQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var statusFilter = string.IsNullOrWhiteSpace(reviewStatus) ? "PendingReview" : reviewStatus.Trim();
-        var reports = await db.SupplierPaymentReports.AsNoTracking()
-            .Where(r => statusFilter == "All" || r.ReviewStatus == statusFilter)
-            .OrderByDescending(r => r.CreatedAt).ThenByDescending(r => r.SupplyRecordId)
-            .Take(200)
-            .ToListAsync(ct);
+        var status = filter.StatusOrPending;
         // Chỉ trả dòng con cũ độc lập (PaymentReportId == null); dòng phân bổ của báo trả tổng nằm trong Allocations của mục Report.
-        var payments = await db.SupplierPayments.AsNoTracking()
-            .Where(p => p.PaymentReportId == null && (statusFilter == "All" || p.ReviewStatus == statusFilter))
-            .OrderByDescending(p => p.CreatedAt).ThenByDescending(p => p.SupplyRecordId)
-            .Take(200)
-            .ToListAsync(ct);
-        if (payments.Count == 0 && reports.Count == 0) return [];
+        var allReports = db.SupplierPaymentReports.AsNoTracking();
+        var allPayments = db.SupplierPayments.AsNoTracking().Where(p => p.PaymentReportId == null);
+        var reportQuery = status == "All" ? allReports : allReports.Where(r => r.ReviewStatus == status);
+        var paymentQuery = status == "All" ? allPayments : allPayments.Where(p => p.ReviewStatus == status);
+        if (filter.Term() is { } term)
+        {
+            var amount = PagingExtensions.AsId(term);
+            reportQuery = reportQuery.Where(r => r.PaymentNo.Contains(term) || r.PaymentReference!.Contains(term) || r.AmountVnd == amount
+                || db.Batches.Any(b => b.BatchId == r.BatchId && b.BatchCode.Contains(term))
+                || db.Parties.Any(p => p.PartyId == r.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
+                || db.SupplierPayments.Any(c => c.PaymentReportId == r.SupplyRecordId
+                    && db.SupplierPayables.Any(x => x.SupplyRecordId == c.ParentSupplyRecordId && x.PayableNo.Contains(term))));
+            paymentQuery = paymentQuery.Where(p => p.PaymentNo.Contains(term) || p.PaymentReference!.Contains(term) || p.AmountVnd == amount
+                || db.Batches.Any(b => b.BatchId == p.BatchId && b.BatchCode.Contains(term))
+                || db.Parties.Any(x => x.PartyId == p.SupplierPartyId && EF.Functions.Collate(x.LegalName, PagingExtensions.NoAccent).Contains(term))
+                || db.SupplierPayables.Any(x => x.SupplyRecordId == p.ParentSupplyRecordId && x.PayableNo.Contains(term)));
+        }
+        // Báo trả tổng và khoản trả lẻ nằm chung một danh sách: ghép khoá của hai loại rồi cắt trang trong CSDL, sau đó mới nạp dữ liệu của trang.
+        var page = await reportQuery.Select(r => new { r.SupplyRecordId, r.CreatedAt })
+            .Concat(paymentQuery.Select(p => new { p.SupplyRecordId, p.CreatedAt }))
+            .OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.SupplyRecordId).ToPagedAsync(paging, ct);
+        var pendingReports = await allReports.Where(r => r.ReviewStatus == "PendingReview").GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Amount = g.Sum(r => r.AmountVnd) }).SingleOrDefaultAsync(ct);
+        var pendingPayments = await allPayments.Where(p => p.ReviewStatus == "PendingReview").GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Amount = g.Sum(p => p.AmountVnd ?? 0) }).SingleOrDefaultAsync(ct);
+        var items = page.Items.Count == 0 ? [] : await QueueItemsAsync(page.Items.Select(x => x.SupplyRecordId).ToList(), ct);
+        return new AdminSupplierPaymentPage(items, page.Page, page.PageSize, page.Total, (pendingReports?.Count ?? 0) + (pendingPayments?.Count ?? 0),
+            (long)((pendingReports?.Amount ?? 0) + (pendingPayments?.Amount ?? 0)));
+    }
+
+    private async Task<IReadOnlyList<AdminSupplierPaymentQueueItem>> QueueItemsAsync(IReadOnlyList<long> ids, CancellationToken ct)
+    {
+        var reports = await db.SupplierPaymentReports.AsNoTracking().Where(r => ids.Contains(r.SupplyRecordId)).ToListAsync(ct);
+        var payments = await db.SupplierPayments.AsNoTracking().Where(p => ids.Contains(p.SupplyRecordId)).ToListAsync(ct);
 
         var reportIds = reports.Select(r => r.SupplyRecordId).ToList();
         var reportChildren = reportIds.Count == 0 ? [] : await db.SupplierPayments.AsNoTracking()
@@ -639,12 +663,7 @@ public sealed partial class SupplierPayableService(
             .ToListAsync(ct);
         var docByRel = docs.GroupBy(d => d.RelatedSupplyRecordId!.Value).ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.SupplyRecordId).First());
 
-        var remainingByPayable = new Dictionary<long, long>();
-        foreach (var pay in payables.Values)
-        {
-            var (_, _, _, remaining, _) = await ComputeBalancesAsync(pay, ct);
-            remainingByPayable[pay.SupplyRecordId] = remaining;
-        }
+        var remainingByPayable = (await ComputeBalancesAsync(payables.Values, ct)).ToDictionary(b => b.Key, b => b.Value.Remaining);
 
         var result = new List<AdminSupplierPaymentQueueItem>();
         foreach (var r in reports)
@@ -725,7 +744,7 @@ public sealed partial class SupplierPayableService(
                 null));
         }
 
-        return result.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).Take(200).ToList();
+        return result.OrderByDescending(x => x.CreatedAt).ThenByDescending(x => x.PaymentId).ToList();
     }
 
     public async Task<SupplierPaymentResponse> ReviewPaymentAsync(long paymentId, ReviewSupplierPaymentRequest req, CancellationToken ct)
@@ -929,15 +948,24 @@ public sealed partial class SupplierPayableService(
         }
     }
 
-    public async Task<IReadOnlyList<AdminPayableAdjustmentQueueItem>> ListAdminAdjustmentsAsync(string? reviewStatus, CancellationToken ct)
+    public async Task<AdminPayableAdjustmentPage> ListAdminAdjustmentsAsync(ReviewQueueQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var statusFilter = string.IsNullOrWhiteSpace(reviewStatus) ? "PendingReview" : reviewStatus.Trim();
-        var items = await db.PayableAdjustments.AsNoTracking()
-            .Where(a => statusFilter == "All" || a.ReviewStatus == statusFilter)
-            .OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.SupplyRecordId)
-            .Take(200)
-            .ToListAsync(ct);
+        var status = filter.StatusOrPending;
+        var query = db.PayableAdjustments.AsNoTracking();
+        if (status != "All") query = query.Where(a => a.ReviewStatus == status);
+        if (filter.Term() is { } term)
+            query = query.Where(a => a.AdjustmentNo.Contains(term)
+                || db.Batches.Any(b => b.BatchId == a.BatchId && b.BatchCode.Contains(term))
+                || db.Parties.Any(p => p.PartyId == a.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
+                || db.SupplierPayables.Any(x => x.SupplyRecordId == a.ParentSupplyRecordId && x.PayableNo.Contains(term)));
+        var page = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.SupplyRecordId).ToPagedAsync(paging, ct);
+        var pending = await db.PayableAdjustments.CountAsync(a => a.ReviewStatus == "PendingReview", ct);
+        return new AdminPayableAdjustmentPage(await AdjustmentItemsAsync(page.Items, ct), page.Page, page.PageSize, page.Total, pending);
+    }
+
+    private async Task<IReadOnlyList<AdminPayableAdjustmentQueueItem>> AdjustmentItemsAsync(IReadOnlyList<PayableAdjustment> items, CancellationToken ct)
+    {
         if (items.Count == 0) return [];
 
         var payableIds = items.Select(a => a.ParentSupplyRecordId).Distinct().ToList();
@@ -1298,26 +1326,38 @@ public sealed partial class SupplierPayableService(
 
     private async Task<(long ApprovedReduction, long VerifiedPaid, long PendingPaid, long Remaining, long ReportableRemaining)> ComputeBalancesAsync(
         SupplierPayable payable,
+        CancellationToken ct) => (await ComputeBalancesAsync([payable], ct))[payable.SupplyRecordId];
+
+    /// <summary>Số dư của nhiều khoản công nợ, chỉ hai truy vấn cho cả danh sách.</summary>
+    private async Task<Dictionary<long, (long ApprovedReduction, long VerifiedPaid, long PendingPaid, long Remaining, long ReportableRemaining)>> ComputeBalancesAsync(
+        IReadOnlyCollection<SupplierPayable> payables,
         CancellationToken ct)
     {
-        var payments = await db.SupplierPayments.AsNoTracking()
-            .Where(p => p.ParentSupplyRecordId == payable.SupplyRecordId)
-            .Select(p => new { p.AmountVnd, p.ReviewStatus })
-            .ToListAsync(ct);
-        var adjs = await db.PayableAdjustments.AsNoTracking()
-            .Where(a => a.ParentSupplyRecordId == payable.SupplyRecordId && a.ReviewStatus == "Approved")
-            .Select(a => new { a.AdjustmentKind, a.AmountVnd })
-            .ToListAsync(ct);
+        if (payables.Count == 0) return [];
+        var ids = payables.Select(p => p.SupplyRecordId).ToList();
+        var paymentsOf = (await db.SupplierPayments.AsNoTracking()
+            .Where(p => ids.Contains(p.ParentSupplyRecordId))
+            .Select(p => new { p.ParentSupplyRecordId, p.AmountVnd, p.ReviewStatus })
+            .ToListAsync(ct)).ToLookup(p => p.ParentSupplyRecordId);
+        var adjustmentsOf = (await db.PayableAdjustments.AsNoTracking()
+            .Where(a => ids.Contains(a.ParentSupplyRecordId) && a.ReviewStatus == "Approved")
+            .Select(a => new { a.ParentSupplyRecordId, a.AdjustmentKind, a.AmountVnd })
+            .ToListAsync(ct)).ToLookup(a => a.ParentSupplyRecordId);
 
-        var rawVerified = (long)payments.Where(x => x.ReviewStatus == "Verified").Sum(x => x.AmountVnd ?? 0m);
-        var reversals = (long)adjs.Where(x => x.AdjustmentKind == "PaymentReversal").Sum(x => x.AmountVnd ?? 0m);
-        var verifiedPaid = Math.Max(0L, rawVerified - reversals);
-        var approvedReduction = (long)adjs.Where(x => x.AdjustmentKind == "CreditNoteReduction").Sum(x => x.AmountVnd ?? 0m);
-        var pendingPaid = (long)payments.Where(x => x.ReviewStatus == "PendingReview").Sum(x => x.AmountVnd ?? 0m);
-        var netPayable = Math.Max(0L, (long)payable.PrincipalAmountVnd - approvedReduction);
-        var remaining = Math.Max(0L, netPayable - verifiedPaid);
-        var reportable = Math.Max(0L, remaining - pendingPaid);
-        return (approvedReduction, verifiedPaid, pendingPaid, remaining, reportable);
+        return payables.ToDictionary(payable => payable.SupplyRecordId, payable =>
+        {
+            var payments = paymentsOf[payable.SupplyRecordId];
+            var adjs = adjustmentsOf[payable.SupplyRecordId];
+            var rawVerified = (long)payments.Where(x => x.ReviewStatus == "Verified").Sum(x => x.AmountVnd ?? 0m);
+            var reversals = (long)adjs.Where(x => x.AdjustmentKind == "PaymentReversal").Sum(x => x.AmountVnd ?? 0m);
+            var verifiedPaid = Math.Max(0L, rawVerified - reversals);
+            var approvedReduction = (long)adjs.Where(x => x.AdjustmentKind == "CreditNoteReduction").Sum(x => x.AmountVnd ?? 0m);
+            var pendingPaid = (long)payments.Where(x => x.ReviewStatus == "PendingReview").Sum(x => x.AmountVnd ?? 0m);
+            var netPayable = Math.Max(0L, (long)payable.PrincipalAmountVnd - approvedReduction);
+            var remaining = Math.Max(0L, netPayable - verifiedPaid);
+            var reportable = Math.Max(0L, remaining - pendingPaid);
+            return (approvedReduction, verifiedPaid, pendingPaid, remaining, reportable);
+        });
     }
 
     internal sealed record OverduePayableItem(

@@ -2,8 +2,9 @@
 import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, ShipmentResponse, SplitTranchesRequest } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
-  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentAccepted, shipmentHeld, shipmentToAccept,
+  deliveriesAccepted, deliveriesToAccept, mockCustomer, orderDelivering, orderPending, shipmentAccepted, shipmentHeld, shipmentToAccept,
 } from './support/customer'
+import { customerOrderListReply } from './support/lists'
 import { trace } from './support/public'
 
 const SHIP = shipmentToAccept.shipmentNo
@@ -57,7 +58,7 @@ test.describe('/customer', () => {
     const pending = { ...direct, orderNo: 'ML-PENDING', status: 'PendingPayment', resalePaymentStatus: 'Pending', holdExpiresAt: dateFromNow(1) }
     const done = { ...direct, orderNo: 'ML-DONE', status: 'Completed' }
     const closed = { ...direct, orderNo: 'ML-EXPIRED', status: 'Cancelled', resalePaymentStatus: 'Expired' }
-    api.get('/api/preorders', ordersPage([orderDelivering, pending, paid, done, closed]))
+    api.get('/api/preorders', customerOrderListReply([orderDelivering, pending, paid, done, closed]))
     api.get('/api/preorders/ML-PAID/deliveries', { ...deliveriesToAccept, shipments: [] })
     await signIn(page, 'Customer')
     await page.goto('/customer')
@@ -184,7 +185,7 @@ test.describe('/customer', () => {
   test('đơn còn nợ nằm ở mục đang xử lý và đứng trong việc cần làm', async ({ page, api }) => {
     mockCustomer(api)
     const settled = { ...inDebt, orderNo: 'PO2611000040', unpaidDebt: null, tranches: inDebt.tranches.map((t) => ({ ...t, status: 'Completed' })) }
-    api.get('/api/preorders', ordersPage([inDebt, settled]))
+    api.get('/api/preorders', customerOrderListReply([inDebt, settled]))
     api.get(`/api/preorders/${inDebt.orderNo}/deliveries`, { ...deliveriesAccepted, shipments: [debtTrip] })
     await signIn(page, 'Customer')
     await page.goto('/customer')
@@ -214,7 +215,7 @@ test.describe('/customer', () => {
   test('chuông của khách hàng hiện việc cần làm và đọc đúng thời hạn giữ đơn', async ({ page, api }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     mockCustomer(api)
-    api.get('/api/preorders', ordersPage([{ ...orderPending, holdExpiresAt: '2000-01-01T00:00:00Z' }, orderDelivering]))
+    api.get('/api/preorders', customerOrderListReply([{ ...orderPending, holdExpiresAt: '2000-01-01T00:00:00Z' }, orderDelivering]))
     await signIn(page, 'Customer')
     await page.goto('/customer/notifications')
     await expect(page.getByRole('heading', { name: 'Thông báo', exact: true })).toBeVisible()
@@ -262,7 +263,10 @@ test.describe('/customer', () => {
     // Chỉ một nhãn trạng thái mỗi đơn, tiền cọc và đợt giao đọc bằng chữ.
     await expect(delivering.locator('.op-badge')).toHaveCount(1)
 
-    expect(api.sent('GET', '/api/preorders')[0].query).toEqual({ page: '1', pageSize: '100' })
+    expect(api.sent('GET', '/api/preorders').map((c) => c.query).sort((a, b) => Number(a.pageSize) - Number(b.pageSize))).toEqual([
+      { state: 'Open', page: '1', pageSize: '20' },
+      { state: 'Open', page: '1', pageSize: '100' },
+    ])
     // Chỉ đơn đã tới giai đoạn giao mới cần hỏi chuyến giao.
     expect(api.sent('GET', /\/deliveries$/).map((c) => c.path)).toEqual([`/api/preorders/${orderDelivering.orderNo}/deliveries`])
 
@@ -276,7 +280,7 @@ test.describe('/customer', () => {
 
   test('chưa có đơn nào thì dẫn tới cua đang bán', async ({ page, api }) => {
     mockCustomer(api)
-    api.get('/api/preorders', ordersPage([]))
+    api.get('/api/preorders', customerOrderListReply([]))
     await signIn(page, 'Customer')
     await page.goto('/customer')
     await expect(page.getByText('Bạn chưa có đơn hàng nào')).toBeVisible()

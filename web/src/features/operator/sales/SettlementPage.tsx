@@ -1,49 +1,61 @@
 /* /operator/settlement — Bảng quyết toán đã công bố của các Lô của hộ nuôi tôi. Đầu trang là bốn con số chính, rồi doanh thu, các khoản trừ
    và thù lao theo tỷ lệ sống (Business Rule v1.5); từng dòng nhà đầu tư, góp ý đã trả lời và mã neo kiểm toán gấp lại.
-   GET /api/operator/settlements, GET /api/settlements/{id}. Chỉ nhà đầu tư gửi được góp ý (POST /feedback) nên người nuôi chỉ đọc. */
+   GET /api/operator/settlements/paged, GET /api/settlements/{id}. Chỉ nhà đầu tư gửi được góp ý (POST /feedback) nên người nuôi chỉ đọc. */
 import { useSearchParams } from 'react-router'
 import { ArrowLeft } from '../../../shared/ui/icons'
-import type { SettlementFeedbackResponse, SettlementResponse, SettlementSummary } from '../../../shared/api/api.gen'
+import type { PagedResultOfSettlementSummary, SettlementFeedbackResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpBack, OpBadge, OpDl, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, formatVnd,
-  label, useGet,
+  Money, OpBack, OpBadge, OpDl, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpLoading, OpPanel, OpTable, Pager, QueryView, SearchBox, StatusBadge, formatDateTime,
+  formatVnd, label, useGet, useUrlFilters,
 } from '../../../shared/ui/console'
 import { dueText, fmtNum } from './common'
 import './sales.css'
 
 export default function SettlementPage() {
   const [params, setParams] = useSearchParams()
-  const list = useGet<SettlementSummary[]>('/api/operator/settlements')
-  const batchParam = params.get('batch') ?? params.get('lo')
-  const byBatch = batchParam ? list.data?.find((s) => s.batchCode === batchParam)?.settlementId : undefined
-  const id = Number(params.get('id') ?? params.get('bang')) || byBatch || 0
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const picked = Number(params.get('id') ?? params.get('bang')) || 0
+  // Đường dẫn theo mã Lô: tìm bảng của đúng Lô đó rồi mở; Lô chưa có bảng thì hiện danh sách.
+  const batchCode = picked ? null : params.get('batch') ?? params.get('lo')
+  const byBatch = useGet<PagedResultOfSettlementSummary>(batchCode ? '/api/operator/settlements/paged' : null, { batchCode, page: 1, pageSize: 1 })
+  const id = picked || byBatch.data?.items[0]?.settlementId || 0
+  const list = useGet<PagedResultOfSettlementSummary>(id || byBatch.isLoading ? null : '/api/operator/settlements/paged', { q, page: filters.page, pageSize: 20 })
 
   if (id > 0) return <SettlementDetail id={id} />
+  if (byBatch.isLoading) return <OpLoading />
   return (
     <>
       <OpHeading eyebrow="Tiền" title="Quyết toán" />
       <QueryView query={list}>
-        {(rows) => rows.length === 0
+        {({ items, page, pageSize, total }) => total === 0 && !q
           ? <OpEmpty title="Chưa có bảng quyết toán nào được công bố" />
           : (
-            <OpPanel>
-              <OpTable
-                rows={rows}
-                rowKey={(s) => s.settlementId}
-                onRowClick={(s) => setParams({ id: String(s.settlementId) })}
-                columns={[
-                  { key: 'batch', header: 'Lô', cell: (s) => <><b>{s.batchTitle}</b><span className="os-sub">{s.batchCode}</span></> },
-                  { key: 'pool', header: 'Còn lại sau chi phí', num: true, cell: (s) => <Money value={s.revenuePool} /> },
-                  {
-                    key: 'feedback', header: 'Góp ý', cell: (s) => {
-                      const due = s.feedbackOpen ? dueText(s.feedbackDeadline) : null
-                      return <>{s.openFeedback > 0 ? <b className="op-warn">{s.openFeedback} chờ trả lời</b> : 'Không có'}{due && <span className="os-sub">Hạn góp ý {due.text}</span>}</>
+            <>
+              <div className="op-toolbar">
+                <SearchBox label="Tìm bảng quyết toán" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              </div>
+              <OpPanel>
+                <OpTable
+                  rows={items}
+                  rowKey={(s) => s.settlementId}
+                  empty="Không có bảng quyết toán nào khớp"
+                  onRowClick={(s) => setParams({ id: String(s.settlementId) })}
+                  columns={[
+                    { key: 'batch', header: 'Lô', cell: (s) => <><b>{s.batchTitle}</b><span className="os-sub">{s.batchCode}</span></> },
+                    { key: 'pool', header: 'Còn lại sau chi phí', num: true, cell: (s) => <Money value={s.revenuePool} /> },
+                    {
+                      key: 'feedback', header: 'Góp ý', cell: (s) => {
+                        const due = s.feedbackOpen ? dueText(s.feedbackDeadline) : null
+                        return <>{s.openFeedback > 0 ? <b className="op-warn">{s.openFeedback} chờ trả lời</b> : 'Không có'}{due && <span className="os-sub">Hạn góp ý {due.text}</span>}</>
+                      },
                     },
-                  },
-                  { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="settlement" value={s.status} /> },
-                ]}
-              />
-            </OpPanel>
+                    { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="settlement" value={s.status} /> },
+                  ]}
+                />
+                <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
+              </OpPanel>
+            </>
           )}
       </QueryView>
     </>

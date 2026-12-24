@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -22,9 +23,9 @@ public sealed class IntakeExceptionsController(IntakeExceptionService exceptions
 
     [HttpGet("api/admin/intake-exceptions")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Hàng chờ Admin duyệt hồ sơ ngoại lệ thiếu ảnh thả")]
-    public async Task<ActionResult<IReadOnlyList<IntakeExceptionResponse>>> AdminList([FromQuery] string? status, CancellationToken ct)
-        => Ok(await exceptions.ListAdminAsync(status, ct));
+    [EndpointSummary("Hàng chờ Admin duyệt hồ sơ ngoại lệ thiếu ảnh thả, theo trang; tìm bằng q, status=All để xem mọi trạng thái")]
+    public async Task<ActionResult<PagedResult<IntakeExceptionResponse>>> AdminList([FromQuery] ReviewQueueQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await exceptions.ListAdminAsync(filter, paging, ct));
 
     [HttpPost("api/admin/intake-exceptions/{id:long:min(1)}/review")]
     [Notifies(Notice.IntakeExceptionReviewed, "id")]

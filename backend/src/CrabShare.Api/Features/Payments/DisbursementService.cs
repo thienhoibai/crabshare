@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
@@ -18,7 +19,7 @@ namespace CrabShare.Api.Features.Payments;
 /// Áp dụng đồng nhất quyết định 1A (nợ quá hạn giữ M2), 2A (sự cố chết hàng loạt nghiêm trọng giữ M1 &amp; M2),
 /// kiểm tra lệnh chi M1 Succeeded trước M2, đối soát ảnh xuyên nguồn, biên bản mẫu hộp và hạn giải trình 72 giờ.
 /// </summary>
-public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock,
+public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock,
     IPaymentEmailNotifier? emailNotifier = null, PlatformParameters? parameters = null)
 {
     public const int ExplanationHours = 72;
@@ -32,15 +33,18 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         SupplierPayableService.BatchPayableGateSummary? Payables = null,
         string? M1InstructionStatus = null,
         ReceiptMilestoneSummary? ReceiptSummary = null,
-        HashSet<long>? StockPhotoEvidenceIds = null);
+        HashSet<long>? StockPhotoEvidenceIds = null,
+        DossierPlan? Dossier = null);
 
     // ---------- Người nuôi ----------
 
-    /// <summary>Các đợt giải ngân của lô thuộc hộ nuôi của tôi, kèm lý do chưa xin được.</summary>
-    public async Task<IReadOnlyList<TrancheResponse>> ListForOperatorAsync(CancellationToken ct)
+    /// <summary>Các đợt giải ngân của lô thuộc hộ nuôi của tôi, kèm lý do chưa xin được. Trang của một lô chỉ cần đợt của lô đó.</summary>
+    public async Task<IReadOnlyList<TrancheResponse>> ListForOperatorAsync(string? batchCode, CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        var batches = await LoadAsync(db.Batches.Where(b => b.OperatorId == operatorId), ct);
+        var mine = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId);
+        if (!string.IsNullOrWhiteSpace(batchCode)) mine = mine.Where(b => b.BatchCode == batchCode);
+        var batches = await LoadAsync(mine, ct);
         return await DescribeAsync(batches, null, ct);
     }
 
@@ -119,10 +123,15 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 tranche.ExplanationDeadline = null;
             }
             tranche.UpdatedAt = now;
+            if (gate.Dossier is { } plan)
+                // Gửi lại giữ mốc ảnh và bộ bằng chứng của lần đầu, chỉ thêm giải trình thành một phiên bản mới.
+                StoreDossier(batch, tranche,
+                    isExplanationResubmit ? plan with { Snapshot = plan.Snapshot with { ExplanationNote = cleanNote, ExplanationEvidenceId = evidenceId } } : plan,
+                    isExplanationResubmit && plan.PreviousVersion == 0 ? "Reconstructed" : "Submitted", now);
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, isExplanationResubmit ? "resubmit_explanation" : "request", before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, plannedAmount = (long)tranche.PlannedAmount, requestedAt = now, tranche.ExplanationSubmittedAt, tranche.ExplanationEvidenceId }, now, ct);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (expiredDeadline is { } ed)
@@ -134,11 +143,26 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     // ---------- Admin ----------
 
     /// <summary>Đợt giải ngân cho admin, mặc định các đợt đang chờ xử lý (Requested, NeedsExplanation).</summary>
-    public async Task<IReadOnlyList<TrancheResponse>> ListForAdminAsync(string? status, CancellationToken ct)
+    public async Task<TranchePage> ListForAdminAsync(TrancheListQuery filter, PageQuery paging, CancellationToken ct)
     {
-        string[] statuses = string.IsNullOrWhiteSpace(status) ? ["Requested", "NeedsExplanation"] : [status];
-        var batches = await LoadAsync(db.Batches.Where(b => b.DisbursementTranches.Any(t => statuses.Contains(t.Status))), ct);
-        return await DescribeAsync(batches, statuses, ct);
+        string[] statuses = string.IsNullOrWhiteSpace(filter.Status) ? ["Requested", "NeedsExplanation"] : [filter.Status];
+        var query = db.DisbursementTranches.AsNoTracking().Where(t => statuses.Contains(t.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(t => t.Batch.BatchCode.Contains(term) || EF.Functions.Collate(t.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(t.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        // Xét điều kiện mở mốc tốn nhiều truy vấn, nên chọn xong các đợt của trang rồi mới xét.
+        var page = await query.OrderBy(t => t.Batch.BatchCode).ThenBy(t => t.TrancheNo).ThenBy(t => t.PaymentRecordId)
+            .Select(t => new { t.PaymentRecordId, t.BatchId }).ToPagedAsync(paging, ct);
+        var ids = page.Items.Select(t => t.PaymentRecordId).ToList();
+        var batchIds = page.Items.Select(t => t.BatchId).Distinct().ToList();
+        IReadOnlyList<TrancheResponse> items = ids.Count == 0 ? []
+            : await DescribeAsync(await LoadAsync(db.Batches.AsNoTracking().Where(b => batchIds.Contains(b.BatchId)), ct), ids, ct);
+
+        var waiting = await db.DisbursementTranches.Where(t => t.Status == "Requested" || t.Status == "NeedsExplanation")
+            .GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(t => t.PlannedAmount) }).ToListAsync(ct);
+        var requested = waiting.SingleOrDefault(w => w.Status == "Requested");
+        return new TranchePage(items, page.Page, page.PageSize, page.Total, new TrancheSummary(
+            requested?.Count ?? 0, (long)(requested?.Amount ?? 0), waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
     }
 
     /// <summary>Duyệt chi: đợt Requested → Released, lập lệnh chi Disbursement (Created) tới tài khoản nhận tiền đang dùng của hộ nuôi.</summary>
@@ -192,6 +216,8 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 BeneficiaryNote = $"Giải ngân đợt {tranche.TrancheNo} lô {batch.BatchCode}", CreatedAt = now, UpdatedAt = now,
             };
             db.PaymentInstructions.Add(instruction);
+            if (gate.Dossier is { PreviousVersion: 0 } rebuilt)
+                StoreDossier(batch, tranche, rebuilt, "Reconstructed", now);
             tranche.Status = "Released";
             tranche.ReleasedAt = now;
             tranche.UpdatedAt = now;
@@ -206,7 +232,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
                 new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
             notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (emailNotifier is not null && notify is { } n)
@@ -248,7 +274,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, action, before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, reason = reason.Trim(), tranche.ExplanationDeadline }, now, ct);
             notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount, tranche.ExplanationDeadline);
-            return (await DescribeAsync([batch], null, ct)).Single(t => t.TrancheId == tranche.PaymentRecordId);
+            return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (emailNotifier is not null && notify is { } n)
@@ -388,7 +414,11 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
     {
         if (batch.BatchMode != "P") return new GateResult("tranche.wrong_mode", "Chỉ lô P giải ngân Chi phí chuẩn theo mốc (BR-144).", null);
         if (batch.LiquidationStartedAt is not null) return new GateResult("tranche.liquidating", "Lô đang thanh lý sớm: các mốc chưa giải ngân đã dừng (BR-210).", null);
-        if (!MilestoneBatchStatuses.Contains(batch.Status)) return new GateResult("tranche.batch_status", "Lô không còn ở giai đoạn giải ngân theo mốc.", null);
+        // Lô đã vào chờ quyết toán khi mốc giữa vụ còn treo: chỉ mở riêng mốc này, và chỉ khi chưa lập bảng quyết toán.
+        var strandedMidCycle = kind == "MidCycle" && batch.Status == "AwaitingSettlement"
+            && !await db.Settlements.AnyAsync(s => s.BatchId == batch.BatchId, ct);
+        if (!MilestoneBatchStatuses.Contains(batch.Status) && !strandedMidCycle)
+            return new GateResult("tranche.batch_status", "Lô không còn ở giai đoạn giải ngân theo mốc.", null);
         var strictCreditA1 = batch.HasHolding && batch.IsCreditA1();
         if (strictCreditA1 && kind == "Custom")
             return new GateResult("tranche.custom_not_allowed", "Kế hoạch mốc tuỳ chỉnh trước nghiệm thu không được phép mở chi trên lô P nuôi hộp (BL-02).", "Admin");
@@ -453,6 +483,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                     c.InventoryStatus != "PendingVerification" &&
                     c.InventoryStatus != "Dead" &&
                     c.InventoryStatus != "Destroyed" &&
+                    c.InventoryStatus != "Lost" &&
                     c.InventoryStatus != "Returned", ct);
                 if (batch.HasHolding && aliveInBatch == 0)
                     return new GateResult("tranche.no_alive_crabs", "Không còn con cua sống nào đang lưu nuôi trong Lô; cần xử lý sự cố thay vì giải ngân giữa vụ.", "Admin", M1InstructionStatus: m1Status);
@@ -481,67 +512,26 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                             "Admin", Payables: payables, M1InstructionStatus: m1Status);
                 }
 
-                var from = DateOnly.FromDateTime(t0.ToOffset(Vietnam).DateTime);
-                var until = DateOnly.FromDateTime(now.ToOffset(Vietnam).DateTime).AddDays(-1);
-                if (until >= from)
+                DossierPlan? dossier = null;
+                if (batch.HasHolding)
                 {
-                    var logged = await db.ProductionLogs.Where(l => l.BatchId == batch.BatchId && l.Source == "Manual" && l.LogDate >= from && l.LogDate <= until)
-                        .Select(l => l.LogDate).Distinct().CountAsync(ct);
-                    var expected = until.DayNumber - from.DayNumber + 1;
-                    if (logged < expected)
-                        return new GateResult("tranche.missing_logs", $"Thiếu {expected - logged} ngày nhật ký chăm sóc tới mốc (BR-145).", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                    var checkedEvidence = await CheckMidCycleEvidenceAsync(batch, tranche, t0, now, ct);
+                    if (checkedEvidence.Blocked is { } blocked)
+                        return blocked with { Payables = payables, M1InstructionStatus = m1Status };
+                    dossier = checkedEvidence.Plan;
                 }
-
-                // GN13: loại trừ DeviceImage nếu Evidence liên kết (qua source_device_image_id hoặc cùng lô/hộp/fileUri/sha256) đã bị Rejected/Flagged.
-                var since = now.AddDays(-7);
-                var activeBoxes = await db.BoxAssignments.AsNoTracking()
-                    .Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
-                    .Join(db.PhysicalSlots, a => a.SlotId, s => s.SlotId, (a, s) => new { a.InventoryRecordId, a.SlotId, a.AssignedAt, s.SlotCode })
-                    .ToListAsync(ct);
-                var activeSlotIds = activeBoxes.Select(a => a.SlotId).Distinct().ToList();
-                var recentDeviceImages = await db.DeviceImages.AsNoTracking()
-                    .Where(i => activeSlotIds.Contains(i.SlotId)
-                        && (i.BatchId == null || i.BatchId == batch.BatchId)
-                        && i.CrabDetected != false
-                        && i.CapturedAt >= since)
-                    .Select(i => new { i.DeviceRecordId, i.BatchId, i.SlotId, i.CapturedAt, i.FileUri, i.Sha256 })
-                    .ToListAsync(ct);
-                var recentEvidences = await db.Evidences.AsNoTracking()
-                    .Where(e => e.BatchId == batch.BatchId && e.SlotId != null && activeSlotIds.Contains(e.SlotId.Value))
-                    .Select(e => new
-                    {
-                        e.EvidenceRecordId, e.SlotId, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256, e.SourceDeviceImageId,
-                        // Ảnh AI kết luận không có cua không chứng minh được con cua trong hộp, trừ khi người thẩm định đã xem và cho đạt.
-                        NoCrab = e.EvidenceDetections.OrderByDescending(d => d.DetectedAt).Select(d => d.CrabDetected).FirstOrDefault() == false
-                            && !e.EvidenceReviews.Any(r => r.Verdict == "Pass"),
-                    })
-                    .ToListAsync(ct);
-                var badEvs = recentEvidences.Where(e => e.ReviewStatus is "Rejected" or "Flagged").ToList();
-                var badDevImgIds = badEvs.Where(e => e.SourceDeviceImageId != null).Select(e => e.SourceDeviceImageId!.Value).ToHashSet();
-                var badUris = badEvs.Where(e => !string.IsNullOrEmpty(e.FileUri)).Select(e => (e.SlotId, e.FileUri)).ToHashSet();
-                var badHashes = badEvs.Where(e => !string.IsNullOrEmpty(e.Sha256)).Select(e => (e.SlotId, e.Sha256)).ToHashSet();
-
-                var bare = activeBoxes.Where(a =>
-                    !recentDeviceImages.Any(i => i.SlotId == a.SlotId
-                        && i.CapturedAt >= a.AssignedAt
-                        && !badDevImgIds.Contains(i.DeviceRecordId)
-                        && !badUris.Contains((i.SlotId, i.FileUri))
-                        && !badHashes.Contains((i.SlotId, i.Sha256))) &&
-                    !recentEvidences.Any(e => e.SlotId == a.SlotId
-                        && (e.ReviewStatus == "Accepted" || e.ReviewStatus == "Watch")
-                        && !e.NoCrab
-                        && e.EvidenceKind != "ScaleTicket"
-                        && e.EvidenceKind != "Mortality"
-                        && (e.BoxAssignmentId == null || e.BoxAssignmentId == a.InventoryRecordId)
-                        && (e.CapturedAt == null || e.CapturedAt >= a.AssignedAt)
-                        && e.CapturedAt >= since)).Select(a => a.SlotCode).Order().ToList();
-                if (bare.Count > 0)
+                else
                 {
-                    var noCrabHint = recentEvidences.Any(e => e.NoCrab && e.CapturedAt >= since)
-                        ? " Ảnh mà AI không thấy cua không được tính; hãy kiểm tra hộp và chụp lại."
-                        : "";
-                    return new GateResult("tranche.missing_box_photos",
-                        $"Còn {bare.Count} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145): {FirstFew(bare)}.{noCrabHint}", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                    var from = VietnamDate(t0);
+                    var until = VietnamDate(now).AddDays(-1);
+                    if (until >= from)
+                    {
+                        var logged = await db.ProductionLogs.Where(l => l.BatchId == batch.BatchId && l.Source == "Manual" && l.LogDate >= from && l.LogDate <= until)
+                            .Select(l => l.LogDate).Distinct().CountAsync(ct);
+                        var expected = until.DayNumber - from.DayNumber + 1;
+                        if (logged < expected)
+                            return new GateResult("tranche.missing_logs", $"Thiếu {expected - logged} ngày nhật ký chăm sóc tới mốc (BR-145).", "Operator", Payables: payables, M1InstructionStatus: m1Status);
+                    }
                 }
 
                 var flagged = await db.Evidences.AsNoTracking()
@@ -598,7 +588,16 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                         : $"Biên bản thăm trại gần nhất ({latestAnomaly.ReportNo}) ghi nhận bất thường; cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
                     return new GateResult("tranche.site_visit_anomaly", anomMsg, "Qc", Payables: payables, M1InstructionStatus: m1Status);
                 }
-                return new GateResult(null, null, null, Payables: payables, M1InstructionStatus: m1Status);
+                if (dossier is { PreviousVersion: 0 })
+                    dossier = dossier with
+                    {
+                        Snapshot = dossier.Snapshot with
+                        {
+                            SiteVisits = [.. midCycleVisits.Where(r => r.VisitedAt <= dossier.FirstSubmittedAt).OrderBy(r => r.VisitedAt)
+                                .Select(r => new DossierSiteVisit(r.ReportNo, r.VisitedAt, r.VisitOutcome, r.CrabsSeen, r.ExpectedOccupiedBoxesCount))],
+                        },
+                    };
+                return new GateResult(null, null, null, Payables: payables, M1InstructionStatus: m1Status, Dossier: dossier);
             }
             case "Settlement":
                 return new GateResult("tranche.settlement_only", "Mốc này giải ngân khi quyết toán (BR-145, BR-207).", null);
@@ -795,6 +794,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                 c.InventoryStatus != "PendingVerification" &&
                 c.InventoryStatus != "Dead" &&
                 c.InventoryStatus != "Destroyed" &&
+                c.InventoryStatus != "Lost" &&
                 c.InventoryStatus != "Returned", ct);
             if (aliveInBatch == 0)
                 return ("Không còn con cua sống nào đang lưu nuôi; chuyển luồng xử lý sự cố, không mở mốc bằng ngoại lệ.", summary, stockPhotoEvidenceIds);
@@ -809,7 +809,8 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
         return (null, summary, stockPhotoEvidenceIds);
     }
 
-    private async Task<IReadOnlyList<TrancheResponse>> DescribeAsync(IEnumerable<Batch> batches, string[]? onlyStatuses, CancellationToken ct)
+    /// <summary>Mô tả các đợt của các lô đã nạp; <paramref name="onlyTrancheIds"/> null là mọi đợt.</summary>
+    private async Task<IReadOnlyList<TrancheResponse>> DescribeAsync(IEnumerable<Batch> batches, IReadOnlyCollection<long>? onlyTrancheIds, CancellationToken ct)
     {
         var list = batches.ToList();
         var trancheIds = list.SelectMany(b => b.DisbursementTranches).Select(t => t.PaymentRecordId).ToList();
@@ -817,6 +818,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             .Where(i => i.TrancheId != null && trancheIds.Contains(i.TrancheId.Value))
             .Select(i => new { i.TrancheId, InstructionId = i.PaymentRecordId, i.Status })
             .ToListAsync(ct);
+        var dossiers = await db.TrancheDossiers.AsNoTracking().Where(d => trancheIds.Contains(d.PaymentRecordId)).ToListAsync(ct);
         var now = clock.GetUtcNow();
         var rows = new List<TrancheResponse>();
         foreach (var batch in list)
@@ -828,7 +830,7 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
             var midCycleEligibleAt = HoldingStartPolicy.ComputeMidCycleEligibleAt(authoritativeT0, batch.CycleDays);
             foreach (var t in batch.DisbursementTranches.OrderBy(t => t.TrancheNo))
             {
-                if (onlyStatuses is not null && !onlyStatuses.Contains(t.Status)) continue;
+                if (onlyTrancheIds is not null && !onlyTrancheIds.Contains(t.PaymentRecordId)) continue;
                 var gate = await GateDetailsAsync(batch, t, now, ct);
                 ReceiptMilestoneSummary? receiptSummary = gate.ReceiptSummary;
                 if (t.MilestoneKind == "Receipt" && receiptSummary is null)
@@ -845,10 +847,18 @@ public sealed class DisbursementService(AppDbContext db, ICurrentUser me, IAudit
                     gate.Payables is null ? null : gate.Payables.OverdueWithPendingProofCount > 0,
                     t.ExplanationRequestedAt, t.ExplanationSubmittedAt, t.ExplanationNote, t.ExplanationEvidenceId,
                     explanationExpired ? true : (t.ExplanationDeadline is null ? null : false),
-                    gate.M1InstructionStatus));
+                    gate.M1InstructionStatus,
+                    Summarize(dossiers.Where(d => d.PaymentRecordId == t.PaymentRecordId).MaxBy(d => d.VersionNo))));
             }
         }
         return rows;
+    }
+
+    private static MidCycleDossierSummary? Summarize(TrancheDossier? dossier)
+    {
+        if (dossier is null) return null;
+        var snapshot = MidCycleSnapshot.Parse(dossier.SnapshotJson);
+        return new(dossier.VersionNo, dossier.FirstSubmittedAt, snapshot.JournalFrom, snapshot.JournalTo, snapshot.Boxes.Count, dossier.Source);
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

@@ -14,7 +14,8 @@ namespace CrabShare.Api.Features.Boxes;
 
 public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimeProvider clock)
 {
-    private static readonly string[] ActiveHoldingStatuses = ["Sourcing", "Stocked", "InProduction", "Harvesting"];
+    // Selling/Liquidating: cua đã phân hạng vẫn nằm trong hộp tới khi rời trại (quyết định 4A).
+    private static readonly string[] ActiveHoldingStatuses = ["Sourcing", "Stocked", "InProduction", "Harvesting", "Selling", "Liquidating"];
 
     [GeneratedRegex(@"^[A-Za-z0-9 _-]{1,30}$")]
     private static partial Regex ValidSlotCodeRegex();
@@ -179,6 +180,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 c.CrabCode,
                 c.Condition,
                 c.ReceivedWeightG,
+                c.InventoryStatus,
                 a.AssignedAt,
             })
             .Join(db.Batches, x => x.BatchId, b => b.BatchId, (x, b) => new
@@ -189,6 +191,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 x.CrabCode,
                 x.Condition,
                 x.ReceivedWeightG,
+                x.InventoryStatus,
                 x.AssignedAt,
             })
             .ToDictionaryAsync(x => x.SlotId, ct);
@@ -282,7 +285,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 if (s.Status == "Maintenance")
                     phase = "Maintenance";
                 else if (crab is not null)
-                    phase = "Growing";
+                    phase = crab.InventoryStatus is "Graded" or "Allocated" ? "Graded" : "Growing";
                 else if (hasDead)
                     phase = "Dead";
                 else if (latestClosed.TryGetValue(s.SlotId, out var closed) && closed.LeaveReason == "Harvested" && (alloc is null || alloc.BatchId == closed.BatchId))

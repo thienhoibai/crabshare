@@ -7,11 +7,12 @@ import { AlertTriangle, ArrowRight, BellRing, Download, HandCoins, LayoutGrid, P
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import type {
   AdminDashboardResponse,
-  AdminSettlementSummary,
-  ClaimResponse,
+  AdminSettlementPage,
+  ClaimPage,
   PagedResultOfAdminKycResponse,
   PagedResultOfAdminOperatorResponse,
   PagedResultOfPartySummaryResponse,
+  TranchePage,
 } from '../../shared/api/api.gen'
 import {
   Input,
@@ -56,18 +57,18 @@ export default function AdminDashboard() {
   const parties = useGet<PagedResultOfPartySummaryResponse>('/api/admin/parties', { verificationStatus: 'Pending', pageSize: 1 })
   const farms = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { status: 'Submitted', pageSize: 1 })
   const kyc = useGet<PagedResultOfAdminKycResponse>('/api/admin/kyc-checks', { pageSize: 1 })
-  const tranches = useGet<unknown[]>('/api/admin/tranches')
-  const settlements = useGet<AdminSettlementSummary[]>('/api/admin/settlements')
-  const claims = useGet<ClaimResponse[]>('/api/admin/claims', { status: 'Escalated' })
+  const tranches = useGet<TranchePage>('/api/admin/tranches', { pageSize: 1 })
+  const settlements = useGet<AdminSettlementPage>('/api/admin/settlements', { pageSize: 1 })
+  const claims = useGet<ClaimPage>('/api/admin/claims', { status: 'Escalated', pageSize: 1 })
   const returns = useGet<unknown[]>('/api/admin/shipment-returns')
 
   const farmCount = farms.data?.total ?? 0
   const pendingBatches = dash.data?.batchesByStatus.find((s) => s.status === 'PendingApproval')?.count ?? 0
-  const trancheCount = tranches.data?.length ?? 0
-  const openSettlements = settlements.data?.filter((s) => s.status !== 'PaidOut' && s.status !== 'Closed').length ?? 0
+  const trancheCount = tranches.data?.total ?? 0
+  const openSettlements = settlements.data?.settling ?? 0
   const financeCount = trancheCount + openSettlements
   const alertCount = dash.data?.escalatedAlerts ?? 0
-  const claimCount = claims.data?.length ?? 0
+  const claimCount = claims.data?.total ?? 0
   const returnCount = returns.data?.length ?? 0
   const issueCount = alertCount + claimCount + returnCount
 

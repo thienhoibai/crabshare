@@ -3,10 +3,10 @@ import { useState } from 'react'
 import { CheckCheck, Search } from '../../../shared/ui/icons'
 import type { AlertResponse, PagedResultOfAlertResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, RadioCards, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
+  Field, Input, OpBtn, Pager, RadioCards, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
-import { Cell, Pager } from './shared'
+import { Cell } from './shared'
 
 type Tab = 'Escalated' | 'Open' | 'Acknowledged' | 'Resolved' | 'all'
 const PAGE_SIZE = 20

@@ -9,6 +9,7 @@ import type {
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, userOf, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { contractListReply, settlementSummaryListReply } from './lists'
 
 export const investor = userOf('Investor')
 
@@ -473,9 +474,11 @@ export function mockInvestor(api: Api): void {
 
   // Việc cần làm, hợp đồng, quyết toán
   api.get('/api/me/contracts', contracts)
+  api.get('/api/me/contracts/paged', contractListReply(contracts, 'Investor'))
   for (const c of contracts) api.get(`/api/contracts/${c.contractId}`, contractDetail(c))
   api.get(new RegExp(`^/api/contracts/(${contracts.map((c) => c.contractId).join('|')})/file$`), PDF)
   api.get('/api/me/settlements', [settlementPaid])
+  api.get('/api/me/settlements/paged', settlementSummaryListReply([settlementPaid]))
   api.get(`/api/settlements/${settlementDone.settlementId}`, settlementDone)
   api.get('/api/me/contributions', contributions)
 

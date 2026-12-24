@@ -8,6 +8,7 @@ using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -227,6 +228,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     Reason = shipment.ShipmentNo, CreatedAt = now,
                 });
             }
+            // Quyết định 4A: xuất thật sự mới rời hộp, không đợi khách xác nhận đã nhận.
+            await BoxLinks.CloseAsync(db, allocated.Select(a => a.CrabUnitId).ToList(), "Harvested", now, ct);
             shipment.Status = "Dispatched";
             shipment.DispatchedAt = shipment.UpdatedAt = now;
             if (req.TransportCondition is { } condition) shipment.TransportCondition = condition.Trim();
@@ -699,9 +702,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                           a.CrabSpecId == null ? null : db.ProductSpecifications.Where(s => s.OfferRecordId == a.CrabSpecId).Select(s => s.SpecCode).First(),
                           a.IsSubstitution, a.Status, a.AllocatedAt, a.ReleasedAt, a.ReleaseReason,
                           db.GradeDecisions.Where(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent).Select(d => d.WeightG).FirstOrDefault(),
-                          // Hộp gần nhất của con cua: con đã duyệt hạng được ghi là rời hộp nhưng người nuôi vẫn cần số hộp để lấy đúng con.
+                          // Hộp gần nhất của con cua để người nuôi lấy đúng con; InBox = false nghĩa là cua đã rời hộp (dữ liệu cũ hoặc bị trả về).
                           db.BoxAssignments.Where(x => x.CrabUnitId == c.CrabUnitId).OrderByDescending(x => x.AssignedAt)
-                              .Select(x => db.PhysicalSlots.Where(p => p.SlotId == x.SlotId).Select(p => p.SlotCode).FirstOrDefault()).FirstOrDefault()))
+                              .Select(x => db.PhysicalSlots.Where(p => p.SlotId == x.SlotId).Select(p => p.SlotCode).FirstOrDefault()).FirstOrDefault(),
+                          db.BoxAssignments.Any(x => x.CrabUnitId == c.CrabUnitId && x.LeftAt == null)))
                       .Take(2000).ToListAsync(ct);
     }
 

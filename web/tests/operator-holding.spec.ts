@@ -945,6 +945,31 @@ test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI
   await expect(page.getByRole('dialog', { name: 'Con cua C-000101' })).toBeVisible()
 })
 
+test('cua đã duyệt hạng không còn liên kết hộp: nhận lại vào hộp phải chọn hộp và ghi lý do (4A)', async ({ page, api }) => {
+  const returned = crabOf('C-000101', null, {
+    inventoryStatus: 'Graded',
+    boxes: [{ slotCode: '0101', reason: 'Stock', assignedAt: daysFromNow(-12), leftAt: daysFromNow(-1), leaveReason: 'Harvested', evidenceId: null }],
+  })
+  api.get(`/api/batches/${CODE}/crab-units`, [returned])
+  api.get('/api/crab-units/C-000101', returned)
+  api.post('/api/crab-units/C-000101/move', crabOf('C-000101', '0101', { inventoryStatus: 'Graded' }))
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByText('Từng con cua').click()
+  await page.getByRole('cell', { name: 'C-000101' }).click()
+  await page.getByRole('dialog', { name: 'Con cua C-000101' }).getByRole('button', { name: 'Nhận lại vào hộp' }).click()
+
+  const form = page.getByRole('dialog', { name: 'Nhận lại vào hộp' })
+  const submit = form.getByRole('button', { name: 'Nhận lại vào hộp', exact: true })
+  await expect(submit).toBeDisabled()
+  await form.getByRole('button', { name: /Hộp 0101/ }).click()
+  await expect(submit).toBeDisabled()
+  await form.getByLabel('Lý do').fill('Khách trả lại, đã kiểm còn sống')
+  await submit.click()
+
+  await expect.poll(() => api.sent('POST', '/api/crab-units/C-000101/move').length).toBe(1)
+  expect(api.sent('POST', '/api/crab-units/C-000101/move')[0]!.body).toEqual({ slotCode: '0101', reason: 'Khách trả lại, đã kiểm còn sống' })
+})
+
 test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, mà báo chờ cân thẳng', async ({ page, api }) => {
   api.get(`/api/batches/${CODE}/procurement-orders`, [{
     poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',
@@ -960,4 +985,16 @@ test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, m
   await page.goto(`/operator/batches/${CODE}/sourcing`)
   await expect(page.getByText('Thả bù tối đa')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Sang Lưu nuôi xếp hộp ngay' })).toHaveCount(0)
+})
+
+test('cua cân thẳng chưa từng ở hộp thì không mời nhận lại vào hộp', async ({ page, api }) => {
+  const unboxed = crabOf('C-000101', null, { inventoryStatus: 'Graded' })
+  api.get(`/api/batches/${CODE}/crab-units`, [unboxed])
+  api.get('/api/crab-units/C-000101', unboxed)
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByText('Từng con cua').click()
+  await page.getByRole('cell', { name: 'C-000101' }).click()
+  const modal = page.getByRole('dialog', { name: 'Con cua C-000101' })
+  await expect(modal.getByText(/g lúc nhận/)).toBeVisible()
+  await expect(modal.getByRole('button', { name: 'Nhận lại vào hộp' })).toHaveCount(0)
 })

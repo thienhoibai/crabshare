@@ -17,11 +17,10 @@ public sealed class PreordersController(PreorderService preorders) : ControllerB
     public async Task<ActionResult<PreorderResponse>> Create(PreorderRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await preorders.CreateAsync(req, ct));
 
-    [EndpointSummary("Liệt kê đơn của tôi; kind = Offtake chỉ lấy đơn bao tiêu, Direct chỉ lấy đơn mua trực tiếp")]
+    [EndpointSummary("Đơn của tôi theo trang; kind = Offtake (bao tiêu) hoặc Direct (mua trực tiếp), state = Open hoặc Closed, tìm bằng q")]
     [HttpGet]
-    public async Task<ActionResult<PagedResult<PreorderResponse>>> Mine([FromQuery] PageQuery paging, CancellationToken ct,
-        [FromQuery, System.ComponentModel.DataAnnotations.RegularExpression("^(Offtake|Direct)$")] string? kind = null)
-        => Ok(await preorders.MineAsync(paging, kind, ct));
+    public async Task<ActionResult<CustomerOrderPage>> Mine([FromQuery] CustomerOrderQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await preorders.MineAsync(filter, paging, ct));
 
     [EndpointSummary("Xem chi tiết đơn đặt trước")]
     [HttpGet("{orderNo}")]
@@ -57,8 +56,8 @@ public sealed class PreorderQueriesController(PreorderService preorders) : Contr
     public async Task<ActionResult<DeliveryAreaResponse>> DeliveryArea(string code, [FromQuery] long? siteId, CancellationToken ct)
         => Ok(await preorders.CheckDeliveryAreaAsync(code, siteId, ct));
 
-    [EndpointSummary("Liệt kê đơn đặt trước của hộ nuôi")]
+    [EndpointSummary("Đơn đặt trước của hộ nuôi theo trang, lọc theo Lô, trạng thái, tìm bằng q; kèm số đơn đang giữ hàng")]
     [HttpGet("api/operators/me/preorders"), Authorize(Policy = Policies.Operator)]
-    public async Task<ActionResult<PagedResult<PreorderResponse>>> ForOperator([FromQuery] string? batchCode, [FromQuery] PageQuery paging, CancellationToken ct)
-        => Ok(await preorders.ForOperatorAsync(batchCode, paging, ct));
+    public async Task<ActionResult<OperatorOrderPage>> ForOperator([FromQuery] OperatorOrderQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await preorders.ForOperatorAsync(filter, paging, ct));
 }

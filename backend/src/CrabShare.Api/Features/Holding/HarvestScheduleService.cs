@@ -4,9 +4,11 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Jobs;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -68,6 +70,13 @@ public sealed class HoldingExtensionDecisionRequest
     [StringLength(300)] public string? Note { get; set; }
 }
 
+/// <summary>Bộ lọc đề nghị gia hạn. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class HoldingExtensionQuery : SearchQuery
+{
+    [AllowedValues(null, "Pending", "Approved", "Rejected")]
+    public string? Status { get; set; }
+}
+
 public sealed record HoldingExtensionResponse(long Id, string BatchCode, string BatchTitle, string Status, int Days, string ReasonCode, string Reason,
     DateOnly PreviousEndDate, DateOnly NewEndDate, DateTimeOffset RequestedAt, DateTimeOffset? DecidedAt, string? DecisionNote);
 
@@ -89,7 +98,8 @@ public sealed record HarvestNoticeResponse(string BatchCode, string Kind, DateOn
 /// nhắc khi đến hạn và quá hạn, báo các bên khi quá ngưỡng, và đề nghị gia hạn do Admin duyệt (mỗi Lô một lần).
 /// </summary>
 public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    PlatformParameters parameters, IAlertRaiser alerts, ILogger<HarvestScheduleService> log, IWorkflowEmailNotifier? mail = null)
+    PlatformParameters parameters, IAlertRaiser alerts, ILogger<HarvestScheduleService> log, HarvestPlanner planner, HarvestOutbox outbox,
+    IWorkflowEmailNotifier? mail = null)
 {
     private const int DefaultTolerance = 3;
     private const int DefaultEscalate = 3;
@@ -159,13 +169,16 @@ public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, Tim
         return none;
     }
 
-    public async Task<IReadOnlyList<HoldingExtensionResponse>> ListExtensionsAsync(string? status, CancellationToken ct)
+    public async Task<PagedResult<HoldingExtensionResponse>> ListExtensionsAsync(HoldingExtensionQuery filter, PageQuery paging, CancellationToken ct)
     {
-        var rows = await db.HoldingScheduleChanges.AsNoTracking()
-            .Where(c => c.Kind == "Extension" && (status == null || c.Status == status))
-            .Join(db.Batches, c => c.BatchId, b => b.BatchId, (c, b) => new { c, b })
-            .OrderByDescending(x => x.c.HoldingScheduleChangeId).Take(200).ToListAsync(ct);
-        return rows.Select(x => ToResponse(x.c, x.b)).ToList();
+        var changes = db.HoldingScheduleChanges.AsNoTracking().Where(c => c.Kind == "Extension");
+        if (!string.IsNullOrWhiteSpace(filter.Status)) changes = changes.Where(c => c.Status == filter.Status);
+        var query = changes.Join(db.Batches.AsNoTracking(), c => c.BatchId, b => b.BatchId, (c, b) => new { c, b });
+        if (filter.Term() is { } term)
+            query = query.Where(x => x.b.BatchCode.Contains(term) || EF.Functions.Collate(x.b.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(x.b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query.OrderByDescending(x => x.c.HoldingScheduleChangeId).ToPagedAsync(paging, ct);
+        return page.With(page.Items.Select(x => ToResponse(x.c, x.b)).ToList());
     }
 
     // ---------- thu hoạch sớm ----------
@@ -281,6 +294,7 @@ public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, Tim
         Batch? batch = null;
         var change = await db.InTransactionAsync(async () =>
         {
+            outbox.Clear();
             await audit.LockAsync(ct);
             var row = await db.HoldingScheduleChanges.SingleOrDefaultAsync(c => c.HoldingScheduleChangeId == id && c.Kind == "Extension", ct)
                       ?? throw new NotFoundException("holding.extension_not_found", "Không tìm thấy đề nghị gia hạn.");
@@ -309,8 +323,11 @@ public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, Tim
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("holding_schedule_change", row.HoldingScheduleChangeId, req.Approve ? "approve_extension" : "reject_extension",
                 new { status = "Pending" }, new { row.Status, row.NewEndDate, row.DecisionNote }, ct);
+            // Lịch buổi kiểm đi theo ngày thu hoạch mới trong cùng giao dịch.
+            if (req.Approve) await planner.MoveForExtensionAsync(batch, row.NewEndDate!.Value, me.UserId, ct);
             return row;
         }, ct);
+        await outbox.FlushAsync(ct);
         if (mail is not null)
             await mail.NotifyHarvestScheduleAsync(new HarvestNotice(batch!.BatchId, batch.BatchCode, batch.OperatorId,
                 req.Approve ? HarvestNoticeKind.ExtensionApproved : HarvestNoticeKind.ExtensionRejected, change.Days, change.NewEndDate!.Value,

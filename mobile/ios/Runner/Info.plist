@@ -36,7 +36,7 @@
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>CrabShare cần quyền truy cập ảnh khi hệ điều hành xử lý ảnh chụp trong ứng dụng.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>CrabShare dùng vị trí khi bạn chụp bằng chứng để xác nhận nơi chụp ảnh hộp nuôi.</string>
+	<string>CrabShare dùng vị trí khi bạn chụp bằng chứng hoặc điểm danh tại trại, để xác nhận nơi chụp ảnh và nơi có mặt.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

@@ -1,19 +1,21 @@
-/* Tab "Hợp đồng" của trang chi tiết Lô P: kho hợp đồng góp vốn của Lô. GET /api/admin/batches/{code}/contracts.
+/* Tab "Hợp đồng" của trang chi tiết Lô P: kho hợp đồng góp vốn của Lô. GET /api/admin/batches/{code}/contracts?q=&page=.
    Xem tệp PDF hiện hành: GET /api/contracts/{id}/file. Đường dự phòng UC15: tải bản đã ký ngoài hệ thống,
    POST /api/contracts/{id}/offline-upload (multipart: file, confirmedBothSigned=true). */
 import { useState } from 'react'
 import { ClipboardCheck, FileText, Undo2, Upload } from '../../shared/ui/icons'
 import { scanPending } from '../../shared/contracts/contractsApi'
 import '../../shared/contracts/contracts.css'
-import type { ContractResponse, ContractSummary } from '../../shared/api/api.gen'
+import type { ContractResponse, ContractSummary, PagedResultOfContractSummary } from '../../shared/api/api.gen'
 import {
-  Checkbox, Field, Money, OpBadge, OpBtn, OpConfirm, OpPanel, OpTable, QueryView, StatusBadge, formatDate, openFile, useGet, useSend,
+  Checkbox, Field, Money, OpBadge, OpBtn, OpConfirm, OpPanel, OpTable, Pager, QueryView, SearchBox, StatusBadge, formatDate, openFile, useGet, useSend, useUrlFilters,
 } from '../../shared/ui/console'
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024
 
 export default function AdminBatchContracts({ code }: { code: string }) {
-  const list = useGet<ContractSummary[]>(`/api/admin/batches/${encodeURIComponent(code)}/contracts`)
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const list = useGet<PagedResultOfContractSummary>(`/api/admin/batches/${encodeURIComponent(code)}/contracts`, { q, page: filters.page, pageSize: 20 })
   const [target, setTarget] = useState<ContractSummary | null>(null)
   const [file, setFile] = useState<File | null>(null)
   const [confirmed, setConfirmed] = useState(false)
@@ -39,12 +41,15 @@ export default function AdminBatchContracts({ code }: { code: string }) {
 
   return (
     <OpPanel title="Hợp đồng góp vốn" subtitle="Mỗi khoản góp một hợp đồng. Hai Bên ký số, bên nào ký trước cũng được.">
+      <div className="op-toolbar">
+        <SearchBox label="Tìm hợp đồng" placeholder="Tên nhà đầu tư hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
+      </div>
       <QueryView query={list}>
-        {(rows) => (
+        {(page) => <>
           <OpTable
-            rows={rows}
+            rows={page.items}
             rowKey={(c) => c.contractId}
-            empty="Lô chưa có hợp đồng góp vốn"
+            empty={q ? 'Không có hợp đồng nào khớp' : 'Lô chưa có hợp đồng góp vốn'}
             columns={[
               { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><br /><small className="op-mono rd-muted">{c.contractNo}</small></> },
               { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
@@ -73,7 +78,8 @@ export default function AdminBatchContracts({ code }: { code: string }) {
               },
             ]}
           />
-        )}
+          <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
+        </>}
       </QueryView>
 
       {target && (

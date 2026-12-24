@@ -8,6 +8,7 @@ import type {
 } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, expectFlatDialog, reply, signIn, test, userOf, type Api, type Page, type Role } from './support/app'
 import { mockAdmin } from './support/admin'
+import { claimListReply } from './support/lists'
 import { mockCustomer } from './support/customer'
 import { mockInvestor, party as investorParty } from './support/investor'
 import { farm, mockOperator } from './support/operator'
@@ -165,7 +166,7 @@ function mockAllProfileEndpoints(api: Api, role: Role) {
       payoutsByStatus: [],
       succeededPayoutAmount: 0,
     } satisfies AdminDashboardResponse)
-    api.get('/api/admin/claims', [])
+    api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', [])
     api.get('/api/auth/profile', accountProfileFor('PlatformAdmin', {
       adminSummary: {

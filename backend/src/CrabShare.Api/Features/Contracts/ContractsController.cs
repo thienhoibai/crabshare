@@ -1,4 +1,5 @@
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -87,15 +88,27 @@ public sealed class ContractsController(ContractService contracts) : ControllerB
     [EndpointSummary("Hợp đồng của các khoản góp của tôi (tab Hợp đồng trong cổng nhà đầu tư)")]
     public async Task<ActionResult<IReadOnlyList<ContractSummary>>> Mine(CancellationToken ct) => Ok(await contracts.ListMineAsync(ct));
 
+    [HttpGet("me/contracts/paged")]
+    [Authorize(Policy = Policies.Investor)]
+    [EndpointSummary("Hợp đồng của tôi theo trang, chờ tôi ký trước, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang)")]
+    public async Task<ActionResult<ContractPage>> MinePaged([FromQuery] ContractListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await contracts.PageMineAsync(filter, paging, ct));
+
     [HttpGet("admin/batches/{code}/contracts")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Kho hợp đồng của một lô (admin xem / tải)")]
-    public async Task<ActionResult<IReadOnlyList<ContractSummary>>> BatchContracts(string code, CancellationToken ct)
-        => Ok(await contracts.ListForBatchAsync(code, ct));
+    [EndpointSummary("Kho hợp đồng của một lô (admin xem / tải) theo trang; q tìm theo số hợp đồng, tên nhà đầu tư")]
+    public async Task<ActionResult<PagedResult<ContractSummary>>> BatchContracts(string code, [FromQuery] SearchQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await contracts.ListForBatchAsync(code, filter, paging, ct));
 
     [HttpGet("operator/contracts")]
     [Authorize(Policy = Policies.Operator)]
     [EndpointSummary("Hợp đồng các lô của hộ nuôi tôi: chờ ký trước")]
     public async Task<ActionResult<IReadOnlyList<ContractSummary>>> OperatorContracts(CancellationToken ct)
         => Ok(await contracts.ListForOperatorAsync(ct));
+
+    [HttpGet("operator/contracts/paged")]
+    [Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Hợp đồng các lô của hộ nuôi tôi theo trang, chờ tôi ký trước, tìm bằng q; dùng cho web")]
+    public async Task<ActionResult<ContractPage>> OperatorContractsPaged([FromQuery] ContractListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await contracts.PageForOperatorAsync(filter, paging, ct));
 }

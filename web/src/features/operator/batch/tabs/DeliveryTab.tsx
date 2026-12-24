@@ -1,6 +1,6 @@
 /* Mục "Đặt trước và giao hàng" của một Lô. Đầu trang là các đợt cần lập chuyến ngay, rồi chuyến đang chạy; đợt đã xong, đơn đặt trước
    và phân bổ cua gấp lại. GET /api/operators/me/preorders?batchCode=, /api/batches/{code}/delivery-tranches, /allocations (BR-160, BR-164, BR-234). */
-import type { AllocationResponse, MoneySummaryResponse, PagedResultOfPreorderResponse, TrancheStatusResponse } from '../../../../shared/api/api.gen'
+import type { AllocationResponse, MoneySummaryResponse, OperatorOrderPage, TrancheStatusResponse } from '../../../../shared/api/api.gen'
 import { OpBadge, OpEmpty, OpFacts, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatVnd, useGet } from '../../../../shared/ui/console'
 import { useSpecName } from '../../../../shared/api/useSizeName'
 import { PreorderTable } from '../../sales/PreorderTable'
@@ -15,7 +15,7 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
   const { specName } = useSpecName()
   const noStock = batch.status === 'ClosingNoStock'
   const base = `/api/batches/${enc(code)}`
-  const preorders = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { batchCode: code, pageSize: 100 })
+  const preorders = useGet<OperatorOrderPage>('/api/operators/me/preorders', { batchCode: code, pageSize: 100 })
   const tranches = useGet<TrancheStatusResponse[]>(`${base}/delivery-tranches`)
   const allocations = useGet<AllocationResponse[]>(`${base}/allocations`)
   const money = useGet<MoneySummaryResponse>(`${base}/money-summary`)

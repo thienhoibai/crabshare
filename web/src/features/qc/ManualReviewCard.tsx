@@ -35,7 +35,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
 
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode} · ${num(res.weightG, 1)} g · ${label('gradeCode', res.finalGrade)}`,
+    success: (res) => `Đã duyệt ${res.crabCode} · ${num(res.weightG, 1)} g · ${label('gradeCode', res.finalGrade)}${res.boxCode ? ` · Trả cua về hộp ${res.boxCode}` : ''}`,
     onCommitted,
   })
   const { locked } = form.send

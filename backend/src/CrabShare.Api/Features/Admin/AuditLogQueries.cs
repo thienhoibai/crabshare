@@ -11,7 +11,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Admin;
 
-public sealed class AuditLogQuery : IValidatableObject
+public class AuditLogQuery : IValidatableObject
 {
     [StringLength(60)] public string? EntityType { get; set; }
     public DateOnly? From { get; set; }
@@ -23,9 +23,15 @@ public sealed class AuditLogQuery : IValidatableObject
             yield return new("Khoảng ngày không hợp lệ (năm 1900–9998, từ ngày không sau đến ngày).", [nameof(From), nameof(To)]);
     }
 }
+public sealed class AuditLogListQuery : AuditLogQuery
+{
+    /// <summary>Kiểm tra chuỗi băm phải đọc mọi dòng nhật ký, nên người gọi có thể tắt khi chỉ lật trang (mặc định vẫn kiểm tra).</summary>
+    public bool VerifyChain { get; set; } = true;
+}
 public sealed record AuditLogRow(long AuditId, string EntityType, long EntityId, string ActionType, string? OldValue,
     string? NewValue, long? ActorUserId, DateTimeOffset OccurredAt, string? PrevHash, string RowHash);
-public sealed record AuditLogPage(IReadOnlyList<AuditLogRow> Items, int Page, int PageSize, int Total, long ThroughAuditId, AuditChainResult Chain);
+/// <param name="Chain">Null khi người gọi tắt kiểm tra (verifyChain=false).</param>
+public sealed record AuditLogPage(IReadOnlyList<AuditLogRow> Items, int Page, int PageSize, int Total, long ThroughAuditId, AuditChainResult? Chain);
 public sealed record AuditLogExport(byte[] Bytes, long ThroughAuditId, AuditChainResult Chain);
 
 public sealed class AuditLogQueryService(AppDbContext db, ICurrentUser me, IAuditLog audit)
@@ -40,12 +46,17 @@ public sealed class AuditLogQueryService(AppDbContext db, ICurrentUser me, IAudi
         var result = await read(); await transaction.CommitAsync(ct); return result;
     });
 
-    public Task<AuditLogPage> ListAsync(AuditLogQuery query, PageQuery paging, CancellationToken ct) => ReadAsync<AuditLogPage>(async () =>
+    public async Task<AuditLogPage> ListAsync(AuditLogListQuery query, PageQuery paging, CancellationToken ct)
     {
-        var boundary = await BoundaryAsync(query.ThroughAuditId, ct);
-        var page = await Rows(Filtered(query, boundary).OrderByDescending(a => a.AuditId)).ToPagedAsync(paging, ct);
-        return new(page.Items, page.Page, page.PageSize, page.Total, boundary, await VerifyAsync(boundary, ct));
-    }, ct);
+        var (page, boundary) = await ReadAsync(async () =>
+        {
+            var tail = await BoundaryAsync(query.ThroughAuditId, ct);
+            return (await Rows(Filtered(query, tail).OrderByDescending(a => a.AuditId)).ToPagedAsync(paging, ct), tail);
+        }, ct);
+        // Kiểm tra chuỗi sau khi đã trả khoá: đọc cả bảng trong giao dịch Serializable thì mọi thao tác ghi nhật ký khác (tiền, hợp đồng) phải chờ.
+        // Các dòng tới mốc boundary chỉ thêm, không sửa, nên kết quả không đổi.
+        return new(page.Items, page.Page, page.PageSize, page.Total, boundary, query.VerifyChain ? await VerifyAsync(boundary, ct) : null);
+    }
 
     public Task<AuditLogExport> ExportAsync(AuditLogQuery query, CancellationToken ct) => ReadAsync<AuditLogExport>(async () =>
     {

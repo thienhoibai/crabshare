@@ -27,7 +27,7 @@ public sealed class StockDepletion(AppDbContext db, IAuditLog audit, QcAssignmen
     /// <summary>Còn con nào chưa chết, chưa huỷ, chưa trả vựa không (kể cả con thả bù).</summary>
     public static Task<bool> HasLiveCrabAsync(AppDbContext db, long batchId, CancellationToken ct)
         => db.CrabUnits.AnyAsync(c => c.BatchId == batchId &&
-            c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Returned" &&
+            c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Returned" && c.InventoryStatus != "Lost" &&
             !db.InventoryEvents.Any(e => e.CrabUnitId == c.CrabUnitId && e.EventType == "Died") &&
             !db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent && d.Status == "Rejected" && d.LiveStatus == "Dead"), ct);
 

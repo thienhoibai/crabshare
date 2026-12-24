@@ -235,6 +235,13 @@ public sealed record AdminSupplierPaymentQueueItem(
     string ItemKind = "LegacyPayment",
     IReadOnlyList<PaymentAllocationItem>? Allocations = null);
 
+/// <param name="PendingCount">Số chứng từ chờ kiểm tra của cả hàng đợi, không theo bộ lọc.</param>
+/// <param name="PendingAmount">Tổng tiền của các chứng từ đó.</param>
+public sealed record AdminSupplierPaymentPage(IReadOnlyList<AdminSupplierPaymentQueueItem> Items, int Page, int PageSize, int Total, int PendingCount, long PendingAmount);
+
+/// <param name="PendingCount">Số đề nghị chờ duyệt của cả hàng đợi, không theo bộ lọc.</param>
+public sealed record AdminPayableAdjustmentPage(IReadOnlyList<AdminPayableAdjustmentQueueItem> Items, int Page, int PageSize, int Total, int PendingCount);
+
 public sealed record AdminPayableAdjustmentQueueItem(
     long AdjustmentId,
     string AdjustmentNo,

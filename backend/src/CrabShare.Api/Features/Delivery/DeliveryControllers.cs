@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -165,7 +166,12 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
 
     [EndpointSummary("Liệt kê khiếu nại của hộ nuôi")]
     [HttpGet("api/operators/me/claims"), Authorize(Policy = Policies.Operator)]
-    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> Mine([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListAsync(status, true, ct));
+    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> Mine([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListForOperatorAsync(status, ct));
+
+    [EndpointSummary("Khiếu nại của hộ nuôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang)")]
+    [HttpGet("api/operators/me/claims/paged"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<ClaimPage>> MinePaged([FromQuery] ClaimListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await claims.PageAsync(filter, paging, true, ct));
 
     [HttpPost("api/claims/{claimNo}/respond"), Authorize(Policy = Policies.Operator)]
     [EndpointSummary("Người nuôi chấp nhận hoặc từ chối trong hạn phản hồi")]
@@ -178,9 +184,10 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
     public async Task<ActionResult<ClaimResponse>> Reply(string claimNo, CustomerReplyRequest req, CancellationToken ct)
         => Ok(await claims.CustomerReplyAsync(claimNo, req, ct));
 
-    [EndpointSummary("Liệt kê khiếu nại dành cho quản trị viên")]
+    [EndpointSummary("Khiếu nại dành cho quản trị viên: phân trang, tìm bằng q, lọc theo nhóm việc hoặc trạng thái")]
     [HttpGet("api/admin/claims"), Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> All([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListAsync(status, false, ct));
+    public async Task<ActionResult<ClaimPage>> All([FromQuery] ClaimListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await claims.PageAsync(filter, paging, false, ct));
 
     [HttpPost("api/admin/claims/{claimNo}/decide"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin quyết định cuối (BR-174)")]

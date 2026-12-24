@@ -1199,6 +1199,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             await db.SaveChangesAsync();
         }
 
+        await Br15Scenario.ArriveInspectorAsync(f, code);
         await Br15Fixture.Body(await farmerClient.PostAsync($"/api/batches/{code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, code);
         async Task ApproveManualGradeAsync(string crabCode, decimal weightG, decimal clCm)

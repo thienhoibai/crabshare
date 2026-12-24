@@ -12,6 +12,7 @@ import type {
 import type { ContractPreviewContentResponse } from '../../src/shared/contracts/contractsApi'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, paged, reply, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { claimListReply, contractListReply, listReply, operatorAlertListReply, operatorOrderListReply, settlementSummaryListReply } from './lists'
 
 const notFound = (what: string) => reply(404, { status: 404, detail: `Không tìm thấy ${what}.` })
 
@@ -674,8 +675,9 @@ export function mockOperator(api: Api): void {
   }
   api.get('/api/operators/me/batches', (call) => {
     const phase = call.query.phase ? PHASE_STATUSES[call.query.phase] ?? [] : null
-    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!phase || phase.includes(b.status)) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
-    return { items: found, page: Number(call.query.page ?? 1), pageSize: Number(call.query.pageSize ?? 50), total: found.length }
+    return listReply(batches, {
+      where: (b, { status, batchMode }) => (!status || b.status === status) && (!phase || phase.includes(b.status)) && (!batchMode || b.batchMode === batchMode),
+    })(call)
   })
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => ({ ...progress, batchCode: codeIn(call) }))
@@ -706,7 +708,7 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/measurement-sessions\/[^/]+\/images\/(white|red)$/, file(PNG, 'image/png'))
 
   // Đặt trước, đợt giao, chuyến giao.
-  api.get('/api/operators/me/preorders', (call) => paged(preorders.filter((o) => !call.query.batchCode || o.batchCode === call.query.batchCode), 100))
+  api.get('/api/operators/me/preorders', operatorOrderListReply(preorders))
   api.get(/^\/api\/batches\/[^/]+\/delivery-tranches$/, (call) => (codeIn(call) === CODE ? tranches : []))
   api.get(/^\/api\/batches\/[^/]+\/allocations$/, (call) => (codeIn(call) === CODE ? allocations : []))
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)
@@ -725,8 +727,12 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me/dashboard', dashboard)
   api.get(/^\/api\/batches\/[^/]+\/holding$/, () => notFound('đợt lưu nuôi'))
   api.get('/api/operators/me/alerts', alerts)
-  api.get('/api/operator/tranches', disbursementTranches)
+  api.get('/api/operators/me/alerts/paged', operatorAlertListReply(alerts))
+  api.get('/api/operator/tranches', ({ query }) => disbursementTranches.filter((t) => !query.batchCode || t.batchCode === query.batchCode))
   api.get('/api/operator/contracts', [])
+  api.get('/api/operator/contracts/paged', contractListReply([], 'Operator'))
+  api.get('/api/operator/settlements/paged', settlementSummaryListReply([]))
+  api.get('/api/operators/me/claims/paged', claimListReply([]))
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
   api.get(/^\/api\/batches\/[^/]+\/supplier-payables$/, (call) => ({
     batchCode: codeIn(call),

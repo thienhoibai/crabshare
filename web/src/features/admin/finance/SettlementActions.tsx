@@ -4,14 +4,14 @@
    máy chủ chỉ duyệt khi số dư tài khoản của Lô khớp tổng cần chi (BR-205); mọi lệnh chi thành công thì Lô đóng (BR-209). */
 import { useState } from 'react'
 import { BadgeCheck, Calculator, Megaphone, MessagesSquare, Send, TimerOff } from '../../../shared/ui/icons'
-import type { CalculateSettlementRequest, PaymentInstructionResponse, ProposeSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
+import type { CalculateSettlementRequest, PaymentInstructionPage, ProposeSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Field, NumberInput, OpAside, OpBtn, OpConfirm, OpDl, OpFlow, OpMore, OpNote,
   formatDateTime, formatVnd, useGet, useSend, type FlowStep, type KvItem,
 } from '../../../shared/ui/console'
 import { demoTools } from '../../../shared/demoTools'
 import { isPast } from '../quality/shared'
-import { BANK_POLL_MS, SETTLEMENT_INSTRUCTION_TYPES, awaitingBank, isLocked, operatorPayout, requiredPayout, supplierPayout } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, isLocked, operatorPayout, requiredPayout, supplierPayout } from './financeModel'
 
 type Action = 'recalculate' | 'propose' | 'approve' | 'send'
 
@@ -66,8 +66,9 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
   const openFeedback = s.feedback.filter((f) => f.status === 'Open').length
   const paid = s.status === 'PaidOut' || s.status === 'Closed'
   const daysOk = days !== null && days >= 7 && days <= 14
-  const instructions = useGet<PaymentInstructionResponse[]>(
-    locked && mode !== 'T' ? '/api/admin/payment-instructions' : null, { BatchCode: s.batchCode },
+  // Chỉ cần số lệnh theo trạng thái: máy chủ đếm trên mọi lệnh của bảng này, dù Lô có bao nhiêu nhà đầu tư.
+  const instructions = useGet<PaymentInstructionPage>(
+    locked && mode !== 'T' ? '/api/admin/payment-instructions' : null, { settlementId: s.settlementId, pageSize: 1 },
     { refetchInterval: s.status === 'Approved' ? BANK_POLL_MS : false },
   )
   // Công bố bảng (Lô T, A thì duyệt) là hết chỗ trả nợ: nhắc Admin trước khi bấm nếu người mua còn nợ.
@@ -79,13 +80,13 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
   const debtWarning = closesDebt && debt?.payable
     ? <OpNote tone="warn">Người mua còn nợ {formatVnd(debt.amount)} ({debt.orders} đơn). {isP ? 'Công bố' : 'Duyệt'} rồi thì họ không trả được trên web nữa.{offset > 0 && ` Bảng này đã trừ ${formatVnd(offset)} vào tiền chia của họ.`}{uncovered > 0 && ` Còn ${formatVnd(uncovered)} không vào doanh thu Lô.`}</OpNote>
     : null
-  const payouts = (instructions.data ?? []).filter((i) =>
-    SETTLEMENT_INSTRUCTION_TYPES.includes(i.type) && (!s.approvedAt || Date.parse(i.createdAt) >= Date.parse(s.approvedAt)))
-  const succeeded = payouts.filter((i) => i.status === 'Succeeded').length
-  const pending = payouts.filter((i) => awaitingBank(i.status)).length
-  const failed = payouts.filter((i) => i.status === 'Failed' || i.status === 'Disputed').length
-  const allDispatched = payouts.length > 0 && payouts.every((i) => i.status !== 'Created')
-  const progress = payouts.length ? `${succeeded}/${payouts.length} lệnh thành công` : undefined
+  const countOf = (match: (status: string) => boolean) => (instructions.data?.statuses ?? []).filter((x) => match(x.status)).reduce((n, x) => n + x.count, 0)
+  const payouts = countOf(() => true)
+  const succeeded = countOf((status) => status === 'Succeeded')
+  const pending = countOf(awaitingBank)
+  const failed = countOf((status) => status === 'Failed' || status === 'Disputed')
+  const allDispatched = payouts > 0 && countOf((status) => status === 'Created') === 0
+  const progress = payouts ? `${succeeded}/${payouts} lệnh thành công` : undefined
 
   // Đúng một việc kế tiếp; null là đang chờ hết hạn góp ý hoặc đã xong.
   const next: Action | 'feedback' | null = locked
@@ -181,7 +182,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
           {mode !== 'T' && <OpDl items={payoutItems(s)} />}
           {debtWarning}
           <OpNote tone="danger">
-            Hệ thống kiểm tra lại 6 điều kiện trước khi khoá số liệu.{mode === 'T'
+            Hệ thống kiểm tra lại mọi điều kiện trước khi khoá số liệu.{mode === 'T'
               ? ' Lô T đóng ngay sau khi duyệt.'
               : ' Số dư phải khớp tổng cần chi. Lô đóng khi mọi lệnh chi thành công.'}
           </OpNote>

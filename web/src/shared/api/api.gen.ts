@@ -129,6 +129,34 @@ export interface AdminFundingBatch {
   refundOpenCount: number
 }
 
+export interface AdminFundingPage {
+  items: AdminFundingBatch[]
+  page: number
+  pageSize: number
+  total: number
+  summary: AdminFundingSummary
+}
+
+export interface AdminFundingSummary {
+  openCount: number
+  awaitingCloseCount: number
+  confirmedCapital: number
+  refundOpenCount: number
+}
+
+export interface AdminHarvestIncident {
+  incident: HarvestIncidentView
+  batchTitle: string
+  batchStatus: string
+  qcName: string | null
+  assignmentId: number | null
+  scheduleVersion: number
+  scheduledDate: string | null
+  slotCode: string | null
+  progress: HarvestProgress
+  harvestStarted?: boolean
+}
+
 export interface AdminKycResponse {
   id: number
   userId: number
@@ -165,6 +193,14 @@ export interface AdminOperatorResponse {
   farmLatitude?: number | null
   farmLongitude?: number | null
   farmPhotos?: OperatorFarmPhotoResponse[] | null
+}
+
+export interface AdminPayableAdjustmentPage {
+  items: AdminPayableAdjustmentQueueItem[]
+  page: number
+  pageSize: number
+  total: number
+  pendingCount: number
 }
 
 export interface AdminPayableAdjustmentQueueItem {
@@ -235,6 +271,14 @@ export interface AdminRescheduleInitialDeliveryRequest {
   reason: string
 }
 
+export interface AdminSettlementPage {
+  items: AdminSettlementSummary[]
+  page: number
+  pageSize: number
+  total: number
+  settling: number
+}
+
 export interface AdminSettlementSummary {
   batchCode: string
   batchTitle: string
@@ -252,6 +296,15 @@ export interface AdminSettlementSummary {
 
 export interface AdminShortClosePoRequest {
   reason: string
+}
+
+export interface AdminSupplierPaymentPage {
+  items: AdminSupplierPaymentQueueItem[]
+  page: number
+  pageSize: number
+  total: number
+  pendingCount: number
+  pendingAmount: number
 }
 
 export interface AdminSupplierPaymentQueueItem {
@@ -319,6 +372,14 @@ export interface AiInferenceResponse {
   createdAt: string
 }
 
+export interface AlertPage {
+  items: AlertResponse[]
+  page: number
+  pageSize: number
+  total: number
+  statuses: StatusCount[]
+}
+
 export interface AlertResponse {
   id: number
   batchCode: string
@@ -351,6 +412,7 @@ export interface AllocationResponse {
   releaseReason: string | null
   weightG: number | null
   slotCode: string | null
+  inBox?: boolean
 }
 
 export interface AnswerFeedbackRequest {
@@ -408,7 +470,7 @@ export interface AuditLogPage {
   pageSize: number
   total: number
   throughAuditId: number
-  chain: AuditChainResult
+  chain: AuditChainResult | null
 }
 
 export interface AuditLogRow {
@@ -481,6 +543,8 @@ export interface BatchGradingSummary {
   hasHolding: boolean
   qcStage?: string
   qcArrivedAt?: string | null
+  verifying?: number
+  lost?: number
 }
 
 export interface BatchProgressResponse {
@@ -495,6 +559,7 @@ export interface BatchProgressResponse {
   deliveredOrSoldCrabs: number | null
   stockedAt?: string | null
   midCycleEligibleAt?: string | null
+  lostCrabs?: number | null
 }
 
 export interface BatchRequest {
@@ -712,6 +777,7 @@ export interface BoxStateResponse {
   assignedAt: string | null
   rowCode?: string | null
   evidenceId?: number | null
+  crabStatus?: string | null
 }
 
 export interface BulkBoxItemPatch {
@@ -843,6 +909,16 @@ export interface ChangePasswordRequest {
   newPassword: string
 }
 
+export interface ClaimPage {
+  items: ClaimResponse[]
+  page: number
+  pageSize: number
+  total: number
+  waiting: number
+  running: number
+  statuses: StatusCount[]
+}
+
 export interface ClaimResponse {
   claimNo: string
   orderNo: string
@@ -895,6 +971,15 @@ export interface ConfirmStockingPhotoRequest {
   evidenceId?: number | null
   deviceImageId?: number | null
   reason?: string | null
+}
+
+export interface ContractPage {
+  items: ContractSummary[]
+  page: number
+  pageSize: number
+  total: number
+  awaitingMe: number
+  statuses: StatusCount[]
 }
 
 export interface ContractPreviewContentResponse {
@@ -1112,6 +1197,15 @@ export interface CreateShipmentRequest {
   allowSubstitution?: boolean
 }
 
+export interface CustomerOrderPage {
+  items: PreorderResponse[]
+  page: number
+  pageSize: number
+  total: number
+  open: number
+  closed: number
+}
+
 export interface CustomerReplyRequest {
   agree?: boolean
 }
@@ -1149,6 +1243,7 @@ export interface DecisionBatchFacts {
   sellingStartedAt: string | null
   salesCloseAt: string | null
   adminReviewHours: number
+  lostCrabs?: number
 }
 
 export interface DecisionResponse {
@@ -1244,6 +1339,14 @@ export interface DeviceImageResponse {
   runId: string | null
 }
 
+export interface DevicePage {
+  items: DeviceResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: DeviceSummary
+}
+
 export interface DeviceRegisteredResponse {
   device: DeviceResponse
   deviceKey: string
@@ -1275,6 +1378,15 @@ export interface DeviceResponse {
   hardwareColumns?: number | null
   pairingCodeExpiresAt?: string | null
   pairedAt?: string | null
+  operatorName?: string | null
+}
+
+export interface DeviceSummary {
+  inUse: number
+  active: number
+  pendingPairing: number
+  offline: number
+  calibrationDue: number
 }
 
 export interface DirectSaleResponse {
@@ -1686,6 +1798,7 @@ export interface GradeDecisionResponse {
   createdAt: string
   crabUnitId: number
   cPassMark?: number | null
+  boxCode?: string | null
 }
 
 export interface GradeRuleRequest {
@@ -1725,9 +1838,12 @@ export interface GradeRuleSetResponse {
   rules: GradeRuleResponse[]
 }
 
-export interface GradingCheckInResponse {
+export interface GradingCheckInResult {
   batchCode: string
-  arrivedAt: string
+  arrivedAt: string | null
+  status: string
+  distanceM: number | null
+  incidentId: number | null
 }
 
 export interface GradingStandardResponse {
@@ -1744,6 +1860,57 @@ export interface GrantQcRequest {
   userId?: number
 }
 
+export interface HarvestCheckInRequest {
+  assignmentId?: number | null
+  scheduleVersion?: number | null
+  latitude?: number | null
+  longitude?: number | null
+  accuracyM?: number | null
+  sampledAt?: string | null
+  requestVerification?: boolean
+  note?: string | null
+}
+
+export interface HarvestIncidentView {
+  id: number
+  batchCode: string
+  kind: string
+  kindLabel: string
+  status: string
+  severity: string
+  openedAt: string
+  dueAt: string | null
+  overdue: boolean
+  acknowledgedAt: string | null
+  reporterRole: string
+  note: string | null
+  crabCode: string | null
+  slotCode: string | null
+  hasPhoto: boolean
+  explanationChoice: string | null
+  explanationNote: string | null
+  hasExplanationPhoto: boolean
+  explainedAt: string | null
+  explanationDueAt: string | null
+  resolution: string | null
+  resolutionNote: string | null
+  cause: string | null
+  resolvedAt: string | null
+  requestedDate: string | null
+  requestedSlotCode: string | null
+  assignmentId: number | null
+  scheduleVersion: number
+  location: HarvestLocationInfo | null
+}
+
+export interface HarvestLocationInfo {
+  latitude: number | null
+  longitude: number | null
+  accuracyM: number | null
+  distanceM: number | null
+  reason: string | null
+}
+
 export interface HarvestNoticeResponse {
   batchCode: string
   kind: string
@@ -1751,6 +1918,107 @@ export interface HarvestNoticeResponse {
   dueDate: string | null
   days: number
   reason: string | null
+}
+
+export interface HarvestPauseRequest {
+  reason: string
+  note?: string | null
+}
+
+export interface HarvestProgress {
+  total: number
+  decided: number
+  awaitingReview: number
+  awaitingSecondQc: number
+  notMeasured: number
+  measuring: number
+  verifying: number
+  lost: number
+}
+
+export interface HarvestReplaceQcRequest {
+  expectedAssignmentId?: number
+  qcUserId?: number | null
+  reason: string
+}
+
+export interface HarvestReportRequest {
+  kind: string
+  note?: string | null
+  requestedDate?: string | null
+  requestedSlotCode?: string | null
+}
+
+export interface HarvestRescheduleRequest {
+  date?: string
+  slotCode?: string | null
+  reason: string
+  scheduleVersion?: number | null
+  siteId?: number | null
+  qcUserId?: number | null
+}
+
+export interface HarvestResolveRequest {
+  action: string
+  note?: string | null
+  cause?: string | null
+  expectedArrivalAt?: string | null
+  recheckAt?: string | null
+  qcUserId?: number | null
+  date?: string | null
+  slotCode?: string | null
+  siteId?: number | null
+  expectedAssignmentId?: number | null
+  followUpAt?: string | null
+}
+
+export interface HarvestRespondRequest {
+  action: string
+  reason?: string | null
+  scheduleVersion?: number | null
+}
+
+export interface HarvestVisitView {
+  batchCode: string
+  batchStatus: string
+  applies: boolean
+  scheduledDate: string | null
+  slotCode: string | null
+  slotLabel: string | null
+  startsAt: string | null
+  endsAt: string | null
+  siteName: string | null
+  scheduleVersion: number
+  assignmentId: number | null
+  qcName: string | null
+  responseStatus: string | null
+  responseDueAt: string | null
+  arrivedAt: string | null
+  arrivalMethod: string | null
+  arrivedToday: boolean
+  verificationPending: boolean
+  harvestStartedAt: string | null
+  paused: boolean
+  pauseReason: string | null
+  pauseNote: string | null
+  pausedAt: string | null
+  waitUntil: string | null
+  canRespond: boolean
+  canCheckIn: boolean
+  checkInOpensAt: string | null
+  canStartHarvest: boolean
+  startBlockedReason: string | null
+  canMeasure: boolean
+  canDecide: boolean
+  canPause: boolean
+  canResume: boolean
+  canReportQcMissing: boolean
+  canReportInterruption: boolean
+  canRequestReschedule: boolean
+  canReportMissingCrab: boolean
+  canReportSiteIssue: boolean
+  progress: HarvestProgress
+  incidents: HarvestIncidentView[]
 }
 
 export interface HarvestWindowResponse {
@@ -2256,6 +2524,21 @@ export interface OperatorMemberResponse {
   joinedAt: string
 }
 
+export interface OperatorOrderPage {
+  items: PreorderResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: OperatorOrderSummary
+}
+
+export interface OperatorOrderSummary {
+  orderCount: number
+  holdingCount: number
+  holdingCrabs: number
+  holdingValue: number
+}
+
 export interface OperatorProfileRequest {
   legalName: string
   taxCode: string
@@ -2377,6 +2660,7 @@ export interface OverviewRaising {
   feedKg: number
   avgInG: number | null
   avgOutG: number | null
+  lost?: number
 }
 
 export interface OverviewRevenue {
@@ -2414,6 +2698,13 @@ export interface OverviewSourcing {
 
 export interface PagedResultOfAdminBatchResponse {
   items: AdminBatchResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfAdminHarvestIncident {
+  items: AdminHarvestIncident[]
   page: number
   pageSize: number
   total: number
@@ -2461,6 +2752,13 @@ export interface PagedResultOfCaptureRequestResponse {
   total: number
 }
 
+export interface PagedResultOfContractSummary {
+  items: ContractSummary[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export interface PagedResultOfDeviceImageResponse {
   items: DeviceImageResponse[]
   page: number
@@ -2475,6 +2773,20 @@ export interface PagedResultOfExploreBatchResponse {
   total: number
 }
 
+export interface PagedResultOfHoldingExtensionResponse {
+  items: HoldingExtensionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfIntakeExceptionResponse {
+  items: IntakeExceptionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export interface PagedResultOfOperatorEvidenceItem {
   items: OperatorEvidenceItem[]
   page: number
@@ -2484,13 +2796,6 @@ export interface PagedResultOfOperatorEvidenceItem {
 
 export interface PagedResultOfPartySummaryResponse {
   items: PartySummaryResponse[]
-  page: number
-  pageSize: number
-  total: number
-}
-
-export interface PagedResultOfPreorderResponse {
-  items: PreorderResponse[]
   page: number
   pageSize: number
   total: number
@@ -2519,6 +2824,20 @@ export interface PagedResultOfReviewEvidenceSummary {
 
 export interface PagedResultOfSessionResponse {
   items: SessionResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfSettlementSummary {
+  items: SettlementSummary[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfUnmatchedTransactionResponse {
+  items: UnmatchedTransactionResponse[]
   page: number
   pageSize: number
   total: number
@@ -2681,6 +3000,15 @@ export interface PaymentAllocationItem {
   amountVnd: number
 }
 
+export interface PaymentInstructionPage {
+  items: PaymentInstructionResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: PaymentInstructionSummary
+  statuses: StatusCount[]
+}
+
 export interface PaymentInstructionResponse {
   instructionId: number
   type: string
@@ -2697,6 +3025,12 @@ export interface PaymentInstructionResponse {
   createdAt: string
   sentAt: string | null
   completedAt: string | null
+}
+
+export interface PaymentInstructionSummary {
+  waitingCount: number
+  waitingAmount: number
+  failedCount: number
 }
 
 export interface PaymentMethodsResponse {
@@ -3936,6 +4270,8 @@ export interface SettlementBreakdown {
   seedRecoveryPaidVnd?: number
   seedRecoveryOutstandingVnd?: number
   reconciliationStatus?: string | null
+  lostCount?: number
+  lostFoundCount?: number
 }
 
 export interface SettlementCostDocument {
@@ -4769,6 +5105,14 @@ export interface TrancheLineStatus {
   pricePerKg: number
 }
 
+export interface TranchePage {
+  items: TrancheResponse[]
+  page: number
+  pageSize: number
+  total: number
+  summary: TrancheSummary
+}
+
 export interface TrancheRequest {
   seq?: number
   dueDate?: string
@@ -4828,6 +5172,12 @@ export interface TrancheStatusResponse {
   receiveMinuteStep?: number | null
   shipmentArrivedAt?: string | null
   earliestDispatchAt?: string | null
+}
+
+export interface TrancheSummary {
+  requestedCount: number
+  requestedAmount: number
+  explanationCount: number
 }
 
 export interface UnmatchedTransactionResponse {

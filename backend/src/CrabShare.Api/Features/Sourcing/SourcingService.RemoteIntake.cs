@@ -933,10 +933,7 @@ public sealed partial class SourcingService
             }
         }
 
-        var nos = await query.OrderBy(r => r.RemoteReviewDueAt ?? r.CreatedAt).Select(r => r.ReceiptNo).ToListAsync(ct);
-        var list = new List<GoodsReceiptResponse>(nos.Count);
-        foreach (var no in nos) list.Add(await ReceiptAsync(no, ct));
-        return list;
+        return await ReceiptResponsesAsync(await query.OrderBy(r => r.RemoteReviewDueAt ?? r.CreatedAt).ThenBy(r => r.SupplyRecordId).ToListAsync(ct), ct);
     }
 
     private async Task RequireReceiptViewerAsync(Batch batch, CancellationToken ct)

@@ -73,7 +73,10 @@ public sealed partial class GradingService
             .Select(d => new { d.CrabUnitId, d.Status, d.IsSubstandard, d.SpecId, d.FinalSize, d.FinalGrade }).ToListAsync(ct);
         var decided = current.Select(c => c.CrabUnitId).ToHashSet();
         var notMeasured = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding")
-                                                             && !db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent), ct);
+                                                             && !db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent)
+                                                             && !CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).Contains(c.CrabUnitId), ct);
+        var verifying = await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).CountAsync(ct);
+        var lost = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == "Lost", ct);
         var specIds = current.Where(c => c.Status == "Approved" && c.SpecId != null).Select(c => c.SpecId!.Value).Distinct().ToList();
         var specCodes = await db.ProductSpecifications.Where(s => specIds.Contains(s.OfferRecordId)).ToDictionaryAsync(s => s.OfferRecordId, s => s.SpecCode, ct);
         var bySpec = current.Where(c => c.Status == "Approved")
@@ -83,12 +86,12 @@ public sealed partial class GradingService
         var ruleVersion = batch.GradeRuleSetId is { } rs ? await db.GradeRuleSets.Where(s => s.GradingRuleId == rs).Select(s => (int?)s.VersionNo).SingleAsync(ct) : null;
         var qcUser = await db.QcAssignments.Where(a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" &&
                 a.TargetId == batch.BatchId).OrderByDescending(a => a.AssignedAt).ThenByDescending(a => a.QcRecordId)
-            .Select(a => new { a.QcUserId, a.Status, a.RespondedAt }).FirstOrDefaultAsync(ct);
-        var stage = qcUser switch { null => "Unassigned", { Status: "Completed" } => "Done", { Status: not "Assigned" } => "Unassigned", { RespondedAt: null } => "Assigned", _ => "OnSite" };
+            .Select(a => new { a.QcUserId, a.Status, a.ArrivedAt }).FirstOrDefaultAsync(ct);
+        var stage = qcUser switch { null => "Unassigned", { Status: "Completed" } => "Done", { Status: not "Assigned" } => "Unassigned", { ArrivedAt: null } => "Assigned", _ => "OnSite" };
         return new BatchGradingSummary(batch.BatchCode, batch.Status, batch.CrabType, ruleVersion, received, notMeasured,
             current.Count(c => c.Status == "Draft"), current.Count(c => c.Status == "Hold"), current.Count(c => c.Status == "Approved"),
             current.Count(c => c.Status == "Rejected"), current.Count(c => c.Status == "Approved" && c.IsSubstandard), bySpec,
-            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, batch.HasHolding, stage, qcUser?.RespondedAt);
+            me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector) ? qcUser?.QcUserId : null, batch.HasHolding, stage, qcUser?.ArrivedAt, verifying, lost);
     }
 
     /// <summary>Ảnh lượt đo (White hoặc Red) cho người nuôi, Admin và Nhân viên kiểm phẩm.</summary>
@@ -130,11 +133,18 @@ public sealed partial class GradingService
                 .Select(r => new { r.RuleSetId, r.UpperBound }).ToListAsync(ct))
             .GroupBy(r => r.RuleSetId).ToDictionary(g => g.Key, g => g.Max(r => r.UpperBound));
         var specs = await db.ProductSpecifications.Where(s => specIds.Contains(s.OfferRecordId)).ToDictionaryAsync(s => s.OfferRecordId, s => s.SpecCode, ct);
+        // Quyết định 4A: cua còn ở trại vẫn nằm trong hộp, QC cần mã hộp để nhắc trả cua về đúng chỗ sau khi cân.
+        var boxCodes = (await (
+                from a in db.BoxAssignments.AsNoTracking()
+                join p in db.PhysicalSlots.AsNoTracking() on a.SlotId equals p.SlotId
+                where crabIds.Contains(a.CrabUnitId) && a.LeftAt == null
+                select new { a.CrabUnitId, p.SlotCode }).ToListAsync(ct))
+            .ToDictionary(x => x.CrabUnitId, x => x.SlotCode);
         return list.Select(d => new GradeDecisionResponse(d.DecisionNo, batches[d.BatchId], crabs[d.CrabUnitId], sessions[d.MeasurementSessionId],
             rules[d.RuleSetId], d.VersionNo, d.Status, d.IsCurrent, d.WeightG, d.CarapaceLengthCm, d.CIndex, d.EdgeBandMm, d.ProposedSize,
             d.ProposedCLevel, d.ProposedSensory, d.ProposedGrade, HoldReasons.Parse(d.HoldReasons), d.FinalSize, d.FinalGrade,
             d.SpecId is { } sid ? specs[sid] : null, d.IsSubstandard, d.LiveStatus, d.FoodSafety, d.RoeAssessment, d.SensoryNote, d.Reason, d.PhotoUri is not null,
             d.DecidedBy, d.DecidedAt, d.HeldBy, d.SecondQcId, d.SecondConfirmedAt, d.CreatedAt, d.CrabUnitId,
-            passMarks.GetValueOrDefault(d.RuleSetId))).ToList();
+            passMarks.GetValueOrDefault(d.RuleSetId), boxCodes.GetValueOrDefault(d.CrabUnitId))).ToList();
     }
 }

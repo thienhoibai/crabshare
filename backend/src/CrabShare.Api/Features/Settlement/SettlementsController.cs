@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -41,9 +42,21 @@ public sealed class SettlementsController(SettlementReviewService review) : Cont
     [EndpointSummary("Bảng quyết toán đã công bố của các lô tôi góp vốn (tab Quyết toán của cổng nhà đầu tư)")]
     public async Task<ActionResult<IReadOnlyList<SettlementSummary>>> Mine(CancellationToken ct) => Ok(await review.ListMineAsync(ct));
 
+    [HttpGet("me/settlements/paged")]
+    [Authorize(Policy = Policies.Investor)]
+    [EndpointSummary("Bảng quyết toán của tôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang)")]
+    public async Task<ActionResult<PagedResult<SettlementSummary>>> MinePaged([FromQuery] SettlementListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await review.PageMineAsync(filter, paging, ct));
+
     [HttpGet("operator/settlements")]
     [Authorize(Policy = Policies.Operator)]
     [EndpointSummary("Bảng quyết toán đã công bố của các lô thuộc hộ nuôi tôi")]
     public async Task<ActionResult<IReadOnlyList<SettlementSummary>>> OperatorSettlements(CancellationToken ct)
         => Ok(await review.ListForOperatorAsync(ct));
+
+    [HttpGet("operator/settlements/paged")]
+    [Authorize(Policy = Policies.Operator)]
+    [EndpointSummary("Bảng quyết toán các lô của hộ nuôi tôi theo trang, tìm bằng q; dùng cho web")]
+    public async Task<ActionResult<PagedResult<SettlementSummary>>> OperatorSettlementsPaged([FromQuery] SettlementListQuery filter, [FromQuery] PageQuery paging,
+        CancellationToken ct) => Ok(await review.PageForOperatorAsync(filter, paging, ct));
 }

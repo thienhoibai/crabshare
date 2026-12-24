@@ -22,7 +22,7 @@ export default function AdminBatchOps({
   const money = useGet<MoneySummaryResponse>(`${path}/money-summary`)
   const inSettlement = isSettlementStage(batch.status)
   const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${path}/settlement-readiness` : null)
-  const surplusCases = useGet<SurplusAdminCaseResponse[]>('/api/admin/surplus-cases', undefined, { retry: false })
+  const surplusCases = useGet<SurplusAdminCaseResponse[]>('/api/admin/surplus-cases', { batchCode: code }, { retry: false })
   const directSales = useGet<DirectSaleResponse[]>(`${path}/direct-sales`, undefined, { retry: false })
   const [note, setNote] = useState('')
   const resolveSurplus = useSend<SurplusAdminCaseResponse, { note: string }>('post', `/api/admin/surplus-cases/${encodeURIComponent(code)}/resolve`, {
@@ -67,6 +67,7 @@ export default function AdminBatchOps({
                   { label: 'Cua đang nuôi', value: `${p.crabsAlive} con`, tone: 'ok' },
                   { label: 'Số ngày nuôi', value: p.daysRaised ?? '—' },
                   { label: 'Đã chết', value: p.deadCrabs ?? 0, tone: p.deadCrabs ? 'danger' : undefined },
+                  ...(p.lostCrabs ? [{ label: 'Thất thoát', value: p.lostCrabs, tone: 'danger' as const }] : []),
                   { label: 'Đã giao hoặc bán', value: p.deliveredOrSoldCrabs ?? 0 },
                 ]} />
                 {(p.restockedCrabs || p.gradedCrabs) ? (

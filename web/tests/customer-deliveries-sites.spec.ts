@@ -2,7 +2,8 @@ import { confirmDeliveryPin } from './support/deliveryPin'
 /* Cổng khách hàng: chuyến giao của mọi đơn (/customer/deliveries) và địa điểm nhận hàng (/customer/sites). */
 import type { PartySiteResponse, SiteRequest } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
-import { deliveriesAccepted, mockCustomer, orderDelivering, orderPending, ordersPage, shipmentToAccept, sites } from './support/customer'
+import { deliveriesAccepted, mockCustomer, orderDelivering, orderPending, shipmentToAccept, sites } from './support/customer'
+import { customerOrderListReply } from './support/lists'
 
 for (const width of [390, 1195, 2193]) {
   test(`địa chỉ mua trực tiếp và bản đồ điểm nhận ở chiều rộng ${width}`, async ({ page, api }) => {
@@ -108,7 +109,7 @@ test.describe('/customer/deliveries', () => {
 
   test('chưa có đơn nào tới bước giao hàng thì dẫn về danh sách đơn', async ({ page, api }) => {
     mockCustomer(api)
-    api.get('/api/preorders', ordersPage([orderPending]))
+    api.get('/api/preorders', customerOrderListReply([orderPending]))
     await signIn(page, 'Customer')
     await page.goto('/customer/deliveries')
     await expect(page.getByText('Chưa có đơn nào tới bước giao hàng')).toBeVisible()

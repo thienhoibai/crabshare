@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -27,8 +28,9 @@ public sealed class AdminSettlementsController(SettlementService settlements, Se
         => Ok(await payouts.ReconcileSeedRecoveryAsync(id, req, ct));
 
     [HttpGet("settlements")]
-    [EndpointSummary("Lô đang thu hoạch / chờ quyết toán / đã đóng, kèm bảng quyết toán nếu đã tính")]
-    public async Task<ActionResult<IReadOnlyList<AdminSettlementSummary>>> List(CancellationToken ct) => Ok(await settlements.ListForAdminAsync(ct));
+    [EndpointSummary("Lô đang thu hoạch / chờ quyết toán / đã đóng theo trang, kèm bảng quyết toán nếu đã tính; tìm bằng q, lọc bằng group")]
+    public async Task<ActionResult<AdminSettlementPage>> List([FromQuery] AdminSettlementQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await settlements.ListForAdminAsync(filter, paging, ct));
 
     [HttpPost("batches/{code}/settlements")]
     [EndpointSummary("UC38 — Tính bảng quyết toán nháp (201); tính lại trước khi duyệt thì tăng revision_no (200); đã duyệt → 409 settlement.locked")]

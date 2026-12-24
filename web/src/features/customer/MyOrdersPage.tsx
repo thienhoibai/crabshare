@@ -1,15 +1,16 @@
 /* /customer — Đơn của khách và việc cần xử lý. */
 import { useState, type ReactNode } from 'react'
-import { ChevronLeft, ChevronRight, ShoppingBag } from '../../shared/ui/icons'
+import { ShoppingBag } from '../../shared/ui/icons'
 import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, QueryView, StatusBadge, formatDate, label,
+  Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useUrlFilters,
 } from '../../shared/ui/console'
 import { useSpecName } from '../../shared/api/useSizeName'
 import { CustomerTasks } from './CustomerTasks'
-import { OPEN_ORDER, customerOrderStatus, depositHoldExpired, depositState, resaleHoldExpired, resalePaymentLabel, nextTranche, orderHref, useMyOrders } from './customerData'
+import { customerOrderStatus, depositHoldExpired, depositState, resalePaymentLabel, nextTranche, orderHref, useMyOrders, useOpenOrders } from './customerData'
 
 type Filter = 'open' | 'closed' | 'all'
+const STATES = { open: 'Open', closed: 'Closed', all: '' } as const
 
 /** Tên dòng tiền cọc theo trạng thái cọc, để khách đọc là hiểu, không cần thêm nhãn màu. */
 const DEPOSIT_TITLE: Record<string, string> = {
@@ -74,50 +75,46 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   )
 }
 
-/** Danh sách đơn, dùng chung với mục Bao tiêu của cổng nhà đầu tư. */
+/** Danh sách đơn, dùng chung với mục Bao tiêu của cổng nhà đầu tư (đơn của một Lô: ít dòng nên không cần ô tìm). */
 export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?: string }) {
-  const [page, setPage] = useState(1)
-  const [picked, setPicked] = useState<Filter | null>(null)
-  const orders = useMyOrders(page)
+  const filters = useUrlFilters()
+  const q = batchCode ? '' : filters.get('q')
+  // Mở sẵn mục đang xử lý; máy chủ báo mục đó hết đơn thì mở mục Tất cả.
+  const [idle, setIdle] = useState(false)
+  const filter: Filter = filters.get('state') in STATES ? filters.get('state') as Filter : idle ? 'all' : 'open'
+  const orders = useMyOrders({ state: STATES[filter], batchCode, q, page: filters.page })
+  if (!idle && orders.data?.open === 0) setIdle(true)
+  // Việc cần làm tính trên mọi đơn đang xử lý, không riêng trang đang xem.
+  const running = useOpenOrders(batchCode)
 
   return (
       <QueryView query={orders}>
-        {(data) => {
-          const items = batchCode ? data.items.filter(o => o.batchCode === batchCode) : data.items
-          if (items.length === 0) {
+        {({ items, page, pageSize, total, open, closed }) => {
+          if (open + closed === 0) {
             return empty ? <OpPanel>{empty}</OpPanel> : null
           }
-          const isOpen = (o: PreorderResponse) => !!o.unpaidDebt || (OPEN_ORDER.includes(o.status) && !resaleHoldExpired(o))
-          const open = items.filter(isOpen)
-          const closed = items.filter(o => !isOpen(o))
-          const filter = picked ?? (open.length > 0 ? 'open' : 'all')
-          const rows = filter === 'open' ? open : filter === 'closed' ? closed : items
-          const pages = batchCode ? 1 : Math.ceil(data.total / data.pageSize)
           return (
             <>
-              <CustomerTasks orders={items} />
+              <CustomerTasks orders={running.data?.items ?? []} />
               <OpTabs<Filter>
                 value={filter}
-                onChange={setPicked}
+                onChange={(key) => filters.set({ state: key })}
                 label="Lọc đơn hàng"
                 items={[
-                  { key: 'open', label: 'Đang xử lý', count: open.length },
-                  { key: 'closed', label: 'Đã xong', count: closed.length },
+                  { key: 'open', label: 'Đang xử lý', count: open },
+                  { key: 'closed', label: 'Đã xong', count: closed },
                   { key: 'all', label: 'Tất cả' },
                 ]}
               />
+              {!batchCode && (
+                <div className="op-toolbar">
+                  <SearchBox label="Tìm đơn" placeholder="Mã đơn, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                </div>
+              )}
               <OpPanel title="Danh sách đơn">
-                {rows.length > 0 ? <ul className="customer-order-list">{rows.map((order) => <OrderRow key={order.orderNo} order={order} />)}</ul>
-                  : <OpEmpty title="Không có đơn nào ở mục này" />}
-                {pages > 1 && (
-                  <div className="op-pager">
-                    <span>Trang {data.page} / {pages} · {data.total} đơn</span>
-                    <div>
-                      <button type="button" className="rd-iconbtn" aria-label="Trang trước" disabled={data.page <= 1} onClick={() => setPage(data.page - 1)}><ChevronLeft size={18} /></button>
-                      <button type="button" className="rd-iconbtn" aria-label="Trang sau" disabled={data.page >= pages} onClick={() => setPage(data.page + 1)}><ChevronRight size={18} /></button>
-                    </div>
-                  </div>
-                )}
+                {items.length > 0 ? <ul className="customer-order-list">{items.map((order) => <OrderRow key={order.orderNo} order={order} />)}</ul>
+                  : <OpEmpty title={q ? 'Không có đơn nào khớp' : 'Không có đơn nào ở mục này'} />}
+                <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
               </OpPanel>
             </>
           )

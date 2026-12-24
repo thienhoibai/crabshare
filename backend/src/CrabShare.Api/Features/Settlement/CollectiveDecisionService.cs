@@ -67,7 +67,7 @@ public sealed record UnsoldCrabGroup(string SizeCode, bool Below, int Crabs, dec
 /// <summary>Tình hình Lô lúc đang biểu quyết, để nhà đầu tư biết mình đang quyết định về cái gì.</summary>
 public sealed record DecisionBatchFacts(string Title, string Status, string CrabType, int InvestorCount, long TotalCapital, long? MyCapital,
     int TotalCrabs, int SoldCrabs, int DeadCrabs, IReadOnlyList<UnsoldCrabGroup> Unsold, DateTimeOffset? SellingStartedAt, DateTimeOffset? SalesCloseAt,
-    int AdminReviewHours);
+    int AdminReviewHours, int LostCrabs = 0);
 
 public sealed record SurplusAdminCaseResponse(
     string BatchCode,
@@ -572,21 +572,14 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         return escalated;
     }
 
-    public async Task<IReadOnlyList<SurplusAdminCaseResponse>> ListSurplusCasesAsync(CancellationToken ct)
-    {
-        var batches = await db.Batches.AsNoTracking()
-            .Where(b => b.SurplusAdminCaseStatus != null)
-            .OrderByDescending(b => b.SurplusAdminCaseAt)
+    public async Task<IReadOnlyList<SurplusAdminCaseResponse>> ListSurplusCasesAsync(string? batchCode, CancellationToken ct)
+        => await db.Batches.AsNoTracking()
+            .Where(b => b.SurplusAdminCaseStatus != null && (batchCode == null || b.BatchCode == batchCode))
+            .OrderByDescending(b => b.SurplusAdminCaseAt).ThenByDescending(b => b.BatchId)
+            .Select(b => new SurplusAdminCaseResponse(b.BatchCode, b.Title, b.Status, b.SurplusAdminCaseStatus!,
+                b.SurplusAdminCaseAt, b.SurplusAdminDueAt, b.SurplusAdminOwnerId, b.SurplusAdminNote, b.SurplusAdminDecisionId,
+                db.CrabUnits.Count(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned"))))
             .ToListAsync(ct);
-        var result = new List<SurplusAdminCaseResponse>();
-        foreach (var b in batches)
-        {
-            var unsold = await db.CrabUnits.CountAsync(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned"), ct);
-            result.Add(new SurplusAdminCaseResponse(b.BatchCode, b.Title, b.Status, b.SurplusAdminCaseStatus,
-                b.SurplusAdminCaseAt, b.SurplusAdminDueAt, b.SurplusAdminOwnerId, b.SurplusAdminNote, b.SurplusAdminDecisionId, unsold));
-        }
-        return result;
-    }
 
     public async Task<SurplusAdminCaseResponse> ResolveSurplusCaseAsync(string batchCode, ResolveSurplusCaseRequest req, CancellationToken ct)
     {
@@ -787,7 +780,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             (long)shares.Sum(s => s.ConfirmedAmount), me.IsAuthenticated && shares.Any(s => s.InvestorId == me.UserId) ? (long)shares.Where(s => s.InvestorId == me.UserId).Sum(s => s.ConfirmedAmount) : null,
             stock.Values.Sum(), Count("Allocated", "Shipped", "Delivered", "Sold"), Count("Dead", "Destroyed"), unsold,
             batch.SellingStartedAt, SellingPolicy.SalesCloseAt(batch),
-            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, clock.GetUtcNow(), ct));
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, clock.GetUtcNow(), ct), Count("Lost"));
     }
 
     private async Task<DecisionResponse> ResponseAsync(CollectiveDecision d, Batch batch, DecisionBatchFacts? facts, CancellationToken ct)
@@ -903,9 +896,9 @@ public sealed class CollectiveDecisionsController(CollectiveDecisionService deci
     public async Task<ActionResult<SettlementReadinessResponse>> Readiness(string code, CancellationToken ct) => Ok(await readiness.CheckAsync(code, ct, me.IsInRole(Roles.Investor) ? me.UserId : (long?)null));
 
     [HttpGet("api/admin/surplus-cases"), Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Danh sách hồ sơ Admin xử lý khi biểu quyết bán phần dư không thông qua")]
-    public async Task<ActionResult<IReadOnlyList<SurplusAdminCaseResponse>>> SurplusCases(CancellationToken ct)
-        => Ok(await decisions.ListSurplusCasesAsync(ct));
+    [EndpointSummary("Hồ sơ Admin xử lý khi biểu quyết bán phần dư không thông qua; batchCode để chỉ lấy một Lô")]
+    public async Task<ActionResult<IReadOnlyList<SurplusAdminCaseResponse>>> SurplusCases([FromQuery] string? batchCode, CancellationToken ct)
+        => Ok(await decisions.ListSurplusCasesAsync(batchCode, ct));
 
     [HttpPost("api/admin/surplus-cases/{code}/resolve"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin ghi nhận hướng xử lý hồ sơ phần dư (không ghi đè kết quả biểu quyết)")]

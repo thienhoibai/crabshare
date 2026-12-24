@@ -1,29 +1,58 @@
 /* Danh sách quyết toán của Quản trị (/admin/settlements): Lô đang bán, chờ quyết toán, đang quyết toán, đã đóng;
    xem điều kiện còn thiếu và tính bảng nháp lần đầu. Các bước sau bảng nháp nằm ở trang chi tiết. */
-import type { AdminSettlementSummary, CalculateSettlementRequest } from '../src/shared/api/api.gen'
+import type { AdminSettlementSummary, CalculateSettlementRequest, PaymentInstructionResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, vnd, type Page } from './support/app'
 import { draftSettlement, mockAdmin, sellingReadiness, settlements, shownDateTime } from './support/admin'
+import { instructionListReply, listReply, settlementListReply } from './support/lists'
 
 const [awaiting, proposed, selling, closed] = settlements
 const row = (page: Page, s: AdminSettlementSummary) => page.getByRole('row').filter({ hasText: s.batchCode })
+
+/** Một lệnh chi của bảng quyết toán nháp dùng trong các test dưới. */
+const payout = (instructionId: number, status: string, over: Partial<PaymentInstructionResponse> = {}): PaymentInstructionResponse => ({
+  instructionId, type: 'Payout', amount: 5_000_000, status, batchCode: draftSettlement.batchCode, beneficiary: `Nhà đầu tư ${instructionId}`, contributionId: null,
+  orderId: null, trancheId: null, trancheNo: null, settlementLineId: instructionId, note: null, createdAt: '2026-12-07T09:00:00Z', sentAt: null, completedAt: null, ...over,
+})
 
 test('hiện tiến độ chi ngay trên bảng; đã gửi hết thì không gửi lại', async ({ page, api }) => {
   const approvedAt = '2026-12-07T09:00:00Z'
   api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, {
     ...draftSettlement, status: 'Approved', approvedAt,
   })
-  api.get('/api/admin/payment-instructions', [
-    { type: 'Payout', status: 'Succeeded', createdAt: approvedAt },
-    { type: 'Payout', status: 'Sent', createdAt: approvedAt },
-    { type: 'PlatformFee', status: 'Sent', createdAt: approvedAt },
-    { type: 'Refund', status: 'Succeeded', createdAt: approvedAt },
-    { type: 'Payout', status: 'Succeeded', createdAt: '2026-11-01T07:00:00Z' },
-  ])
+  api.get('/api/admin/payment-instructions', instructionListReply([
+    payout(1, 'Succeeded'), payout(2, 'Sent'), payout(3, 'Sent', { type: 'PlatformFee' }), payout(4, 'Succeeded', { type: 'Refund' }),
+  ]))
   await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
   await expect(page.getByRole('heading', { name: `Quyết toán ${draftSettlement.batchTitle}`, level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Ngân hàng đang xử lý', { exact: true })).toBeVisible()
   await expect(page.getByText('1/3 lệnh thành công', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toHaveCount(0)
+  // Máy chủ tự chọn đúng các lệnh do bảng này lập và đếm theo trạng thái.
+  expect(api.sent('GET', '/api/admin/payment-instructions')[0].query).toEqual({ settlementId: String(draftSettlement.settlementId), pageSize: '1' })
+})
+
+test('bảng nhiều nhà đầu tư: tiến độ đếm đủ mọi lệnh, danh sách lệnh chi chia trang', async ({ page, api }) => {
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, { ...draftSettlement, status: 'Approved', approvedAt: '2026-12-07T09:00:00Z' })
+  api.get('/api/admin/payment-instructions', instructionListReply(Array.from({ length: 230 }, (_, i) => payout(i + 1, i === 229 ? 'Created' : 'Succeeded'))))
+  await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
+  await expect(page.getByText('229/230 lệnh thành công', { exact: true })).toBeVisible()
+  // Lệnh chưa gửi nằm ở trang cuối vẫn được tính: còn nút gửi.
+  await expect(page.getByRole('button', { name: 'Gửi lệnh chi trả' })).toBeVisible()
+  await page.getByRole('tab', { name: /Lệnh chi/ }).click()
+  await expect(page.getByText('1–20 trong 230 lệnh')).toBeVisible()
+  await page.getByRole('button', { name: 'Trang sau' }).click()
+  await expect(page.getByText('21–40 trong 230 lệnh')).toBeVisible()
+  await expect(page.getByRole('row').filter({ hasText: 'Nhà đầu tư 21' })).toBeVisible()
+})
+
+test('cua thất thoát hiện riêng với cua chết, kèm số con đã tìm thấy lại cần đối soát', async ({ page, api }) => {
+  api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, {
+    ...draftSettlement, breakdown: { ...draftSettlement.breakdown, lostCount: 3, lostFoundCount: 1 },
+  })
+  api.get('/api/admin/payment-instructions', instructionListReply([]))
+  await page.goto(`/admin/settlements/${draftSettlement.settlementId}`)
+  await page.getByText('Số liệu đối chiếu').click()
+  await expect(page.getByText('3 con, 1 con đã tìm thấy lại, cần đối soát')).toBeVisible()
 })
 
 test.beforeEach(async ({ page, api }) => {
@@ -39,7 +68,7 @@ test('Admin xem trước khoản 1 đồng, xác nhận ghép rồi mở đúng 
     paymentRequestReference: null, paymentRequestStatus: null, paymentRequestAmount: null,
   }
   let matched = false
-  api.get(base, () => matched ? [] : [txn])
+  api.get(base, listReply(() => matched ? [] : [txn]))
   api.get(`${base}/82/orders`, [{ orderNo: 'OD82', totalAmount: 2880000, matchedAmount: 2879999 }])
   api.post(`${base}/82/match`, () => { matched = true; return { orderNo: 'OD82', settlementId: 31 } })
   await page.goto('/admin/finance?tab=unmatched')
@@ -89,7 +118,7 @@ test('mỗi Lô hiện trạng thái, bảng quyết toán, doanh thu thực thu
   await expect(last.getByRole('link', { name: 'Xem bảng' })).toHaveAttribute('href', '/admin/settlements/12')
   await expect(last.getByRole('button')).toHaveCount(0)
 
-  // Các mục lọc ngay trên dữ liệu đã tải, không gọi lại máy chủ.
+  // Mỗi mục hỏi máy chủ đúng nhóm Lô của nó.
   await page.getByRole('tab', { name: 'Đang bán' }).click()
   await expect(page.getByRole('row')).toHaveCount(2)
   await expect(row(page, selling)).toBeVisible()
@@ -98,7 +127,7 @@ test('mỗi Lô hiện trạng thái, bảng quyết toán, doanh thu thực thu
   await expect(row(page, closed)).toBeVisible()
   await page.getByRole('tab', { name: 'Chờ và đang quyết toán' }).click()
   await expect(page.getByRole('row')).toHaveCount(3)
-  expect(api.sent('GET', '/api/admin/settlements')).toHaveLength(1)
+  expect(api.sent('GET', '/api/admin/settlements').map((c) => c.query.group)).toEqual([undefined, 'Selling', 'Closed', 'Settling'])
   expect(api.writes()).toEqual([])
 })
 
@@ -183,7 +212,7 @@ test('máy chủ không tính được thì báo lỗi trong hộp xác nhận v
 
 test('duyệt bị chặn khi còn giao dịch chưa khớp, đối soát xong mới được gửi chi và đóng lô', async ({ page, api }) => {
   const base = `/api/admin/settlements/${draftSettlement.settlementId}`
-  api.get('/api/admin/payment-instructions', [])
+  api.get('/api/admin/payment-instructions', instructionListReply([]))
   let settlement = {
     ...draftSettlement, status: 'Proposed', feedbackDeadline: '2020-01-01T00:00:00Z',
     breakdown: { ...draftSettlement.breakdown, collectedDeliveryFees: 200_000 },
@@ -217,7 +246,7 @@ test('duyệt bị chặn khi còn giao dịch chưa khớp, đối soát xong m
 })
 
 test('chưa có Lô nào tới giai đoạn quyết toán thì báo trống', async ({ page, api }) => {
-  api.get('/api/admin/settlements', [])
+  api.get('/api/admin/settlements', settlementListReply([]))
   await page.goto('/admin/settlements')
   await expect(page.getByText('Chưa có Lô nào tới giai đoạn quyết toán')).toBeVisible()
   await page.getByRole('tab', { name: 'Đã đóng' }).click()

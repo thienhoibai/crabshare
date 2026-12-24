@@ -1,10 +1,12 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
+using SettlementEntity = CrabShare.Api.Infrastructure.Persistence.Entities.Settlement;
 
 namespace CrabShare.Api.Features.Settlement;
 
@@ -26,6 +28,7 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
             var s = await db.Settlements.Include(x => x.Batch).SingleOrDefaultAsync(x => x.SettlementRecordId == settlementId, ct) ?? throw NotFound();
             if (s.Status != "Draft")
                 throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
+            await SettlementService.RequireMidCycleSettledAsync(db, s.Batch, ct);
             await SettlementService.RequireCurrentRevenueAsync(db, s, ct);
             var now = Now();
             await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);
@@ -103,35 +106,49 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
     }, ct);
 
     /// <summary>Bảng quyết toán đã công bố của các lô tôi góp vốn.</summary>
-    public async Task<IReadOnlyList<SettlementSummary>> ListMineAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<SettlementSummary>> ListMineAsync(CancellationToken ct) => await Mine(new SettlementListQuery()).ToListAsync(ct);
+
+    public Task<PagedResult<SettlementSummary>> PageMineAsync(SettlementListQuery filter, PageQuery paging, CancellationToken ct) => Mine(filter).ToPagedAsync(paging, ct);
+
+    /// <summary>Bảng quyết toán đã công bố của các lô thuộc hộ nuôi của tôi.</summary>
+    public async Task<IReadOnlyList<SettlementSummary>> ListForOperatorAsync(CancellationToken ct) => await OfOperator(new SettlementListQuery()).ToListAsync(ct);
+
+    public Task<PagedResult<SettlementSummary>> PageForOperatorAsync(SettlementListQuery filter, PageQuery paging, CancellationToken ct) => OfOperator(filter).ToPagedAsync(paging, ct);
+
+    private IQueryable<SettlementSummary> Mine(SettlementListQuery filter)
     {
         if (!me.IsInRole(Roles.Investor)) throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có sao kê quyết toán.");
         var userId = me.UserId;
         var now = clock.GetUtcNow();
-        return await db.Settlements.AsNoTracking()
-            .Where(s => s.Status != "Draft" && s.Batch.CapitalShares.Any(c => c.InvestorId == userId))
-            .OrderByDescending(s => s.ProposedAt)
+        return Published(filter).Where(s => s.Batch.CapitalShares.Any(c => c.InvestorId == userId))
+            .OrderByDescending(s => s.ProposedAt).ThenByDescending(s => s.SettlementRecordId)
             .Select(s => new SettlementSummary(
                 s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Status, s.RevisionNo, (long)s.RevenuePool,
                 s.SettlementLines.Where(l => l.InvestorId == userId).Select(l => (long?)l.NetPayout).FirstOrDefault(),
                 s.FeedbackDeadline, (s.Status == "Proposed" || s.Status == "Disputed") && s.FeedbackDeadline >= now,
-                s.SettlementFeedbacks.Count(f => f.UserId == userId && f.Status == "Open")))
-            .ToListAsync(ct);
+                s.SettlementFeedbacks.Count(f => f.UserId == userId && f.Status == "Open")));
     }
 
-    /// <summary>Bảng quyết toán đã công bố của các lô thuộc hộ nuôi của tôi.</summary>
-    public async Task<IReadOnlyList<SettlementSummary>> ListForOperatorAsync(CancellationToken ct)
+    private IQueryable<SettlementSummary> OfOperator(SettlementListQuery filter)
     {
         var operatorId = me.RequireOperatorId();
         var now = clock.GetUtcNow();
-        return await db.Settlements.AsNoTracking()
-            .Where(s => s.Status != "Draft" && s.Batch.OperatorId == operatorId)
-            .OrderByDescending(s => s.ProposedAt)
+        return Published(filter).Where(s => s.Batch.OperatorId == operatorId)
+            .OrderByDescending(s => s.ProposedAt).ThenByDescending(s => s.SettlementRecordId)
             .Select(s => new SettlementSummary(
                 s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Status, s.RevisionNo, (long)s.RevenuePool, null,
                 s.FeedbackDeadline, (s.Status == "Proposed" || s.Status == "Disputed") && s.FeedbackDeadline >= now,
-                s.SettlementFeedbacks.Count(f => f.Status == "Open")))
-            .ToListAsync(ct);
+                s.SettlementFeedbacks.Count(f => f.Status == "Open")));
+    }
+
+    /// <summary>Bản nháp chỉ Admin thấy.</summary>
+    private IQueryable<SettlementEntity> Published(SettlementListQuery filter)
+    {
+        var query = db.Settlements.AsNoTracking().Where(s => s.Status != "Draft");
+        if (!string.IsNullOrWhiteSpace(filter.BatchCode)) query = query.Where(s => s.Batch.BatchCode == filter.BatchCode);
+        if (filter.Term() is { } term)
+            query = query.Where(s => s.Batch.BatchCode.Contains(term) || EF.Functions.Collate(s.Batch.Title, PagingExtensions.NoAccent).Contains(term));
+        return query;
     }
 
     /// <summary>Người đang xem là ai với bảng này; bản nháp chỉ admin thấy. Không có quyền → 404 (không lộ là có bảng).</summary>

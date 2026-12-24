@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Alerts;
 
@@ -21,6 +22,15 @@ public sealed class AcknowledgeAlertRequest
     [Required, StringLength(300), RegularExpression(@"[\s\S]*\S[\s\S]*", ErrorMessage = "Vui lòng ghi cách xử lý cảnh báo.")]
     public string ResponseNote { get; init; } = "";
 }
+
+/// <summary>Bộ lọc cảnh báo của hộ nuôi. Group Open = chưa đóng (gồm cả cảnh báo đã chuyển Admin). Q tìm theo mã Lô, nội dung.</summary>
+public sealed class AlertListQuery : SearchQuery
+{
+    [AllowedValues(null, "Open", "Acknowledged", "Resolved")]
+    public string? Group { get; set; }
+}
+
+public sealed record AlertPage(IReadOnlyList<AlertResponse> Items, int Page, int PageSize, int Total, IReadOnlyList<StatusCount> Statuses);
 
 public sealed class AdminAlertFilter
 {

@@ -78,6 +78,8 @@ public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f) : IClassFixt
         Assert.Equal("Assigned", summary.GetProperty("qcStage").GetString());
 
         using var weigher = await Br15Scenario.WeigherAsync(f, batch.Code);
+        // Không phải xếp hộp, nhưng như mọi Lô lưu nuôi vẫn phải bắt đầu thu hoạch sau khi người kiểm đã có mặt.
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{batch.Code}/start-harvest", null));
         foreach (var code in codes) await WeighAndApproveAsync(weigher, code);
 
         await using var after = f.OpenDb();
@@ -86,6 +88,10 @@ public sealed class EarlyLiquidationUnboxedCrabTests(Br15Fixture f) : IClassFixt
         Assert.Equal("Completed", await after.QcAssignments.Where(a => a.BatchId == batch.BatchId && a.AssignmentKind == "GradingSession")
             .Select(a => a.Status).SingleAsync());
         Assert.Equal(codes.Count, await after.DecisionCrabScopes.CountAsync(x => x.BatchId == batch.BatchId));
+
+        // Con chưa từng ở hộp không có gì để "nhận lại": lô thanh lý sớm không xếp hộp nữa, kể cả qua đường chuyển hộp.
+        var move = await Br15Fixture.PostJson(farmer, $"/api/crab-units/{unboxed}/move", new { slotCode = "0002", reason = "Khách trả lại" });
+        Assert.Equal("holding.crab_not_in_box", await Br15Fixture.ErrorCode(move));
     }
 
     [Fact]

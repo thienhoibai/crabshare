@@ -21,6 +21,10 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         var query = db.Operators.AsNoTracking();
         if (filter.Status is not null)
             query = query.Where(o => o.Status == filter.Status);
+        if (filter.Term() is { } term)
+            query = query.Where(o => EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(term) || o.TaxCode.Contains(term) || o.BusinessRegNo!.Contains(term)
+                || o.OperatorMembers.Any(m => m.MemberRole == "Owner"
+                    && (EF.Functions.Collate(m.User.FullName, PagingExtensions.NoAccent).Contains(term) || m.User.Email.Contains(term) || m.User.Phone!.Contains(term))));
         var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
         var operatorIds = page.Items.Select(o => o.OperatorId).ToArray();

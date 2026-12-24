@@ -10,7 +10,7 @@ public sealed class AuditLogController(AuditLogQueryService audit) : ControllerB
 {
     [EndpointSummary("Tra cứu nhật ký kiểm toán")]
     [HttpGet]
-    public async Task<ActionResult<AuditLogPage>> List([FromQuery] AuditLogQuery query, [FromQuery] PageQuery paging, CancellationToken ct)
+    public async Task<ActionResult<AuditLogPage>> List([FromQuery] AuditLogListQuery query, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await audit.ListAsync(query, paging, ct));
     [EndpointSummary("Xuất nhật ký kiểm toán")]
     [HttpGet("export")]

@@ -341,6 +341,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'Holding': ('Đang lưu nuôi', Tone.ok),
     'Graded': ('Đã phân hạng', Tone.info),
     'Allocated': ('Đã phân bổ', Tone.gold),
+    'Lost': ('Thất thoát', Tone.danger),
     'Shipped': ('Đã xuất', Tone.gold),
     'Delivered': ('Đã giao', Tone.ok),
     'Sold': ('Đã bán', Tone.ok),

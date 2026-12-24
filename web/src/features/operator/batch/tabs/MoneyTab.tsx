@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { Vote } from '../../../../shared/ui/icons'
 import type {
-  DecisionResponse, MoneySummaryResponse, ProposeDecisionRequest, SettlementReadinessResponse, SettlementSummary, SiteVisitReportResponse,
+  DecisionResponse, MoneySummaryResponse, PagedResultOfSettlementSummary, ProposeDecisionRequest, SettlementReadinessResponse, SiteVisitReportResponse,
   SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
@@ -27,17 +27,17 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
   const isP = batch.batchMode === 'P'
   const { owner } = useIsOwner()
   const money = useGet<MoneySummaryResponse>(`${base}/money-summary`)
-  const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null)
+  const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null, { batchCode: code })
   const visits = useGet<SiteVisitReportResponse[]>(isP ? `${base}/site-visits` : null)
   const decisions = useGet<DecisionResponse[]>(isP ? `${base}/decisions` : null)
   const survival = useGet<SurvivalStatusResponse>(isP ? `${base}/survival-status` : null, undefined, { retry: false })
   const inSettlement = isSettlementStage(batch.status)
   const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${base}/settlement-readiness` : null)
-  const settlements = useGet<SettlementSummary[]>('/api/operator/settlements')
+  const settlements = useGet<PagedResultOfSettlementSummary>('/api/operator/settlements/paged', { batchCode: code, pageSize: 1 })
   const [propose, setPropose] = useState(false)
 
-  const published = settlements.data?.find((s) => s.batchCode === code)
-  const milestones = (tranches.data ?? []).filter((t) => t.batchCode === code)
+  const published = settlements.data?.items[0]
+  const milestones = tranches.data ?? []
   const names = Object.fromEntries((batch.costPlan?.milestones ?? []).map((m) => [m.no, m.name]))
   const openVotes = (decisions.data ?? []).filter((d) => d.status === 'Open')
   const pastVotes = (decisions.data ?? []).filter((d) => d.status !== 'Open')
@@ -101,7 +101,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
       <UnpaidDebtNote debt={readiness.data?.unpaidDebts} />
 
       {closing && conditions.length > 0 && (
-        <OpPanel title="Chờ quyết toán" subtitle="Đủ cả sáu điều kiện thì Lô chuyển sang chờ quyết toán.">
+        <OpPanel title="Chờ quyết toán" subtitle="Đạt đủ mọi điều kiện thì Lô chuyển sang chờ quyết toán.">
           <OpMeter label="Điều kiện đã đạt" value={conditions.length - unmet.length} max={conditions.length} />
           {unmet.length > 0 && <OpFlow steps={conditionSteps(unmet)} />}
         </OpPanel>
@@ -136,7 +136,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
           <BatchLifecycleFlow status={batch.status} batchMode={batch.batchMode} hasHolding={batch.hasHolding} />
         </OpPanel>
       ) : !closing && conditions.length > 0 ? (
-        <OpMore label="Sáu điều kiện chờ quyết toán" count={unmet.length}>
+        <OpMore label="Điều kiện chờ quyết toán" count={unmet.length}>
           <OpFlow steps={conditionSteps(conditions)} />
         </OpMore>
       ) : null}

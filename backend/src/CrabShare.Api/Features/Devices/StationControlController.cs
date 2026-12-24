@@ -21,7 +21,7 @@ public sealed class StationControlController(AppDbContext db, ICurrentUser me, T
     [HttpGet]
     public async Task<ActionResult<StationStartStatus?>> Last(string code, string sessionNo, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        var owner = await weigher.StationUserAsync(batchCode, ct, allowPaused: true);
         var device = await db.Devices.AsNoTracking().AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceCode == code && d.DeviceType == "Station" && d.Status != "Removed", ct)
             ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm của đơn vị.");
         var session = await FindSession(device.DeviceId, sessionNo, owner, batchCode, ct);

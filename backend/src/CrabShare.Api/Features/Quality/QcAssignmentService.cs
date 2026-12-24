@@ -586,7 +586,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 a.ResponseStatus,
                 a.ResponseDueAt,
                 a.AttemptNo,
-                a.RespondedAt,
+                a.ArrivedAt,
                 a.LinkedReceiptId,
                 a.SampleSeed,
             })
@@ -669,13 +669,12 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             string? supplierName = null;
             int? expectedCount = null;
             string? inspectionMode = null;
-            // Buổi cân phân hạng không có bước nhận lịch, nên giờ phản hồi chính là giờ điểm danh tại trại.
-            DateTimeOffset? arrivedAt = r.AssignmentKind == QcAssignmentKinds.GradingSession ? r.RespondedAt : null;
+            DateTimeOffset? arrivedAt = r.AssignmentKind == QcAssignmentKinds.GradingSession ? r.ArrivedAt : null;
             DateOnly? prevDate = null;
             string? prevSlotLabel = null;
             string? rescheduleReason = null;
             DateTimeOffset? expiresAt = null;
-            DateTimeOffset? responseDueAt = null;
+            DateTimeOffset? responseDueAt = r.AssignmentKind == QcAssignmentKinds.GradingSession ? r.ResponseDueAt : null;
             int? attemptNo = null;
             int? maxAutoAttempts = null;
 
@@ -807,6 +806,12 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 .Select(p => targetType == "ProcurementOrderReschedule" ? (p.PendingScheduleSiteId ?? p.ScheduleSiteId) : p.ScheduleSiteId)
                 .SingleOrDefaultAsync(ct);
             site = await FindSiteAsync(poSite);
+        }
+
+        else if (assignmentKind is QcAssignmentKinds.GradingSession or QcAssignmentKinds.SecondReview)
+        {
+            // Lô thu hoạch dùng điểm hẹn đã chốt khi lập lịch.
+            site = await FindSiteAsync(await db.HarvestVisits.AsNoTracking().Where(v => v.BatchId == batchId).Select(v => v.SiteId).FirstOrDefaultAsync(ct));
         }
 
         if (site is null)

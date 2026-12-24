@@ -20,7 +20,7 @@ namespace CrabShare.Api.Tests.Br15;
 /// Lô T không lưu nuôi: cua nhận xong đo bằng cân tay và thước kẹp rồi Nhân viên kiểm phẩm duyệt.
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
+public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
     // Cua thịt (bảng 3.2, 3.3): 320 g là size L; C = khối lượng ÷ CL³.
     private static readonly (decimal W, decimal Cl) LSpecial = (320m, 7.5m); // C = 0,7585 → FAT-L-G1

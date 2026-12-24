@@ -4,7 +4,7 @@
 import { useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft, Printer } from '../../../shared/ui/icons'
-import type { AllocationResponse, PagedResultOfPreorderResponse, PreorderResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
+import type { AllocationResponse, OperatorOrderPage, PreorderResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpAside, OpBack, OpBadge, OpBtn, OpDl, OpFlow, OpHeading, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDateTime, useGet,
   type FlowStep,
@@ -25,8 +25,8 @@ export default function ShipmentPage() {
 }
 
 function ShipmentView({ s }: { s: ShipmentResponse }) {
-  // Người nuôi không đọc được đơn của khách qua /api/preorders/{orderNo} (chỉ khách đọc được), nên tìm đơn trong danh sách đơn của hộ nuôi.
-  const mine = useGet<PagedResultOfPreorderResponse>('/api/operators/me/preorders', { pageSize: 100 })
+  // Người nuôi không đọc được đơn của khách qua /api/preorders/{orderNo} (chỉ khách đọc được), nên tìm theo mã đơn trong danh sách đơn của hộ nuôi.
+  const mine = useGet<OperatorOrderPage>('/api/operators/me/preorders', { q: s.orderNo })
   const order = { data: mine.data?.items.find((o) => o.orderNo === s.orderNo) as PreorderResponse | undefined, isError: mine.isError || (mine.isSuccess && !mine.data.items.some((o) => o.orderNo === s.orderNo)) }
   const code = order.data?.batchCode
   const tranches = useGet<TrancheStatusResponse[]>(code ? `/api/batches/${enc(code)}/delivery-tranches` : null, undefined, { refetchInterval: s.status === 'Scheduled' ? 5000 : false })

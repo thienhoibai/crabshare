@@ -1,14 +1,17 @@
-/* /operator/alerts — Cảnh báo của trại (GET /api/operators/me/alerts) và ghi cách xử lý trước hạn phản hồi
+/* /operator/alerts — Cảnh báo của trại (GET /api/operators/me/alerts/paged) và ghi cách xử lý trước hạn phản hồi
    (POST /api/alerts/{id}/acknowledge). Phản hồi trễ hạn thì cảnh báo vẫn chuyển cho Admin theo dõi. */
 import { useState } from 'react'
 import { AlertTriangle, BellRing } from '../../shared/ui/icons'
-import type { AcknowledgeAlertRequest, AlertResponse } from '../../shared/api/api.gen'
+import type { AcknowledgeAlertRequest, AlertPage, AlertResponse } from '../../shared/api/api.gen'
 import CareLogDialog from './CareLogDialog'
 import {
-  Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, QueryView, StatusBadge, TextArea, formatDateTime, label, tone, useGet, useSend,
+  Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, TextArea, countOf, formatDateTime, label, tone,
+  useGet, useSend, useUrlFilters,
 } from '../../shared/ui/console'
 
 type Filter = 'todo' | 'Acknowledged' | 'Resolved' | 'all'
+/** Nhóm cảnh báo gửi máy chủ của từng mục; Open gồm cả cảnh báo đã chuyển cấp. */
+const GROUPS: Record<Filter, string> = { todo: 'Open', Acknowledged: 'Acknowledged', Resolved: 'Resolved', all: '' }
 const isOpen = (a: AlertResponse) => a.status === 'Open' || a.status === 'Escalated'
 const needsReply = (a: AlertResponse) => isOpen(a) && !a.acknowledgedAt
 const isLate = (a: AlertResponse) => new Date(a.ackDeadline).getTime() < Date.now()
@@ -39,33 +42,37 @@ export function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; on
 }
 
 export default function OperatorAlerts() {
-  const [filter, setFilter] = useState<Filter>('todo')
+  const filters = useUrlFilters()
+  const filter: Filter = filters.get('tab') in GROUPS ? filters.get('tab') as Filter : 'todo'
+  const q = filters.get('q')
   const [selected, setSelected] = useState<AlertResponse | null>(null)
   const [backfill, setBackfill] = useState<AlertResponse | null>(null)
-  const alerts = useGet<AlertResponse[]>('/api/operators/me/alerts', undefined, { refetchInterval: 30_000 })
-  const all = alerts.data ?? []
-  const shown = all.filter((a) => (filter === 'all' ? true : filter === 'todo' ? isOpen(a) : a.status === filter))
+  const alerts = useGet<AlertPage>('/api/operators/me/alerts/paged', { group: GROUPS[filter], q, page: filters.page, pageSize: 20 }, { refetchInterval: 30_000 })
   // Chỉ cảnh báo đầu tiên cần phản hồi có nút chính, để màn hình có một việc nổi bật.
-  const firstToReply = shown.find(needsReply)?.id
+  const firstToReply = alerts.data?.items.find(needsReply)?.id
 
   return (
     <>
       <OpHeading eyebrow="Vận hành" title="Cảnh báo" />
       <OpTabs<Filter>
         value={filter}
-        onChange={setFilter}
+        onChange={(key) => filters.set({ tab: key === 'todo' ? null : key })}
         items={[
-          { key: 'todo', label: 'Đang mở', count: all.filter(isOpen).length },
+          { key: 'todo', label: 'Đang mở', count: alerts.data && countOf(alerts.data.statuses, 'Open', 'Escalated') },
           { key: 'Acknowledged', label: 'Đã ghi nhận' },
           { key: 'Resolved', label: 'Đã xử lý' },
           { key: 'all', label: 'Tất cả' },
         ]}
       />
 
+      <div className="op-toolbar">
+        <SearchBox label="Tìm cảnh báo" placeholder="Mã Lô hoặc nội dung cảnh báo" value={q} onSearch={(term) => filters.set({ q: term })} />
+      </div>
+
       <QueryView query={alerts}>
-        {() => shown.length === 0 ? <OpEmpty title={filter === 'todo' ? 'Không có cảnh báo đang mở' : 'Không có cảnh báo nào ở mục này'} icon={<BellRing size={30} />} /> : (
+        {({ items, page, pageSize, total }) => items.length === 0 ? <OpEmpty title={q ? 'Không có cảnh báo nào khớp' : filter === 'todo' ? 'Không có cảnh báo đang mở' : 'Không có cảnh báo nào ở mục này'} icon={<BellRing size={30} />} /> : (
           <OpPanel className="op-list">
-            {shown.map((a) => (
+            {items.map((a) => (
               <article key={a.id} className="op-row op-row--alert">
                 <OpIcon tone={tone('severity', a.severity)} round><AlertTriangle size={20} /></OpIcon>
                 <span className="op-stack" style={{ gap: 6 }}>
@@ -89,6 +96,7 @@ export default function OperatorAlerts() {
                 </span>
               </article>
             ))}
+            <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
           </OpPanel>
         )}
       </QueryView>

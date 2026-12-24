@@ -4,9 +4,10 @@ import type {
   AcceptanceResponse, CreateShipmentRequest, DispatchRequest, ShipmentResponse, TrancheStatusResponse,
 } from '../src/shared/api/api.gen'
 import { formatDateTime } from '../src/shared/lib/format'
-import { daysFromNow, expect, paged, reply, signIn, test, vnd, type Page } from './support/app'
+import { daysFromNow, expect, reply, signIn, test, vnd, type Page } from './support/app'
+import { operatorOrderListReply } from './support/lists'
 import {
-  CODE, SHIPMENT_NO, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf, 
+  CODE, SHIPMENT_NO, allocations, batchOf, fact, localInput, mockOperator, noDevReload, more, orderScheduled, orderToShip, panel, shipment, shipmentDispatched, shipmentOf,
   trancheDone, trancheScheduled, trancheToShip, tranches, vnDay,
 } from './support/operator'
 
@@ -196,7 +197,7 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
   })
 
   test('Lô chưa có đơn đặt trước thì chỉ có một dòng trống', async ({ page, api }) => {
-    api.get('/api/operators/me/preorders', paged([], 100))
+    api.get('/api/operators/me/preorders', operatorOrderListReply([]))
     api.get(`/api/batches/${CODE}/delivery-tranches`, [])
     api.get(`/api/batches/${CODE}/allocations`, [])
     await page.goto(TAB)
@@ -207,6 +208,8 @@ test.describe('mục Đặt trước và giao hàng của Lô', () => {
 
 test.describe('trang một chuyến giao', () => {
   test('chuyến chờ xuất: người nhận, tiến trình, hàng trong chuyến và một mã QR của đơn', async ({ page, api }) => {
+    // C-000202 bị khách trả về, không còn ở hộp nào: số hộp ghi kèm lời nhắc kiểm lại.
+    api.get(`/api/batches/${CODE}/allocations`, allocations.map((a) => (a.crabCode === 'C-000202' ? { ...a, inBox: false } : a)))
     await page.goto(SHIP_URL)
     await expect(page.getByRole('heading', { name: `Giao cho ${trancheScheduled.recipientName}`, level: 1 })).toBeVisible()
     const heading = page.locator('.op-heading')
@@ -228,13 +231,14 @@ test.describe('trang một chuyến giao', () => {
     // Trước khi xuất, người nuôi thấy từng con nằm ở hộp nào để đi lấy.
     await expect(more(page, 'Cua đã phân bổ')).toBeVisible()
     await expect(page.getByRole('row').filter({ hasText: 'C-000201' }).getByRole('cell')).toHaveText(['0034', 'C-000201', L, '312 g'])
+    await expect(page.getByRole('row').filter({ hasText: 'C-000202' }).getByRole('cell').first()).toHaveText('0034Hộp cũ, cần kiểm')
     await expect(page.getByText('C-000150')).toHaveCount(0)
 
     const goods = panel(page, 'Hàng trong chuyến')
     await expect(goods.getByRole('row').filter({ hasText: L }).getByRole('cell')).toHaveText([`${L}${vnd(520_000)} / kg`, '30 con', '—', '—', '—'])
     await expect(goods.getByRole('row').filter({ hasText: XL }).getByRole('cell')).toHaveText([`${XL}${vnd(680_000)} / kg`, '12 con', '—', '—', '—'])
-    // Người nuôi tìm đơn trong danh sách đơn của hộ nuôi, không đọc đơn của khách.
-    expect(api.sent('GET', '/api/operators/me/preorders').map((c) => c.query)).toEqual([{ pageSize: '100' }])
+    // Người nuôi tìm đúng đơn trong danh sách đơn của hộ nuôi, không đọc đơn của khách.
+    expect(api.sent('GET', '/api/operators/me/preorders').map((c) => c.query)).toEqual([{ q: orderScheduled.orderNo }])
     expect(api.sent('GET', /^\/api\/preorders\//)).toEqual([])
   })
 
@@ -477,7 +481,7 @@ test.describe('trang một chuyến giao', () => {
       acceptance: acceptance({ status: 'Confirmed', customerConfirmedAt: daysFromNow(-2), balanceDueAt: daysFromNow(-1), debtPayable }),
     })
     const order = { ...orderScheduled, status: 'Forfeited', cancelReason: 'Quá hạn trả phần còn lại', unpaidDebt: debt }
-    api.get('/api/operators/me/preorders', paged([order]))
+    api.get('/api/operators/me/preorders', operatorOrderListReply([order]))
     api.get(`/api/preorders/${order.orderNo}`, order)
     api.get(SHIP_API, trip(true))
     await page.goto(SHIP_URL)

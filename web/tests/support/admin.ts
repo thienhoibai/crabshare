@@ -9,6 +9,7 @@ import type {
 import type { DisbursementTranche } from '../../src/features/admin/finance/financeModel'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, expect, file, reply, type Api, type Call, type Page, type PageUnderTest, type Role } from './app'
+import { fundingListReply, operatorAlertListReply, settlementListReply, trancheListReply } from './lists'
 
 export type { DisbursementTranche }
 
@@ -170,10 +171,6 @@ export const plannedTranche: DisbursementTranche = {
 }
 
 export const tranches: DisbursementTranche[] = [requestedTranche, requestedTranche2, overdueTranche, releasedTranche, plannedTranche]
-
-/** GET /api/admin/tranches: không gửi status thì trả các mốc đang chờ xử lý, có status thì lọc đúng trạng thái đó. */
-export const trancheListReply = (rows: DisbursementTranche[]) => ({ query }: Call) =>
-  rows.filter((t) => (query.status ? t.status === query.status : t.status === 'Requested' || t.status === 'NeedsExplanation'))
 
 /* ---------- Gọi vốn: /admin/funding ---------- */
 
@@ -385,8 +382,8 @@ export function mockAdmin(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/settlement-readiness$/, (call) => (call.path.includes(sellingReadiness.batchCode) ? sellingReadiness : batchReadiness))
   // Tiền
   api.get('/api/admin/tranches', trancheListReply(tranches))
-  api.get('/api/admin/funding/batches', fundingBatches)
-  api.get('/api/admin/settlements', settlements)
+  api.get('/api/admin/funding/batches', fundingListReply(fundingBatches))
+  api.get('/api/admin/settlements', settlementListReply(settlements))
   api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, draftSettlement)
   // Chất lượng
   api.get('/api/review/evidence', evidenceListReply(evidenceList))
@@ -397,6 +394,7 @@ export function mockAdmin(api: Api): void {
   api.get('/api/operators/me', operatorProfile)
   api.get(/^\/api\/admin\/operators\/\d+\/tax-check$/, { status: 'Disabled' })
   api.get('/api/operators/me/alerts', operatorAlerts)
+  api.get('/api/operators/me/alerts/paged', operatorAlertListReply(operatorAlerts))
   // Hệ thống và tài khoản
   api.get('/api/admin/audit-log', auditPage())
   api.get('/api/admin/users', userListReply(adminUsers))

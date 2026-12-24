@@ -1,6 +1,7 @@
 import { expect, photo, reply, signIn, test, vnd } from './support/app'
 import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
 import { mockAdmin } from './support/admin'
+import { adjustmentListReply, supplierPaymentListReply } from './support/lists'
 
 const PAYABLES_API = `/api/batches/${CODE}/supplier-payables`
 
@@ -296,7 +297,7 @@ test('@payables-v2 CN21: hộ nuôi báo trả tổng 1 tệp khi vượt ngân 
 
   // Admin hàng đợi duyệt báo trả tổng 1 hàng cho 2 phiếu
   mockAdmin(api)
-  api.get('/api/admin/supplier-payments', [
+  api.get('/api/admin/supplier-payments', supplierPaymentListReply([
     {
       paymentId: 601, paymentNo: 'BTT-2612-02', payableId: 0, payableNo: 'BTT-2612-02', batchCode: CODE,
       receiptNo: '2 phiếu nhận', poNo: 'PO-01', supplierPartyId: 10, supplierName: 'Vựa cua biển Bình Điền',
@@ -311,8 +312,8 @@ test('@payables-v2 CN21: hộ nuôi báo trả tổng 1 tệp khi vượt ngân 
         { paymentId: 812, payableId: 902, payableNo: 'CN-02', receiptNo: 'GR-02', amountVnd: 320_000 },
       ],
     },
-  ])
-  api.get('/api/admin/supplier-adjustments', [])
+  ]))
+  api.get('/api/admin/supplier-adjustments', adjustmentListReply([]))
   api.post('/api/admin/supplier-payment-reports/601/review', () => ({ reportId: 601, reviewStatus: 'Verified' }))
 
   await signIn(page, 'PlatformAdmin')
