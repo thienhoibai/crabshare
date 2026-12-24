@@ -396,6 +396,13 @@ public sealed class QcAssignment : QcRecord
     [Column("attempt_no")] public int? AttemptNo { get; set; }
     [Column("schedule_round_key"), MaxLength(40), Unicode(false)] public string? ScheduleRoundKey { get; set; }
     [Column("assignment_source"), MaxLength(30), Unicode(false)] public string? AssignmentSource { get; set; }
+    /// <summary>Giờ điểm danh có mặt tại trại, tách khỏi giờ trả lời lịch (<see cref="RespondedAt"/>).</summary>
+    [Column("arrived_at"), Precision(3)] public DateTimeOffset? ArrivedAt { get; set; }
+    /// <summary>Gps, AdminVerified, Legacy, Direct.</summary>
+    [Column("arrival_method"), MaxLength(20), Unicode(false)] public string? ArrivalMethod { get; set; }
+    [Column("arrival_confirmed_by")] public long? ArrivalConfirmedBy { get; set; }
+    [Column("arrival_distance_m")] public int? ArrivalDistanceM { get; set; }
+    [Column("arrival_accuracy_m")] public int? ArrivalAccuracyM { get; set; }
     /// <summary>Chuỗi ngẫu nhiên để bốc hộp phải kiểm khi thăm trại; giữ bí mật, không trả ra API.</summary>
     [Column("sample_seed"), MaxLength(32), Unicode(false)] public string? SampleSeed { get; set; }
 }
