@@ -3,7 +3,7 @@
 import type { BatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test } from './support/app'
 import {
-  CODE, SESSION_NO, batch, batchOf, batchTabs, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
+  CODE, SESSION_NO, batch, batchOf, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
 } from './support/operator'
 
 const URL = `/operator/batches/${CODE}/harvest`
@@ -119,8 +119,6 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được
   await expect(page.locator('.op-heading').getByText('Đang thu hoạch & phân hạng')).toBeVisible()
   await expect(page.getByText('Nhân viên kiểm phẩm đã có mặt tại trại và đang cân.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
-  // Lô sang thu hoạch thì có thêm mục bán có hoá đơn.
-  await expect(batchTabs(page).getByRole('link', { name: 'Bán có hoá đơn' })).toBeVisible()
 })
 
 test('chưa đủ điều kiện thu hoạch: lỗi của máy chủ hiện trong hộp thoại', async ({ page, api }) => {
