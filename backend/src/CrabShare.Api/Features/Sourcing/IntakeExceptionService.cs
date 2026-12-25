@@ -115,11 +115,15 @@ public sealed class IntakeExceptionService(
         var status = filter.StatusOrPending;
         var query = db.IntakeExceptions.AsNoTracking();
         if (status != "All") query = query.Where(e => e.ReviewStatus == status);
-        if (filter.Term() is { } term)
-            query = query.Where(e => e.ExceptionNo.Contains(term)
-                || db.Batches.Any(b => b.BatchId == e.BatchId && b.BatchCode.Contains(term))
-                || db.CrabUnits.Any(c => c.CrabUnitId == e.CrabUnitId && c.CrabCode.Contains(term))
-                || db.GoodsReceipts.Any(r => r.SupplyRecordId == e.ParentSupplyRecordId && r.ReceiptNo.Contains(term)));
+        query = query.InDays(filter, e => e.CreatedAt);
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(e => e.ExceptionNo.Contains(code)
+                || lots.Any(b => b.BatchId == e.BatchId)
+                || db.CrabUnits.Any(c => c.CrabUnitId == e.CrabUnitId && c.CrabCode.Contains(code))
+                || db.GoodsReceipts.Any(r => r.SupplyRecordId == e.ParentSupplyRecordId && r.ReceiptNo.Contains(code)));
+        }
         var page = await query.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.SupplyRecordId).ToPagedAsync(paging, ct);
         return page.With(await MapListAsync(page.Items, ct));
     }

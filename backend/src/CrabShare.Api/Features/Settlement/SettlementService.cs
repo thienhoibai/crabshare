@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Payments;
@@ -454,9 +455,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             _ => ["Selling", "ClosingNoStock", "Liquidating", "AwaitingSettlement", "Settling", "Closed"],
         };
         var query = db.Batches.AsNoTracking().Where(b => statuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        foreach (var (word, _) in filter.Words()) query = query.Matching(word);
         var page = await query
             .OrderBy(b => b.Status == "Settling" ? 0 : b.Status == "AwaitingSettlement" ? 1 : 2).ThenBy(b => b.BatchCode)
             .Select(b => new AdminSettlementSummary(

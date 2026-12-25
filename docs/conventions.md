@@ -37,7 +37,12 @@ Mọi exception đều nhận **(code, message)** theo đúng thứ tự đó.
 
 - Mã lỗi `code` dạng `<module>.<lý_do>`: `funding.reservation_expired`, `order.out_of_stock`. Web/mobile dựa vào `code` để hiện câu báo lỗi phù hợp.
 - Danh sách có phân trang dùng `PageQuery` + `ToPagedAsync()` (`Common/Paging`).
-- Danh sách có thể dài ra theo thời gian thì phải phân trang và tìm được ở máy chủ: bộ lọc kế thừa `SearchQuery` (tham số `q`), sắp xếp có khoá chính làm tiêu chí cuối, dữ liệu kèm theo nạp một lần cho cả trang. Web dùng `SearchBox`, `Pager`, `useUrlFilters` trong `shared/ui/console`. Endpoint ứng dụng mobile đang đọc ở dạng mảng thì giữ nguyên, thêm đường dẫn `/paged` cho web.
+- Danh sách có thể dài ra theo thời gian thì phải phân trang và tìm được ở máy chủ: bộ lọc kế thừa `SearchQuery` (tham số `q`), sắp xếp có khoá chính làm tiêu chí cuối, dữ liệu kèm theo nạp một lần cho cả trang. Web dùng `SearchBox`, `DateRange`, `Pager`, `useUrlFilters` trong `shared/ui/console`. Endpoint ứng dụng mobile đang đọc ở dạng mảng thì giữ nguyên, thêm đường dẫn `/paged` cho web.
+- Danh sách phải tìm được nhiều tiêu chí cùng lúc, các tiêu chí cộng dồn:
+  - Từ khoá: `foreach (var (word, code) in filter.Words())`, mỗi từ thêm một `Where`, nên "tên Lô + tên trại" vẫn ra. Tên và nội dung so với `word`; mã, số điện thoại, email so với `code`, để "tháng 12" không kéo theo mọi mã có số 12. Tên người, tên Lô so bằng `PagingExtensions.NoAccent`; số tiền so bằng `PagingExtensions.AsAmount(word)`.
+  - Dòng thuộc về một Lô thì tìm được theo tên Lô, tên trại qua `db.Batches.Matching(word)` (`Features/Batches/BatchSearch.cs`), không chép lại điều kiện.
+  - Khoảng ngày: bộ lọc kế thừa `DatedSearchQuery` (`from`, `to`, giờ Việt Nam, tính cả hai đầu) và gọi `rows.InDays(filter, x => x.CreatedAt)`.
+  - Ô tìm trên web gợi ý bằng tên, người, số tiền; không bắt người dùng nhớ mã Lô.
 
 ## 3. Thêm một tính năng — từng bước
 

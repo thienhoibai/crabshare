@@ -13,7 +13,7 @@ Không làm: đổi quy tắc nghiệp vụ, đổi công thức tiền, đổi 
 | # | Quy tắc |
 |---|---|
 | L1 | Phân trang bằng `page` (từ 1) và `pageSize` (1–100, mặc định 20). Trả `items`, `page`, `pageSize`, `total`. Giữ quy ước `PageQuery` / `PagedResult` đã có. |
-| L2 | Ô tìm kiếm luôn là tham số `q`, tối đa 100 ký tự, bỏ khoảng trắng hai đầu; để trống là không lọc. Endpoint cũ đang dùng `search` thì giữ nguyên. |
+| L2 | Ô tìm kiếm luôn là tham số `q`, tối đa 100 ký tự, bỏ khoảng trắng hai đầu; để trống là không lọc. Từ 2026-12-25: gõ nhiều từ thì dòng phải khớp mọi từ, mỗi từ ở cột nào cũng được (xem `docs/conventions.md` §2). Endpoint cũ đang dùng `search` thì giữ nguyên. |
 | L3 | Lọc, sắp xếp, đếm và cắt trang chạy trong CSDL. Không tải hết rồi cắt trong bộ nhớ. |
 | L4 | Thứ tự luôn có khoá chính làm tiêu chí cuối, để dòng trùng thời điểm không lặp hoặc mất giữa hai trang. |
 | L5 | Không cắt âm thầm. Danh sách trước đây chỉ trả 200 hoặc 500 dòng đầu thì nay có `total` và lật trang được. |

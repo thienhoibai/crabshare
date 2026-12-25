@@ -1583,13 +1583,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var actor = await ActorAsync(ct);
         if (actor.OperatorId is not { } operatorId)
             throw new ForbiddenException("batch.access_denied", "Bạn chưa thuộc hộ nuôi nào.");
-        var phaseStatuses = filter.PhaseStatusList();
-        var query = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId &&
-            (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
-        if (phaseStatuses != null) query = query.Where(b => phaseStatuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        var page = await db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId).Filter(filter).OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         return page.With(await ResponsesAsync(page.Items, b => b.BatchMode == "P" && actor.IsOwner, includeCost: false, ct));
     }
 

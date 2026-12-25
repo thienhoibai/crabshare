@@ -12,9 +12,10 @@ export default function FinancePage() {
   const [params, setParams] = useSearchParams()
   const tab: Tab = params.get('tab') === 'unmatched' ? 'unmatched' : 'instructions'
   const filters = useUrlFilters()
-  const q = tab === 'unmatched' ? filters.get('q') : ''
+  const filter = { q: filters.get('q'), matchStatus: filters.get('matchStatus'), from: filters.get('from'), to: filters.get('to') }
+  const filtered = tab === 'unmatched' && Object.values(filter).some(Boolean)
   // Ở tab Lệnh chi chỉ cần số giao dịch chưa khớp để hiện trên tab.
-  const unmatched = useGet<PagedResultOfUnmatchedTransactionResponse>('/api/admin/payments/unmatched', tab === 'unmatched' ? { q, page: filters.page, pageSize: 20 } : { pageSize: 1 })
+  const unmatched = useGet<PagedResultOfUnmatchedTransactionResponse>('/api/admin/payments/unmatched', tab === 'unmatched' ? { ...filter, page: filters.page, pageSize: 20 } : { pageSize: 1 })
 
   return (
     <>
@@ -24,7 +25,7 @@ export default function FinancePage() {
         onChange={(key) => setParams(key === 'unmatched' ? { tab: 'unmatched' } : {})}
         items={[
           { key: 'instructions', label: 'Lệnh chi' },
-          { key: 'unmatched', label: 'Tiền vào chưa khớp', count: q ? undefined : unmatched.data?.total },
+          { key: 'unmatched', label: 'Tiền vào chưa khớp', count: filtered ? undefined : unmatched.data?.total },
         ]}
       />
       {tab === 'instructions' ? <InstructionsTab /> : <UnmatchedTab query={unmatched} />}

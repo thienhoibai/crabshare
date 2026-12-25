@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Email;
@@ -374,14 +375,18 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
     }
 
     /// <summary>Giao dịch tiền vào chưa khớp được khoản thu, hoặc đến trễ (đã lập lệnh hoàn), để admin đối soát tay.</summary>
-    public async Task<PagedResult<UnmatchedTransactionResponse>> ListUnmatchedAsync(SearchQuery filter, PageQuery paging, CancellationToken ct)
+    public async Task<PagedResult<UnmatchedTransactionResponse>> ListUnmatchedAsync(UnmatchedTransactionQuery filter, PageQuery paging, CancellationToken ct)
     {
         var rows = db.ProviderTransactions.AsNoTracking().Where(t => t.Direction == "In" && t.MatchStatus != "Matched");
-        if (filter.Term() is { } term)
+        if (filter.MatchStatus is not null) rows = rows.Where(t => t.MatchStatus == filter.MatchStatus);
+        rows = rows.InDays(filter, t => t.OccurredAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var id = PagingExtensions.AsId(term);
-            rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == id || t.ProviderTxnId.Contains(term) || t.BatchAccount.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(term) || t.PaymentRequest!.ReferenceCode.Contains(term));
+            var id = PagingExtensions.AsId(code);
+            var amount = PagingExtensions.AsAmount(word);
+            var lots = db.Batches.Matching(word);
+            rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == amount || t.ProviderTxnId.Contains(code) || lots.Any(b => b.BatchId == t.BatchAccount.BatchId)
+                || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(word) || t.PaymentRequest!.ReferenceCode.Contains(code));
         }
         return await rows.OrderByDescending(t => t.PaymentRecordId)
             .Select(t => new UnmatchedTransactionResponse(

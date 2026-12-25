@@ -38,13 +38,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
     public async Task<PagedResult<AdminBatchResponse>> ListAsync(BatchListQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var query = db.Batches.AsNoTracking().Include(b => b.Operator)
-            .Where(b => (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
-        if (filter.PhaseStatusList() is { } phaseStatuses) query = query.Where(b => phaseStatuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        var page = await db.Batches.AsNoTracking().Include(b => b.Operator).Filter(filter).OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         return page.With(await DetailsAsync(page.Items, includeCost: false, ct));
     }
 

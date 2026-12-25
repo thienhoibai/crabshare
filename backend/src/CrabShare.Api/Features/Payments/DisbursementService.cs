@@ -149,9 +149,11 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
     {
         string[] statuses = string.IsNullOrWhiteSpace(filter.Status) ? ["Requested", "NeedsExplanation"] : [filter.Status];
         var query = db.DisbursementTranches.AsNoTracking().Where(t => statuses.Contains(t.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(t => t.Batch.BatchCode.Contains(term) || EF.Functions.Collate(t.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(t.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        foreach (var (word, _) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(t => lots.Any(b => b.BatchId == t.BatchId));
+        }
         // Xét điều kiện mở mốc tốn nhiều truy vấn, nên chọn xong các đợt của trang rồi mới xét.
         var page = await query.OrderBy(t => t.Batch.BatchCode).ThenBy(t => t.TrancheNo).ThenBy(t => t.PaymentRecordId)
             .Select(t => new { t.PaymentRecordId, t.BatchId }).ToPagedAsync(paging, ct);

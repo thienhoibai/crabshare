@@ -600,7 +600,7 @@ class _FarmBoxesPageState extends ConsumerState<FarmBoxesPage> {
               ),
               const SizedBox(height: 10),
               TextField(
-                decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Tìm số hộp hoặc mã Lô'),
+                decoration: const InputDecoration(prefixIcon: Icon(Icons.search_rounded), hintText: 'Tìm số hộp hoặc tên Lô'),
                 onChanged: (v) {
                   _debounce?.cancel();
                   _debounce = Timer(const Duration(milliseconds: 350), () {
