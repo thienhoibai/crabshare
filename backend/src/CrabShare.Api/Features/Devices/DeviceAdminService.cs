@@ -424,9 +424,9 @@ public sealed class DeviceAdminService(AppDbContext db, ICurrentUser me, TimePro
         var query = scope;
         if (!string.IsNullOrWhiteSpace(filter.Type)) query = query.Where(d => d.DeviceType == filter.Type);
         if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(d => d.Status == filter.Status);
-        if (filter.Term() is { } term)
-            query = query.Where(d => d.DeviceCode.Contains(term)
-                || db.Operators.Any(o => o.OperatorId == d.OperatorId && EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(term)));
+        foreach (var (word, _) in filter.Words())
+            query = query.Where(d => d.DeviceCode.Contains(word)
+                || db.Operators.Any(o => o.OperatorId == d.OperatorId && EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(word)));
         var page = await query.OrderBy(d => d.DeviceCode).ToPagedAsync(paging, ct);
 
         var now = clock.GetUtcNow();

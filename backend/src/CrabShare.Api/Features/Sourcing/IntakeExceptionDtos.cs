@@ -16,8 +16,12 @@ public sealed class ReviewIntakeExceptionRequest
     public int? RowVersion { get; set; }
 }
 
-/// <summary>Bộ lọc hàng chờ duyệt. Status để trống là chờ duyệt, All là mọi trạng thái. Q tìm theo mã hồ sơ, mã cua, mã phiếu nhận, mã Lô.</summary>
-public sealed class ReviewQueueQuery : SearchQuery
+/// <summary>
+/// Bộ lọc hàng chờ duyệt của phần mua nguồn. Status để trống là chờ duyệt, All là mọi trạng thái. Q tìm theo tên Lô, tên trại, mã Lô và mã hồ sơ;
+/// ngoại lệ cua chết tìm thêm theo mã cua, mã phiếu nhận; chứng từ và điều chỉnh công nợ tìm thêm theo tên vựa, số tiền, mã công nợ.
+/// From/to là ngày trả tiền với chứng từ trả vựa, ngày gửi với hai loại còn lại.
+/// </summary>
+public sealed class ReviewQueueQuery : DatedSearchQuery
 {
     [AllowedValues(null, "", "All", "PendingReview", "Approved", "Verified", "Rejected")]
     public string? Status { get; set; }

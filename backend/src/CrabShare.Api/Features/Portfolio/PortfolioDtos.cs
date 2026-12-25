@@ -1,12 +1,13 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Portfolio;
 
-public sealed class PortfolioQuery
+/// <summary>Q tìm theo tên Lô, tên trại, mã Lô.</summary>
+public sealed class PortfolioQuery : SearchQuery
 {
     [RegularExpression("^(Funding|Stocked|InProduction|Harvesting|Settlement|Closed|Cancelled)$")]
     public string? Status { get; set; }
-    [StringLength(100)] public string? Q { get; set; }
 }
 public sealed record PortfolioBatch(string Code, string Title, string OperatorName, string CrabType, string Status,
     long TargetCapital, long RaisedCapital, long MinContribution, int CycleDays, int SeedQuantity,

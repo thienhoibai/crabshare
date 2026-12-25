@@ -11,17 +11,11 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Admin;
 
-public class AuditLogQuery : IValidatableObject
+/// <summary>Q tìm theo hành động, số của đối tượng, hoặc số tài khoản, họ tên, email của người thực hiện.</summary>
+public class AuditLogQuery : DatedSearchQuery
 {
     [StringLength(60)] public string? EntityType { get; set; }
-    public DateOnly? From { get; set; }
-    public DateOnly? To { get; set; }
     [Range(0, long.MaxValue)] public long? ThroughAuditId { get; set; }
-    public IEnumerable<ValidationResult> Validate(ValidationContext context)
-    {
-        if (From > To || From?.Year < 1900 || To?.Year < 1900 || From?.Year >= 9999 || To?.Year >= 9999)
-            yield return new("Khoảng ngày không hợp lệ (năm 1900–9998, từ ngày không sau đến ngày).", [nameof(From), nameof(To)]);
-    }
 }
 public sealed class AuditLogListQuery : AuditLogQuery
 {
@@ -86,9 +80,13 @@ public sealed class AuditLogQueryService(AppDbContext db, ICurrentUser me, IAudi
     {
         var rows = db.AuditLogs.AsNoTracking().Where(a => a.AuditId <= boundary);
         if (!string.IsNullOrWhiteSpace(query.EntityType)) rows = rows.Where(a => a.EntityType == query.EntityType.Trim());
-        if (query.From is { } from) { var start = new DateTimeOffset(from.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)); rows = rows.Where(a => a.OccurredAt >= start); }
-        if (query.To is { } to) { var end = new DateTimeOffset(to.AddDays(1).ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)); rows = rows.Where(a => a.OccurredAt < end); }
-        return rows;
+        foreach (var (word, code) in query.Words())
+        {
+            var id = PagingExtensions.AsId(word);
+            rows = rows.Where(a => a.ActionType.Contains(word) || a.EntityId == id || a.ActorUserId == id
+                || db.AppUsers.Any(u => u.UserId == a.ActorUserId && (EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(word) || u.Email.Contains(code))));
+        }
+        return rows.InDays(query, a => a.OccurredAt);
     }
     private async Task<AuditChainResult> VerifyAsync(long boundary, CancellationToken ct)
     {

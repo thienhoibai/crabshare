@@ -399,7 +399,7 @@ public sealed class ContractService(
 
     /// <param name="otherSigned">Trạng thái khi chỉ bên kia đã ký (tới lượt người xem).</param>
     /// <param name="iSigned">Trạng thái khi chỉ người xem đã ký.</param>
-    private static async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
+    private async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
         CancellationToken ct)
     {
         // Cùng quy tắc với AwaitsSignature: hợp đồng ký số còn mở mà người xem chưa ký, bên nào ký trước cũng được.
@@ -426,12 +426,17 @@ public sealed class ContractService(
         return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)).ToPagedAsync(paging, ct);
     }
 
-    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
-    private static IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
-        => filter.Term() is not { } term ? contracts
-            : contracts.Where(c => c.ContractNo.Contains(term) || c.Contribution.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(c.Contribution.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term));
+    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, tên Lô, tên trại, mã Lô.</summary>
+    private IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
+    {
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            contracts = contracts.Where(c => c.ContractNo.Contains(code) || lots.Any(b => b.BatchId == c.Contribution.BatchId)
+                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(word));
+        }
+        return contracts;
+    }
 
     /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)

@@ -603,18 +603,21 @@ public sealed partial class SupplierPayableService(
         var allPayments = db.SupplierPayments.AsNoTracking().Where(p => p.PaymentReportId == null);
         var reportQuery = status == "All" ? allReports : allReports.Where(r => r.ReviewStatus == status);
         var paymentQuery = status == "All" ? allPayments : allPayments.Where(p => p.ReviewStatus == status);
-        if (filter.Term() is { } term)
+        reportQuery = reportQuery.InDays(filter, r => r.PaidAt);
+        paymentQuery = paymentQuery.InDays(filter, p => p.PaidAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var amount = PagingExtensions.AsId(term);
-            reportQuery = reportQuery.Where(r => r.PaymentNo.Contains(term) || r.PaymentReference!.Contains(term) || r.AmountVnd == amount
-                || db.Batches.Any(b => b.BatchId == r.BatchId && b.BatchCode.Contains(term))
-                || db.Parties.Any(p => p.PartyId == r.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
+            var amount = PagingExtensions.AsAmount(word);
+            var lots = db.Batches.Matching(word);
+            reportQuery = reportQuery.Where(r => r.PaymentNo.Contains(code) || r.PaymentReference!.Contains(code) || r.AmountVnd == amount
+                || lots.Any(b => b.BatchId == r.BatchId)
+                || db.Parties.Any(p => p.PartyId == r.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(word))
                 || db.SupplierPayments.Any(c => c.PaymentReportId == r.SupplyRecordId
-                    && db.SupplierPayables.Any(x => x.SupplyRecordId == c.ParentSupplyRecordId && x.PayableNo.Contains(term))));
-            paymentQuery = paymentQuery.Where(p => p.PaymentNo.Contains(term) || p.PaymentReference!.Contains(term) || p.AmountVnd == amount
-                || db.Batches.Any(b => b.BatchId == p.BatchId && b.BatchCode.Contains(term))
-                || db.Parties.Any(x => x.PartyId == p.SupplierPartyId && EF.Functions.Collate(x.LegalName, PagingExtensions.NoAccent).Contains(term))
-                || db.SupplierPayables.Any(x => x.SupplyRecordId == p.ParentSupplyRecordId && x.PayableNo.Contains(term)));
+                    && db.SupplierPayables.Any(x => x.SupplyRecordId == c.ParentSupplyRecordId && x.PayableNo.Contains(code))));
+            paymentQuery = paymentQuery.Where(p => p.PaymentNo.Contains(code) || p.PaymentReference!.Contains(code) || p.AmountVnd == amount
+                || lots.Any(b => b.BatchId == p.BatchId)
+                || db.Parties.Any(x => x.PartyId == p.SupplierPartyId && EF.Functions.Collate(x.LegalName, PagingExtensions.NoAccent).Contains(word))
+                || db.SupplierPayables.Any(x => x.SupplyRecordId == p.ParentSupplyRecordId && x.PayableNo.Contains(code)));
         }
         // Báo trả tổng và khoản trả lẻ nằm chung một danh sách: ghép khoá của hai loại rồi cắt trang trong CSDL, sau đó mới nạp dữ liệu của trang.
         var page = await reportQuery.Select(r => new { r.SupplyRecordId, r.CreatedAt })
@@ -954,11 +957,16 @@ public sealed partial class SupplierPayableService(
         var status = filter.StatusOrPending;
         var query = db.PayableAdjustments.AsNoTracking();
         if (status != "All") query = query.Where(a => a.ReviewStatus == status);
-        if (filter.Term() is { } term)
-            query = query.Where(a => a.AdjustmentNo.Contains(term)
-                || db.Batches.Any(b => b.BatchId == a.BatchId && b.BatchCode.Contains(term))
-                || db.Parties.Any(p => p.PartyId == a.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
-                || db.SupplierPayables.Any(x => x.SupplyRecordId == a.ParentSupplyRecordId && x.PayableNo.Contains(term)));
+        query = query.InDays(filter, a => a.CreatedAt);
+        foreach (var (word, code) in filter.Words())
+        {
+            var amount = PagingExtensions.AsAmount(word);
+            var lots = db.Batches.Matching(word);
+            query = query.Where(a => a.AdjustmentNo.Contains(code) || a.AmountVnd == amount
+                || lots.Any(b => b.BatchId == a.BatchId)
+                || db.Parties.Any(p => p.PartyId == a.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(word))
+                || db.SupplierPayables.Any(x => x.SupplyRecordId == a.ParentSupplyRecordId && x.PayableNo.Contains(code)));
+        }
         var page = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.SupplyRecordId).ToPagedAsync(paging, ct);
         var pending = await db.PayableAdjustments.CountAsync(a => a.ReviewStatus == "PendingReview", ct);
         return new AdminPayableAdjustmentPage(await AdjustmentItemsAsync(page.Items, ct), page.Page, page.PageSize, page.Total, pending);

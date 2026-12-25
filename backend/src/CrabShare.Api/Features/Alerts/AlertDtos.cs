@@ -23,23 +23,28 @@ public sealed class AcknowledgeAlertRequest
     public string ResponseNote { get; init; } = "";
 }
 
-/// <summary>Bộ lọc cảnh báo của hộ nuôi. Group Open = chưa đóng (gồm cả cảnh báo đã chuyển Admin). Q tìm theo mã Lô, nội dung.</summary>
-public sealed class AlertListQuery : SearchQuery
+/// <summary>Bộ lọc cảnh báo của hộ nuôi. Group Open = chưa đóng (gồm cả cảnh báo đã chuyển Admin). Q tìm theo tên Lô, mã Lô, nội dung; from/to là ngày phát sinh.</summary>
+public sealed class AlertListQuery : DatedSearchQuery
 {
+    /// <summary>Loại cảnh báo, ví dụ WaterQuality, Mortality.</summary>
+    [StringLength(40)] public string? Type { get; set; }
+    [RegularExpression("^(Low|Medium|High|Critical)$")] public string? Severity { get; set; }
     [AllowedValues(null, "Open", "Acknowledged", "Resolved")]
     public string? Group { get; set; }
 }
 
 public sealed record AlertPage(IReadOnlyList<AlertResponse> Items, int Page, int PageSize, int Total, IReadOnlyList<StatusCount> Statuses);
 
-public sealed class AdminAlertFilter
+/// <summary>Bộ lọc cảnh báo của Admin. Q tìm theo số cảnh báo, tên Lô, mã Lô, tên trại, nội dung; from/to là ngày phát sinh.</summary>
+public sealed class AdminAlertFilter : DatedSearchQuery
 {
     [RegularExpression("^(Open|Acknowledged|Escalated|Resolved)$")]
     public string? Status { get; init; } = "Escalated";
     [RegularExpression("^(Low|Medium|High|Critical)$")]
     public string? Severity { get; init; }
-    [StringLength(100)]
-    public string? Q { get; init; }
+    /// <summary>Loại cảnh báo, ví dụ WaterQuality, Mortality.</summary>
+    [StringLength(40)]
+    public string? Type { get; init; }
 }
 
 public sealed class ResolveAlertRequest

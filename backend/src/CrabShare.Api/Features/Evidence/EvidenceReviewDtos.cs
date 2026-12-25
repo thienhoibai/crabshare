@@ -1,11 +1,12 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Evidence;
 
-public sealed class EvidenceReviewQuery
+/// <summary>Q tìm theo số bằng chứng, số hộp, tên Lô, tên trại, mã Lô; from/to là ngày nhận ảnh.</summary>
+public sealed class EvidenceReviewQuery : DatedSearchQuery
 {
     [RegularExpression("^(Accepted|Watch|Flagged|Rejected)$")] public string? Status { get; set; } = "Flagged";
-    [StringLength(100)] public string? Q { get; set; }
 }
 public sealed class EvidenceVerdictRequest
 {

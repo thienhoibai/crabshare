@@ -2,6 +2,7 @@ using System.Data;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -34,11 +35,7 @@ public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, T
         // Một mục "Đang quyết toán" trên màn hình gồm cả Lô chờ quyết toán và Lô đang quyết toán.
         if (filter.Status == "Settlement") query = query.Where(b => b.Status == "AwaitingSettlement" || b.Status == "Settling");
         else if (filter.Status is not null) query = query.Where(b => b.Status == filter.Status);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
-        {
-            var text = filter.Q.Trim();
-            query = query.Where(b => b.BatchCode.Contains(text) || b.Title.Contains(text) || b.Operator.LegalName.Contains(text));
-        }
+        foreach (var (word, _) in filter.Words()) query = query.Matching(word);
         var page = await Rows(query.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.BatchId)).ToPagedAsync(paging, ct);
         var now = clock.GetUtcNow();
         var active = positions.Values.Where(p => p.Status is not ("Closed" or "Cancelled")).ToList();

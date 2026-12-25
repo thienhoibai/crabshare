@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Alerts;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -21,11 +22,12 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
         var query = db.Evidences.AsNoTracking().Where(e => !db.CapitalShares.Any(s => s.BatchId == e.BatchId && s.InvestorId == me.UserId)
             && !db.Contributions.Any(c => c.BatchId == e.BatchId && c.InvestorId == me.UserId && (c.Status == "Confirmed" || c.ConfirmedAt != null)));
         if (filter.Status is not null) query = query.Where(e => e.ReviewStatus == filter.Status);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
+        query = query.InDays(filter, e => e.ReceivedAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            query = query.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || e.Batch.Operator.LegalName.Contains(text)
-                || (e.Slot != null && e.Slot.SlotCode.Contains(text)));
+            var id = PagingExtensions.AsId(code);
+            var lots = db.Batches.Matching(word);
+            query = query.Where(e => e.EvidenceRecordId == id || lots.Any(b => b.BatchId == e.BatchId) || (e.Slot != null && e.Slot.SlotCode.Contains(word)));
         }
         return await query.OrderBy(e => e.ReceivedAt).ThenBy(e => e.EvidenceRecordId)
             .Select(e => new ReviewEvidenceSummary(e.EvidenceRecordId, e.Batch.BatchCode, e.Batch.Title, e.Batch.Operator.LegalName,
