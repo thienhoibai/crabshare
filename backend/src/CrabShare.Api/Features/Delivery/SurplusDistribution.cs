@@ -29,7 +29,8 @@ public sealed record DistributionPlan(DateTimeOffset SplitAt, DateTimeOffset Pro
     DateTimeOffset? RescheduleBy = null, DateTimeOffset? RescheduledAt = null, Dictionary<long, long>? Values = null,
     DateTimeOffset? HandedAt = null, string? HandoverPhotoUri = null, string? HandoverPhotoSha256 = null, DateTimeOffset? ReceiveBy = null,
     DateTimeOffset? ReceivedAt = null, bool AutoReceived = false, DateTimeOffset? NotReceivedAt = null, string? NotReceivedNote = null,
-    List<DistributionMiss>? Misses = null, DateTimeOffset? ForfeitedAt = null, string Method = DistributionMethods.Pickup, DateTimeOffset? MethodChosenAt = null);
+    List<DistributionMiss>? Misses = null, DateTimeOffset? ForfeitedAt = null, string Method = DistributionMethods.Pickup, DateTimeOffset? MethodChosenAt = null,
+    DateTimeOffset? UpheldAt = null, long? Compensation = null);
 
 /// <summary>Cách nhà đầu tư nhận cua được chia.</summary>
 public static class DistributionMethods
@@ -53,7 +54,7 @@ public sealed record DistributionResponse(string OrderNo, string BatchCode, stri
     int Crabs, decimal Kg, long Value, long TargetValue, DistributionPlan Plan, bool CanPropose, bool CanReschedule, bool CanHandOver,
     IReadOnlyList<DistributionCrab> Items, bool CanReportMissed = false, bool CanConfirmReceived = false, bool CanReportNotReceived = false,
     DistributionTopUp? TopUp = null, bool CanChooseMethod = false, string RecipientName = "", string RecipientPhone = "", string Address = "",
-    long? SiteId = null, decimal? DistanceKm = null);
+    long? SiteId = null, decimal? DistanceKm = null, DistributionTopUp? Compensation = null);
 
 /// <summary>Khoản nhà đầu tư phải trả thêm trước khi nhận (nhận vượt phần theo vốn mà tiền chia ước tính không đủ bù).</summary>
 public sealed record DistributionTopUp(long PaymentRequestId, long Amount, string Status, string ReferenceCode);
@@ -145,6 +146,13 @@ public static class Distribution
     /// <summary>Tiền trả thêm đã về của mỗi nhà đầu tư cho các đơn chia cua của Lô.</summary>
     public static async Task<Dictionary<long, long>> TopUpsPaidAsync(AppDbContext db, long batchId, CancellationToken ct)
         => (await db.PaymentRequests.AsNoTracking().Where(r => r.Purpose == Payments.PaymentPurposes.DistributionTopUp && r.Status == "Paid"
+                && r.Order!.BatchId == batchId && r.Order.OrderType == OrderType)
+            .GroupBy(r => r.Order!.CustomerId).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) }).ToListAsync(ct))
+            .ToDictionary(x => x.Key, x => (long)x.Amount);
+
+    /// <summary>Tiền trại đã đền cho mỗi nhà đầu tư vì phần cua chia không giao được.</summary>
+    public static async Task<Dictionary<long, long>> CompensationsPaidAsync(AppDbContext db, long batchId, CancellationToken ct)
+        => (await db.PaymentRequests.AsNoTracking().Where(r => r.Purpose == Payments.PaymentPurposes.DistributionCompensation && r.Status == "Paid"
                 && r.Order!.BatchId == batchId && r.Order.OrderType == OrderType)
             .GroupBy(r => r.Order!.CustomerId).Select(g => new { g.Key, Amount = g.Sum(r => r.Amount) }).ToListAsync(ct))
             .ToDictionary(x => x.Key, x => (long)x.Amount);
@@ -641,10 +649,64 @@ public sealed partial class DirectSaleService
         {
             if (order.Status != "Delivered" || plan.NotReceivedAt is null)
                 throw new BusinessRuleException("distribution.not_disputed", "Phần cua này không bị báo chưa nhận.");
+            if (plan.UpheldAt is not null)
+                throw new BusinessRuleException("distribution.upheld", "Đã kết luận nhà đầu tư chưa nhận; phần cua khép lại khi trại đền tiền.");
             order.Status = "Completed";
             order.CompletedAt = now;
             return Task.FromResult(plan with { ReceivedAt = now });
         });
+
+    /// <summary>
+    /// Admin kết luận nhà đầu tư chưa nhận được: trại đền bằng tiền đúng giá trị phần cua, chuyển vào tài khoản Lô.
+    /// Đơn đóng khi tiền về; chưa về thì Lô chưa quyết toán được.
+    /// </summary>
+    public Task<DistributionResponse> UpholdDistributionNotReceivedAsync(string orderNo, CancellationToken ct)
+        => ChangeDistributionAsync(orderNo, ct, async (order, batch, plan, now) =>
+        {
+            if (order.Status != "Delivered" || plan.NotReceivedAt is null)
+                throw new BusinessRuleException("distribution.not_disputed", "Phần cua này không bị báo chưa nhận.");
+            if (plan.UpheldAt is not null)
+                throw new BusinessRuleException("distribution.upheld", "Đã kết luận phần cua này rồi.");
+            var held = await (from a in db.InventoryAllocations
+                              join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
+                              join d in db.GradeDecisions on a.GradeDecisionId equals d.GradeDecisionId
+                              where a.OrderId == order.OrderId && a.ReleasedAt == null
+                              select new { a.CrabUnitId, c.InventoryStatus, AllocationStatus = a.Status, Grams = d.WeightG ?? 0 }).ToListAsync(ct);
+            var total = held.Sum(x => x.Grams);
+            var value = held.Where(x => Distribution.Counts(x.AllocationStatus, x.InventoryStatus))
+                .Sum(x => Distribution.ValueOf(order, plan, x.CrabUnitId, x.Grams, total));
+            if (value <= 0)
+            {
+                order.Status = "Completed";
+                order.CompletedAt = now;
+            }
+            else await CreateCompensationAsync(batch, order, value, now, ct);
+            return plan with { UpheldAt = now, Compensation = value };
+        });
+
+    /// <summary>Mã chuyển khoản đền hết hạn: trại hoặc Admin lấy mã mới.</summary>
+    public Task<DistributionResponse> RenewDistributionCompensationAsync(string orderNo, CancellationToken ct)
+        => ChangeDistributionAsync(orderNo, ct, async (order, batch, plan, now) =>
+        {
+            await access.RequireOperatorAsync(batch, ct);
+            if (order.Status != "Delivered" || plan.UpheldAt is null || plan.Compensation is not > 0)
+                throw new BusinessRuleException("distribution.no_compensation", "Phần cua này không có khoản đền đang chờ.");
+            var open = await db.PaymentRequests.AnyAsync(r => r.OrderId == order.OrderId && r.Purpose == PaymentPurposes.DistributionCompensation
+                && (r.Status == "Paid" || (r.Status == "Pending" && r.ExpiresAt > now)), ct);
+            if (!open) await CreateCompensationAsync(batch, order, plan.Compensation.Value, now, ct);
+            return plan;
+        });
+
+    private async Task CreateCompensationAsync(Batch batch, SalesOrder order, long value, DateTimeOffset now, CancellationToken ct)
+    {
+        var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batch.BatchId, ct);
+        var hours = await parameters.GetIntAsync(ParamKeys.BalancePaymentHours, now, ct);
+        var request = await payments.CreateAsync(PaymentPurposes.DistributionCompensation, value, account.BatchRecordId, account.ProviderAccountNo,
+            now.AddHours(hours), PaymentTarget.ForOrder(order), null, ct);
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("sales_order", order.OrderId, "distribution_comp_requested", null,
+            new { order.OrderNo, batch.BatchCode, investorId = order.CustomerId, value, request.Request.ReferenceCode }, now, ct);
+    }
 
     /// <summary>Quá hạn mà nhà đầu tư không bấm Đã nhận và không báo chưa nhận: tính là đã nhận.</summary>
     public async Task<int> AutoReceiveDistributionsAsync(CancellationToken ct)
@@ -743,6 +805,9 @@ public sealed partial class DirectSaleService
         foreach (var batchId in batchIds)
             foreach (var s in await Distribution.SharesAsync(db, batchId, ct)) targets[(batchId, s.InvestorId)] = s.Target;
         var names = await db.AppUsers.AsNoTracking().Where(u => orders.Select(o => o.CustomerId).Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName, ct);
+        var compensations = (await db.PaymentRequests.AsNoTracking().Where(r => r.OrderId != null && ids.Contains(r.OrderId.Value)
+                && r.Purpose == PaymentPurposes.DistributionCompensation && r.Status != "Cancelled").ToListAsync(ct))
+            .GroupBy(r => r.OrderId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(r => r.PaymentRecordId)!);
         var topUps = (await db.PaymentRequests.AsNoTracking().Where(r => r.OrderId != null && ids.Contains(r.OrderId.Value) && r.Purpose == PaymentPurposes.DistributionTopUp
                 && r.Status != "Cancelled").OrderByDescending(r => r.PaymentRecordId).ToListAsync(ct))
             .GroupBy(r => r.OrderId!.Value).ToDictionary(g => g.Key, g => g.First());
@@ -769,7 +834,10 @@ public sealed partial class DirectSaleService
                 CanConfirmReceived: !operatorView && o.Status == "Delivered" && plan.NotReceivedAt is null,
                 CanReportNotReceived: !operatorView && o.Status == "Delivered" && plan.NotReceivedAt is null && (plan.ReceiveBy is not { } rb || now <= rb),
                 TopUp: topUp, CanChooseMethod: !operatorView && open && (plan.RescheduleBy is not { } mb || now <= mb),
-                RecipientName: o.RecipientName, RecipientPhone: o.RecipientPhone, Address: o.ShippingAddress, SiteId: o.DeliverySiteId, DistanceKm: o.DeliveryDistanceKm);
+                RecipientName: o.RecipientName, RecipientPhone: o.RecipientPhone, Address: o.ShippingAddress, SiteId: o.DeliverySiteId, DistanceKm: o.DeliveryDistanceKm,
+                Compensation: compensations.GetValueOrDefault(o.OrderId) is { } c
+                    ? new DistributionTopUp(c.PaymentRecordId, (long)c.Amount, c.Status == "Pending" && c.ExpiresAt <= now ? "Expired" : c.Status, c.ReferenceCode)
+                    : null);
         }).ToList();
     }
 }
@@ -824,6 +892,14 @@ public sealed class DistributionsController(DirectSaleService sales) : Controlle
     [HttpPost("api/admin/distributions/{orderNo}/confirm-received"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin xác nhận nhà đầu tư đã nhận phần cua đang bị báo chưa nhận")]
     public async Task<ActionResult<DistributionResponse>> AdminConfirm(string orderNo, CancellationToken ct) => Ok(await sales.AdminConfirmDistributionReceivedAsync(orderNo, ct));
+
+    [HttpPost("api/admin/distributions/{orderNo}/uphold-not-received"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin kết luận nhà đầu tư chưa nhận được: trại đền bằng tiền")]
+    public async Task<ActionResult<DistributionResponse>> Uphold(string orderNo, CancellationToken ct) => Ok(await sales.UpholdDistributionNotReceivedAsync(orderNo, ct));
+
+    [HttpPost("api/distributions/{orderNo}/compensation")]
+    [EndpointSummary("Trại lấy mã chuyển khoản đền mới khi mã cũ hết hạn")]
+    public async Task<ActionResult<DistributionResponse>> Compensation(string orderNo, CancellationToken ct) => Ok(await sales.RenewDistributionCompensationAsync(orderNo, ct));
 
     [HttpGet("api/distributions/{orderNo}/photos/{which}")]
     [EndpointSummary("Ảnh tại điểm giao: handover, missed-1, missed-2")]

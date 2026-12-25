@@ -17,6 +17,8 @@ public static class PaymentPurposes
     public const string OfftakePayment = "OfftakePayment";
     /// <summary>Nhà đầu tư nhận cua chia vượt phần theo vốn mà tiền chia ước tính không đủ bù: trả phần thiếu trước khi nhận.</summary>
     public const string DistributionTopUp = "DistributionTopUp";
+    /// <summary>Trại đền phần cua chia mà nhà đầu tư không nhận được (Admin đã xác nhận), trả vào tài khoản Lô.</summary>
+    public const string DistributionCompensation = "Compensation"; // cột purpose dài tối đa 20 ký tự
 
     private static readonly Dictionary<string, string> Prefixes = new()
     {
@@ -27,6 +29,7 @@ public static class PaymentPurposes
         [OfftakeDeposit] = "BT",  // cọc bao tiêu
         [OfftakePayment] = "BH",  // tiền hàng bao tiêu
         [DistributionTopUp] = "BU", // trả thêm khi nhận cua chia vượt phần
+        [DistributionCompensation] = "DB", // trại đền phần cua chia không giao được
     };
 
     public static string Prefix(string purpose) => Prefixes.TryGetValue(purpose, out var prefix)

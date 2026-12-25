@@ -1492,6 +1492,8 @@ export interface DistributionPlan {
   forfeitedAt?: string | null
   method?: string
   methodChosenAt?: string | null
+  upheldAt?: string | null
+  compensation?: number | null
 }
 
 export interface DistributionResponse {
@@ -1520,6 +1522,7 @@ export interface DistributionResponse {
   address?: string
   siteId?: number | null
   distanceKm?: number | null
+  compensation?: DistributionTopUp | null
 }
 
 export interface DistributionTimeRequest {

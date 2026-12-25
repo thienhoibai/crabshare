@@ -84,6 +84,9 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                     // Bù trước rồi mới trừ nợ tiền cua, để tiền được cộng cũng trả được nợ.
                     adjust = Distribution.Adjust(distributed, Split(figures.Revenue).Lines.ToDictionary(l => l.InvestorId, l => l.NetPayout),
                         await Distribution.TopUpsPaidAsync(db, batch.BatchId, ct)).Adjustments;
+                    // Tiền trại đền phần cua không giao được đã nằm trong tài khoản Lô: cộng đúng cho người được đền.
+                    foreach (var (investorId, amount) in await Distribution.CompensationsPaidAsync(db, batch.BatchId, ct))
+                        adjust[investorId] = adjust.GetValueOrDefault(investorId) + amount;
                     SettlementResult Adjusted(long total)
                     {
                         var r = Split(total);

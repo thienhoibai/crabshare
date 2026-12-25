@@ -355,6 +355,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/distributions/{orderNo}/photos/{which}` |  |  |  | Ảnh tại điểm giao: handover, missed-1, missed-2 |
 | GET | `/api/me/distributions` |  |  | DistributionResponse[] | Phần cua được chia của nhà đầu tư đang đăng nhập |
 | POST | `/api/admin/distributions/{orderNo}/confirm-received` |  |  | DistributionResponse | Admin xác nhận nhà đầu tư đã nhận phần cua đang bị báo chưa nhận |
+| POST | `/api/admin/distributions/{orderNo}/uphold-not-received` |  |  | DistributionResponse | Admin kết luận nhà đầu tư chưa nhận được: trại đền bằng tiền |
+| POST | `/api/distributions/{orderNo}/compensation` |  |  | DistributionResponse | Trại lấy mã chuyển khoản đền mới khi mã cũ hết hạn |
 | POST | `/api/distributions/{orderNo}/hand-over` |  | { Photo?: IFormFile } | DistributionResponse | Trại ghi đã giao phần cua được chia, kèm ảnh tại điểm giao |
 | POST | `/api/distributions/{orderNo}/method` |  | DistributionMethodRequest | DistributionResponse | Nhà đầu tư chọn cách nhận cua được chia: tới trại, giao tận nơi hoặc người khác lấy thay |
 | POST | `/api/distributions/{orderNo}/missed` |  | { Photo?: IFormFile } | DistributionResponse | Trại tới điểm giao mà không ai nhận, kèm ảnh tại chỗ |

@@ -376,6 +376,28 @@ public sealed class DistributionTopUpHandler(AppDbContext db, IAuditLog audit, R
 }
 
 /// <summary>
+/// Tiền trại đền phần cua chia về tài khoản Lô: phần cua đó khép lại, quyết toán cộng đúng số tiền cho nhà đầu tư. Không phải doanh thu, không tính phí.
+/// </summary>
+public sealed class DistributionCompensationHandler(AppDbContext db, IAuditLog audit) : IPaymentPurposeHandler
+{
+    public string Purpose => PaymentPurposes.DistributionCompensation;
+
+    public async Task OnPaidAsync(PaymentRequest request, DateTimeOffset paidAt, CancellationToken ct)
+    {
+        var order = request.OrderId is { } id ? await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderId == id, ct) : null;
+        if (order is null) return;
+        if (order.Status == OrderStatus.Delivered)
+        {
+            order.Status = "Completed";
+            order.CompletedAt = order.UpdatedAt = paidAt;
+            await db.SaveChangesAsync(ct);
+        }
+        await audit.WriteAsync("sales_order", order.OrderId, "distribution_comp_paid", null,
+            new { order.OrderNo, amount = (long)request.Amount, request.ReferenceCode }, paidAt, ct);
+    }
+}
+
+/// <summary>
 /// Tiền phần còn lại của một đợt giao về (BR-168): trại giao cua, đợt Completed; mọi đợt xong thì chốt đơn.
 /// Đơn đã mất cọc vì quá hạn vẫn nhận tiền trả nợ của chuyến đã giao, tới khi Lô công bố quyết toán. Đơn giữ trạng thái mất cọc.
 /// </summary>

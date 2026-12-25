@@ -187,6 +187,38 @@ function Photos({ o }: { o: DistributionResponse }) {
   )
 }
 
+/** Khoản trại đền phần cua không giao được: trại thấy mã VietQR, hết hạn thì lấy mã mới. */
+function CompensationBox({ order }: { order: DistributionResponse }) {
+  const owed = order.compensation
+  const queryClient = useQueryClient()
+  const live = usePaymentRequest(owed?.status === 'Pending' ? owed.paymentRequestId : null)
+  const renew = useSend<DistributionResponse>('post', api(order, 'compensation'), { success: 'Đã lấy mã chuyển khoản mới.' })
+  const status = live.data?.status ?? owed?.status
+  const told = useRef(false)
+  useEffect(() => {
+    if (status !== 'Paid' || owed?.status === 'Paid' || told.current) return
+    told.current = true
+    void queryClient.invalidateQueries()
+  }, [status, owed?.status, queryClient])
+  return (
+    <>
+      <OpNote tone="danger">
+        Đơn <b>{order.orderNo}</b>: {order.investorName} không nhận được cua. Trại chuyển đền <b>{formatVnd(order.plan.compensation ?? 0)}</b> vào tài khoản Lô; chưa đền thì Lô chưa quyết toán được.
+      </OpNote>
+      {status === 'Pending' ? owed && live.data && (
+        <>
+          <VietQrBox payment={live.data} status="Pending" manualLabel="Chuyển khoản thủ công" onExpire={() => void queryClient.invalidateQueries()} />
+          <SimulatePaymentButton payment={{ paymentRequestId: owed.paymentRequestId, referenceCode: owed.referenceCode }} />
+        </>
+      ) : (
+        <div className="op-formfoot"><span className="rd-muted">Mã chuyển khoản đã hết hạn.</span><OpBtn disabled={renew.isPending} onClick={() => renew.mutate()}>Lấy mã mới</OpBtn></div>
+      )}
+    </>
+  )
+}
+
+const owesCompensation = (o: DistributionResponse) => o.status === 'Delivered' && !!o.plan.upheldAt
+
 function stateOf(o: DistributionResponse) {
   const { plan } = o
   if (o.status === 'Completed') {
@@ -194,6 +226,7 @@ function stateOf(o: DistributionResponse) {
   }
   if (o.status === 'Forfeited') return <OpBadge tone="danger">Mất phần cua vì hai lần không ai nhận</OpBadge>
   if (o.status === 'Delivered') {
+    if (plan.upheldAt) return <OpBadge tone="warn">Chưa nhận được, chờ trại đền {formatVnd(plan.compensation ?? 0)}</OpBadge>
     return plan.notReceivedAt ? <OpBadge tone="danger">Báo chưa nhận, chờ Quản trị viên</OpBadge>
       : <OpBadge tone="info">Trại đã giao, chờ xác nhận{plan.receiveBy ? ` trước ${formatDateTime(plan.receiveBy)}` : ''}</OpBadge>
   }
@@ -265,6 +298,7 @@ export function BatchDistributions({ code }: { code: string }) {
           },
         ]}
       />
+      {rows.filter(owesCompensation).map((o) => <CompensationBox key={o.orderNo} order={o} />)}
       {action && <TimeDialog action={action} onClose={() => setAction(null)} />}
       {photo && <PhotoDialog {...photo} onClose={() => setPhoto(null)} />}
     </OpPanel>
@@ -278,9 +312,13 @@ export function AdminDistributions({ code }: { code: string }) {
   const confirm = useSend<DistributionResponse>('post', `/api/admin/distributions/${encodeURIComponent(confirming?.orderNo ?? '')}/confirm-received`, {
     success: 'Đã xác nhận nhà đầu tư nhận cua.', quietError: true, onSuccess: () => setConfirming(null),
   })
+  const [upholding, setUpholding] = useState<DistributionResponse | null>(null)
+  const uphold = useSend<DistributionResponse>('post', `/api/admin/distributions/${encodeURIComponent(upholding?.orderNo ?? '')}/uphold-not-received`, {
+    success: 'Đã ghi kết luận. Trại nhận yêu cầu đền tiền.', quietError: true, onSuccess: () => setUpholding(null),
+  })
   const rows = list.data ?? []
   if (rows.length === 0) return null
-  const disputed = (o: DistributionResponse) => o.status === 'Delivered' && !!o.plan.notReceivedAt
+  const disputed = (o: DistributionResponse) => o.status === 'Delivered' && !!o.plan.notReceivedAt && !o.plan.upheldAt
   return (
     <OpPanel accent={rows.some(disputed)} title="Cua chia cho nhà đầu tư">
       <OpTable
@@ -300,9 +338,22 @@ export function AdminDistributions({ code }: { code: string }) {
               </>
             ),
           },
-          { key: 'act', header: '', cell: (o) => disputed(o) && <OpBtn sm onClick={() => { confirm.reset(); setConfirming(o) }}>Xác nhận đã nhận</OpBtn> },
+          {
+            key: 'act', header: '', cell: (o) => disputed(o) && (
+              <div className="os-cellbtns">
+                <OpBtn sm onClick={() => { confirm.reset(); setConfirming(o) }}>Xác nhận đã nhận</OpBtn>
+                <OpBtn sm variant="ghost" onClick={() => { uphold.reset(); setUpholding(o) }}>Trại phải đền</OpBtn>
+              </div>
+            ),
+          },
         ]}
       />
+      {upholding && (
+        <OpConfirm title="Kết luận nhà đầu tư chưa nhận" sub={share(upholding)} confirmLabel="Yêu cầu trại đền" pending={uphold.isPending} error={uphold.error}
+          onConfirm={() => uphold.mutate()} onClose={() => setUpholding(null)}>
+          <p>Trại phải chuyển khoản đúng giá trị phần cua vào tài khoản Lô; quyết toán cộng khoản đó cho nhà đầu tư. Không đổi lại được.</p>
+        </OpConfirm>
+      )}
       {confirming && (
         <OpConfirm title="Xác nhận đã nhận cua" sub={share(confirming)} confirmLabel="Xác nhận đã nhận" pending={confirm.isPending} error={confirm.error}
           onConfirm={() => confirm.mutate()} onClose={() => setConfirming(null)}>
@@ -328,6 +379,8 @@ function MyShare({ o }: { o: DistributionResponse }) {
       </p>
       <p><Receiving o={o} />{plan.method !== 'Delivery' && o.address && <span className="os-sub">Lấy tại trại: {o.address}</span>}</p>
       {o.status === 'Confirmed' && o.topUp && <TopUpBox order={o} />}
+      {owesCompensation(o) && <OpNote tone="info">Đã xác nhận bạn chưa nhận được cua. Trại đền {formatVnd(plan.compensation ?? 0)}; khoản này được cộng vào tiền chia khi quyết toán.</OpNote>}
+      {o.status === 'Completed' && !!plan.compensation && <OpNote tone="ok">Trại đã đền {formatVnd(plan.compensation)} cho phần cua bạn không nhận được. Khoản này được cộng vào tiền chia khi quyết toán.</OpNote>}
       {o.status === 'Confirmed' && plan.misses?.length === 1 && (
         <OpNote tone="danger">Trại đã tới lúc {formatDateTime(plan.misses[0].scheduledAt)} nhưng không có ai nhận. Lần hẹn tới vẫn không ai nhận thì bạn mất phần cua này và không được bồi hoàn.</OpNote>
       )}

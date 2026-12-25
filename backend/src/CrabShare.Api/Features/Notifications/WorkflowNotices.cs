@@ -471,6 +471,15 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                         $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Cua không cắt được nên bạn nhận nhiều hơn phần theo vốn góp, và tiền chia ước tính không đủ để trừ. Trại giao cua khi khoản này đã về, hạn {Time(topUp.ExpiresAt)}.",
                         toInvestor, EmailTone.Warning, $"dist-topup:{topUp.ReferenceCode}"), mail: true, ct);
             }
+            if (plan.UpheldAt >= since && plan.Compensation is > 0)
+            {
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Đền {Vnd(plan.Compensation.Value)} cho đơn chia cua {o.OrderNo}",
+                    $"Lô {o.BatchCode}. Quản trị viên xác nhận nhà đầu tư chưa nhận được cua. Chuyển khoản đền trên trang giao hàng của Lô; chưa đền thì Lô chưa quyết toán được.",
+                    toFarm, EmailTone.Danger, $"dist-comp:{o.OrderNo}"), mail: true, ct);
+                await SendAsync([o.CustomerId], new("Chia cua", $"Bạn được đền {Vnd(plan.Compensation.Value)} cho phần cua chưa nhận",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Trại chuyển tiền vào tài khoản Lô, khoản này được cộng vào tiền chia khi quyết toán.",
+                    toInvestor, EmailTone.Brand, $"dist-comp:{o.OrderNo}"), mail: true, ct);
+            }
             if (plan.MethodChosenAt >= since && o.Status == "Confirmed")
                 await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Nhà đầu tư đã chọn cách nhận cua, đơn {o.OrderNo}",
                     plan.Method switch
