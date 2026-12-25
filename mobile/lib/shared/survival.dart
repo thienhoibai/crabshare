@@ -30,7 +30,19 @@ const closeNotes = {
 /// Phiếu thanh lý sớm hỏi "bán ngay hay nuôi tiếp", nên hai lựa chọn phải nói rõ điều đó chứ không chỉ Đồng ý / Không đồng ý.
 Map<String, String> choiceLabels(String kind) => kind == 'EarlyLiquidation'
     ? const {'Yes': 'Đồng ý thanh lý sớm', 'No': 'Tiếp tục nuôi'}
+    : kind == 'SurplusSale'
+    ? const {'Yes': 'Giảm giá, bán thêm trên web', 'No': 'Dừng bán, chia cua'}
     : const {'Yes': 'Đồng ý', 'No': 'Không đồng ý'};
+
+/// Phiếu cua còn lại: không ai bỏ phiếu hay hoà thì giảm giá, nên câu giải thích khác phiếu thanh lý sớm.
+const _surplusCloseNotes = {
+  'NoVotes': 'Không ai bỏ phiếu nên áp dụng mặc định: giảm giá và bán thêm trên web.',
+  'NoResult': 'Lô qua hạn bán mà còn cua và chưa có kết quả biểu quyết nên áp dụng mặc định: giảm giá và bán thêm trên web.',
+  'SoldOut': 'Phiếu được huỷ vì cua đã bán hết trước khi chốt.',
+  'Superseded': 'Phiếu cũ hỏi có cho bán ngoài web không. Hệ thống không còn bán ngoài web nên phiếu này được huỷ.',
+};
+
+String? closeNote(String kind, String? reason) => kind == 'SurplusSale' ? _surplusCloseNotes[reason] : closeNotes[reason];
 
 /// Làm tròn xuống hai chữ số như máy chủ, để 28/40 đúng là 70% và 27/40 là 67,5%.
 double survivalRate(int alive, int baseCount) => (alive * 10000 ~/ baseCount) / 100;

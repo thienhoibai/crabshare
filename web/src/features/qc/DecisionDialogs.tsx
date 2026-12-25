@@ -139,7 +139,7 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán trên trang mua sỉ với giá loại 2.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>

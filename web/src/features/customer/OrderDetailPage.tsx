@@ -24,6 +24,9 @@ import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, t
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
 
+/** Đơn trả trước 100% (đợt giảm giá, mua lại cua mất cọc): đổi ý chỉ mất một phần, phần còn lại được hoàn. */
+const prepaid = (o: PreorderResponse) => o.isPrepaidResale || o.depositRatePct >= 100
+
 /** Hậu quả của việc huỷ đơn theo trạng thái, hiện trong hộp xác nhận. */
 function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 'danger'; confirm: string } {
   if (o.status === 'PendingDeposit') return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn chưa cọc nên huỷ không mất gì.' }
@@ -32,6 +35,9 @@ function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 
   }
   const loss = o.cancellationDepositLoss ?? o.depositAmount
   if (loss === 0) return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn không còn tiền cọc để khấu trừ.' }
+  if (prepaid(o)) {
+    return { tone: 'danger', confirm: 'Huỷ đơn và nhận lại phần còn lại', text: `Trại đã giữ cua cho đơn này. Huỷ đơn thì bạn mất ${formatVnd(loss)}, phần tiền còn lại được hoàn.` }
+  }
   if (loss !== o.depositAmount) return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Huỷ đơn sẽ mất phần cọc còn lại ${formatVnd(loss)}.` }
   return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `${o.isWholesale ? 'Trại đã giữ cua cho đơn này' : 'Lô đã mở'}. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.` }
 }
@@ -42,6 +48,7 @@ function forfeitText(o: PreorderResponse, unpaid: number, debtPaid: boolean, off
   if (unpaid > 0) return `Đã quá hạn trả. Bạn còn nợ ${formatVnd(unpaid)}.${lost ? ` Bạn cũng mất phần cọc còn lại${lost}.` : ''}`
   if (debtPaid && offset > 0) return `Bạn quá hạn trả tiền cua nên ${formatVnd(offset)} còn nợ đã được trừ vào tiền chia của bạn ở Lô này.${lost ? ` Phần cọc còn lại${lost} không được hoàn.` : ''}`
   if (debtPaid) return `Bạn đã trả đủ tiền của phần cua đã nhận. Đơn vẫn đóng vì trả quá hạn.${lost ? ` Phần cọc còn lại${lost} không được hoàn.` : ''}`
+  if (prepaid(o)) return `Đơn đã huỷ. Bạn mất${lost || ' một phần tiền đã trả'}, phần còn lại được hoàn.${o.cancelReason ? ` ${o.cancelReason}` : ''}`
   return `Đơn đã mất cọc${lost}.${o.cancelReason ? ` ${o.cancelReason}` : ''}`
 }
 
@@ -153,7 +160,7 @@ export default function OrderDetailPage() {
 
   const cancel = useSend<PreorderResponse, CancelPreorderRequest>('post', `${path}/cancel`, {
     success: (result) => result.status === 'Forfeited'
-      ? `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
+      ? prepaid(result) ? `Đã huỷ đơn. Bạn mất ${formatVnd(result.cancellationDepositLoss ?? 0)}, phần còn lại đang chờ hoàn.` : `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
       : result.status === 'Refunded' ? `Đã huỷ đơn. Tiền cọc ${formatVnd(result.depositAmount)} đang chờ hoàn lại cho bạn.`
         : 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
   })

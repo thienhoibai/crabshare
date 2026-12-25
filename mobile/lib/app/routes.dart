@@ -53,8 +53,6 @@ abstract final class Routes {
       '/o/batches/${Uri.encodeComponent(code)}/sourcing';
   static String operatorBatchDevices(String code) =>
       '/o/batches/${Uri.encodeComponent(code)}/devices';
-  static String operatorDirectSales(String code) =>
-      '/o/batches/${Uri.encodeComponent(code)}/sales';
   static String operatorBatchMoney(String code) =>
       '/o/batches/${Uri.encodeComponent(code)}/money';
 

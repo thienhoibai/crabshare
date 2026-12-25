@@ -192,7 +192,7 @@ const MAPS = {
     Rejected: ['Không thông qua', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
-  decisionKind: { EarlyLiquidation: ['Thanh lý sớm', 'danger'], SurplusSale: ['Bán phần dư', 'info'] },
+  decisionKind: { EarlyLiquidation: ['Thanh lý sớm', 'danger'], SurplusSale: ['Cua chưa bán hết', 'info'] },
   /** Hồ sơ đối tác và vai trò. */
   verification: {
     Unverified: ['Chưa xác minh', 'mute'],

@@ -125,6 +125,9 @@ export class Api {
     // Chuông của khung cổng hỏi máy chủ ở mọi trang; mặc định chưa có thông báo nào.
     this.get('/api/me/inbox/pulse', { latestId: 0, unread: 0 })
     this.get('/api/me/inbox', { items: [], hasMore: false })
+    // Cua còn lại chia cho nhà đầu tư: hiện ở trang giao hàng của Lô và trang Lô của nhà đầu tư; mặc định chưa có phần chia nào.
+    this.get('/api/me/distributions', [])
+    this.get(/^\/api\/batches\/[^/]+\/distributions$/, [])
     await this.page.route((url) => url.pathname.startsWith('/api/'), (route) => this.handle(route))
   }
 

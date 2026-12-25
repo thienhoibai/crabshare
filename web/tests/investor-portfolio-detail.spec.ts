@@ -262,10 +262,10 @@ test('mục Biểu quyết: bỏ phiếu phải qua hộp xác nhận; lỗi hi�
   await expect(current.getByText(`Hạn ${viDateTime(decisionOpen.closesAt)}`)).toBeVisible()
   await expect(current.getByText(`${vnd(80_000_000)}, 40%`)).toBeVisible()
   await expect(current.getByText(`${vnd(20_000_000)}, 10%`)).toBeVisible()
-  const past = panel(page, 'Bán phần dư')
+  const past = panel(page, 'Cua chưa bán hết')
   await expect(past.getByText('Thông qua', { exact: true })).toBeVisible()
   await expect(past.getByText(`Kết thúc ${viDateTime(decisionPassed.decidedAt!)}`)).toBeVisible()
-  await expect(past.getByText('Bạn đã chọn: Đồng ý')).toBeVisible()
+  await expect(past.getByText('Bạn đã chọn: Giảm giá, bán thêm trên web')).toBeVisible()
   await expect(past.getByRole('button')).toHaveCount(0)
 
   await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()

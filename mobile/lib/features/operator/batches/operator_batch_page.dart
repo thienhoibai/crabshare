@@ -341,7 +341,6 @@ class _BatchToolStrip extends StatelessWidget {
       (icon: Icons.account_balance_wallet_outlined, label: 'Tiền & Chi phí', route: Routes.operatorBatchMoney(code)),
       (icon: Icons.sensors_rounded, label: 'Thiết bị & Nước', route: Routes.operatorBatchDevices(code)),
       (icon: Icons.scale_outlined, label: 'Phân hạng', route: Routes.operatorMeasure(code)),
-      (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
     ];
 
     return SingleChildScrollView(

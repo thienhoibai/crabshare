@@ -33,7 +33,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   // Đơn đóng sau khi đã nhận cua: cọc đã trừ vào tiền hàng, chỉ phần chưa dùng (nếu có) mới mất.
   const lost = order.status === 'Forfeited' ? order.cancellationDepositLoss ?? order.depositAmount : null
   const money = order.unpaidDebt ? { title: 'Còn nợ', value: order.unpaidDebt }
-    : lost ? { title: DEPOSIT_TITLE.Forfeited, value: lost }
+    : lost ? { title: order.isPrepaidResale || order.depositRatePct >= 100 ? 'Tiền bị trừ' : DEPOSIT_TITLE.Forfeited, value: lost }
       : { title: lost === null && deposit ? DEPOSIT_TITLE[deposit] : 'Tiền cọc', value: order.depositAmount }
   const direct = order.isPrepaidResale
   const customStatus = expired ? 'Hết hạn đặt cọc' : customerOrderStatus(order)

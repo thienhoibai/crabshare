@@ -1,5 +1,5 @@
 /* Route nhóm B của cổng người nuôi: đơn đặt trước, giao hàng, khiếu nại, giải ngân theo mốc, hợp đồng góp vốn, quyết toán.
-   Các mục thu hoạch, giao hàng, bán có hoá đơn và tiền của từng Lô nằm ở batch/tabsB.tsx. */
+   Các mục thu hoạch, giao hàng và tiền của từng Lô nằm ở batch/tabsB.tsx. */
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
 import { OperatorHub } from './OperatorHub'

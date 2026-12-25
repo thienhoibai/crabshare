@@ -38,7 +38,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   WholesaleLastPackCrabs: { group: 'Đặt trước', name: 'Mức thành gói cuối khi mua sỉ', unit: 'con', min: 1, max: 100_000, integer: true, help: 'Lô còn từ số con này trở xuống thì khách mua nguyên gói. Áp dụng ngay cho Lô đang bán.' },
   WholesaleMaxReceiveHours: { group: 'Đặt trước', name: 'Hạn tối đa nhận hàng sỉ', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Giờ nhận hàng sỉ không vượt quá mốc này tính từ lúc đặt đơn (mặc định 48 giờ).' },
   SurplusAdminReviewHours: { group: 'Góp vốn', name: 'Hạn Admin xử lý hồ sơ phần dư', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Khi biểu quyết bán phần dư không thông qua, Admin có thời gian này để xử lý trước khi leo thang (mặc định 24 giờ).' },
-  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Dùng cho hoá đơn bán ngoài web, đơn cũ còn nợ và khi hệ thống tự chốt số cân vì một bên không trả lời.' }, // BR-168
+  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Dùng cho đơn cũ còn nợ và khi hệ thống tự chốt số cân vì một bên không trả lời.' }, // BR-168
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
   SettlementFeedbackDays: { group: 'Khiếu nại', name: 'Hạn góp ý quyết toán', unit: 'ngày', min: 1, max: 60, help: 'Tính từ lúc công bố bảng quyết toán.' }, // BR-202

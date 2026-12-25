@@ -6,13 +6,14 @@ import {
   OpBadge, OpDl, OpError, OpPanel, OpSkeleton, OpTable, StatusBadge, formatDate, formatVnd, label, useGet, type Column,
 } from '../../../shared/ui/console'
 import { enc, portfolioHref, ratioText } from '../investorShared'
+import { MyDistributions } from '../../../shared/distribution/DistributionPanel'
 
 const kg = (n: number) => `${n.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} kg`
 const crabs = (n: number) => `${n.toLocaleString('vi-VN')} con`
 const sum = <T,>(rows: T[], of: (row: T) => number) => rows.reduce((total, row) => total + of(row), 0)
 
 const REVENUE: Record<string, string> = {
-  PreOrderDelivered: 'Bao tiêu và mua sỉ đã giao', InvoicedSale: 'Bán có hoá đơn', FinalOrder: 'Đơn thu mua cuối', ForfeitedDeposit: 'Tiền cọc khách bỏ',
+  PreOrderDelivered: 'Bao tiêu và mua sỉ đã giao', InvoicedSale: 'Bán có hoá đơn (Lô cũ)', FinalOrder: 'Đơn thu mua cuối (Lô cũ)', ForfeitedDeposit: 'Tiền cọc khách bỏ',
 }
 
 const buyer = (s: OverviewSale) =>
@@ -110,6 +111,7 @@ export function OverviewTab({ code }: { code: string }) {
 
   return (
     <div className="inv-story">
+      <MyDistributions batchCode={code} />
       <OpPanel title="Lô này đã đi tới đâu">
         <ol className="inv-story__stages">
           {stages(o, code).map((s) => (
