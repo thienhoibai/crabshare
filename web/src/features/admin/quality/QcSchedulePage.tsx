@@ -6,10 +6,10 @@ import { ChevronLeft, ChevronRight, Search } from '../../../shared/ui/icons'
 import type { QcInspectorResponse, QcScheduleAttention, QcScheduleItem, QcScheduleResponse } from '../../../shared/api/api.gen'
 import { needsAction } from '../../../shared/qc/attention'
 import {
-  DateInput, Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge,
-  formatDate, formatDateTime, label, options, useGet,
+  DateInput, Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, Select, StatusBadge,
+  formatDate, formatDateTime, label, options, useGet, useUrlFilters,
 } from '../../../shared/ui/console'
-import { Pager, useUrlFilters, vnDate } from '../adminPartA'
+import { vnDate } from '../adminPartA'
 import QcScheduleDetail, { batchQcHref, respondsToInvite } from './QcScheduleDetail'
 import { Cell } from './shared'
 import VisitActionDialog, { VisitActionButtons, type VisitTarget } from './VisitActionDialog'
@@ -193,7 +193,7 @@ export default function QcSchedulePage() {
                   { key: 'action', header: '', cell: (r) => <OpBtn sm variant="ghost" onClick={() => setViewing(r)}>Chi tiết</OpBtn> },
                 ]}
               />
-              <Pager page={data.page} pageSize={data.pageSize} total={data.total} onPage={(page) => filters.set({ page })} />
+              <Pager page={data.page} pageSize={data.pageSize} total={data.total} onChange={(page) => filters.set({ page })} />
             </OpPanel>
           )
         }}

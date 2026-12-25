@@ -6,7 +6,7 @@ import { VisitActionButtons, type VisitTarget } from './VisitActionDialog'
 
 export const batchQcHref = (batchCode: string) => `/admin/batches/${encodeURIComponent(batchCode)}?tab=qc`
 
-/** Phân hạng dùng thời điểm phản hồi để điểm danh tại trại, nên không đọc thành "đã nhận lịch". */
+/** Buổi cân cũ chưa có khung giờ không qua bước nhận lịch, nên không đọc thành "đã nhận lịch". */
 export const respondsToInvite = (row: QcScheduleItem) => row.scheduledDate !== null && row.responseStatus !== null
 
 /** Các lượt mời và phân lại của một việc, cũ trước. */

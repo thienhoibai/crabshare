@@ -93,6 +93,29 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
             grading.GetProperty("startsAt").ValueKind, grading.GetProperty("scheduledDate").ValueKind));
     }
 
+    [Fact(DisplayName = "Buổi thu hoạch: nhận lịch chỉ là đã nhận, điểm danh tại trại mới là đang kiểm")]
+    public async Task Accepting_a_harvest_visit_is_not_arriving()
+    {
+        var s = await ArrangeAsync(f);
+        f.Clock.SetUtcNow(E.AddDays(-1));
+        var harvest = new QcAssignment
+        {
+            AssignmentKind = QcAssignmentKinds.GradingSession, BatchId = s.Lot.BatchId, TargetType = "Batch", TargetId = s.Lot.BatchId, QcUserId = s.Qcs[1],
+            AssignedAt = f.Clock.GetUtcNow(), Status = "Assigned", SchedulePurpose = "Harvest", ScheduledDate = new DateOnly(2027, 3, 16), ScheduledSlotCode = "S08_10",
+            ResponseStatus = "Accepted", RespondedAt = f.Clock.GetUtcNow(),
+        };
+        await using var db = f.OpenDb();
+        db.QcAssignments.Add(harvest);
+        await db.SaveChangesAsync();
+        var query = $"from={VisitDay}&to={VisitDay}&kind=GradingSession";
+
+        Assert.Equal("Accepted", Assert.Single(await RowsAsync(s, query)).GetProperty("state").GetString());
+
+        (harvest.ArrivedAt, harvest.ArrivalMethod) = (f.Clock.GetUtcNow(), "Gps");
+        await db.SaveChangesAsync();
+        Assert.Equal("InProgress", Assert.Single(await RowsAsync(s, query)).GetProperty("state").GetString());
+    }
+
     [Fact(DisplayName = "QC27: lọc theo QC, loại việc, tình trạng; tổng tính trên toàn bộ kết quả lọc")]
     public async Task Filters_and_totals_agree()
     {

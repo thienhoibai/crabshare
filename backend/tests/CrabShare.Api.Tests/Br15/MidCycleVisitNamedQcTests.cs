@@ -126,6 +126,29 @@ public sealed class MidCycleVisitNamedQcTests(MidCycleVisitFixture f) : IClassFi
         await AssertWaitingForAdminAsync(s);
     });
 
+    [Fact(DisplayName = "Cảnh báo chỉ hứa tự tìm người thay khi đang bật tự phân; tắt thì nói rõ Admin phải bố trí lại")]
+    public async Task Alert_only_promises_a_substitute_while_the_switch_is_on()
+    {
+        var s = await ArrangeAsync(f);
+        await s.SweepAsync(E.AddHours(-20));
+        Assert.EndsWith("hệ thống vẫn tự tìm người thay.", await OpenAlertAsync(s));
+
+        await f.SetParameterAsync("MidCycleVisitAutoAssignEnabled", 0);
+        try
+        {
+            var first = (await s.ActiveAsync())!;
+            await Br15Fixture.Body(await s.RespondAsync(first, "Decline", "Có việc gấp"));
+            var next = s.Qcs.Single(id => id != first.QcUserId);
+            await Br15Fixture.Body(await ActAsync(s, "Arrange", next, reason: "Đã gọi trước"));
+            Assert.EndsWith("quá hạn mà chưa trả lời thì Admin bố trí lại.", await OpenAlertAsync(s));
+
+            await s.SweepAsync((await s.ActiveAsync())!.ResponseDueAt!.Value.AddMinutes(1));
+            Assert.Null(await s.ActiveAsync());
+            Assert.Equal(("NeedsAdmin", "AutoAssignOff"), (await s.RoundsAsync()).Select(r => (r.State, r.Reason)).Single());
+        }
+        finally { await f.SetParameterAsync("MidCycleVisitAutoAssignEnabled", 1); }
+    }
+
     /// <summary>Bật lọc theo tỉnh khi không QC nào đăng ký Cà Mau, rồi để hệ thống tìm một lượt lúc E − 48 giờ.</summary>
     private async Task WithoutLocalQcAsync(int outsiders, Func<MidCycleVisitScenario, Task> check)
     {
@@ -144,6 +167,9 @@ public sealed class MidCycleVisitNamedQcTests(MidCycleVisitFixture f) : IClassFi
         Assert.Null(await s.ActiveAsync());
         Assert.Equal(("NeedsAdmin", "NoEligibleQc"), (await s.RoundsAsync()).Select(r => (r.State, r.Reason)).Single());
     }
+
+    private static async Task<string> OpenAlertAsync(MidCycleVisitScenario s)
+        => Assert.Single(await s.AlertsAsync(), a => a.ClosedAt is null).Message;
 
     private async Task<JsonElement> SlotAsync(MidCycleVisitScenario s, DateOnly day, string code)
     {

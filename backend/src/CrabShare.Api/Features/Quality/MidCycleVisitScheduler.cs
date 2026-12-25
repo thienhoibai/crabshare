@@ -230,7 +230,7 @@ public sealed partial class MidCycleVisitScheduler(
         if (milestone.Status == "Released") return "Mốc giữa vụ đã giải ngân";
         if (!OpenMilestone.Contains(milestone.Status)) return "Mốc giữa vụ đã bị dừng";
         var alive = await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus != "Dead" &&
-            c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Returned", ct);
+            c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Returned" && c.InventoryStatus != "Lost", ct);
         return alive || batch.StockedAt is null ? null : "Lô không còn cua sống";
     }
 

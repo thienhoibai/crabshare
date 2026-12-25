@@ -30,8 +30,9 @@ public sealed partial class MidCycleVisitScheduler
         }
 
         var progress = handedOver is not null ? VisitReasons.Describe(handedOver)!
-            : visit is not null ? $"Đang chờ {await NameAsync(visit.QcUserId, ct)} trả lời lịch {Slot(visit)} tới {At(visit.ResponseDueAt!.Value)}; hệ thống vẫn tự tìm người thay."
-            : "Hệ thống đang tìm QC.";
+            : visit is null ? "Hệ thống đang tìm QC."
+            : $"Đang chờ {await NameAsync(visit.QcUserId, ct)} trả lời lịch {Slot(visit)} tới {At(visit.ResponseDueAt!.Value)}; "
+              + (await IsAutoAssignOnAsync(ct) ? "hệ thống vẫn tự tìm người thay." : "quá hạn mà chưa trả lời thì Admin bố trí lại.");
         var title = level switch
         {
             "Urgent" => "Khẩn · Đã đến mốc giữa vụ, chưa có QC xác nhận",

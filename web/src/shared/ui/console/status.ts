@@ -499,6 +499,7 @@ const MAPS = {
     Replacement: ['Giao bù', 'info'],
     RemoteVerify: ['Xác minh phiếu từ xa', 'warn'],
     MidCycle: ['Giữa vụ', 'mute'],
+    Harvest: ['Thu hoạch', 'mute'],
   },
   assignmentSource: {
     AutoSchedule: ['Hệ thống tự phân', 'mute'],

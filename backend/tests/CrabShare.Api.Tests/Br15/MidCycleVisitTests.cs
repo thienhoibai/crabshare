@@ -299,6 +299,21 @@ public sealed class MidCycleVisitTests(MidCycleVisitFixture f) : IClassFixture<M
         Assert.Contains(await s.MailAsync(visit.QcUserId), n => n.Kind == "VisitCancelled");
     }
 
+    [Fact(DisplayName = "Lô không còn con nào vì thất thoát thì không mời QC đi thăm nữa")]
+    public async Task Lot_with_only_lost_crabs_needs_no_visit()
+    {
+        var s = await ArrangeAsync(f);
+        await s.SweepAsync(E.AddHours(-48));
+        Assert.NotNull(await s.ActiveAsync());
+        await using (var db = f.OpenDb())
+            await db.CrabUnits.Where(c => c.BatchId == s.Lot.BatchId).ExecuteUpdateAsync(u => u.SetProperty(c => c.InventoryStatus, "Lost"));
+
+        await s.SweepAsync(E.AddHours(-47));
+
+        Assert.Null(await s.ActiveAsync());
+        Assert.Equal("Stopped", Assert.Single(await s.RoundsAsync()).State);
+    }
+
     [Fact(DisplayName = "QC25: Lô đang thu hoạch chưa từng có lịch thì chuyển Admin, không tự mời")]
     public async Task Harvesting_lot_is_left_to_admin()
     {

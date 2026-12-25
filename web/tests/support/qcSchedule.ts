@@ -30,7 +30,7 @@ export const poItem = item({
   slotCode: 'S14_16', slotLabel: '14:00–16:00', siteName: 'Trại cua Tư Bền', qcUserId: 202, qcName: 'Hồ Văn Tính', responseStatus: 'Pending', respondedAt: null,
   responseDueAt: vnTime(0, '11:30'), roundKey: null,
 })
-/** Phân hạng dùng thời điểm phản hồi để điểm danh, nên không hiện thành "đã nhận lịch". */
+/** Buổi cân cũ chưa có khung giờ: đã điểm danh nhưng không qua bước nhận lịch. */
 export const gradingItem = item({
   assignmentId: 903, state: 'InProgress', batchCode: 'CS-2611-P1', kind: 'GradingSession', purpose: null, scheduledDate: null, slotCode: null, slotLabel: null,
   startsAt: null, endsAt: null, siteName: 'Trạm Ngọc Hiển', responseStatus: 'Accepted', responseDueAt: null, attemptNo: null, source: null, roundKey: null,

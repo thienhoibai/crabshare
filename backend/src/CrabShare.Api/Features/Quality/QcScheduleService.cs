@@ -201,8 +201,8 @@ public sealed class QcScheduleService(AppDbContext db, ICurrentUser me, TimeProv
             var site = (r.ScheduleSiteId ?? receipt?.SiteId) is { } siteId ? sites.GetValueOrDefault(siteId) : farms.GetValueOrDefault(batch.OperatorId);
             DateTimeOffset? start = r.ScheduledDate is { } d ? QcScheduleSlots.StartTimeVn(d, r.ScheduledSlotCode) : null;
             DateTimeOffset? end = r.ScheduledDate is { } e ? QcScheduleSlots.EndTimeVn(e, r.ScheduledSlotCode) : null;
-            // Phân hạng dùng thời điểm phản hồi để điểm danh tại trại, không phải để nhận lịch.
-            var started = order?.ScheduleArrivedAt is not null || receipt?.Started == true || (r.AssignmentKind == QcAssignmentKinds.GradingSession && r.RespondedAt is not null);
+            // Nhận lịch chưa phải là có mặt: buổi thu hoạch chỉ bắt đầu khi QC điểm danh tại trại.
+            var started = order?.ScheduleArrivedAt is not null || receipt?.Started == true || r.ArrivedAt is not null;
             var anomaly = report is not null && (report.VisitOutcome == "Anomaly" || report.CrabsSeen == 0 || report.CrabsSeen < report.ExpectedOccupiedBoxesCount);
             return new QcScheduleItem(r.QcRecordId, batch.BatchCode, r.AssignmentKind, r.SchedulePurpose, r.TargetType, order?.PoNo ?? receipt?.ReceiptNo,
                 StateOf(r, start, end, started, anomaly, now), r.ScheduledDate, r.ScheduledSlotCode, QcScheduleSlots.Label(r.ScheduledSlotCode), start, end,
