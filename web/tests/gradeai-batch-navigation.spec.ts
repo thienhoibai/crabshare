@@ -44,7 +44,7 @@ test('chọn lô và quay lại danh sách trạm giữ nguyên thứ tự React
   await expect(receiptCard).toHaveCount(0)
   await batchCard.click()
   const controls = page.getByRole('article', { name: 'Điều khiển và tiến trình lượt đo' })
-  await expect(controls.getByRole('heading', { name: `Bắt đầu lượt đo · ${CODE}` })).toBeVisible()
+  await expect(controls.getByRole('heading', { name: `Bắt đầu lượt đo · Lô ${CODE}` })).toBeVisible()
   await expect(grade).toHaveAttribute('aria-pressed', 'true')
   await expect(intake).toBeDisabled()
   await page.getByRole('button', { name: 'Kết thúc lượt' }).click()
@@ -109,7 +109,7 @@ test('lô đã cân đủ không quay về mã001 và có thể chọn lô khác
   api.get(`/api/batches/${CODE}/measurement-sessions`, call => paged(call.query.status === 'Open' ? [] : [session]))
   api.get('/api/measurement-sessions/LAST/measurements', { session, values: [], inferences: [], decision: null })
   await page.goto(`/operator/devices?batch=${CODE}`)
-  await expect(page.getByText(`Đã cân đủ 1/1 con trong lô ${CODE}`, { exact: true })).toBeVisible()
+  await expect(page.getByText(`Đã cân đủ 1/1 con trong Lô ${CODE}`, { exact: true })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Tuỳ chọn bắt đầu từ vị trí' })).toHaveCount(0)
   await expect(page.getByRole('checkbox', { name: 'Tự nối lượt' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Kết thúc lượt' })).toBeVisible()
@@ -132,7 +132,7 @@ test('hộ dùng chung thấy trạm bận rồi chọn lô của mình khi tr�
   busy = false
   await page.getByRole('button', { name: 'Phân hạng cua', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Chọn lô & vào trạm cân' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: CODE })).toBeVisible()
+  await expect(page.getByRole('heading', { name: batchOf({}).title })).toBeVisible()
 })
 
 test('lô bán do nhân viên kiểm phẩm cân: người nuôi không chọn được lô và chỉ xem lượt đang chạy', async ({ api, page }) => {
@@ -156,7 +156,7 @@ test('lô bán do nhân viên kiểm phẩm cân: người nuôi không chọn �
 
   work = { id: 'work-1', mode: 'Grading', reference: CODE }
   await page.goto(`/operator/devices?batch=${CODE}`)
-  await expect(page.getByRole('heading', { name: `Theo dõi lượt đo · ${CODE}` })).toBeVisible()
+  await expect(page.getByRole('heading', { name: `Theo dõi lượt đo · Lô ${CODE}` })).toBeVisible()
   await expect(page.getByText('Nhân viên kiểm phẩm đang cân lô này.', { exact: false })).toBeVisible()
   await expect(page.getByRole('row').filter({ hasText: 'OLD' })).toContainText('300 g')
   await expect(page.getByRole('button', { name: /^(Mở lượt|Bắt đầu cân|Cân lại)/ })).toHaveCount(0)

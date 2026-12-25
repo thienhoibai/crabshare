@@ -11,6 +11,7 @@ import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
 import { atTime, currentLocation, inspectorState, visitWhen } from '../../shared/harvest/visit'
 import { MissingCrabDialog } from './MissingCrabDialog'
 import { QcLocationCard } from './parts'
+import { LotName } from '../../shared/lots/lots'
 
 const PAUSE_REASONS = [
   ['Break', 'Nghỉ ngắn'], ['Station', 'Sự cố trạm'], ['PowerCut', 'Mất điện'], ['Handover', 'Cần bàn giao'], ['Other', 'Khác'],
@@ -153,7 +154,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {(dialog === 'decline' || dialog === 'return') && (
         <OpConfirm
           title={dialog === 'decline' ? 'Từ chối lịch kiểm' : 'Xin trả lịch đã nhận'}
-          sub={`Lô ${v.batchCode} · ${visitWhen(v)}`}
+          sub={<><LotName code={v.batchCode} /> · {visitWhen(v)}</>}
           confirmLabel={dialog === 'decline' ? 'Từ chối lịch' : 'Gửi yêu cầu'}
           variant="danger"
           pending={respond.isPending}
@@ -171,7 +172,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'verify' && (
         <OpConfirm
           title="Yêu cầu Admin xác minh"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Gửi yêu cầu"
           pending={checkIn.isPending}
           onConfirm={() => checkIn.mutate({ verify: true, note: reason.trim() })}
@@ -184,7 +185,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'pause' && (
         <OpConfirm
           title="Tạm dừng buổi kiểm"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Tạm dừng"
           pending={pause.isPending}
           error={pause.error}
@@ -207,7 +208,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'site' && (
         <OpConfirm
           title="Báo sự cố tại trại"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Gửi báo cáo"
           pending={report.isPending}
           error={report.error}

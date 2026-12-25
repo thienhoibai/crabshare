@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import type { AdminVisitResponse, SiteVisitReportResponse } from '../../../shared/api/api.gen'
 import { OpFacts, OpMore, OpNote, OpPanel, OpTable, QueryView, StatusBadge, formatDate, formatDateTime, label, useGet } from '../../../shared/ui/console'
+import { shortCode } from '../../../shared/lib/shortCode'
 import { ScheduleHistory } from './QcScheduleDetail'
 import VisitActionDialog, { VisitActionButtons, type VisitTarget } from './VisitActionDialog'
 
@@ -47,7 +48,7 @@ export default function BatchVisitPanel({ batchCode, active, qcName }: { batchCo
             rowKey={(r) => r.reportNo}
             empty="Chưa có biên bản thăm trại"
             columns={[
-              { key: 'no', header: 'Biên bản', cell: (r) => <><b>{formatDateTime(r.visitedAt)}</b><br /><small className="op-mono rd-muted">{r.reportNo}</small></> },
+              { key: 'no', header: 'Biên bản', cell: (r) => <><b>{formatDateTime(r.visitedAt)}</b><br /><small className="op-mono rd-muted">{shortCode(r.reportNo)}</small></> },
               { key: 'qc', header: 'Người thăm', cell: (r) => qcName(r.qcUserId) },
               {
                 key: 'seen', header: 'Đã xem',

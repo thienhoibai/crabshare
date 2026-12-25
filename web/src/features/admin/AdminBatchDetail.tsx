@@ -41,7 +41,7 @@ export default function AdminBatchDetail() {
           <>
             <OpHeading
               crumb={<OpBack href="/admin/batches"><ArrowLeft size={16} /> Duyệt và tạo Lô</OpBack>}
-              eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)} · ${d.operatorName}`}
+              eyebrow={`${label('crabType', b.crabType)} · ${d.operatorName}`}
               title={b.title}
               action={
                 <>

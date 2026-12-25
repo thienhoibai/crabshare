@@ -8,6 +8,7 @@ using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Alerts;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Email;
@@ -946,18 +947,26 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
     private async Task<List<EmailMessage>> LapseMailAsync(Hold hold)
         => MailTo(await EmailAsync((await RowAsync(hold)).InvestorId)).Where(m => m.Subject.Contains(Lapsed)).ToList();
 
-    /// <summary>Đúng một tin và một thư, cùng nội dung. Trả về phần nội dung của tin.</summary>
+    /// <summary>Cách gọi Lô trong thư và trên màn hình.</summary>
+    private async Task<string> LotAsync(Hold hold)
+    {
+        await using var db = f.OpenDb();
+        return LotNames.Call(await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Title).SingleAsync());
+    }
+
+    /// <summary>Đúng một tin và một thư, cùng nội dung: tin lưu mã Lô và được đổi sang tên lúc đọc, thư ghi tên. Trả về phần nội dung người nhận đọc.</summary>
     private async Task<string> SingleLapseMessageAsync(Hold hold)
     {
         var notice = Assert.Single(await LapseNoticesAsync(hold));
         var mail = Assert.Single(await LapseMailAsync(hold));
-        Assert.Contains(notice.Body, mail.TextBody);
-        await using var db = f.OpenDb();
-        var title = await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Title).SingleAsync();
-        Assert.Contains($"Lô \"{title}\"", notice.Body);
+        var lot = await LotAsync(hold);
+        Assert.Contains($"Lô {hold.Batch.Code}", notice.Body);
+        var body = notice.Body.Replace($"Lô {hold.Batch.Code}", lot);
+        Assert.Contains(body, mail.TextBody);
+        Assert.Contains(lot, mail.Subject);
         Assert.Contains("12.000.000 đ", notice.Title);
-        Assert.DoesNotContain(hold.Batch.Code, notice.Title + notice.Body + mail.Subject);
-        return notice.Body;
+        Assert.DoesNotContain(hold.Batch.Code, notice.Title + body + mail.Subject);
+        return body;
     }
 
     private async Task<string> BatchStatusAsync(Hold hold)
@@ -1225,6 +1234,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         var investor = await db.AppUsers.Where(u => u.UserId == row.InvestorId).Select(u => u.FullName).SingleAsync();
         Assert.StartsWith($"Nhà đầu tư {investor} đã chuyển 12.000.000 đ", message.Title);
         Assert.StartsWith($"[CrabShare] Nhà đầu tư {investor} đã chuyển 12.000.000 đ", mail.Subject);
+        Assert.EndsWith(await LotAsync(hold), mail.Subject);
         var (link, button, body) = (legacy, paper) switch
         {
             (_, Paper.Accepted) => ($"/operator/batches/{hold.Batch.Code}", "Xem Lô", "khoản góp đã được xác nhận"),
@@ -1313,6 +1323,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.Contains("Ký hợp đồng", mail.TextBody);
         Assert.Equal((byAdmin ? "Admin đã trả lại bản ký tay" : $"Nhà đầu tư {investor} đã rút bản ký tay") + ", hợp đồng chờ bạn ký", message.Title);
         Assert.Contains("bản ký tay", mail.Subject);
+        Assert.EndsWith(await LotAsync(hold), mail.Subject);
         foreach (var text in new[] { message.Body, mail.TextBody })
         {
             Assert.Contains(await ContractNoAsync(contractId), text);

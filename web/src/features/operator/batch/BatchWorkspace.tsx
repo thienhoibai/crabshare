@@ -52,7 +52,7 @@ function Workspace({ b, base, resolvedTab }: { b: BatchResponse; base: string; r
     <>
       <OpHeading
         crumb={<OpBack href="/operator/batches"><ArrowLeft size={16} /> Lô của tôi</OpBack>}
-        eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`}
+        eyebrow={label('crabType', b.crabType)}
         title={b.title}
         action={
           <>

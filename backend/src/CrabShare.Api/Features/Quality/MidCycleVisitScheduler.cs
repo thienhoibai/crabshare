@@ -212,7 +212,7 @@ public sealed partial class MidCycleVisitScheduler(
             await CloseAlertAsync(round, VisitAlertKinds.ReportMissing, "Reported", now, ct);
             await MoveAsync(round, VisitStates.NeedsAdmin, VisitReasons.Anomaly, null, now, ct);
             await RaiseAsync(batch, round, VisitAlertKinds.Anomaly, "Normal", VisitReasons.Anomaly, $"Biên bản thăm trại có bất thường · Lô {batch.BatchCode}",
-                $"Biên bản {anomaly.ReportNo} ghi nhận {anomaly.CrabsSeen}/{anomaly.Expected ?? anomaly.CrabsSeen} hộp có cua. Mốc giữa vụ đang bị chặn; xem biên bản rồi yêu cầu kiểm lại nếu cần.",
+                $"Biên bản ghi nhận {anomaly.CrabsSeen}/{anomaly.Expected ?? anomaly.CrabsSeen} hộp có cua. Mốc giữa vụ đang bị chặn; xem biên bản rồi yêu cầu kiểm lại nếu cần.",
                 now, ct);
             return;
         }

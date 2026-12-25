@@ -138,7 +138,7 @@ test.describe('tổng quan của người nuôi', () => {
     await page.goto('/operator')
     const contracts = panel(page, 'Hợp đồng góp vốn')
     await expect(contracts.getByText('Nhà đầu tư Lê Minh Khôi đã ký hợp đồng', { exact: true })).toBeVisible()
-    await expect(contracts.getByText(`Góp ${vnd(10_000_000)} cho Lô ${CODE}. Chỉ còn chữ ký của bạn.`)).toBeVisible()
+    await expect(contracts.getByText(`Góp ${vnd(10_000_000)} cho Lô ${batch.title}. Chỉ còn chữ ký của bạn.`)).toBeVisible()
     await expect(contracts.getByText('1 hợp đồng mới chờ ký', { exact: true })).toBeVisible()
     await expect(contracts.getByText('Nhà đầu tư Phạm Quốc Bảo đã ký hợp đồng góp vốn', { exact: true })).toBeVisible()
     await expect(page.getByText(/2 hợp đồng chờ ký/)).toBeVisible()

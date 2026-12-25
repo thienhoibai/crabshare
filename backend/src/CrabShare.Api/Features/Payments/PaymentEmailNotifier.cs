@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using System.Globalization;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Funding;
@@ -67,7 +68,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(plannedAmount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var link = $"{BaseUrl()}/operator/disbursements";
             var (tone, badge, subject, heading, detail) = newStatus switch
             {
@@ -115,7 +116,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var refDisplay = Mask(reference);
             // Đơn hàng dẫn thẳng tới đơn; trại nhận chi trả thì mở Lô của trại, không phải trang của nhà đầu tư.
             var orderNo = orderCustomerId is null ? null : await db.PaymentInstructions.AsNoTracking().Where(i => i.PaymentRecordId == instructionId)
@@ -162,7 +163,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var refDisplay = Mask(referenceCode);
             var orderLink = orderNo is null ? $"{BaseUrl()}/customer" : $"{BaseUrl()}/customer/orders/{orderNo}";
             var (purposeVi, link) = purpose switch
@@ -193,7 +194,7 @@ public sealed class PaymentEmailNotifier(
                 .Where(x => x.ContributionId == contributionId)
                 .Select(x => new
                 {
-                    x.Status, x.PaidAt, x.BatchId, x.Batch.BatchCode, x.Batch.Title, x.Batch.OperatorId, x.Batch.TargetCapital, x.Batch.FundingDeadline,
+                    x.Status, x.PaidAt, x.BatchId, x.Batch.BatchCode, x.Batch.OperatorId, x.Batch.TargetCapital, x.Batch.FundingDeadline,
                     SignFirst = x.Batch.FundingPolicyVersion != null, Contract = x.InvestmentContract,
                     InvestorName = x.Investor.InvestorKind == "Organization" && x.Investor.OrganizationName != null
                         ? x.Investor.OrganizationName : x.Investor.User.FullName,
@@ -207,7 +208,7 @@ public sealed class PaymentEmailNotifier(
             var money = FormatVnd(amount);
             if (c is { SignFirst: true, Status: "Reserved", Contract: { } contract, PaidAt: { } paidAt })
             {
-                var lot = $"Lô \"{c.Title}\"";
+                var lot = $"Lô {c.BatchCode}";
                 var paid = $"Nhà đầu tư {c.InvestorName} đã chuyển {money}";
                 var contractLink = $"{BaseUrl()}/operator/contract?id={contract.ContractRecordId}";
                 if (ContractService.IsScanPending(contract))
@@ -224,7 +225,7 @@ public sealed class PaymentEmailNotifier(
                 return;
             }
 
-            var code = Mask(c.BatchCode);
+            var code = c.BatchCode;
             var confirmed = c.Status == "Confirmed";
             var confirmedTotal = await db.Contributions.AsNoTracking()
                 .Where(x => x.BatchId == c.BatchId && x.Status == "Confirmed").SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
@@ -274,7 +275,7 @@ public sealed class PaymentEmailNotifier(
                          $"Khoản {FormatVnd(received)} đang chờ hoàn lại đủ cho bạn. " +
                          $"Chỗ góp vốn vẫn được giữ: hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
             await SendTemplateAsync(recipient, "Góp vốn", EmailTone.Warning, "Cần chuyển lại",
-                $"[CrabShare] Tiền góp Lô {Mask(contribution.BatchCode)} chưa đúng số tiền",
+                $"[CrabShare] Tiền góp Lô {contribution.BatchCode} chưa đúng số tiền",
                 "Tiền góp vốn bạn chuyển chưa đúng số tiền", detail, "Xem khoản góp", $"{BaseUrl()}/investor/portfolio", ct);
         }
         catch (Exception ex)
@@ -307,6 +308,9 @@ public sealed class PaymentEmailNotifier(
     {
         if (inbox is not null)
             await inbox.PushAsync([to.UserId], new InboxMessage(category, Unmask(heading), Unmask(detail), ctaUrl[BaseUrl().Length..], tone), ct);
+        // Tin lưu trong hộp thư giữ mã Lô (đổi sang tên lúc đọc); email gửi đi thì ghi tên luôn.
+        var named = await LotNames.ForAsync(db, [subject, heading, detail], ct);
+        (subject, heading, detail) = (named(subject), named(heading), named(detail));
         var (html, text) = EmailTemplateRenderer.Render(category, tone, statusBadge, to.FullName, heading, detail, ctaLabel, ctaUrl);
         await email.SendAsync(new EmailMessage(to.Email, subject, html, text), ct);
     }

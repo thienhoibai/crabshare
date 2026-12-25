@@ -452,6 +452,7 @@ export interface AlertResponse {
   escalatedAt: string | null
   resolutionNote?: string | null
   resolutionDecision?: string | null
+  batchTitle?: string | null
 }
 
 export interface AllocationResponse {
@@ -2418,6 +2419,11 @@ export interface KycStatusResponse {
 export interface LoginRequest {
   email: string
   password: string
+}
+
+export interface LotNameResponse {
+  code: string
+  title: string
 }
 
 export interface ManualCalibrationRequest {

@@ -15,6 +15,8 @@ import {
 import { QcLocationCard } from './parts'
 import { isScheduledVisit, num, useBatchHead, useQcTasks, useTaskClock } from './qc'
 import VisitScheduleCard from './VisitScheduleCard'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Geo =
   | { state: 'asking' | 'denied' | 'unavailable' | 'unsupported' | 'insecure' }
@@ -104,7 +106,7 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
   const send = useSend<SiteVisitReportResponse, ReportBody>('post', `/api/qc/site-visits/${task.assignmentId}/report`, {
     form: true,
     quietError: true,
-    success: (res) => `Đã lập biên bản ${res.reportNo}.`,
+    success: (res) => `Đã lập biên bản ${shortCode(res.reportNo)}.`,
     onSuccess: onDone,
   })
 
@@ -245,9 +247,9 @@ export default function SiteVisitReportPage() {
   if (done)
     return (
       <>
-        <OpHeading crumb={back} eyebrow={`Lô ${done.batchCode}`} title="Đã lập biên bản" />
+        <OpHeading crumb={back} eyebrow={<LotName code={done.batchCode} />} title="Đã lập biên bản" />
         <OpPanel
-          title={done.reportNo}
+          title={`Biên bản ${shortCode(done.reportNo)}`}
           accent
           action={done.visitOutcome ? <OpBadge tone={done.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', done.visitOutcome)}</OpBadge> : undefined}
         >
@@ -270,7 +272,7 @@ export default function SiteVisitReportPage() {
         </>
       ) : (
         <>
-          <OpHeading crumb={back} eyebrow={`Thăm trại · Lô ${task.batchCode}`} title={head.data?.title ?? task.batchCode} />
+          <OpHeading crumb={back} eyebrow="Thăm trại" title={<LotName code={task.batchCode} title={head.data?.title} bare />} />
           <div className="op-split">
             <div>
               {/* Việc cũ không có canSubmit: giữ cách làm trước đây, vào thẳng biên bản. */}

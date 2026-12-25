@@ -2,6 +2,7 @@
 import { useState } from 'react'
 import type { ContributionResponse } from '../../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpMore, formatVnd, useSend } from '../../../shared/ui/console'
+import { LotName } from '../../../shared/lots/lots'
 
 export function CancelHold({ reservation, note, onCancelled }: {
   reservation: ContributionResponse
@@ -23,7 +24,7 @@ export function CancelHold({ reservation, note, onCancelled }: {
       {cancelling && (
         <OpConfirm
           title="Huỷ giữ chỗ"
-          sub={`${formatVnd(reservation.amount)} ở Lô "${reservation.batchTitle}"`}
+          sub={<>{formatVnd(reservation.amount)} ở <LotName code={reservation.batchCode} title={reservation.batchTitle} /></>}
           confirmLabel="Huỷ giữ chỗ"
           variant="danger"
           pending={cancel.isPending}

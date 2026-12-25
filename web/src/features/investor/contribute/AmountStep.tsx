@@ -11,6 +11,7 @@ import {
 import { enc } from '../investorShared'
 import { amountBlockMessage, ownLimitMessage, retryTime, waitsForPlace } from './amountBlock'
 import '../investorPages.css'
+import { LotName } from '../../../shared/lots/lots'
 
 export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
   f: FundingBatchResponse
@@ -133,7 +134,7 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
       {confirming && amount && (
         <OpConfirm
           title={`Giữ chỗ ${formatVnd(amount)}`}
-          sub={`Lô ${f.batchCode}`}
+          sub={<LotName code={f.batchCode} />}
           confirmLabel="Giữ chỗ"
           pending={reserve.isPending}
           error={reserve.error}

@@ -11,6 +11,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../../core/auth/session.dart';
 import '../../../core/format/dates.dart';
+import '../../../core/format/lots.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -594,7 +595,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       context,
       title: 'Giữ chỗ ${formatVnd(amount)}',
       message:
-          'Lô "${f.title}" · Giữ chỗ trong ${f.reservationMinutes} phút để $next.',
+          '${lotLabel(f.title)} · Giữ chỗ trong ${f.reservationMinutes} phút để $next.',
       confirmLabel: 'Xác nhận giữ chỗ',
     );
     if (ok == null || !mounted) return;
@@ -729,7 +730,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       context,
       title: 'Rút lại khoản góp',
       message:
-          'Bạn rút lại ${formatVnd(held.amount)} ở Lô "${held.batchTitle}". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.',
+          'Bạn rút lại ${formatVnd(held.amount)} ở ${lotLabel(held.batchTitle)}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.',
       confirmLabel: 'Rút lại, hoàn đủ 100%',
       danger: true,
     );

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/format/lots.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -72,7 +73,7 @@ class ContractsPage extends ConsumerWidget {
                 style: FilledButton.styleFrom(backgroundColor: palette.accent),
                 onPressed: () => openContribution(firstUnpaid.batchCode),
                 icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                label: Text('Chuyển khoản cho Lô "${firstUnpaid.batchTitle}"'),
+                label: Text('Chuyển khoản cho ${lotLabel(firstUnpaid.batchTitle)}'),
               ),
               const SizedBox(height: 14),
             ],

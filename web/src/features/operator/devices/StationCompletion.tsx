@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import type { SessionMeasurementsResponse, SessionResponse } from '../../../shared/api/api.gen'
 import { OpBtn, OpModal, formatDateTime, useGet } from '../../../shared/ui/console'
 import { StationGrading } from './StationGrading'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 const completed = (session: SessionResponse) =>
   ['Received', 'Measured'].includes(session.status) && session.weightG != null
@@ -23,7 +25,7 @@ function CompletionPopup({ crabType, session, remaining, onClose, onDetails }: {
   const saved = data?.session ?? session
   const tag = saved.gradeAiTag ?? session.gradeAiTag ?? saved.crabCode
 
-  return <OpModal title={`Kết quả cân · ${tag}`} sub={`Lô ${saved.batchCode} · Lượt ${saved.sessionNo} · ${formatDateTime(saved.capturedAt ?? saved.receivedAt ?? saved.openedAt)}`} onClose={onClose} wide>
+  return <OpModal title={`Kết quả cân · ${shortCode(tag)}`} sub={<><LotName code={saved.batchCode} /> · Lượt {shortCode(saved.sessionNo)} · {formatDateTime(saved.capturedAt ?? saved.receivedAt ?? saved.openedAt)}</>} onClose={onClose} wide>
     <div className="ga-completion">
       {saved.failReason && <p role="alert">Lượt đo cần kiểm tra: {saved.failReason}</p>}
       {saved.status === 'Received' && !data?.decision && <p role="status">Đã cân xong. Đang xử lý ảnh và đề xuất phân hạng…</p>}

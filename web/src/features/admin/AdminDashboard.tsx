@@ -34,6 +34,7 @@ import {
   useGet,
 } from '../../shared/ui/console'
 import { vnDate } from './adminPartA'
+import { LotName } from '../../shared/lots/lots'
 
 const TABLES = [
   { key: 'batches', label: 'Lô' },
@@ -276,7 +277,7 @@ function DashboardAlerts({ alerts }: { alerts: AdminDashboardResponse['latestEsc
       {alerts.map((alert) => (
         <a key={alert.id} href="/admin/alerts" className="admin-alert-row">
           <AlertTriangle size={18} aria-hidden="true" />
-          <span><b>{alert.message}</b><small>{alert.batchCode}, {alert.farmName}</small></span>
+          <span><b>{alert.message}</b><small><LotName code={alert.batchCode} />, {alert.farmName}</small></span>
           <time dateTime={alert.raisedAt}>{formatDateTime(alert.raisedAt)}</time>
         </a>
       ))}

@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/format/lots.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/status_labels.dart';
 import '../data/batch_repository.dart' show optional;
@@ -28,25 +29,25 @@ InvestorTodo? _heldTodo(MyContribution c, Iterable<ContractSummary> open) {
   final amount = formatVnd(c.amount);
   InvestorTodo todo(TodoKind kind, String title, String sub) => InvestorTodo(kind, title, sub, batchCode: c.batchCode);
   if (c.canWithdraw) {
-    return todo(TodoKind.hold, 'Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "${c.batchTitle}"', '$amount, bạn rút lại được và được hoàn đủ 100%');
+    return todo(TodoKind.hold, 'Hợp đồng chưa đủ chữ ký sau 24 giờ, ${lotLabel(c.batchTitle)}', '$amount, bạn rút lại được và được hoàn đủ 100%');
   }
   if (c.paid) {
     if (c.investorSigned == true || open.isNotEmpty) return null;
-    return todo(TodoKind.hold, 'Ký hợp đồng Lô "${c.batchTitle}"', 'Đã nhận $amount');
+    return todo(TodoKind.hold, 'Ký hợp đồng ${lotLabel(c.batchTitle)}', 'Đã nhận $amount');
   }
   final until = '$amount · giữ chỗ tới ${dateTimeText(c.expiresAt)}';
   // Bản ký tay đang chờ Admin đối chiếu: không mời ký, cũng chưa mời chuyển khoản.
   if (open.any((k) => k.scanPending)) {
-    return todo(TodoKind.hold, 'Tiếp tục góp vốn Lô "${c.batchTitle}"', until);
+    return todo(TodoKind.hold, 'Tiếp tục góp vốn ${lotLabel(c.batchTitle)}', until);
   }
   // Lô ký trước trả sau thì ký rồi mới chuyển khoản; Lô cũ và máy chủ bản cũ chuyển khoản được ngay.
   if (c.investorSigned != false || open.any((k) => k.waitsForMe && !k.signsBeforePaying)) {
-    return todo(TodoKind.payment, 'Chuyển khoản cho Lô "${c.batchTitle}"', until);
+    return todo(TodoKind.payment, 'Chuyển khoản cho ${lotLabel(c.batchTitle)}', until);
   }
   if (open.any((k) => k.signsBeforePaying)) {
-    return todo(TodoKind.hold, 'Ký hợp đồng rồi chuyển khoản, Lô "${c.batchTitle}"', until);
+    return todo(TodoKind.hold, 'Ký hợp đồng rồi chuyển khoản, ${lotLabel(c.batchTitle)}', until);
   }
-  return todo(TodoKind.hold, 'Tiếp tục góp vốn Lô "${c.batchTitle}"', until);
+  return todo(TodoKind.hold, 'Tiếp tục góp vốn ${lotLabel(c.batchTitle)}', until);
 }
 
 /// Việc cần làm: xác minh danh tính, bước tiếp theo của khoản đang giữ chỗ, ký hợp đồng tới lượt,
@@ -84,7 +85,7 @@ final investorTodosProvider = FutureProvider.autoDispose<List<InvestorTodo>>((re
         ?_heldTodo(c, contracts.where((k) => k.batchCode == c.batchCode && k.status != 'FullySigned' && k.status != 'Void')),
     // Hợp đồng phải ký trước khi trả tiền đã có dòng của khoản đang giữ chỗ ở trên.
     for (final c in contracts)
-      if (c.waitsForMe && !(c.signsBeforePaying && unpaid.contains(c.batchCode))) InvestorTodo(TodoKind.contract, 'Ký hợp đồng ${c.contractNo}', 'Lô ${c.batchCode} · ${formatVnd(c.amount)}'),
+      if (c.waitsForMe && !(c.signsBeforePaying && unpaid.contains(c.batchCode))) InvestorTodo(TodoKind.contract, 'Ký hợp đồng ${c.contractNo}', '${lotLabel(c.batchTitle)} · ${formatVnd(c.amount)}'),
     for (final list in decisionLists)
       for (final d in list ?? const <Decision>[])
         if (d.canVote)

@@ -47,7 +47,7 @@ export function SurvivalSummary({ status: s, audience }: { status: SurvivalStatu
         ]} />
       )}
       {s.depleted && <OpNote tone="danger">Lô không còn cua sống. Trại đã dừng nuôi, không mở phiếu bán cua; Lô chờ đối soát tổn thất.</OpNote>}
-      {s.openDecisionNo && <OpNote tone="info">Đang có phiếu biểu quyết mở ({s.openDecisionNo}).</OpNote>}
+      {s.openDecisionNo && <OpNote tone="info">Đang có phiếu biểu quyết mở.</OpNote>}
       {s.disbursementHold && <OpNote tone="warn">Tạm giữ giải ngân: {s.disbursementHold}</OpNote>}
       {audience === 'operator' && blocked && !s.openDecisionNo && !s.depleted && <small className="rd-muted">{blocked}</small>}
     </OpPanel>

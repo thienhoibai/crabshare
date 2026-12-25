@@ -33,7 +33,7 @@ export default function SettlementPage() {
           : (
             <>
               <div className="op-toolbar">
-                <SearchBox label="Tìm bảng quyết toán" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm bảng quyết toán" placeholder="Tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
               </div>
               <OpPanel>
                 <OpTable
@@ -42,7 +42,7 @@ export default function SettlementPage() {
                   empty="Không có bảng quyết toán nào khớp"
                   onRowClick={(s) => setParams({ id: String(s.settlementId) })}
                   columns={[
-                    { key: 'batch', header: 'Lô', cell: (s) => <><b>{s.batchTitle}</b><span className="os-sub">{s.batchCode}</span></> },
+                    { key: 'batch', header: 'Lô', cell: (s) => <b>{s.batchTitle}</b> },
                     { key: 'pool', header: 'Còn lại sau chi phí', num: true, cell: (s) => <Money value={s.revenuePool} /> },
                     {
                       key: 'feedback', header: 'Góp ý', cell: (s) => {
@@ -92,7 +92,7 @@ function Statement({ s }: { s: SettlementResponse }) {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/settlement"><ArrowLeft size={16} /> Quyết toán</OpBack>}
-        eyebrow={`${s.batchCode} · ${label('batchMode', b.mode)}${s.revisionNo > 1 ? ` · lần tính ${s.revisionNo}` : ''}`}
+        eyebrow={`${label('batchMode', b.mode)}${s.revisionNo > 1 ? ` · lần tính ${s.revisionNo}` : ''}`}
         title={s.batchTitle}
         action={
           <>

@@ -1,4 +1,5 @@
 /* Danh sách của cổng Nhà đầu tư, cổng Khách hàng và trang Lô công khai: tìm kiếm, phân trang và số đếm đều do máy chủ làm. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import type { ExploreBatchResponse, PreorderResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { expect, signIn, test, type Api, type Call, type Page, type Role } from './support/app'
 import { deliveriesToAccept, mockCustomer, noDeliveries, orderDelivering, orderPending } from './support/customer'
@@ -95,7 +96,7 @@ test('đơn của khách: số trên từng mục và việc cần làm tính tr
   await expect(page.getByRole('tab', { name: /Đã xong/ })).toHaveText('Đã xong3')
   expect(last(api, ORDERS)).toEqual({ state: 'Open', page: '1', pageSize: '20' })
   await expect(page.getByRole('link', { name: /Nghiệm thu chuyến/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(orderDelivering.orderNo)}`) })).toHaveCount(0)
 
   await page.getByRole('tab', { name: /Đã xong/ }).click()
   await expect(page.getByRole('link', { name: /Xem đơn PO-M-31/ })).toBeVisible()

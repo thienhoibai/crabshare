@@ -4,6 +4,8 @@ import { useState } from 'react'
 import type { EscalatedReturnResponse, ReturnDecisionRequest, ShipmentResponse } from '../../../shared/api/api.gen'
 import { Field, OpBtn, OpConfirm, OpError, OpKv, OpNote, OpPanel, OpTable, RadioCards, TextArea, formatDateTime, formatVnd, useGet, useSend } from '../../../shared/ui/console'
 import { Cell, formatKg } from './shared'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 export default function EscalatedReturns() {
   const returns = useGet<EscalatedReturnResponse[]>('/api/admin/shipment-returns')
@@ -17,7 +19,7 @@ export default function EscalatedReturns() {
         rows={returns.data}
         rowKey={(r) => r.shipmentNo}
         columns={[
-          { key: 'order', header: 'Đơn', cell: (r) => <Cell main={<b>{r.orderNo}</b>} sub={`Chuyến ${r.shipmentNo} · Lô ${r.batchCode}`} /> },
+          { key: 'order', header: 'Đơn', cell: (r) => <Cell main={<b>{shortCode(r.orderNo)}</b>} sub={<>Chuyến {shortCode(r.shipmentNo)} · <LotName code={r.batchCode} /></>} /> },
           { key: 'reason', header: 'Lý do của khách', cell: (r) => r.reason ?? '—' },
           { key: 'who', header: 'Khách và trại', cell: (r) => <Cell main={`${r.customerName} · ${r.customerPhone}`} sub={r.farmName} /> },
           { key: 'goods', header: 'Hàng trong chuyến', num: true, cell: (r) => `${r.crabs} con · ${formatKg(r.kg)}` },
@@ -42,7 +44,7 @@ function DecisionDialog({ item, onClose }: { item: EscalatedReturnResponse; onCl
   })
   return (
     <OpConfirm
-      title="Quyết định yêu cầu trả hàng" sub={`Đơn ${item.orderNo}`} wide
+      title="Quyết định yêu cầu trả hàng" sub={`Đơn ${shortCode(item.orderNo)}`} wide
       confirmLabel={accept ? 'Cho trả hàng, hoàn cọc' : 'Chốt quyết định'} variant={choice === 'reject' ? 'danger' : 'primary'}
       disabled={choice === null || decision.trim().length < 3} pending={send.isPending} error={send.error}
       onClose={onClose} onConfirm={() => send.mutate({ accept, decision: decision.trim() })}

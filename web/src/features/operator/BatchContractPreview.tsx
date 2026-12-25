@@ -17,6 +17,7 @@ import {
   type ParsedContract,
 } from '../../shared/contracts/contractMarkdown'
 import './batchContractPreview.css'
+import { LotName } from '../../shared/lots/lots'
 
 const ZOOM_LEVELS = [85, 100, 115] as const
 type ZoomLevel = (typeof ZOOM_LEVELS)[number]
@@ -237,7 +238,7 @@ function SheetsStack({
             {sheet.blocks.map((block, idx) => renderBlock(block, idx, idPrefix))}
           </div>
           <footer className="cp-sheet__foot">
-            <span>{data.contractNo} · Lô {data.batchCode} · Mẫu {data.templateVersion}</span>
+            <span>{data.contractNo} · <LotName code={data.batchCode} /> · Mẫu {data.templateVersion}</span>
             <span>Trang {sheet.pageNumber}/{sheets.length}</span>
           </footer>
         </article>
@@ -279,7 +280,7 @@ function BatchContractModal({
   return (
     <OpModal
       title="Hợp đồng điện tử"
-      sub={`Lô ${data.batchCode} · Mẫu ${data.templateVersion} · Bản xem trước`}
+      sub={<><LotName code={data.batchCode} /> · Mẫu {data.templateVersion} · Bản xem trước</>}
       onClose={onClose}
       wide
     >
@@ -399,7 +400,7 @@ export default function BatchContractPreview({ batch, onPageRead }: BatchContrac
   }, [tocOpen])
 
   const downloadPdf = () =>
-    void openFile(`/api/batches/${encodeURIComponent(batch.batchCode)}/contract-preview`, `Ban-nhap-hop-dong-${batch.batchCode}.pdf`)
+    void openFile(`/api/batches/${encodeURIComponent(batch.batchCode)}/contract-preview`, `Ban nhap hop dong - ${batch.title}.pdf`)
 
   if (!plan) {
     return (

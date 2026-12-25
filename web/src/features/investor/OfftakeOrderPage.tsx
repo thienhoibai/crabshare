@@ -20,6 +20,8 @@ import { fmtKm, orderHref } from '../customer/customerData'
 import { PayBox } from '../customer/PayBox'
 import { SiteForm } from '../customer/SiteForm'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from '../customer/TrancheEditor'
+import { shortCode } from '../../shared/lib/shortCode'
+import { lotLabel } from '../../shared/lots/lots'
 
 /** Tính một dòng theo số con quy đổi và đơn giá kg (BR-087, BR-092). */
 function calc(spec: SpecAvailability, crabs: number) {
@@ -80,14 +82,14 @@ export default function OfftakeOrderPage() {
   const b = batch.data
   const a = availability.data
   const lotHref = `/investor/portfolio/${encodeURIComponent(code)}?tab=offtake`
-  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về Lô {code}</OpBack>
+  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về {lotLabel(b.title)}</OpBack>
   const mine = portfolio.data?.items.find((i) => i.batch.code === code)?.confirmedAmount
 
   if (created?.deposit) {
     const d = created.deposit
     return (
       <PageTransition key="deposit">
-        <OpHeading crumb={back} eyebrow={`Đơn ${created.orderNo}`} title="Chuyển cọc để giữ đơn" description={`Giữ đơn tới ${formatDateTime(created.holdExpiresAt)}.`} />
+        <OpHeading crumb={back} eyebrow={`Đơn ${shortCode(created.orderNo)}`} title="Chuyển cọc để giữ đơn" description={`Giữ đơn tới ${formatDateTime(created.holdExpiresAt)}.`} />
         <div className="op-split">
           <div>
             <OpPanel>
@@ -173,7 +175,7 @@ export default function OfftakeOrderPage() {
   if (unavailable) {
     return (
       <>
-        <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
+        <OpHeading crumb={back} eyebrow={label('crabType', b.crabType)} title="Đặt bao tiêu" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
             <a className="rd-btn rd-btn--primary" href="/investor/portfolio">Xem Lô tôi đã góp</a>
@@ -185,7 +187,7 @@ export default function OfftakeOrderPage() {
 
   return (
     <>
-      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
+      <OpHeading crumb={back} eyebrow={label('crabType', b.crabType)} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
 
       <div className="op-split customer-checkout">
         <div>
@@ -293,7 +295,7 @@ export default function OfftakeOrderPage() {
             <details className="customer-dispatch">
               <summary><MapPin size={16} aria-hidden="true" /><span>Giao từ <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></span><ChevronDown size={16} aria-hidden="true" /></summary>
               <div>
-                <p>Lô {b.batchCode}{area.data?.dispatchAddress && <> · {area.data.dispatchAddress}</>}</p>
+                <p>{b.title}{area.data?.dispatchAddress && <> · {area.data.dispatchAddress}</>}</p>
                 {area.data?.dispatchLatitude != null && area.data.dispatchLongitude != null && (
                   <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
                     target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>

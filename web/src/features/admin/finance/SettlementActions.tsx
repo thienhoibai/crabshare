@@ -12,6 +12,7 @@ import {
 import { demoTools } from '../../../shared/demoTools'
 import { isPast } from '../quality/shared'
 import { BANK_POLL_MS, awaitingBank, isLocked, operatorPayout, requiredPayout, supplierPayout } from './financeModel'
+import { LotName } from '../../../shared/lots/lots'
 
 type Action = 'recalculate' | 'propose' | 'approve' | 'send'
 
@@ -140,7 +141,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
       {action === 'recalculate' && (
         <OpConfirm
           title="Tính lại bảng quyết toán"
-          sub={`Lô ${s.batchCode}`}
+          sub={<LotName code={s.batchCode} />}
           confirmLabel="Tính lại"
           pending={recalculate.isPending}
           error={recalculate.error}
@@ -172,7 +173,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
       {action === 'approve' && (
         <OpConfirm
           title="Duyệt bảng quyết toán"
-          sub={`Lô ${s.batchCode} · lần tính ${s.revisionNo}`}
+          sub={<><LotName code={s.batchCode} /> · lần tính {s.revisionNo}</>}
           confirmLabel="Duyệt và khoá số liệu"
           pending={approve.isPending}
           error={approve.error}

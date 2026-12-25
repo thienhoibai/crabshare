@@ -13,6 +13,7 @@ import {
 } from '../../../shared/ui/console'
 import { awaitsMySignature, scanPending } from '../../../shared/contracts/contractsApi'
 import './sales.css'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
 
@@ -75,7 +76,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
                     { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && awaitsMySignature(c) && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
-                    { key: 'batch', header: 'Lô', cell: (c) => c.batchCode },
+                    { key: 'batch', header: 'Lô', cell: (c) => c.batchTitle },
                     { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
                     { key: 'status', header: 'Trạng thái', cell: (c) => <ContractBadge c={c} /> },
                     { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsMySignature(c) ? 'Xem và ký' : 'Xem'}</OpBtn> },
@@ -122,7 +123,7 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
     <>
       <OpHeading
         crumb={crumb}
-        eyebrow={`Lô ${c.batchCode} · ${c.contractNo}`}
+        eyebrow={<><LotName code={c.batchCode} /> · {c.contractNo}</>}
         title={`Hợp đồng với ${c.investorName}`}
         action={<ContractBadge c={c} />}
       />

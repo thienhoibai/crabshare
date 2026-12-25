@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { ContributionResponse } from '../../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpNote, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
+import { LotName } from '../../../shared/lots/lots'
 
 export function OperatorWait({ reservation, fundingDeadline, scanWaiting, onWithdrawn }: {
   reservation: ContributionResponse
@@ -34,7 +35,6 @@ export function OperatorWait({ reservation, fundingDeadline, scanWaiting, onWith
       {confirming && (
         <OpConfirm
           title="Rút lại khoản góp"
-          sub={`${formatVnd(reservation.amount)} ở Lô "${reservation.batchTitle}"`}
           confirmLabel="Rút lại, hoàn đủ 100%"
           variant="danger"
           pending={withdraw.isPending}
@@ -44,7 +44,7 @@ export function OperatorWait({ reservation, fundingDeadline, scanWaiting, onWith
           onClose={() => setConfirming(false)}
         >
           <p className="rd-muted">
-            Bạn rút lại {formatVnd(reservation.amount)} ở Lô "{reservation.batchTitle}". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.
+            Bạn rút lại {formatVnd(reservation.amount)} ở <LotName code={reservation.batchCode} title={reservation.batchTitle} />. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.
           </p>
         </OpConfirm>
       )}

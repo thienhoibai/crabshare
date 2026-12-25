@@ -11,6 +11,7 @@ import { MAX_RACK_COLUMNS, MAX_RACK_TIERS } from './boxTypes'
 import {
   findDuplicateSlotCode, isValidSlotCode, nextCellInOrder, previewAutoNumbering, suggestNextSlotNumber,
 } from './numberingEngine'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 interface Props {
   items: readonly BoxLayoutItem[]
@@ -529,7 +530,7 @@ export default function Rack2DView({
           cell.slotCode ? `Hộp ${cell.slotCode}` : 'Chưa gán số',
           style.label,
           cell.rowCode ? `Dãy ${cell.rowCode} · Kệ ${cell.rackNo} · Tầng ${cell.tierNo} · Cột ${cell.columnNo}` : '',
-          cell.crabCode ? `Cua ${cell.crabCode}` : '',
+          cell.crabCode ? `Cua ${shortCode(cell.crabCode)}` : '',
         ].filter(Boolean).join(' · ')}
         aria-label={`${cell.slotCode ? `Hộp ${cell.slotCode}` : `Ô trống Dãy ${cell.rowCode ?? '?'} Kệ ${cell.rackNo ?? '?'} Tầng ${cell.tierNo ?? '?'} Cột ${cell.columnNo ?? '?'}`} · ${style.label}`}
         onPointerDown={(e) => {

@@ -27,7 +27,7 @@ function DecisionDialog({ item, approve, onClose }: { item: HoldingExtension; ap
   return (
     <OpConfirm
       title={approve ? 'Duyệt gia hạn' : 'Từ chối gia hạn'}
-      sub={`${item.batchCode} · ${item.batchTitle}`}
+      sub={item.batchTitle}
       confirmLabel={approve ? 'Duyệt gia hạn' : 'Từ chối'}
       variant={approve ? 'primary' : 'danger'}
       pending={decide.isPending}
@@ -74,7 +74,7 @@ export default function HoldingExtensionsPage() {
               rowKey={(r) => String(r.id)}
               empty={filtered ? 'Không có đề nghị nào khớp' : tab === 'Pending' ? 'Không có đề nghị nào chờ duyệt' : 'Chưa có đề nghị nào'}
               columns={[
-                { key: 'batch', header: 'Lô', cell: (r) => <><a className="op-link" href={`/admin/batches/${encodeURIComponent(r.batchCode)}`}>{r.batchCode}</a><br /><small>{r.batchTitle}</small></> },
+                { key: 'batch', header: 'Lô', cell: (r) => <><a className="op-link" href={`/admin/batches/${encodeURIComponent(r.batchCode)}`}>{r.batchTitle}</a></> },
                 { key: 'days', header: 'Gia hạn', cell: (r) => <>{r.days} ngày<br /><small>{formatDate(r.previousEndDate)} → {formatDate(r.newEndDate)}</small></> },
                 { key: 'reason', header: 'Lý do', cell: (r) => r.reason },
                 { key: 'at', header: 'Gửi lúc', cell: (r) => formatDateTime(r.requestedAt) },

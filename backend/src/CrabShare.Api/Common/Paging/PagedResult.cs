@@ -71,9 +71,10 @@ public static partial class PagingExtensions
     {
         // Số tiền chép từ màn hình có ký hiệu đồng đứng riêng ("1.500.000 ₫"); đó không phải từ cần tìm.
         var words = SpacedPhone().Replace(text ?? "", m => string.Concat(m.Value.Where(c => !char.IsWhiteSpace(c))))
-            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => w is not ("₫" or "đ")).Distinct().ToList();
+            .Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Where(w => w.Trim('#') is not ("" or "₫" or "đ")).Distinct().ToList();
         var hasName = words.Exists(w => !w.All(char.IsAsciiDigit));
-        return words.Select(w => (w, hasName && IsShortNumber(w) ? NoCode : w)).ToList();
+        // Màn hình hiện mã rút gọn có dấu # (#7K2M, #004): từ có # luôn là mã.
+        return words.Select(w => (w.TrimStart('#'), hasName && IsShortNumber(w) ? NoCode : w.TrimStart('#'))).ToList();
     }
 
     /// <summary>Số có dưới 4 chữ số ("tháng 12", "đợt 3").</summary>

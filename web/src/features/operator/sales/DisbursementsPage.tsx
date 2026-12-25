@@ -1,6 +1,7 @@
 /* /operator/disbursements — Mốc giải ngân của mọi Lô P của hộ nuôi tôi: Lô có việc cần làm hiện trước, mốc kế tiếp kèm điều còn thiếu,
    xin giải ngân, hạn giải trình. GET /api/operator/tranches, POST /api/batches/{code}/tranches/{no}/request (BR-144, BR-145, BR-233). */
 import { OpEmpty, OpFacts, OpHeading, OpMeter, OpMore, OpPanel, QueryView, formatVnd, useGet } from '../../../shared/ui/console'
+import { lotLabel } from '../../../shared/lots/lots'
 import { MilestoneFlow, needsAction } from './MilestoneFlow'
 import { batchHref, operatorAmount, useIsOwner, type MilestoneTranche } from './common'
 
@@ -12,7 +13,7 @@ export default function DisbursementsPage() {
   const { owner } = useIsOwner()
 
   const panel = (code: string, rows: MilestoneTranche[], accent: boolean) => (
-    <OpPanel key={code} accent={accent} title={`${code} · ${rows[0].batchTitle}`} action={<a className="op-link" href={batchHref(code, 'money')}>Mở Lô</a>}>
+    <OpPanel key={code} accent={accent} title={lotLabel(rows[0].batchTitle)} action={<a className="op-link" href={batchHref(code, 'money')}>Mở Lô</a>}>
       <OpMeter label="Đã giải ngân" value={sum(released(rows))} max={sum(rows)} display={`${formatVnd(sum(released(rows)))} / ${formatVnd(sum(rows))}`} />
       <MilestoneFlow rows={rows} owner={owner} />
     </OpPanel>

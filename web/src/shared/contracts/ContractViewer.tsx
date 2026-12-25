@@ -6,6 +6,7 @@ import { Checkbox, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowSte
 import { OpBadge, OpBtn, OpMore, OpNote } from '../ui/console/ui'
 import { scanPending, useContractPdf } from './contractsApi'
 import './contracts.css'
+import { LotName } from '../lots/lots'
 
 /**
  * Việc của người xem khi là một bên ký: ký số ngay trên hệ thống (POST /api/contracts/{id}/sign).
@@ -79,7 +80,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       <OpNote tone="danger">{contract.legalNotice}</OpNote>
       <OpKv items={[
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
-        { label: 'Lô', value: <span className="op-mono">{contract.batchCode}</span> },
+        { label: 'Lô', value: <span><LotName code={contract.batchCode} /></span> },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
         {
           label: 'Trạng thái',
@@ -190,7 +191,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       {confirming && (
         <OpConfirm
           title={`Ký hợp đồng ${contract.contractNo}`}
-          sub={`Lô ${contract.batchCode} · vốn góp ${formatVnd(contract.amount)}`}
+          sub={<><LotName code={contract.batchCode} /> · vốn góp {formatVnd(contract.amount)}</>}
           confirmLabel="Ký hợp đồng"
           pending={signer.pending}
           onConfirm={signer.onSign}

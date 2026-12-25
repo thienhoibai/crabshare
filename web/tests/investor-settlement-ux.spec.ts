@@ -47,7 +47,6 @@ test('trên điện thoại đọc đủ tên lô, số tiền theo bảng và m
   const card = page.locator('.inv-settlement-list').getByRole('listitem')
   await expect(card).toBeVisible()
   await expect(card.getByRole('heading', { name: settlementPaid.batchTitle })).toBeVisible()
-  await expect(card.getByText('P-2608-02', { exact: true })).toBeVisible()
   await expect(fact(card, 'Phần của tôi theo bảng')).toContainText(vnd(21_757_500))
   await expect(card).not.toContainText('thực nhận')
   await expect(page.locator('.inv-settlement-table')).toBeHidden()

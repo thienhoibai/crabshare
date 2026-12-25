@@ -8,6 +8,7 @@ import type {
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, userOf, type Api, type Page, type PageUnderTest } from './app'
+import { shortCode } from '../../src/shared/lib/shortCode'
 
 /** Nhân viên kiểm phẩm đang đăng nhập (signIn(page, 'QcInspector')) và một người kiểm khác trong pool. */
 export const ME = userOf('QcInspector').userId
@@ -370,8 +371,8 @@ export function mockQc(api: Api): void {
 
 /** Mọi trang của cổng mà các spec qc-*.spec.ts mở; mỗi trang dựng đủ chỉ với signIn + mockQc(api). */
 export const QC_PAGES: PageUnderTest[] = [
-  { role: 'QcInspector', path: '/qc', ready: receipt.receiptNo },
-  { role: 'QcInspector', path: '/qc/incoming', ready: receipt.receiptNo },
+  { role: 'QcInspector', path: '/qc', ready: shortCode(receipt.receiptNo) },
+  { role: 'QcInspector', path: '/qc/incoming', ready: shortCode(receipt.receiptNo) },
   { role: 'QcInspector', path: `/qc/incoming/${receipt.receiptNo}?batch=${batchIncoming.batchCode}`, ready: order.supplierName },
   { role: 'QcInspector', path: '/qc/grading', ready: '3 con chờ duyệt' },
   { role: 'QcInspector', path: `/qc/grading/${batchGrading.batchCode}`, ready: 'Hộp R02-T3-05' },

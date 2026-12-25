@@ -11,6 +11,7 @@ import '../../core/api/api_client.dart';
 import '../../core/api/json.dart';
 import '../../core/auth/session.dart';
 import '../../core/format/dates.dart';
+import '../../core/format/lots.dart';
 import '../../core/format/money.dart';
 import 'app_parts.dart';
 import 'app_ui.dart';
@@ -214,7 +215,7 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
       context,
       title: 'Ký số hợp đồng ${detail.contractNo}',
       message:
-          'Lô "${detail.batchTitle}" · Vốn góp ${formatVnd(detail.amount)}. $consequence',
+          '${lotLabel(detail.batchTitle)} · Vốn góp ${formatVnd(detail.amount)}. $consequence',
       confirmLabel: 'Xác nhận ký số',
     );
     if (ok == null || !mounted) return;

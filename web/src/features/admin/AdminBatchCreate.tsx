@@ -17,6 +17,7 @@ import {
 import { settlementBasisLabel, vnDate } from './adminPartA'
 import { useSpecName } from '../../shared/api/useSizeName'
 import AdminBatchOffersEditor, { offersFromDrafts, offersProblem, type OfferDrafts } from './AdminBatchOffersEditor'
+import { lotLabel } from '../../shared/lots/lots'
 
 /** Bảng phân loại cua đang dùng (BR-028). */
 const CRAB_TYPES = ['FatteningMudCrab', 'RoeCrab', 'YoungFemaleCrab', 'OilRoeCrab']
@@ -61,7 +62,7 @@ export default function AdminBatchCreate() {
   const buyerId = buyerPick || only(buyers.data?.items.map((p) => p.partyId))
 
   const create = useSend<BatchResponse, AdminBatchRequest>('post', '/api/admin/batches', {
-    success: (b) => `Đã tạo Lô ${b.batchCode}.`,
+    success: (b) => `Đã tạo ${lotLabel(b.title)}.`,
     quietError: true,
     onSuccess: (b) => navigate(`/admin/batches/${encodeURIComponent(b.batchCode)}`),
   })

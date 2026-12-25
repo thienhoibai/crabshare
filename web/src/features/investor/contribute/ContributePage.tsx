@@ -16,6 +16,7 @@ import { ContractStep } from './ContractStep'
 import { PaymentStep } from './PaymentStep'
 import { RiskStep } from './RiskStep'
 import { useKycStatus } from '../../accounts/kycApi'
+import { LotName } from '../../../shared/lots/lots'
 
 type StepKey = 'kyc' | 'risk' | 'amount' | 'pay' | 'contract'
 
@@ -142,7 +143,7 @@ function Flow({ f, failed, refresh }: {
     return (
       <>
         <OpHeading
-          crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> {f.batchCode}</OpBack>}
+          crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> <LotName code={f.batchCode} /></OpBack>}
           description="Quy định tách bạch vai trò giữa Chủ trại và Nhà đầu tư."
           title={f.title}
         />
@@ -222,7 +223,7 @@ function Flow({ f, failed, refresh }: {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> {f.batchCode}</OpBack>}
+        crumb={<OpBack href={fundingHref(f.batchCode)}><ArrowLeft size={16} /> <LotName code={f.batchCode} /></OpBack>}
         description={`Bước ${index + 1}/${steps.length}: ${steps[index].title}`}
         title={f.title}
         action={reservation && !expired

@@ -23,6 +23,7 @@ import ProcurementCaseForm from './ProcurementCaseForm'
 import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
 import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import SupplierPayablesSection from './SupplierPayablesSection'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 
@@ -234,7 +235,7 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
   return (
     <OpConfirm
       title={isPartial ? 'Chốt thiếu đơn mua nguồn' : 'Huỷ đơn mua nguồn'}
-      sub={`${order.poNo} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`}
+      sub={`${shortCode(order.poNo)} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`}
       confirmLabel={isPartial ? 'Xác nhận chốt thiếu' : 'Xác nhận huỷ đơn'}
       pending={closeOrder.isPending}
       error={closeOrder.error}
@@ -380,7 +381,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
   return (
     <OpConfirm
       title={isReplacement ? 'Đặt / Đổi lịch kiểm giao bù' : (order.scheduleStatus ? 'Đề nghị đổi lịch kiểm đầu vào' : 'Đặt lịch hẹn kiểm đầu vào')}
-      sub={`${order.poNo} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
+      sub={`${shortCode(order.poNo)} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
       confirmLabel={isConfirmedReschedule ? 'Gửi đề nghị đổi lịch' : 'Lưu lịch hẹn QC'}
       pending={save.isPending}
       error={save.error ?? retryAssign.error ?? cancelPending.error}
@@ -508,7 +509,7 @@ function ScheduleIncidentDialog({ order, onDone, onClose }: {
   return (
     <OpConfirm
       title="Báo sự cố lịch kiểm đầu vào"
-      sub={`${order.poNo}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)} ${order.scheduledSlotLabel ?? ''}` : ''}`}
+      sub={`${shortCode(order.poNo)}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)} ${order.scheduledSlotLabel ?? ''}` : ''}`}
       confirmLabel="Gửi báo cáo sự cố"
       variant="danger"
       pending={submit.isPending}
@@ -622,8 +623,8 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
     <OpConfirm
       title={isReplacement ? `Nhận giao bù · ${maxCount} con` : 'Nhận cua'}
       sub={submitting
-        ? `${order.poNo} · ${order.supplierName} · Đặt ${order.quantity} · Đạt ${order.receivedCount}`
-        : `${order.poNo} · ${order.supplierName}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` (${order.scheduledSlotLabel})` : ''}` : ''} · Đặt ${order.quantity} · Đã đạt ${order.receivedCount} · Còn thiếu ${maxCount}`}
+        ? `${shortCode(order.poNo)} · ${order.supplierName} · Đặt ${order.quantity} · Đạt ${order.receivedCount}`
+        : `${shortCode(order.poNo)} · ${order.supplierName}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` (${order.scheduledSlotLabel})` : ''}` : ''} · Đặt ${order.quantity} · Đã đạt ${order.receivedCount} · Còn thiếu ${maxCount}`}
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
@@ -769,7 +770,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           )}
           {order.receivedCount > 0 && maxCount > 0 && (
             <OpNote tone="info">
-              Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {order.poNo}.
+              Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {shortCode(order.poNo)}.
             </OpNote>
           )}
           {inspectionMode === 'Remote' && (
@@ -921,7 +922,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
   const readyToRecord = !!species.trim() && (weightMode === 'external' ? weightG !== null && weightG >= 1 && weightG <= 5000 && !!intakePhoto : !!reading)
 
   return (
-    <OpModal title="Phiếu nhận hàng" sub={receiptNo} wide={isRemote} onClose={onClose}>
+    <OpModal title="Phiếu nhận hàng" sub={shortCode(receiptNo)} wide={isRemote} onClose={onClose}>
       <QueryView query={receipt}>
         {(r) => {
           const checked = r.acceptedCount + r.rejectedCount
@@ -958,7 +959,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
               {cancelling && (
                 <OpConfirm
                   title="Huỷ phiếu nhận hàng"
-                  sub={r.receiptNo}
+                  sub={shortCode(r.receiptNo)}
                   confirmLabel="Huỷ phiếu"
                   variant="danger"
                   pending={cancelReceipt.isPending}
@@ -1162,7 +1163,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           key: 'detail',
                           header: 'Mã cua / Hộp / Lý do',
                           cell: (i) => i.crabCode
-                            ? <><b className="op-mono">{i.crabCode}</b>{i.slotCode && <> · Hộp {i.slotCode}</>}</>
+                            ? <>Con <b className="op-mono">{shortCode(i.crabCode)}</b>{i.slotCode && <> · Hộp {i.slotCode}</>}</>
                             : <span className="rd-muted">{i.rejectReason || 'Không đạt'}</span>,
                         },
                         {
@@ -1186,8 +1187,8 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
               </QueryView>
               <OpMore label="Chi tiết lô nguồn">
                 <OpKv items={[
-                  { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
-                  { label: 'Đơn mua', value: <span className="op-mono">{r.poNo}</span> },
+                  { label: 'Mã lô nguồn', value: <span className="op-mono">{shortCode(r.lotCode)}</span> },
+                  { label: 'Đơn mua', value: <span className="op-mono">{shortCode(r.poNo)}</span> },
                   { label: 'Nhà cung cấp', value: r.supplierName || '—' },
                   { label: 'Vùng xuất xứ', value: r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (r.originRegion || '—') },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
@@ -1287,8 +1288,8 @@ function SingleSupplierConfirmCard({
     },
     onSuccess: (updated) => {
       toast(updated.scheduleStatus === 'PendingQcResponse'
-        ? `Đã xác nhận lịch giao cua (${updated.poNo}) và gửi thông báo QC.`
-        : `Đã lưu lịch giao cua (${updated.poNo}); hệ thống đang báo Admin bố trí QC phù hợp.`)
+        ? `Đã xác nhận lịch giao cua (${shortCode(updated.poNo)}) và gửi thông báo QC.`
+        : `Đã lưu lịch giao cua (${shortCode(updated.poNo)}); hệ thống đang báo Admin bố trí QC phù hợp.`)
       onConfirmed()
     },
     onError: (err) => {
@@ -1327,9 +1328,9 @@ function SingleSupplierConfirmCard({
   return (
     <OpPanel
       accent
-      title={isAwaitingSchedule ? `Lịch giao cua nguồn · ${poNo}` : 'Lịch giao cua nguồn'}
+      title={isAwaitingSchedule ? `Lịch giao cua nguồn · ${shortCode(poNo)}` : 'Lịch giao cua nguồn'}
       subtitle={isAwaitingSchedule
-        ? `Đơn mua nội bộ ${poNo} đã được tự tạo sau khi chốt vốn — chọn ngày/giờ giao và xác nhận để CrabShare phân QC.`
+        ? `Đơn mua nội bộ ${shortCode(poNo)} đã được tự tạo sau khi chốt vốn — chọn ngày/giờ giao và xác nhận để CrabShare phân QC.`
         : 'Điều khoản đã được khoá khi duyệt Lô — chọn khung giờ giao cua và xác nhận.'}
     >
       <div className="op-stack">
@@ -1646,7 +1647,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                 if (o.shortageIncidentStatus === 'InfeasibleEscalated') {
                   return (
                     <OpNote key={`shortage-${o.poNo}`} tone="danger">
-                      Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{o.poNo}</b>
+                      Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{shortCode(o.poNo)}</b>
                       {o.shortageIncidentNote ? `: ${o.shortageIncidentNote}` : '.'}
                     </OpNote>
                   )
@@ -1699,7 +1700,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
               })}
               {isSingleSupplierV2 && hasAnyOpenReceipt && (
                 <OpNote tone="info">
-                  Đang có phiếu nhận mở ({openReceipts[0].receiptNo}). Hoàn tất phiếu này trước khi lập phiếu nhận tiếp theo.
+                  Đang có phiếu nhận mở ({shortCode(openReceipts[0].receiptNo)}). Hoàn tất phiếu này trước khi lập phiếu nhận tiếp theo.
                 </OpNote>
               )}
               <OpTable
@@ -1801,7 +1802,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                       <b>{r.originNeedsReview ? `${r.supplierName || 'Vựa'} · Chưa khai vùng` : r.originRegion}</b>{' '}
                       {r.originNeedsReview && <OpBadge tone="warn">Cần rà soát vùng thu</OpBadge>}
                       {r.inspectionMode === 'Remote' && <OpBadge tone="info">Từ xa</OpBadge>}
-                      {r.payableNo && <OpBadge tone="info">{r.payableNo}</OpBadge>}
+                      {r.payableNo && <OpBadge tone="info">Công nợ {shortCode(r.payableNo)}</OpBadge>}
                       <br />
                       <small className="rd-muted">{formatDateTime(r.receivedAt)} · {r.declaredCount} con{r.supplierName ? ` · ${r.supplierName}` : ''}</small>
                     </>

@@ -21,7 +21,7 @@ import 'helpers/operator_core_fixtures.dart' show loadAppFonts;
 /// Lô cũ (máy chủ không trả `signFirst`) giữ nguyên luồng tiền và chữ ký song song.
 const _code = 'CS-F1';
 
-/// Tên Lô trong khoản góp và hợp đồng mẫu của bài kiểm; câu báo nêu tên Lô, không nêu mã.
+/// Tên Lô trong khoản góp và hợp đồng mẫu của bài kiểm; câu báo nêu tên Lô, không nêu mã. Tên đã có chữ "Lô" nên câu báo không thêm nữa.
 const _title = 'Lô đang gọi vốn';
 const _fundingPath = '/api/funding/batches/$_code';
 
@@ -519,7 +519,7 @@ void main() {
     );
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rút lại, hoàn đủ 100%'));
     expect(
-      find.text('Bạn rút lại 5.000.000 đ ở Lô "$_title". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.'),
+      find.text('Bạn rút lại 5.000.000 đ ở $_title. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.'),
       findsOneWidget,
     );
     await tapVisible(tester, find.widgetWithText(FilledButton, 'Rút lại, hoàn đủ 100%'));
@@ -623,8 +623,8 @@ void main() {
 
     test('phải ký trước thì nói ký, không nói chuyển khoản, và chỉ một dòng', () async {
       final draft = contractJson(id: 31, status: 'Draft')..['contributionStatus'] = 'Reserved';
-      expect(await titles(_hold(), [draft]), ['Ký hợp đồng rồi chuyển khoản, Lô "$_title"']);
-      expect(await titles(_hold()), ['Tiếp tục góp vốn Lô "$_title"']);
+      expect(await titles(_hold(), [draft]), ['Ký hợp đồng rồi chuyển khoản, $_title']);
+      expect(await titles(_hold()), ['Tiếp tục góp vốn $_title']);
       // Chỗ đã hết hạn mà job chưa huỷ hợp đồng: máy chủ xếp nó vào nhóm chờ bên kia, không mời ký nữa.
       final lapsed = {...draft, 'group': 'AwaitingOther'};
       expect(await titles(_hold(expiresAt: _fromNow(const Duration(minutes: -1))), [lapsed]), isEmpty);
@@ -632,12 +632,12 @@ void main() {
 
     test('đã ký thì chuyển khoản; đã trả tiền thì chỉ báo khi rút lại được', () async {
       final signed = contractJson(id: 31, nextSigner: 'Operator', status: 'InvestorSigned', awaitingPayment: true);
-      expect(await titles(_hold(signed: true), [signed]), ['Chuyển khoản cho Lô "$_title"']);
+      expect(await titles(_hold(signed: true), [signed]), ['Chuyển khoản cho $_title']);
       const due = '2099-12-13T05:00:00Z';
       expect(await titles(_hold(signed: true, paid: true, dueAt: due)), isEmpty);
       expect(
         await titles(_hold(signed: true, paid: true, dueAt: due, canWithdraw: true)),
-        ['Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "$_title"'],
+        ['Hợp đồng chưa đủ chữ ký sau 24 giờ, $_title'],
       );
     });
 
@@ -646,7 +646,7 @@ void main() {
         final scan = {
           ...contractJson(id: 31, nextSigner: null, status: status), 'signingMethod': 'OfflineUpload', 'group': 'AwaitingOther',
         };
-        expect(await titles(_hold(signed: status == 'InvestorSigned'), [scan]), ['Tiếp tục góp vốn Lô "$_title"'], reason: status);
+        expect(await titles(_hold(signed: status == 'InvestorSigned'), [scan]), ['Tiếp tục góp vốn $_title'], reason: status);
       }
     });
 
@@ -657,9 +657,9 @@ void main() {
 
     test('Lô cũ: chưa trả thì chuyển khoản và ký song song, đã trả thì chỉ còn ký', () async {
       final draft = contractJson(id: 31, nextSigner: null, status: 'Draft');
-      expect(await titles(_hold(), [draft]), ['Chuyển khoản cho Lô "$_title"', 'Ký hợp đồng HD-31']);
+      expect(await titles(_hold(), [draft]), ['Chuyển khoản cho $_title', 'Ký hợp đồng HD-31']);
       expect(await titles(_hold(paid: true), [draft]), ['Ký hợp đồng HD-31']);
-      expect(await titles(_hold(paid: true)), ['Ký hợp đồng Lô "$_title"']);
+      expect(await titles(_hold(paid: true)), ['Ký hợp đồng $_title']);
     });
 
     test('đã xác minh mà chưa có số CCCD thì mời xác minh lại', () async {
@@ -676,7 +676,7 @@ void main() {
       ]);
     await pumpInvestor(tester, api, home: const ContractsPage(), size: _tall);
     expect(find.text('Chờ bạn chuyển khoản'), findsOneWidget);
-    expect(find.text('Chuyển khoản cho Lô "$_title"'), findsOneWidget);
+    expect(find.text('Chuyển khoản cho $_title'), findsOneWidget);
     expect(find.text('Tới lượt bạn ký'), findsNothing);
     await _close(tester);
   });

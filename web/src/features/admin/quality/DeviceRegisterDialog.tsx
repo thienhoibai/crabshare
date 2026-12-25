@@ -158,7 +158,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
           <Field label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
             <Select value={batchCode} disabled={!operatorId || farmBatches.length === 0} onChange={(e) => setBatchCode(e.target.value)}>
               <option value="">Chọn Lô</option>
-              {farmBatches.map((b) => <option key={b.batch.batchCode} value={b.batch.batchCode}>{b.batch.batchCode} · {b.batch.title}</option>)}
+              {farmBatches.map((b) => <option key={b.batch.batchCode} value={b.batch.batchCode}>{b.batch.title}</option>)}
             </Select>
           </Field>
         </>
@@ -169,13 +169,13 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
           <Field label="Đối tác của chủ hộ nuôi" required>
             <Select value={partyId} onChange={(e) => { setPartyId(e.target.value); setSiteId('') }}>
               <option value="">Chọn đối tác</option>
-              {(parties.data?.items ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName} · {p.partyCode}</option>)}
+              {(parties.data?.items ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
             </Select>
           </Field>
           <Field label="Địa điểm đặt trạm" required hint={partyId && !party.isPending && sites.length === 0 ? 'Đối tác này chưa có trạm hay trại.' : undefined}>
             <Select value={siteId} disabled={!partyId || sites.length === 0} onChange={(e) => setSiteId(e.target.value)}>
               <option value="">Chọn địa điểm</option>
-              {sites.map((s) => <option key={s.siteId} value={s.siteId}>{s.name} · {s.siteCode}</option>)}
+              {sites.map((s) => <option key={s.siteId} value={s.siteId}>{s.name}</option>)}
             </Select>
           </Field>
         </div>

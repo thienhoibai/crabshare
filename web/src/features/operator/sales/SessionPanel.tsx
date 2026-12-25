@@ -19,6 +19,7 @@ import { enc, fmtNum } from './common'
 import './sales.css'
 import { useSizeName } from '../../../shared/api/useSizeName'
 import { belowReason, fmtC, qualityAxis } from '../../../shared/harvest/quality'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 /** Lý do giữ lại gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
@@ -101,15 +102,15 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
         return (
           <OpPanel
             accent
-            title={`Cua ${s.crabCode}`}
+            title={`Cua ${shortCode(s.crabCode)}`}
             action={<span className="op-inline"><StatusBadge kind="session" value={s.status} /><OpBtn sm variant="ghost" onClick={onClose}>Đóng</OpBtn></span>}
           >
             {decision ? <Result d={decision} weightG={s.weightG} crabType={crabType} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
 
             {(s.hasWhiteImage || s.hasRedImage) && (
               <div className="op-thumbs">
-                {s.hasWhiteImage && <figure><AuthImage path={`${path}/images/white`} alt={`Ảnh đèn trắng của ${s.crabCode}`} /><figcaption>Đèn trắng</figcaption></figure>}
-                {s.hasRedImage && <figure><AuthImage path={`${path}/images/red`} alt={`Ảnh soi đỏ của ${s.crabCode}`} /><figcaption>Soi đỏ</figcaption></figure>}
+                {s.hasWhiteImage && <figure><AuthImage path={`${path}/images/white`} alt={`Ảnh đèn trắng của ${shortCode(s.crabCode)}`} /><figcaption>Đèn trắng</figcaption></figure>}
+                {s.hasRedImage && <figure><AuthImage path={`${path}/images/red`} alt={`Ảnh soi đỏ của ${shortCode(s.crabCode)}`} /><figcaption>Soi đỏ</figcaption></figure>}
               </div>
             )}
 
@@ -127,7 +128,7 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
               <OpMore label="Số đo chi tiết" count={values.length}>
                 <div className="op-stack">
                   <OpKv items={[
-                    { label: 'Lượt đo', value: <span className="op-mono">{s.sessionNo}</span> },
+                    { label: 'Lượt đo', value: <span className="op-mono">{shortCode(s.sessionNo)}</span> },
                     { label: 'Trạm đo', value: s.stationCode ?? 'Đo tay' },
                     { label: 'Mở lúc', value: formatDateTime(s.openedAt) },
                     { label: 'Nhận bản tin lúc', value: formatDateTime(s.receivedAt) },
@@ -168,7 +169,7 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
             {cancelling && (
               <OpConfirm
                 title="Huỷ lượt đo"
-                sub={`Cua ${s.crabCode}`}
+                sub={`Cua ${shortCode(s.crabCode)}`}
                 confirmLabel="Huỷ lượt đo"
                 variant="danger"
                 pending={cancel.isPending}

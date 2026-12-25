@@ -84,7 +84,7 @@ test('cần đủ ba ảnh và ô đồng ý; gửi dạng multipart; xác minh 
   const last = more(kycPanel, 'Lần kiểm tra gần nhất')
   await last.locator('summary').click()
   await expect(fact(last, 'Kết quả')).toContainText('Đạt')
-  await expect(fact(last, 'Mã tham chiếu')).toContainText('EKYC-7F3A21')
+  await expect(last.getByText('EKYC-7F3A21')).toHaveCount(0)
 
   await page.getByRole('navigation', { name: 'Menu Nhà đầu tư' }).getByRole('link', { name: 'Tổng quan' }).click()
   await expect(page.getByRole('heading', { name: 'Việc cần làm' })).toBeVisible()

@@ -59,8 +59,8 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   const todo = panel(page, 'Việc cần làm').getByRole('link')
   await expect(todo).toHaveText([
     /Xác minh danh tính.*Cần có trước khi góp vốn/,
-    new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`),
-    /Biểu quyết QD-2610-04-02: Thanh lý sớm/,
+    new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`),
+    /Biểu quyết: Thanh lý sớm/,
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
   ])
@@ -87,13 +87,14 @@ test('việc của khoản đang giữ ở Lô mới theo nhóm máy chủ trả
   const signed: ContractRow = { ...draft, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
   const scan = { signingMethod: 'OfflineUpload', nextSigner: null, awaitingPayment: false, group: 'AwaitingOther' }
   const cases: [string, Partial<ContributionResponse>, ContractRow, RegExp[]][] = [
-    ['chưa ký', {}, draft, [new RegExp(`Ký hợp đồng rồi chuyển khoản, Lô "${fundingNew.title}"`)]],
-    ['đã ký, chưa trả', { investorSigned: true }, signed, [new RegExp(`Chuyển khoản cho Lô "${fundingNew.title}"`)]],
-    ['bản quét chờ Admin', {}, { ...draft, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`)]],
-    ['đã ký số rồi có bản quét', { investorSigned: true }, { ...signed, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`)]],
+    ['chưa ký', {}, draft, [new RegExp(`Ký hợp đồng rồi chuyển khoản, Lô ${fundingNew.title}`)]],
+    ['đã ký, chưa trả', { investorSigned: true }, signed, [new RegExp(`Chuyển khoản cho Lô ${fundingNew.title}`)]],
+    ['tên đã mở đầu bằng "Lô" thì không lặp chữ', { investorSigned: true, batchTitle: 'Lô gạch Cà Mau' }, signed, [/Chuyển khoản cho Lô gạch Cà Mau/]],
+    ['bản quét chờ Admin', {}, { ...draft, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`)]],
+    ['đã ký số rồi có bản quét', { investorSigned: true }, { ...signed, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`)]],
     ['hết giờ giữ chỗ, job chưa chạy', { expiresAt: daysFromNow(-1) }, { ...draft, group: 'AwaitingOther' }, []],
     ['quá hạn người nuôi ký', { investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, { ...signed, awaitingPayment: false },
-      [new RegExp(`Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "${fundingNew.title}"`)]],
+      [new RegExp(`Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô ${fundingNew.title}`)]],
     ['bản quét bị trả lại sau khi đã trả', { paid: true, operatorSignDueAt: daysFromNow(1) }, draft, [new RegExp(`Ký hợp đồng ${draft.contractNo}`)]],
   ]
   for (const [name, held, contract, titles] of cases) {
@@ -126,7 +127,7 @@ test('chưa góp Lô nào thì số tiền là 0 và có lối sang Lô đang g�
   await expect(page.getByText('0 Lô đã chốt vốn', { exact: true })).toBeVisible()
   await expect(page.getByText('0đ', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lô tôi đã góp' })).toHaveCount(0)
-  expect(api.sent('GET', /^\/api\/batches\//)).toEqual([])
+  expect(api.sent('GET', /^\/api\/batches\/(?!names$)/)).toEqual([])
 
   await page.getByRole('main').getByRole('link', { name: 'Lô đang gọi vốn' }).click()
   await expect(page).toHaveURL(/\/investor\/batches$/)

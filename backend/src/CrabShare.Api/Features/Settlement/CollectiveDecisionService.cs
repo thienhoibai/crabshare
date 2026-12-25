@@ -726,7 +726,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     e.EvidenceKind != "Mortality" && e.ReceivedAt > since &&
                     !db.CollectiveDecisions.Any(d => d.IncidentEvidenceId == e.EvidenceRecordId))
                 .OrderByDescending(e => e.ReceivedAt).Take(20).Select(e => new { e.EvidenceRecordId, e.ReceivedAt }).ToListAsync(ct);
-            incidents.AddRange(alertsSince.Select(a => new SurvivalIncidentOption("Alert", a.CareRecordId, a.Message ?? "Cảnh báo nghiêm trọng", a.RaisedAt)));
+            incidents.AddRange(alertsSince.Select(a => new SurvivalIncidentOption("Alert", a.CareRecordId, LotNames.Use(a.Message ?? "Cảnh báo nghiêm trọng", batch.BatchCode, batch.Title), a.RaisedAt)));
             incidents.AddRange(proofs.Select(e => new SurvivalIncidentOption("Evidence", e.EvidenceRecordId, "Bằng chứng mới đã được chấp nhận", e.ReceivedAt)));
         }
 
@@ -792,7 +792,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         var ballots = await db.Votes.Where(v => v.DecisionId == d.BatchRecordId).GroupBy(v => v.Choice)
             .Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count, ct);
         decimal Pct(decimal part) => d.EligibleCapital == 0 ? 0 : decimal.Round(part * 100 / d.EligibleCapital, 2);
-        return new DecisionResponse(d.DecisionNo, batch.BatchCode, d.DecisionKind, d.Proposal, d.Status, d.OpenedAt, d.ClosesAt, (long)d.EligibleCapital,
+        return new DecisionResponse(d.DecisionNo, batch.BatchCode, d.DecisionKind, LotNames.Use(d.Proposal, batch.BatchCode, batch.Title), d.Status, d.OpenedAt, d.ClosesAt, (long)d.EligibleCapital,
             (long)d.YesCapital, (long)d.NoCapital, Pct(d.YesCapital), Pct(d.NoCapital), mine, canVote, d.DecidedAt, d.ExtendedAt, d.ScopeVersion, d.ScopeSummaryJson,
             d.OpenedSource, d.TriggerThresholdPct, d.CloseReason,
             d.DecisionKind == "EarlyLiquidation" ? await SurvivalViewAsync(d, batch, ct) : null,

@@ -5,6 +5,7 @@ import {
   OpBadge, OpCard, OpEmpty, OpFundingMeter, OpHeading, OpNote, QueryView, crabImg, formatDate, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { contributeHref, fundingHref } from './investorShared'
+import { LotName } from '../../shared/lots/lots'
 
 /** Việc tiếp theo của khoản đang giữ. Lô cũ hay Lô ký trước trả sau thì khoản góp không nói, nên khoản chưa ký chỉ mời tiếp tục. */
 function nextStep(c: ContributionResponse) {
@@ -26,7 +27,7 @@ export default function FundingListPage() {
 
       {reserved && next && (
         <OpNote>
-          {reserved.paid ? 'Đã nhận' : 'Đang giữ chỗ'} <b>{formatVnd(reserved.amount)}</b> ở Lô "{reserved.batchTitle}"{next.detail}{' '}
+          {reserved.paid ? 'Đã nhận' : 'Đang giữ chỗ'} <b>{formatVnd(reserved.amount)}</b> ở <LotName code={reserved.batchCode} title={reserved.batchTitle} />{next.detail}{' '}
           <a className="op-link" href={contributeHref(reserved.batchCode)}>{next.action}</a>
         </OpNote>
       )}
@@ -43,7 +44,7 @@ export default function FundingListPage() {
                 image={crabImg(b.crabType, 640)}
                 badge={<OpBadge tone="gold">Còn nhận {formatVnd(b.remainingCapacity)}</OpBadge>}
                 title={b.title}
-                sub={`${b.batchCode}, ${label('crabType', b.crabType)}, ${b.operatorName}`}
+                sub={`${label('crabType', b.crabType)}, ${b.operatorName}`}
                 foot={
                   <>
                     <span>Góp từ <b className="rd-num">{formatVnd(b.minContribution)}</b></span>

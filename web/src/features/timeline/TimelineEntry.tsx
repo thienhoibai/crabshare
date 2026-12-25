@@ -2,6 +2,7 @@ import { BellRing, Camera, Download, NotebookPen, Package, Shell } from '../../s
 import type { ReactNode } from 'react'
 import { AuthImage, OpBadge, OpBtn, OpFacts, OpIcon, StatusBadge, label, openFile, type Tone } from '../../shared/ui/console'
 import { CRAB_EVENT, EVENT_SOURCE, MEDIA, PLAUSIBILITY, SLOT_EVENT, timeLabel, timelineFilePath, type TimelineItem } from './timelineApi'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const num = (n: number | null, unit: string) => (n == null ? '—' : `${n.toLocaleString('vi-VN', { maximumFractionDigits: 3 })}${unit}`)
 
@@ -75,7 +76,7 @@ export function TimelineEntry({ item, code }: { item: TimelineItem; code: string
     tone = kind?.[1] ?? 'mute'
     body = (
       <p>
-        Cua <b className="op-mono">{crab.crabCode}</b>{crab.slotCode && <> · hộp <b className="op-mono">{crab.slotCode}</b></>}{crab.reason && <> · {crab.reason}</>}
+        Cua <b className="op-mono">{shortCode(crab.crabCode)}</b>{crab.slotCode && <> · hộp <b className="op-mono">{crab.slotCode}</b></>}{crab.reason && <> · {crab.reason}</>}
         <span className="rd-muted"> · {EVENT_SOURCE[crab.source] ?? crab.source}</span>
       </p>
     )

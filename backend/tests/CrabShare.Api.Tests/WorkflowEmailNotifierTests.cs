@@ -284,7 +284,8 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.Contains($"https://crabshare.vercel.app/investor/contribute/{s.BatchCode}", waiting.TextBody);
         Assert.Contains("Xem và rút lại", waiting.TextBody);
         // Người đọc thấy tên Lô, mã Lô chỉ còn trong đường dẫn.
-        Assert.All(fake.Sent, m => Assert.Contains("Lô \"Lô Email Test\"", m.TextBody));
+        Assert.All(fake.Sent, m => Assert.Contains("hợp đồng Lô Email Test", m.Subject));
+        Assert.All(fake.Sent, m => Assert.Contains("cho Lô Email Test", m.TextBody));
         Assert.All(fake.Sent, m => Assert.DoesNotContain(s.BatchCode, m.Subject + m.TextBody.Replace($"/investor/contribute/{s.BatchCode}", "")));
     }
 

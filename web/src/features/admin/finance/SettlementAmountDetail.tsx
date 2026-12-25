@@ -2,6 +2,8 @@ import type { SettlementResponse, SettlementSourcesResponse } from '../../../sha
 import { Money, OpDl, OpModal, OpTable, QueryView, formatDate, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { settlementAmounts, type AmountKey } from './settlementAmounts'
 import './settlementAmounts.css'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 const sourceTypes = {
   preorders: 'PreOrderDelivered', invoices: 'InvoicedSale', finalOrders: 'FinalOrder', deposits: 'ForfeitedDeposit',
@@ -31,7 +33,7 @@ function Costs({ s, sources }: { s: SettlementResponse; sources: SettlementSourc
         <li key={i}><span>{c.description || label('costCategory', c.category)}<small>{c.reference} · {formatDate(c.incurredOn)}</small></span><b>{formatVnd(c.amount)}</b></li>
       )}</ul> : <p>Chưa có chi phí kèm chứng từ trong hồ sơ lô.</p>}
       {b.mode === 'T' && <><h4>Giá vốn theo phiếu mua</h4>{sources.purchases.length ? <OpDl items={sources.purchases.map(p => ({
-        label: `${p.poNo} · ${(p.acceptedWeightG / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 6 })} kg × ${formatVnd(p.unitPrice)}/kg`,
+        label: `${shortCode(p.poNo)} · ${(p.acceptedWeightG / 1000).toLocaleString('vi-VN', { maximumFractionDigits: 6 })} kg × ${formatVnd(p.unitPrice)}/kg`,
         value: p.amount === undefined ? 'Chưa có số tiền' : formatVnd(p.amount),
       }))} /> : <p>Chưa có phiếu mua cua cho lô.</p>}</>}
     </>}
@@ -45,7 +47,7 @@ function Revenue({ amountKey, s, sources }: { amountKey: AmountKey; s: Settlemen
   return <>
     <h4>Các đơn và khoản hoàn trong sổ doanh thu</h4>
     <ul className="settlement-source-list">{rows.map((r, i) =>
-      <li key={i}><span>{r.amount < 0 ? 'Hoàn tiền' : r.debtCollected ? 'Trả nợ đơn' : r.debtOffset ? 'Trừ nợ vào tiền chia, đơn' : 'Đơn'} {r.orderNo}<small>{formatDateTime(r.recordedAt)}</small></span><b>{formatVnd(r.amount)}</b></li>
+      <li key={i}><span>{r.amount < 0 ? 'Hoàn tiền' : r.debtCollected ? 'Trả nợ đơn' : r.debtOffset ? 'Trừ nợ vào tiền chia, đơn' : 'Đơn'} {shortCode(r.orderNo)}<small>{formatDateTime(r.recordedAt)}</small></span><b>{formatVnd(r.amount)}</b></li>
     )}</ul>
     {!rows.length && <p>Chưa có dòng doanh thu thuộc mục này.</p>}
     {total !== settlementAmounts(s)[amountKey].amount && <p role="note">Tổng theo sổ hiện tại là {formatVnd(total)}. Số trên đầu là số của bảng quyết toán đang xem.</p>}
@@ -56,7 +58,7 @@ export function SettlementAmountDetail({ s, amountKey, onClose }: { s: Settlemen
   const detail = settlementAmounts(s)[amountKey]
   const needsSources = amountKey === 'cost' || amountKey === 'revenue' || Object.hasOwn(sourceTypes, amountKey)
   const sources = useGet<SettlementSourcesResponse>(needsSources ? `/api/admin/settlements/${s.settlementId}/sources` : null)
-  return <OpModal title={detail.title} sub={`Lô ${s.batchCode} · Bảng lần ${s.revisionNo}`} onClose={onClose}>
+  return <OpModal title={detail.title} sub={<><LotName code={s.batchCode} /> · Bảng lần {s.revisionNo}</>} onClose={onClose}>
     <div className="settlement-explanation">
       <strong className="settlement-explanation__total">{formatVnd(detail.amount)}</strong>
       <p>{detail.note}</p>

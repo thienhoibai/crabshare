@@ -17,6 +17,7 @@ import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
 import { qualityText, qualityWithReason } from '../../../../shared/harvest/quality'
 import { stockToWeigh } from '../../../qc/manualGrading'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 /** Người nuôi cần biết kiểm phẩm đã được phân và đã tới chưa, để chuẩn bị bắt cua. */
 const WEIGHER_NOTE: Record<string, string> = {
@@ -119,7 +120,7 @@ export default function HarvestTab({ code, batch }: BatchTabProps) {
                   empty="Không có con nào ở trạng thái này"
                   onRowClick={(d) => openSession(d.sessionNo)}
                   columns={[
-                    { key: 'crab', header: 'Mã cua', cell: (d) => <><b className="op-mono">{d.crabCode}</b><span className="os-sub">{d.weightG === null ? '' : `${fmtNum(d.weightG)} g`}{d.carapaceLengthCm === null ? '' : ` · mai ${fmtNum(d.carapaceLengthCm)} cm`}</span></> },
+                    { key: 'crab', header: 'Mã cua', cell: (d) => <><b className="op-mono">{shortCode(d.crabCode)}</b><span className="os-sub">{d.weightG === null ? '' : `${fmtNum(d.weightG)} g`}{d.carapaceLengthCm === null ? '' : ` · mai ${fmtNum(d.carapaceLengthCm)} cm`}</span></> },
                     {
                       key: 'proposed', header: 'Đề xuất', cell: (d) => (
                         <>
