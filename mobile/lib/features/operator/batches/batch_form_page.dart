@@ -19,6 +19,7 @@ import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
 import '../data/operator_repository.dart';
 import 'ras_batch_model.dart';
+import 'supplier_account_sheet.dart';
 
 /// Chi phí chuẩn mỗi con làm tròn lên (`ceil(totalCost / plannedQty)`), khớp web và máy chủ.
 int calcStandardCostPerCrab(int totalCost, int plannedQty) {
@@ -458,6 +459,25 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     } catch (_) {
       if (mounted) setState(() => _loadingPreview = false);
     }
+  }
+
+  String _supplierAccountSub(AsyncValue<SupplierAccountModel> account) {
+    final data = account.value;
+    if (data == null) return account.isLoading ? 'Đang kiểm tra…' : 'Chưa tải được';
+    if (data.state == null) return 'Chưa khai';
+    if (data.state == 'Rejected' && !data.verified) {
+      return 'Admin từ chối: ${data.reviewNote ?? 'khai lại tài khoản đúng'}';
+    }
+    return '${data.line} · ${data.state == 'Verified' ? 'đã xác minh' : 'Admin xác minh khi duyệt lô'}';
+  }
+
+  Future<void> _declareSupplierAccount(String supplierName) async {
+    final batch = _batch;
+    if (batch == null) return;
+    final saved = await showSupplierAccountSheet(context, batchCode: batch.batchCode, supplierName: supplierName);
+    if (saved != true || !mounted) return;
+    ref.invalidate(supplierAccountProvider(batch.batchCode));
+    showAppToast(context, 'Đã gửi tài khoản nhà cung cấp cho Admin xác minh.');
   }
 
   Future<void> _submit() async {
@@ -1312,6 +1332,8 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         : !st.supplierRoleActive
         ? '${st.supplierName ?? 'Nhà cung cấp'} · vai trò cung cấp chưa kích hoạt'
         : '${st.supplierName ?? 'Nhà cung cấp'} · đã xác minh';
+    final supplierAccount = batch.paysSupplierDirectly ? ref.watch(supplierAccountProvider(batch.batchCode)) : null;
+    final declared = supplierAccount?.value;
     final checks = <(bool?, String, String)>[
       (
         payout.isLoading ? null : payoutReady,
@@ -1337,6 +1359,12 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
               ? 'Đã đính kèm${validUntil != null ? ' · hiệu lực tới $validUntil' : ''}'
               : 'Cần tải ảnh thoả thuận giá & giao bù',
         ),
+        if (supplierAccount != null)
+          (
+            supplierAccount.isLoading ? null : declared?.ready ?? false,
+            'Tài khoản nhà cung cấp',
+            _supplierAccountSub(supplierAccount),
+          ),
       ],
       (
         batch.offers.isNotEmpty,
@@ -1382,6 +1410,14 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                 onPressed: _uploadingProof ? null : () => _pickAgreementProof(uploadImmediately: true),
                 icon: const Icon(Icons.upload_file_rounded, size: 18),
                 label: Text(_uploadingProof ? 'Đang tải chứng từ…' : 'Tải ảnh chứng từ thoả thuận vựa'),
+              ),
+            ],
+            if (declared != null) ...[
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: () => _declareSupplierAccount(declared.supplierName),
+                icon: const Icon(Icons.account_balance_outlined, size: 18),
+                label: Text(declared.state == null ? 'Khai tài khoản nhà cung cấp' : 'Đổi tài khoản nhà cung cấp'),
               ),
             ],
           ],

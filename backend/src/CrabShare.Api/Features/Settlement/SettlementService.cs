@@ -57,6 +57,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }
             // Quyết định 2A: chốt tiền chờ mốc giữa vụ xử lý xong.
             await RequireMidCycleSettledAsync(db, batch, ct);
+            await DirectSupplierPay.RequirePaidAsync(db, batch, ct);
 
             var figures = await FiguresAsync(batch, ct);
             var shares = batch.BatchMode == "P"

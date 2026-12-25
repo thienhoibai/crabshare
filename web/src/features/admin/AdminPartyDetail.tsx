@@ -13,6 +13,7 @@ import {
 } from '../../shared/ui/console'
 import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { ReasonField } from './adminPartA'
+import { SupplierAccountReview } from './SupplierAccountReview'
 import { FarmEvidenceSection, PartyDossier, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
 type Dialog =
@@ -300,6 +301,8 @@ export default function AdminPartyDetail() {
                     } : undefined}
                   />
                 )}
+
+                {p.roles.some((r) => r.roleType === 'Supplier' && r.validTo === null && r.status !== 'Revoked') && <SupplierAccountReview partyId={p.partyId} />}
 
                 {op && (
                   <OpPanel

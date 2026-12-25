@@ -37,6 +37,8 @@ public sealed class TrancheRequestPayload
 /// <param name="BlockedReason">Vì sao chưa xin được (điều kiện mốc TL-03 chưa đạt); null khi xin được.</param>
 /// <param name="CanRequest">Người nuôi bấm "Xin giải ngân" được ngay bây giờ.</param>
 /// <param name="InstructionStatus">Trạng thái lệnh chi giải ngân (sau khi admin duyệt).</param>
+/// <param name="PaysSupplierDirectly">Tiền cua đi thẳng tới nhà cung cấp, không nằm trong tiền chuyển cho hộ nuôi.</param>
+/// <param name="OperatorAmount">Số tiền hộ nuôi nhận ở đợt này; nhỏ hơn PlannedAmount khi đợt có phần tiền cua trả thẳng.</param>
 public sealed record TrancheResponse(
     long TrancheId, string BatchCode, string BatchTitle, string OperatorName, byte TrancheNo, long PlannedAmount, DateOnly? PlannedDate,
     string UnlockCondition, string Status, DateTimeOffset? RequestedAt, DateTimeOffset? ExplanationDeadline, DateTimeOffset? ReleasedAt,
@@ -45,7 +47,7 @@ public sealed record TrancheResponse(
     string? BlockerCode = null, string? BlockerOwner = null, long? OverduePayableVnd = null, int? OverduePayableCount = null,
     bool? HasPendingPayableProof = null, DateTimeOffset? ExplanationRequestedAt = null, DateTimeOffset? ExplanationSubmittedAt = null,
     string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null,
-    MidCycleDossierSummary? Dossier = null);
+    MidCycleDossierSummary? Dossier = null, bool PaysSupplierDirectly = false, long OperatorAmount = 0);
 
 /// <summary>Bộ lọc hàng đợi giải ngân. Status để trống là các đợt đang chờ xử lý. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
 public sealed class TrancheListQuery : SearchQuery

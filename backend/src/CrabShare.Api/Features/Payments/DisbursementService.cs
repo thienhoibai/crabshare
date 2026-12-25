@@ -161,8 +161,13 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
         var waiting = await db.DisbursementTranches.Where(t => t.Status == "Requested" || t.Status == "NeedsExplanation")
             .GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(t => t.PlannedAmount) }).ToListAsync(ct);
         var requested = waiting.SingleOrDefault(w => w.Status == "Requested");
+        var requestedAmount = (long)(requested?.Amount ?? 0);
+        // Đợt 1 của Lô trả thẳng: phần tiền cua nằm ở mục Trả nhà cung cấp, không tính vào tiền chờ duyệt cho hộ nuôi.
+        var direct = await db.DisbursementTranches.AsNoTracking().Include(t => t.Batch)
+            .Where(t => t.Status == "Requested" && t.MilestoneKind == "Receipt" && t.Batch.SeedPayoutMode == SeedPayoutModes.Direct).ToListAsync(ct);
+        foreach (var t in direct) requestedAmount -= (long)t.PlannedAmount - await DirectSupplierPay.OperatorAmountAsync(db, t.Batch, t, ct);
         return new TranchePage(items, page.Page, page.PageSize, page.Total, new TrancheSummary(
-            requested?.Count ?? 0, (long)(requested?.Amount ?? 0), waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
+            requested?.Count ?? 0, requestedAmount, waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
     }
 
     /// <summary>Duyệt chi: đợt Requested → Released, lập lệnh chi Disbursement (Created) tới tài khoản nhận tiền đang dùng của hộ nuôi.</summary>
@@ -205,13 +210,15 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
             var disbursed = await db.PaymentInstructions
                 .Where(i => i.BatchAccountId == account.BatchRecordId && i.InstructionType == "Disbursement" && i.Status != "Failed" && i.Status != "Cancelled")
                 .SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
-            if (disbursed + tranche.PlannedAmount > (batch.TotalConfirmedCapital ?? 0))
+            // Lô trả thẳng: tiền cua đi tới nhà cung cấp bằng lệnh riêng, hộ nuôi chỉ nhận phần thức ăn, điện nước.
+            var amount = await DirectSupplierPay.OperatorAmountAsync(db, batch, tranche, ct);
+            if (disbursed + amount > (batch.TotalConfirmedCapital ?? 0))
                 throw new BusinessRuleException("payment.insufficient_capital",
                     $"Tổng giải ngân sẽ vượt số vốn đã chốt ({(batch.TotalConfirmedCapital ?? 0):N0} đ); cần xử lý theo luồng thanh lý hoặc điều chỉnh quy mô (TL-03, TL-17).");
 
             var instruction = new PaymentInstruction
             {
-                BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = tranche.PlannedAmount,
+                BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = amount,
                 PayoutAccountId = payout.UserRecordId, TrancheId = tranche.PaymentRecordId, Status = "Created",
                 BeneficiaryNote = $"Giải ngân đợt {tranche.TrancheNo} lô {batch.BatchCode}", CreatedAt = now, UpdatedAt = now,
             };
@@ -231,7 +238,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, releasedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
             await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
                 new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
-            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, amount);
             return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
@@ -273,7 +280,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, action, before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, reason = reason.Trim(), tranche.ExplanationDeadline }, now, ct);
-            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount, tranche.ExplanationDeadline);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, await DirectSupplierPay.OperatorAmountAsync(db, batch, tranche, ct), tranche.ExplanationDeadline);
             return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
@@ -377,7 +384,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
         {
             var expectedAccountId = batch.BatchAccount?.BatchRecordId
                 ?? await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct);
-            if (expectedAccountId is null || succeeded.BatchAccountId != expectedAccountId.Value || succeeded.Amount != receiptTranche.PlannedAmount)
+            if (expectedAccountId is null || succeeded.BatchAccountId != expectedAccountId.Value
+                || succeeded.Amount != await DirectSupplierPay.OperatorAmountAsync(db, batch, receiptTranche, ct))
                 return ("tranche.m1_payout_mismatch", "Cần đối soát lệnh chi mốc 1 (tài khoản lô hoặc số tiền đã chuyển không khớp lịch mốc 1).", "Admin", "Mismatch");
             return (null, null, null, "Succeeded");
         }
@@ -457,6 +465,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     m1Status = st;
                     if (m1Reason is not null)
                         return new GateResult(m1Code, m1Reason, m1Owner, M1InstructionStatus: m1Status);
+                    if (batch.PaysSupplierDirectly() && (await DirectSupplierPay.EvaluateAsync(db, batch, ct)).PlatformDue > 0)
+                        return new GateResult("tranche.supplier_unpaid", "Tiền cua chưa chuyển xong cho nhà cung cấp.", "Admin", M1InstructionStatus: m1Status);
                 }
 
                 var stocked = batch.HasHolding
@@ -848,7 +858,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     t.ExplanationRequestedAt, t.ExplanationSubmittedAt, t.ExplanationNote, t.ExplanationEvidenceId,
                     explanationExpired ? true : (t.ExplanationDeadline is null ? null : false),
                     gate.M1InstructionStatus,
-                    Summarize(dossiers.Where(d => d.PaymentRecordId == t.PaymentRecordId).MaxBy(d => d.VersionNo))));
+                    Summarize(dossiers.Where(d => d.PaymentRecordId == t.PaymentRecordId).MaxBy(d => d.VersionNo)),
+                    batch.PaysSupplierDirectly(), await DirectSupplierPay.OperatorAmountAsync(db, batch, t, ct)));
             }
         }
         return rows;
