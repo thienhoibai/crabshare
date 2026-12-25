@@ -1304,7 +1304,7 @@ public sealed partial class SourcingService
                     await db.SaveChangesAsync(ct);
 
                     var nextVer = po.ScheduleVersion + 1;
-                    db.QcAssignments.Add(new QcAssignment
+                    var rescheduled = new QcAssignment
                     {
                         AssignmentKind = QcAssignmentKinds.IncomingInspection,
                         BatchId = po.BatchId,
@@ -1323,7 +1323,8 @@ public sealed partial class SourcingService
                         RespondedBy = me.UserId,
                         LinkedPoId = po.SupplyRecordId,
                         ChangeReason = po.PendingScheduleReason,
-                    });
+                    };
+                    db.QcAssignments.Add(rescheduled);
 
                     po.ScheduledDate = nDate;
                     po.ScheduledSlotCode = assignment.ScheduledSlotCode;
@@ -1341,6 +1342,7 @@ public sealed partial class SourcingService
                     po.PendingScheduleStatus = "Accepted";
                     po.UpdatedAt = now;
                     await db.SaveChangesAsync(ct);
+                    await qc.NotifyAdminsAsync(rescheduled, replaced: true, ct);
 
                     if (oldQcId is { } releasedOldQc && releasedOldQc != me.UserId)
                     {

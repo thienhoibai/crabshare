@@ -374,6 +374,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/review/evidence` | Status, Q, Page, PageSize |  | PagedResultOfReviewEvidenceSummary | Liệt kê minh chứng cần thẩm định |
 | POST | `/api/review/evidence/{id}/verdict` |  | EvidenceVerdictRequest | ReviewEvidenceDetail | Ghi nhận kết quả thẩm định minh chứng |
 
+## FarmVisit
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/batches/{code}/mid-cycle-visit` |  |  | FarmVisitResponse | Lịch QC thăm trại đã được xác nhận, dành cho hộ nuôi của Lô (BR-233) |
+
 ## Funding
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -678,6 +684,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | PUT | `/api/admin/qc/{qcUserId}/regions` |  | SetQcRegionsRequest | AdminQcInspectorRegionsResponse | Admin thiết lập trực tiếp tỉnh/thành phụ trách đã duyệt cho QC |
 | PUT | `/api/qc/regions` |  | SetQcRegionsRequest | QcRegionsSelfResponse | QC khai báo tỉnh/thành phụ trách kiểm thực địa để Admin duyệt |
 
+## QcSchedule
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/batches/{code}/mid-cycle-visit/slots` | date |  | AdminVisitSlotOption[] | Khung giờ Admin chọn được trong một ngày và lý do khung bị khoá |
+| GET | `/api/admin/batches/{code}/mid-cycle-visit` |  |  | AdminVisitResponse | Lịch thăm trại giữa vụ của Lô, có cả khi chưa có QC nào (BR-233) |
+| GET | `/api/admin/qc-schedule/{assignmentId}` |  |  | QcScheduleDetail | Chi tiết một việc QC và lịch sử đổi người, đổi lịch |
+| GET | `/api/admin/qc-schedule` | From, To, Batch, QcUserId, Site, Kind, State, Page, PageSize |  | QcScheduleResponse | Lịch QC tổng hợp theo ngày, QC, Lô, trại, loại việc và tình trạng, kèm việc cần xử lý (BR-017) |
+| POST | `/api/admin/batches/{code}/mid-cycle-visit/actions` |  | AdminVisitActionRequest | AdminVisitResponse | Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; hệ thống bốc QC ngẫu nhiên, Admin chỉ chọn đích danh khi việc đã chuyển cho mình (BR-017, BR-233) |
+
 ## QcTasks
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -705,7 +721,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/site-visits` |  |  | SiteVisitReportResponse[] | Xem các lần kiểm tra thực địa của lô |
 | POST | `/api/admin/batches/{code}/site-visits` |  |  | QcTaskResponse | Phân ngẫu nhiên Nhân viên kiểm phẩm thăm trại giữa vụ (BR-233) |
-| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string LateReason?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/response` |  | SiteVisitDecisionRequest | SiteVisitDecisionResponse | Nhân viên kiểm phẩm nhận, từ chối hoặc báo bận lịch thăm trại giữa vụ (BR-017, BR-233) |
 
 ## Sourcing
 

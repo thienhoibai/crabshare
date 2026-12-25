@@ -1,9 +1,10 @@
 /* /admin/alerts — Cảnh báo vận hành của mọi Lô (GET /api/admin/alerts) và đóng cảnh báo kèm ghi chú (POST …/resolve). */
 import { useState } from 'react'
 import { CheckCheck, Search } from '../../../shared/ui/icons'
-import type { AlertResponse, PagedResultOfAlertResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
+import type { AlertResponse, PagedResultOfAlertResponse, QcScheduleResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
+import { countQcAttention } from '../../../shared/qc/attention'
 import {
-  Field, Input, OpBtn, Pager, RadioCards, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
+  Field, Input, OpBtn, Pager, RadioCards, OpConfirm, OpHeading, OpNote, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell } from './shared'
@@ -69,6 +70,8 @@ export default function AlertsPage() {
   const escalated = useAlertCount('Escalated')
   const open = useAlertCount('Open')
   const acknowledged = useAlertCount('Acknowledged')
+  // Việc thiếu QC, quá giờ và biên bản bất thường nằm ở trang Lịch QC, không lẫn vào cảnh báo của trại.
+  const qcWaiting = countQcAttention(useGet<QcScheduleResponse>('/api/admin/qc-schedule', { pageSize: 1 }, { retry: false }).data)
   // Chưa chọn mục: ưu tiên cảnh báo đã chuyển cấp, không có thì mở mục đang mở.
   const tab: Tab = picked ?? (escalated.data?.total ? 'Escalated' : open.data?.total ? 'Open' : 'Escalated')
   // Bỏ trống Status thì máy chủ mặc định chỉ trả cảnh báo đã chuyển cấp, nên mục "Tất cả" gửi Status rỗng.
@@ -77,6 +80,7 @@ export default function AlertsPage() {
   return (
     <>
       <OpHeading eyebrow="Chất lượng" title="Cảnh báo" />
+      {qcWaiting > 0 && <OpNote tone="warn"><a href="/admin/qc-schedule">{qcWaiting} việc lịch QC cần xử lý. Xem lịch QC</a></OpNote>}
       <form className="op-toolbar" onSubmit={(e) => { e.preventDefault(); setQ(text.trim()); setPage(1) }}>
         <OpTabs
           value={tab}

@@ -69,6 +69,7 @@ export function OpPanel({
   accent = false,
   dark = false,
   className = '',
+  region,
 }: {
   title?: string
   /** Số liệu chính làm nổi ngay trong tiêu đề, ví dụ số con khách đặt. */
@@ -82,10 +83,12 @@ export function OpPanel({
   accent?: boolean
   dark?: boolean
   className?: string
+  /** Tên vùng cho trình đọc màn hình, dùng cho khối cần tìm tới nhanh. */
+  region?: string
 }) {
   const [help, setHelp] = useState(false)
   return (
-    <section className={`op-panel ${accent ? 'op-panel--accent' : ''} ${dark ? 'op-panel--dark' : ''} ${className}`}>
+    <section aria-label={region} className={`op-panel ${accent ? 'op-panel--accent' : ''} ${dark ? 'op-panel--dark' : ''} ${className}`}>
       {(title || action) && (
         <div className="op-panel__head">
           <div>
