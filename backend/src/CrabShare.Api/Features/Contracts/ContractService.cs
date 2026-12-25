@@ -599,7 +599,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-07). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-08). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -683,6 +683,24 @@ public sealed class ContractService(
             milestoneRows.Add($"| {p.TrancheNo} | {Cell(p.MilestoneName ?? MilestoneLabel(p.MilestoneKind))} | {Cell(p.UnlockCondition)} | {pctText} | {(amount is { } a ? a.ToString("N0", Vi) : "—")} | {when} |");
         }
 
+        // Lô chưa duyệt sẽ là Lô ký trước trả sau khi được duyệt, nên bản nháp in sẵn điều khoản mới. Lô cũ là Lô đã qua duyệt mà không có
+        // funding_policy_version.
+        var unapproved = batch.FundingPolicyVersion is null && batch.Status is "Draft" or "PendingApproval" or "NeedsRevision" or "Rejected";
+        var signFirst = batch.FundingPolicyVersion is not null || unapproved;
+        long? minContribution = batch.FundingOpenAt is null ? (long?)ParamValue(ParamKeys.MinContributionVnd) : (long)batch.MinContribution;
+        var maxContribution = (long?)batch.MaxInvestorContribution;
+        if (unapproved)
+        {
+            // Đúng phép tính lúc Admin duyệt (BatchReviewService). Chưa tính được (chưa có kế hoạch chi phí, vốn chưa chia được) thì để chấm.
+            (minContribution, maxContribution) = (null, null);
+            if (fullAmount > 0 && ParamValue(ParamKeys.MinContributionVnd) is { } minParam
+                && ParamValue(ParamKeys.MaxInvestorsPerBatch) is { } maxInvestors && ParamValue(ParamKeys.MaxInvestorPct) is { } maxPct)
+            {
+                var (min, max) = Funding.FundingPolicy.Limits(fullAmount, (long)batch.MinViableCapital, (long)minParam, (int)maxInvestors, maxPct);
+                if (max >= min) (minContribution, maxContribution) = (min, max);
+            }
+        }
+
         return new Dictionary<string, string>
         {
             ["contract.no"] = contractNo,
@@ -736,7 +754,18 @@ public sealed class ContractService(
                 : $"Trong vòng {batch.SourcingLeadDays} ngày sau hạn gọi vốn",
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
             ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
-            ["batch.min_contribution"] = Vnd(batch.FundingOpenAt is null ? ParamValue(ParamKeys.MinContributionVnd) : batch.MinContribution),
+            ["batch.min_contribution"] = minContribution is null && unapproved ? Blank : Vnd(minContribution),
+            // Điều khoản khác nhau theo loại Lô (mẫu CT-2026-08): mẫu chọn theo ngày nên Lô cũ còn gọi vốn cũng dùng, phải giữ câu cũ.
+            ["batch.max_contribution"] = signFirst ? $"{(maxContribution is null ? Blank : Vnd(maxContribution))} đ" : "không áp dụng",
+            ["batch.remainder_rule"] = signFirst
+                ? "Khi phần vốn còn thiếu nhỏ hơn mức tối thiểu, người góp nhận đúng phần còn thiếu"
+                : "Một khoản góp phải lấy hết phần vốn Lô còn nhận, hoặc để lại phần còn lại không nhỏ hơn mức góp tối thiểu",
+            ["batch.signing_order"] = signFirst
+                ? "Bên B ký trước, sau đó mới nhận được mã thanh toán. Khi tiền đã về, Bên A ký trong "
+                  + $"{Funding.FundingPolicy.OperatorSignHours} giờ và không muộn hơn hạn gọi vốn. Quá {Funding.FundingPolicy.OperatorSignHours} giờ mà Bên A chưa ký, "
+                  + "Bên B có quyền rút lại khoản góp và được hoàn đủ 100%."
+                : "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.",
+            ["batch.signing_sequence"] = signFirst ? "Bên B ký trước, Bên A ký sau khi đã nhận đủ tiền" : "Bên nào ký trước cũng hợp lệ",
             ["batch.delivery_radius_km"] = Pct(batch.DeliveryRadiusKm),
             ["batch.standard_cost_per_crab"] = Vnd(perCrab > 0 ? perCrab : null),
             ["batch.settlement_basis"] = batch.SettlementBasis == "ActualCost" ? "chi phí thực tế hợp lệ có chứng từ" : "Chi phí chuẩn đã khoá",

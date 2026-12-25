@@ -26,6 +26,11 @@
 | POST | `/api/admin/investors/find-by-id-number` | PlatformAdmin | Tìm tài khoản đang giữ một số CCCD |
 | POST | `/api/admin/investors/{id}/release-id-number` | PlatformAdmin | Gỡ số CCCD bị tranh chấp |
 
+## Số CCCD và khoá băm
+- Một số CCCD chỉ cho một tài khoản nhà đầu tư. CSDL chỉ giữ mã băm có khoá (`investor.id_number_digest`) và 4 số cuối.
+- Khoá băm nằm **ngoài CSDL**, trong thư mục khoá `Security:DataProtectionKeyPath` (cùng khoá với số tài khoản nhận tiền). **Phải sao lưu cả thư mục này.** Mất khoá thì mã băm cũ không đối chiếu được nữa: mọi người phải xác minh lại.
+- Bản giả `Ekyc:Provider=Fake` trả số ngẫu nhiên nên không phát hiện được trùng CCCD (dùng `QrCccd` để trình diễn). Nhà đầu tư demo đã có số, đổi họ tên pháp lý thì lần xác minh lại ra số khác (`kyc.id_number_changed`): Admin phải gỡ số trước.
+
 ## Quy tắc phải giữ
 - Chỉ lưu **kết quả** eKYC và mã tham chiếu nhà cung cấp, **không lưu ảnh giấy tờ** (Phiếu mục Identity; TL-06).
 - Nhà đầu tư chưa `Verified` thì Funding **từ chối** giữ chỗ góp vốn.
@@ -132,8 +137,8 @@ sai định dạng trả **400** (request vượt 16 MB được Kestrel trả *
 
 Provider đạt → `kyc_check.result = Passed`, `investor.verification_status = Verified`,
 có `verified_at`. Provider không đạt → `Failed` / `Rejected`, không có `verified_at`;
-nhà đầu tư có thể thử lại. Người đã `Verified` gửi lại nhận **409**
-`kyc.already_verified` để tránh một lần thử lại hạ trạng thái đã xác minh.
+nhà đầu tư có thể thử lại. Người đã `Verified` và đã có số CCCD gửi lại nhận **409**
+`kyc.already_verified` để tránh một lần thử lại hạ trạng thái đã xác minh; người xác minh trước khi hệ thống ghi số CCCD (`needsIdNumber`) được xác minh lại một lần, trượt thì vẫn giữ `Verified`.
 Provider giả mặc định luôn đạt; các test thay provider để kiểm tra nhánh không đạt.
 
 Cả POST và GET trả dạng:
