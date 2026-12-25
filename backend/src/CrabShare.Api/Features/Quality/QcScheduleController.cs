@@ -27,7 +27,7 @@ public sealed class QcScheduleController(QcScheduleService schedule, MidCycleVis
         => Ok(await scheduler.SlotOptionsAsync(code, date!.Value, ct));
 
     [HttpPost("api/admin/batches/{code}/mid-cycle-visit/actions")]
-    [EndpointSummary("Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; QC vẫn do hệ thống bốc ngẫu nhiên (BR-017, BR-233)")]
+    [EndpointSummary("Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; hệ thống bốc QC ngẫu nhiên, Admin chỉ chọn đích danh khi việc đã chuyển cho mình (BR-017, BR-233)")]
     public async Task<ActionResult<AdminVisitResponse>> Act(string code, AdminVisitActionRequest req, CancellationToken ct)
     {
         await scheduler.ActAsync(code, req, ct);

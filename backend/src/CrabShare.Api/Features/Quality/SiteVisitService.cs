@@ -223,8 +223,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
         if (now < start)
             throw new BusinessRuleException("sitevisit.before_slot",
                 $"Chưa tới giờ thăm trại; lập được biên bản từ {start.ToOffset(VietnamOffset):HH:mm 'ngày' dd/MM/yyyy}.");
-        var eligible = await qc.EligibleForOnSiteIncomingAsync(batch.BatchId, assignment.ScheduleSiteId, null, ct);
-        if (!eligible.QcUserIds.Contains(assignment.QcUserId))
+        if (!await scheduler.IsStillAllowedAsync(assignment, ct))
             throw new ForbiddenException("qc.not_assigned", "Bạn không còn đủ điều kiện kiểm Lô này (BR-017).");
         if (now < end) return null;
         return string.IsNullOrWhiteSpace(req.LateReason)

@@ -32,7 +32,7 @@
 6. Cảnh báo thiếu QC (mục 4.4): mức `Normal` (đã chuyển Admin trước E − 24 giờ), `Early` (từ E − 24 giờ), `Urgent` (từ E). Báo khi mở, khi nâng khẩn và khi chuyển Admin; lên `Early` trong lúc đã chờ Admin thì không báo thêm. E đổi thì đóng và xét lại.
 7. Vòng kiểm lại do Admin mở: E = lúc yêu cầu, chỉ nâng khẩn sau 24 giờ chưa có QC nhận, vì Admin vừa bấm yêu cầu.
 8. Đã chuyển Admin vì hết phương án: mỗi lượt quét vẫn dò im lặng, chỉ mở lại khi thật sự có QC và khung phù hợp (mục 4.3 "có thay đổi làm điều kiện khả thi trở lại"). Riêng lịch Admin tự thu hồi thì chờ Admin.
-9. Admin bấm Thử lại hoặc Bố trí thì xoá danh sách loại trừ của vòng (QC đã từ chối hoặc quá hạn được bốc lại); Admin vẫn không chỉ định đích danh QC.
+9. Admin bấm Thử lại hoặc Bố trí thì xoá danh sách loại trừ của vòng (QC đã từ chối hoặc quá hạn được bốc lại); Khi việc đã chuyển cho Admin thì Admin được mời đích danh một QC, kể cả người ngoài địa bàn, kèm lý do (đổi theo yêu cầu ngày 25/12/2026); lịch hệ thống còn tự điều phối vẫn bốc ngẫu nhiên.
 10. Tự phân đang tắt: vẫn lập danh sách và cảnh báo theo mục 4.4, không gửi lời mời.
 
 ## Review Focus

@@ -260,8 +260,7 @@ public sealed partial class MidCycleVisitScheduler(
                 await CancelVisitAsync(batch, visit, "Mốc thăm trại đã đổi, khung giờ cũ không còn hợp lệ", now, ct);
                 return null;
             }
-            var eligible = await qc.EligibleForOnSiteIncomingAsync(batch.BatchId, visit.ScheduleSiteId, null, ct);
-            if (!eligible.QcUserIds.Contains(visit.QcUserId))
+            if (!await IsStillAllowedAsync(visit, ct))
             {
                 await CancelVisitAsync(batch, visit, "QC không còn đủ điều kiện kiểm Lô này", now, ct);
                 return null;
@@ -497,6 +496,17 @@ public sealed partial class MidCycleVisitScheduler(
     /// <summary>Lịch do luồng mới tạo; việc giao thủ công trước đây không có khung và không có bước nhận lịch.</summary>
     internal static bool IsScheduled(QcAssignment visit)
         => visit is { ScheduledDate: not null, ScheduledSlotCode: not null, ResponseStatus: not null };
+
+    /// <summary>
+    /// QC đang giữ lịch còn được kiểm Lô này: còn quyền QC và không có quan hệ với Lô. Lịch do Admin bố trí không xét địa bàn,
+    /// vì Admin mời được người tỉnh khác khi địa bàn hết QC.
+    /// </summary>
+    internal async Task<bool> IsStillAllowedAsync(QcAssignment visit, CancellationToken ct)
+    {
+        var allowed = IsAdminSourced(visit) ? await qc.EligibleAsync(visit.BatchId, null, ct)
+            : (await qc.EligibleForOnSiteIncomingAsync(visit.BatchId, visit.ScheduleSiteId, null, ct)).QcUserIds;
+        return allowed.Contains(visit.QcUserId);
+    }
 
     private static bool IsAdminSourced(QcAssignment a) => a.AssignmentSource is QcResponsePolicy.SourceAdminManual or QcResponsePolicy.SourceAdminUrgent;
 

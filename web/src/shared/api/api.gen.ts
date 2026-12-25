@@ -361,7 +361,16 @@ export interface AdminVisitActionRequest {
   version: number | null
   scheduledDate?: string | null
   scheduledSlotCode?: string | null
+  qcUserId?: number | null
   reason?: string | null
+}
+
+export interface AdminVisitQcOption {
+  qcUserId: number
+  name: string
+  outsideRegion: boolean
+  available: boolean
+  reason: string | null
 }
 
 export interface AdminVisitResponse {
@@ -395,6 +404,7 @@ export interface AdminVisitSlotOption {
   urgent: boolean
   needsReason: boolean
   responseDueAt: string | null
+  qcs: AdminVisitQcOption[]
 }
 
 export interface AiInferenceResponse {

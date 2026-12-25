@@ -6,7 +6,7 @@ import { dateFromNow, daysFromNow, expect, expectFlatDialog, photo, reply, signI
 import { fundingDetail, mockAdmin } from './support/admin'
 import { ME, mockQc, taskVisit, valueOf, vnDate } from './support/qc'
 import {
-  acceptedTask, bell, early, farmVisit, gradingItem, item, mockQcSchedule, noSlot, poItem, poNeedsQc, schedule, totals, urgent, visitItem, visitOf, visitTask, vnTime,
+  acceptedTask, bell, early, farmVisit, gradingItem, item, mockQcSchedule, namedQcs, noSlot, poItem, poNeedsQc, schedule, slot, totals, urgent, visitItem, visitOf, visitTask, vnTime,
 } from './support/qcSchedule'
 import { CODE, batchOf, mockOperator } from './support/operator'
 
@@ -153,6 +153,83 @@ test.describe('Admin · Lịch QC', () => {
     await dialog.getByRole('button', { name: 'Đổi lịch' }).click()
     await expect(dialog).toHaveCount(0)
     expect(api.sent('POST', `${visitApi(early.batchCode)}/actions`).map((c) => (c.body as AdminVisitActionRequest).version)).toEqual([4, 5])
+  })
+
+  test('khung hết QC tự bốc được: Admin chọn đích danh QC tỉnh khác, bắt buộc lý do; người trùng lịch bị khoá', async ({ page, api }) => {
+    api.get(`${visitApi(urgent.batchCode)}/slots`, [
+      slot('S08_10', '08:00–10:00', { available: false, reason: 'Trước mốc giữa vụ', responseDueAt: null }),
+      slot('S10_12', '10:00–12:00', { available: false, reason: 'Hết QC trống lịch tại địa bàn này', qcs: namedQcs }),
+    ])
+    api.post(`${visitApi(urgent.batchCode)}/actions`, visitOf(urgent.batchCode, { state: 'Open', version: 5, allowedActions: ['Reschedule', 'Revoke'] }))
+    await page.goto('/admin/qc-schedule')
+    await incident(page.getByRole('main'), urgent.batchCode).getByRole('button', { name: 'Bố trí QC' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Bố trí QC thăm trại' })
+    const picker = dialog.getByLabel('QC thăm trại')
+    const send = dialog.getByRole('button', { name: 'Bố trí', exact: true })
+    await expect(dialog.getByRole('radio', { name: /08:00–10:00/ })).toBeDisabled()
+    await expect(picker).toHaveCount(0)
+
+    await dialog.getByText('10:00–12:00', { exact: true }).click()
+    await expect(picker.getByRole('option')).toHaveText(['Chọn một QC', 'Hồ Văn Tính · ngoài địa bàn', 'Lý Thu Ngân · Đã có lịch khung này'])
+    await expect(picker.getByRole('option', { name: /Lý Thu Ngân/ })).toHaveAttribute('disabled')
+    await dialog.getByLabel(/^Lý do/).fill(' Đã gọi, đồng ý đi ')
+    await expect(send).toBeDisabled()
+    await picker.selectOption('202')
+    await expect(dialog).toContainText('Lời mời gửi riêng cho Hồ Văn Tính')
+    await expect(dialog).not.toContainText('bốc ngẫu nhiên')
+    await expectFlatDialog(page, dialog)
+    await dialog.getByLabel(/^Lý do/).fill('')
+    await expect(send).toBeDisabled()
+    await dialog.getByLabel(/^Lý do/).fill(' Đã gọi, đồng ý đi ')
+    await send.click()
+
+    await expect(dialog).toHaveCount(0)
+    const body: AdminVisitActionRequest = { action: 'Arrange', version: 4, scheduledDate: dateFromNow(0), scheduledSlotCode: 'S10_12', qcUserId: 202, reason: 'Đã gọi, đồng ý đi' }
+    expect(api.sent('POST', `${visitApi(urgent.batchCode)}/actions`).map((c) => c.body)).toEqual([body])
+  })
+
+  test('khung còn QC thì mặc định vẫn bốc ngẫu nhiên; lịch vừa đổi thì giữ người đã chọn; lịch đang chạy bình thường không có ô chọn QC', async ({ page, api }) => {
+    let version = 4
+    api.get(visitApi(urgent.batchCode), () => visitOf(urgent.batchCode, { version }))
+    const busyAfternoon = namedQcs.map((q) => ({ ...q, available: false, reason: 'Đã có lịch khung này' }))
+    api.get(`${visitApi(urgent.batchCode)}/slots`, [slot('S10_12', '10:00–12:00', { qcs: namedQcs }), slot('S14_16', '14:00–16:00', { qcs: busyAfternoon })])
+    api.post(`${visitApi(urgent.batchCode)}/actions`, ({ body }) => {
+      if ((body as AdminVisitActionRequest).version === 5) return visitOf(urgent.batchCode, { version: 6 })
+      version = 5
+      return reply(409, { status: 409, code: 'qc.schedule_changed', detail: 'Lịch vừa thay đổi. Tải lại để xem tình trạng mới nhất rồi thao tác lại.' })
+    })
+    await page.goto('/admin/qc-schedule')
+    const main = page.getByRole('main')
+    await incident(main, urgent.batchCode).getByRole('button', { name: 'Bố trí QC' }).click()
+    let dialog = page.getByRole('dialog', { name: 'Bố trí QC thăm trại' })
+    await dialog.getByText('10:00–12:00', { exact: true }).click()
+    const picker = dialog.getByLabel('QC thăm trại')
+    const send = dialog.getByRole('button', { name: 'Bố trí', exact: true })
+    await expect(picker.getByRole('option').first()).toHaveText('Hệ thống bốc ngẫu nhiên')
+    await expect(picker).toHaveValue('')
+    await expect(send).toBeEnabled()
+    await picker.selectOption('202')
+    await dialog.getByLabel(/^Lý do/).fill('Người gần trại nhất')
+    // Đổi sang khung người đó kín lịch: vẫn giữ người đã chọn và chặn gửi, không tự quay về bốc ngẫu nhiên.
+    await dialog.getByText('14:00–16:00', { exact: true }).click()
+    await expect(picker).toHaveValue('202')
+    await expect(dialog).toContainText('Người này không nhận được khung đang chọn.')
+    await expect(send).toBeDisabled()
+    await dialog.getByText('10:00–12:00', { exact: true }).click()
+    await send.click()
+    await expect(dialog).toContainText('Lịch vừa thay đổi')
+    await expect(picker).toHaveValue('202')
+    await expect(send).toBeEnabled()
+    await send.click()
+    await expect(dialog).toHaveCount(0)
+    expect(api.sent('POST', `${visitApi(urgent.batchCode)}/actions`).map((c) => c.body as AdminVisitActionRequest).map((b) => [b.version, b.qcUserId])).toEqual([[4, 202], [5, 202]])
+
+    api.get(visitApi(early.batchCode), visitOf(early.batchCode, { state: 'Open', reason: null, reasonText: null, allowedActions: ['Reschedule', 'Revoke'], current: item({ assignmentId: 911, batchCode: early.batchCode, state: 'Pending', responseStatus: 'Pending' }) }))
+    await incident(main, early.batchCode).getByRole('button', { name: 'Đổi lịch' }).click()
+    dialog = page.getByRole('dialog', { name: 'Đổi lịch thăm trại' })
+    await dialog.getByText('14:00–16:00', { exact: true }).click()
+    await expect(dialog.getByLabel(/^Lý do/)).toBeVisible()
+    await expect(dialog.getByLabel('QC thăm trại')).toHaveCount(0)
   })
 
   test('thao tác không còn hợp lệ sau khi tải lại thì nói rõ và không cho gửi', async ({ page, api }) => {

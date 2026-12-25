@@ -1,7 +1,7 @@
 /* Dữ liệu giả lập của lịch QC thăm trại giữa vụ: trang /admin/qc-schedule, tab Kiểm phẩm của Lô, việc của QC và lịch chủ hộ thấy.
    Các API này đã có giá trị rỗng mặc định trong support/app.ts; spec gọi mockQcSchedule(api) khi cần dữ liệu. */
 import type {
-  AdminVisitResponse, AdminVisitSlotOption, FarmVisitResponse, InboxItem, InboxPage, QcInspectorResponse, QcScheduleAttention,
+  AdminVisitQcOption, AdminVisitResponse, AdminVisitSlotOption, FarmVisitResponse, InboxItem, InboxPage, QcInspectorResponse, QcScheduleAttention,
   QcScheduleItem, QcScheduleResponse, QcScheduleTotals, QcTaskResponse,
 } from '../../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, reply, type Api } from './app'
@@ -86,7 +86,12 @@ export const visitOf = (batchCode: string, over: Partial<AdminVisitResponse> = {
 })
 
 export const slot = (slotCode: string, label: string, over: Partial<AdminVisitSlotOption> = {}): AdminVisitSlotOption =>
-  ({ slotCode, label, available: true, reason: null, urgent: false, needsReason: false, responseDueAt: vnTime(0, '17:00'), ...over })
+  ({ slotCode, label, available: true, reason: null, urgent: false, needsReason: false, responseDueAt: vnTime(0, '17:00'), qcs: [], ...over })
+/** Người Admin mời đích danh được khi việc đã chuyển cho Admin: một người trùng lịch, một người ở tỉnh khác. */
+export const namedQcs: AdminVisitQcOption[] = [
+  { qcUserId: 202, name: 'Hồ Văn Tính', outsideRegion: true, available: true, reason: null },
+  { qcUserId: 201, name: 'Lý Thu Ngân', outsideRegion: false, available: false, reason: 'Đã có lịch khung này' },
+]
 export const slots: AdminVisitSlotOption[] = [
   slot('S06_08', '06:00–08:00', { available: false, reason: 'Không còn QC trống lịch', responseDueAt: null }),
   slot('S08_10', '08:00–10:00'),

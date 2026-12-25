@@ -1,10 +1,11 @@
 /* Thao tác của Admin trên lịch thăm trại giữa vụ: bố trí, tìm lại, đổi lịch, thu hồi, yêu cầu kiểm lại.
    Hộp thoại tự đọc tình trạng mới nhất (GET …/mid-cycle-visit) rồi gửi kèm phiên bản; máy chủ trả 409 thì tải lại
-   và giữ nguyên những gì đã nhập. Admin chọn khung giờ và lý do, hệ thống bốc QC ngẫu nhiên. */
+   và giữ nguyên những gì đã nhập. Admin chọn khung giờ và lý do, hệ thống bốc QC ngẫu nhiên; khi việc đã chuyển
+   cho Admin thì từng khung có thêm danh sách QC để mời đích danh, kể cả người ngoài địa bàn. */
 import { useState } from 'react'
 import type { AdminVisitActionRequest, AdminVisitResponse, AdminVisitSlotOption } from '../../../shared/api/api.gen'
 import {
-  DateInput, Field, OpBtn, OpConfirm, OpError, OpKv, OpLoading, OpNote, RadioCards, formatDate, formatDateTime, useGet, useSend,
+  DateInput, Field, OpBtn, OpConfirm, OpError, OpKv, OpLoading, OpNote, RadioCards, Select, formatDate, formatDateTime, useGet, useSend,
 } from '../../../shared/ui/console'
 import { ReasonField, vnDate } from '../adminPartA'
 
@@ -47,9 +48,13 @@ export function VisitActionButtons({ batchCode, actions, onPick }: { batchCode: 
 
 const vnDayOf = (iso: string) => new Date(Date.parse(iso) + 7 * 3_600_000).toISOString().slice(0, 10)
 
+/** Khung hết người để bốc ngẫu nhiên vẫn chọn được nếu còn QC mời đích danh được. */
+const canPick = (slot: AdminVisitSlotOption) => slot.available || slot.qcs.some((q) => q.available)
+
 function slotHint(slot: AdminVisitSlotOption) {
-  if (!slot.available) return slot.reason ?? 'Không chọn được'
+  if (!canPick(slot)) return slot.reason ?? 'Không chọn được'
   return [
+    slot.available ? null : `${slot.reason}, cần chọn người`,
     slot.responseDueAt ? `QC phải trả lời trước ${formatDateTime(slot.responseDueAt)}` : null,
     slot.urgent ? 'Bố trí khẩn' : null,
     slot.needsReason ? 'Quá hạn tự tìm, cần lý do' : null,
@@ -65,19 +70,25 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
   const picksSlot = action === 'Arrange' || action === 'Reschedule'
   const [pickedDate, setPickedDate] = useState('')
   const [slotCode, setSlotCode] = useState<string | null>(null)
+  const [qcUserId, setQcUserId] = useState('')
   const [reason, setReason] = useState('')
   const firstDay = v?.eligibleAt && vnDayOf(v.eligibleAt) > vnDate() ? vnDayOf(v.eligibleAt) : vnDate()
   const date = pickedDate || firstDay
   const slots = useGet<AdminVisitSlotOption[]>(picksSlot && v ? `${base}/slots` : null, { date }, { staleTime: 0 })
-  const slot = slots.data?.find((s) => s.slotCode === slotCode && s.available)
+  const slot = slots.data?.find((s) => s.slotCode === slotCode && canPick(s))
+  // Đổi khung thì giữ người đã chọn; người đó kín lịch thì báo tại chỗ, không lặng lẽ quay về bốc ngẫu nhiên.
+  const named = slot?.qcs.find((q) => String(q.qcUserId) === qcUserId)
   const send = useSend<AdminVisitResponse, AdminVisitActionRequest>('post', `${base}/actions`, {
     quietError: true, success: `${text.done} · Lô ${batchCode}.`, onSuccess: onClose,
   })
 
   const allowed = v?.allowedActions.includes(action) ?? false
-  const needsReason = !['Arrange', 'Retry'].includes(action) || (slot?.needsReason ?? false)
-  const ready = !!v && !visit.isFetching && allowed && (!picksSlot || !!slot) && (!needsReason || reason.trim().length > 0)
+  const needsReason = !['Arrange', 'Retry'].includes(action) || (slot?.needsReason ?? false) || !!named
+  const ready = !!v && !visit.isFetching && allowed && (!picksSlot || (named ?? slot)?.available) && (!needsReason || reason.trim().length > 0)
   const current = v?.current
+  const impact = named ? `Lời mời gửi riêng cho ${named.name}. Lịch chỉ chốt khi QC nhận.`
+    : slot && !slot.available ? 'Hệ thống không còn QC để bốc ở khung này. Chọn người bạn muốn mời. Lịch chỉ chốt khi QC nhận.'
+    : text.impact
   const refresh = () => { void visit.refetch(); if (picksSlot) void slots.refetch() }
 
   return (
@@ -92,7 +103,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
       onClose={onClose}
       onConfirm={() => v && send.mutate({
         action, version: v.version, reason: reason.trim() || undefined,
-        ...(picksSlot && slot ? { scheduledDate: date, scheduledSlotCode: slot.slotCode } : {}),
+        ...(picksSlot && slot ? { scheduledDate: date, scheduledSlotCode: slot.slotCode, qcUserId: named?.qcUserId } : {}),
       }, { onError: refresh })}
     >
       {visit.isPending ? <OpLoading /> : visit.isError ? <OpError error={visit.error} onRetry={() => void visit.refetch()} /> : v && (
@@ -107,7 +118,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
           ]} />
           {v.reasonText && <OpNote tone="warn">{v.reasonText}</OpNote>}
           <OpNote tone="info">
-            {text.impact}
+            {impact}
             {current && (action === 'Reschedule' || action === 'Revoke' || action === 'Arrange') && (current.responseStatus === 'Accepted'
               ? ` ${current.qcName} và chủ hộ sẽ được báo huỷ lịch cũ.`
               : ` Lời mời đang gửi cho ${current.qcName} sẽ bị rút lại.`)}
@@ -123,10 +134,22 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
                   <RadioCards
                     value={slot ? slot.slotCode : null}
                     onChange={setSlotCode}
-                    options={(slots.data ?? []).map((s) => ({ value: s.slotCode, label: s.label, hint: slotHint(s), disabled: !s.available }))}
+                    options={(slots.data ?? []).map((s) => ({ value: s.slotCode, label: s.label, hint: slotHint(s), disabled: !canPick(s) }))}
                   />
                 )}
               </div>
+              {slot && slot.qcs.length > 0 && (
+                <Field label="QC thăm trại" required={!slot.available} error={named && !named.available && 'Người này không nhận được khung đang chọn.'}>
+                  <Select value={named ? qcUserId : ''} onChange={(e) => setQcUserId(e.target.value)}>
+                    <option value="">{slot.available ? 'Hệ thống bốc ngẫu nhiên' : 'Chọn một QC'}</option>
+                    {slot.qcs.map((q) => (
+                      <option key={q.qcUserId} value={q.qcUserId} disabled={!q.available}>
+                        {[q.name, q.reason ?? (q.outsideRegion ? 'ngoài địa bàn' : null)].filter(Boolean).join(' · ')}
+                      </option>
+                    ))}
+                  </Select>
+                </Field>
+              )}
             </>
           )}
           <ReasonField value={reason} onChange={setReason} required={needsReason} />

@@ -692,7 +692,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/admin/batches/{code}/mid-cycle-visit` |  |  | AdminVisitResponse | Lịch thăm trại giữa vụ của Lô, có cả khi chưa có QC nào (BR-233) |
 | GET | `/api/admin/qc-schedule/{assignmentId}` |  |  | QcScheduleDetail | Chi tiết một việc QC và lịch sử đổi người, đổi lịch |
 | GET | `/api/admin/qc-schedule` | From, To, Batch, QcUserId, Site, Kind, State, Page, PageSize |  | QcScheduleResponse | Lịch QC tổng hợp theo ngày, QC, Lô, trại, loại việc và tình trạng, kèm việc cần xử lý (BR-017) |
-| POST | `/api/admin/batches/{code}/mid-cycle-visit/actions` |  | AdminVisitActionRequest | AdminVisitResponse | Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; QC vẫn do hệ thống bốc ngẫu nhiên (BR-017, BR-233) |
+| POST | `/api/admin/batches/{code}/mid-cycle-visit/actions` |  | AdminVisitActionRequest | AdminVisitResponse | Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; hệ thống bốc QC ngẫu nhiên, Admin chỉ chọn đích danh khi việc đã chuyển cho mình (BR-017, BR-233) |
 
 ## QcTasks
 
