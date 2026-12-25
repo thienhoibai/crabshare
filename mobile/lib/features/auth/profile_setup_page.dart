@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/routes.dart';
@@ -18,7 +21,7 @@ import '../account/data/sites_repository.dart';
 import '../investor/kyc/kyc_repository.dart';
 
 /// Wizard hoàn thiện hồ sơ đồng bộ Web `ProfileSetup.tsx` (`origin/develop` PR #311):
-/// - **Khách hàng mua sỉ B2B (2 bước):** Thông tin đơn vị (`Individual`/`Household`/`Company`, `customerType`, MST 10/12 số tuỳ chọn) → Địa chỉ & ghim giao hàng (`deliveryPinConfirmed: true`). Không cần eKYC hay ĐKKD.
+/// - **Khách hàng mua sỉ B2B (2 bước):** Thông tin đơn vị (`Household`/`Company`, `customerType`, MST 10/12 số, ảnh giấy chứng nhận ĐKKD) → Địa chỉ & ghim giao hàng (`deliveryPinConfirmed: true`). Admin duyệt hồ sơ xong mới đặt mua được.
 /// - **Nhà đầu tư cá nhân (3 bước):** Chỉ `Individual` → Xác minh CCCD eKYC → Tài khoản ngân hàng nhận tiền.
 class ProfileSetupPage extends ConsumerStatefulWidget {
   const ProfileSetupPage({super.key});
@@ -45,6 +48,8 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
   int _step = 0;
   String _partyType = 'Household';
   String _customerType = 'Restaurant';
+  /// Ảnh giấy chứng nhận vừa chọn, chưa tải lên.
+  ({Uint8List bytes, String name})? _certificate;
   bool _seeded = false;
   bool _busy = false;
   String? _error;
@@ -65,10 +70,9 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
   void _seed(PartyInfo p, AppUser user) {
     if (_seeded) return;
     _seeded = true;
-    final isInvestorOnly = user.isInvestor && !user.isCustomer;
-    _partyType = isInvestorOnly
+    _partyType = user.isInvestor
         ? 'Individual'
-        : (p.partyType.isEmpty ? 'Household' : p.partyType);
+        : (p.partyType == 'Company' ? 'Company' : 'Household');
     _customerType = p.customerType ?? 'Restaurant';
     _name.text = p.legalName.isEmpty ? user.fullName : p.legalName;
     _regNo.text = p.registrationNo ?? '';
@@ -107,13 +111,35 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
     }
   }
 
-  Future<void> _saveCustomerStep1(AppUser user) async {
-    if (_busy) return;
-    if (_name.text.trim().isEmpty) {
-      setState(() => _error = 'Vui lòng nhập tên đơn vị mua / quán ăn.');
+  Future<void> _pickCertificate(ImageSource source) async {
+    final picked = await ImagePicker().pickImage(
+      source: source,
+      maxWidth: 2000,
+      imageQuality: 88,
+    );
+    if (picked == null) return;
+    final bytes = await picked.readAsBytes();
+    if (!mounted) return;
+    if (bytes.length > 5 * 1024 * 1024) {
+      setState(() => _error = 'Ảnh vượt quá giới hạn 5 MB.');
       return;
     }
-    if (_partyType != 'Individual' && _rep.text.trim().isEmpty) {
+    setState(() {
+      _certificate = (
+        bytes: bytes,
+        name: picked.name.isEmpty ? 'dkkd.jpg' : picked.name,
+      );
+      _error = null;
+    });
+  }
+
+  Future<void> _saveCustomerStep1({required bool hasCertificate}) async {
+    if (_busy) return;
+    if (_name.text.trim().isEmpty) {
+      setState(() => _error = 'Vui lòng nhập tên hộ kinh doanh hoặc doanh nghiệp.');
+      return;
+    }
+    if (_rep.text.trim().isEmpty) {
       setState(() => _error = 'Vui lòng nhập tên người đại diện.');
       return;
     }
@@ -122,11 +148,18 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
       return;
     }
     final reg = _regNo.text.trim();
-    if (reg.isNotEmpty && !isValidTaxCode(reg, partyType: _partyType)) {
+    if (!isValidTaxCode(reg, partyType: _partyType)) {
       setState(
         () => _error = _partyType == 'Company'
             ? 'Mã số thuế doanh nghiệp gồm đúng 10 chữ số.'
-            : 'Mã số định danh / thuế cá nhân gồm đúng 12 chữ số.',
+            : 'Hộ kinh doanh dùng 12 số CCCD của chủ hộ làm mã số thuế.',
+      );
+      return;
+    }
+    final certificate = _certificate;
+    if (certificate == null && !hasCertificate) {
+      setState(
+        () => _error = 'Vui lòng chụp hoặc chọn ảnh giấy chứng nhận đăng ký kinh doanh.',
       );
       return;
     }
@@ -141,11 +174,23 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
           .update(
             legalName: _name.text.trim(),
             partyType: _partyType,
-            registrationNo: reg.isEmpty ? null : reg,
-            representative: _partyType == 'Individual' ? null : _rep.text.trim(),
+            registrationNo: reg,
+            representative: _rep.text.trim(),
             phone: normalizeVnPhone(_phone.text),
             customerType: _customerType,
           );
+      // Máy chủ chỉ nhận giấy tờ của hộ kinh doanh, doanh nghiệp nên phải lưu loại đơn vị trước.
+      if (certificate != null) {
+        await ref
+            .read(partyRepositoryProvider)
+            .uploadDocument(
+              docType: 'BusinessRegistration',
+              bytes: certificate.bytes,
+              fileName: certificate.name,
+            );
+        _certificate = null;
+        ref.invalidate(myPartyDocumentsProvider);
+      }
       ref.invalidate(myPartyProvider);
       if (mounted) setState(() => _step = 1);
     } catch (e) {
@@ -227,10 +272,8 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
           .update(
             legalName: _name.text.trim(),
             partyType: _partyType,
-            registrationNo: _regNo.text.trim().isEmpty
-                ? null
-                : _regNo.text.trim(),
-            representative: _partyType == 'Individual' ? null : _rep.text.trim(),
+            registrationNo: _regNo.text.trim(),
+            representative: _rep.text.trim(),
             phone: normalizeVnPhone(_phone.text),
             customerType: _customerType,
             completeCustomerProfile: true,
@@ -242,6 +285,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
       ref.invalidate(myPartyProvider);
       ref.invalidate(mySitesProvider(null));
       if (!mounted) return;
+      showAppToast(context, 'Đã gửi hồ sơ mua sỉ. Admin sẽ kiểm tra và duyệt.');
       context.go(Routes.customerResales);
     } catch (e) {
       if (mounted) setState(() => _error = apiErrorMessage(e));
@@ -255,7 +299,8 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
     final palette = AppPalette.of(context);
     final user = ref.watch(sessionProvider).user;
     if (user == null) return const SizedBox.shrink();
-    final isInvestorWizard = user.isInvestor && !user.isCustomer;
+    // Nhà đầu tư cũng có vai trò Khách hàng nhưng xác minh bằng eKYC, không gửi hồ sơ mua sỉ (giống Web).
+    final isInvestorWizard = user.isInvestor;
     final partyAsync = ref.watch(myPartyProvider);
     final steps = isInvestorWizard
         ? const ['1. Cá nhân', '2. eKYC CCCD', '3. Ngân hàng']
@@ -427,9 +472,23 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
               );
             }
 
+            final hasCertificate =
+                ref
+                    .watch(myPartyDocumentsProvider)
+                    .asData
+                    ?.value
+                    .any((d) => d.docType == 'BusinessRegistration') ??
+                false;
             return ListView(
               padding: const EdgeInsets.fromLTRB(20, 14, 20, 32),
               children: [
+                if (party.verificationStatus == 'Rejected') ...[
+                  Text(
+                    'Hồ sơ bị từ chối: ${party.rejectReason ?? 'chưa ghi lý do'}. Sửa lại rồi gửi để Admin duyệt tiếp.',
+                    style: TextStyle(color: palette.danger),
+                  ),
+                  const SizedBox(height: 12),
+                ],
                 if (_step == 0) ...[
                   AppCard(
                     child: Column(
@@ -441,7 +500,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                         ),
                         const SizedBox(height: 6),
                         Text(
-                          'Đăng ký xong mua cua được ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
+                          'Điền đúng như trên giấy chứng nhận đăng ký. Admin duyệt hồ sơ xong thì bạn đặt mua được.',
                           style: Theme.of(context).textTheme.bodySmall,
                         ),
                         const SizedBox(height: 12),
@@ -450,7 +509,6 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           runSpacing: 8,
                           children: [
                             for (final e in const {
-                              'Individual': 'Quán ăn / Tiểu thương',
                               'Household': 'Hộ kinh doanh',
                               'Company': 'Doanh nghiệp',
                             }.entries)
@@ -467,11 +525,9 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           controller: _name,
                           maxLength: 200,
                           decoration: InputDecoration(
-                            labelText: switch (_partyType) {
-                              'Individual' => 'Tên quán ăn / sạp / đơn vị mua *',
-                              'Company' => 'Tên doanh nghiệp / nhà hàng *',
-                              _ => 'Tên hộ kinh doanh / vựa cua *',
-                            },
+                            labelText: _partyType == 'Company'
+                                ? 'Tên doanh nghiệp *'
+                                : 'Tên hộ kinh doanh *',
                             counterText: '',
                           ),
                         ),
@@ -488,17 +544,15 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           onChanged: (v) =>
                               setState(() => _customerType = v ?? 'Restaurant'),
                         ),
-                        if (_partyType != 'Individual') ...[
-                          const SizedBox(height: 10),
-                          TextField(
-                            controller: _rep,
-                            maxLength: 150,
-                            decoration: const InputDecoration(
-                              labelText: 'Người đại diện *',
-                              counterText: '',
-                            ),
+                        const SizedBox(height: 10),
+                        TextField(
+                          controller: _rep,
+                          maxLength: 150,
+                          decoration: const InputDecoration(
+                            labelText: 'Chủ hộ / Người đại diện *',
+                            counterText: '',
                           ),
-                        ],
+                        ),
                         const SizedBox(height: 10),
                         TextField(
                           controller: _phone,
@@ -513,9 +567,53 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                           keyboardType: TextInputType.number,
                           decoration: InputDecoration(
                             labelText: _partyType == 'Company'
-                                ? 'Mã số thuế 10 số (tuỳ chọn nhận VAT)'
-                                : 'Mã định danh / thuế 12 số (tuỳ chọn)',
+                                ? 'Mã số thuế 10 số *'
+                                : 'Số CCCD chủ hộ 12 số *',
                           ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          'Giấy chứng nhận đăng ký kinh doanh *',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 6),
+                        if (_certificate case final picked?)
+                          Image.memory(
+                            picked.bytes,
+                            height: 160,
+                            fit: BoxFit.contain,
+                            semanticLabel: 'Giấy chứng nhận đã chọn',
+                          )
+                        else
+                          Text(
+                            hasCertificate
+                                ? 'Đã tải lên. Chọn ảnh khác nếu cần thay.'
+                                : 'Chụp đủ bốn góc giấy, rõ chữ, tránh lóa.',
+                            style: Theme.of(context).textTheme.bodySmall,
+                          ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _pickCertificate(ImageSource.camera),
+                                icon: const Icon(Icons.photo_camera_outlined),
+                                label: const Text('Chụp ảnh'),
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _busy
+                                    ? null
+                                    : () => _pickCertificate(ImageSource.gallery),
+                                icon: const Icon(Icons.photo_library_outlined),
+                                label: const Text('Chọn ảnh'),
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
@@ -524,7 +622,8 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                   BrandPillButton(
                     label: 'Tiếp tục chọn điểm giao hàng',
                     busy: _busy,
-                    onPressed: () => _saveCustomerStep1(user),
+                    onPressed: () =>
+                        _saveCustomerStep1(hasCertificate: hasCertificate),
                   ),
                 ] else ...[
                   AppCard(
@@ -607,7 +706,7 @@ class _ProfileSetupPageState extends ConsumerState<ProfileSetupPage> {
                       Expanded(
                         flex: 2,
                         child: BrandPillButton(
-                          label: 'Hoàn tất & vào xem lô',
+                          label: 'Gửi hồ sơ duyệt',
                           busy: _busy,
                           onPressed: () => _completeCustomer(user),
                         ),
