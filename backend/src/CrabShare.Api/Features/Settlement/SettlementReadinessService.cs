@@ -213,6 +213,8 @@ public sealed class SettlementReadinessJob(IServiceScopeFactory scopes, ILogger<
         await decisions.CloseExpiredAsync(ct);
         // Hết hạn bán (chọn chia cua) hoặc hết đợt giảm giá mà còn cua: chia cho nhà đầu tư theo vốn.
         await services.GetRequiredService<DirectSaleService>().SplitDueDistributionsAsync(ct);
+        // Quá hạn mà người nhận vượt chưa trả thêm: chuyển con cua gây vượt cho người đang nhận thiếu nhất.
+        await services.GetRequiredService<DirectSaleService>().MoveUnpaidTopUpCrabsAsync(ct);
         // Trại đã giao phần chia mà nhà đầu tư không bấm Đã nhận, cũng không báo chưa nhận trong hạn: tính là đã nhận.
         await services.GetRequiredService<DirectSaleService>().AutoReceiveDistributionsAsync(ct);
         // Sau khi chốt phiếu hết hạn và trước quyết toán: bắt các mốc tỷ lệ sống chưa được xử lý.

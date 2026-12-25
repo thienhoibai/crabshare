@@ -480,6 +480,15 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                     $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Trại chuyển tiền vào tài khoản Lô, khoản này được cộng vào tiền chia khi quyết toán.",
                     toInvestor, EmailTone.Brand, $"dist-comp:{o.OrderNo}"), mail: true, ct);
             }
+            if (plan.MovedAt >= since)
+            {
+                var text = o.Status == "Cancelled"
+                    ? $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Quá hạn trả thêm nên con cua vượt phần đã chuyển cho nhà đầu tư khác; bạn không phải trả."
+                    : $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Số cua của đơn vừa đổi vì có người quá hạn trả thêm; xem lại trên web. Trại sẽ báo giờ giao.";
+                await SendAsync([o.CustomerId], new("Chia cua", "Phần cua được chia đã thay đổi", text, toInvestor, EmailTone.Warning, Key("dist-crab-moved", o.OrderId, plan.MovedAt)), mail: true, ct);
+                if (o.Status == "Confirmed")
+                    await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Đơn chia cua {o.OrderNo} đổi số con", text, toFarm, EmailTone.Warning, Key("dist-crab-moved", o.OrderId, plan.MovedAt)), mail: false, ct);
+            }
             if (plan.MethodChosenAt >= since && o.Status == "Confirmed")
                 await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Nhà đầu tư đã chọn cách nhận cua, đơn {o.OrderNo}",
                     plan.Method switch

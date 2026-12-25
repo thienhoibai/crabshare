@@ -98,6 +98,42 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests
     }
 
     [Fact]
+    public async Task An_unpaid_top_up_past_the_deadline_moves_the_crab_to_the_investor_who_got_less()
+    {
+        var (batch, _, investor, investorId, farmer, no, value) = await SplitOneCrabBetweenTwoAsync();
+        async Task<int> MoveAsync()
+        {
+            using var scope = f.Factory.Services.CreateScope();
+            return await scope.ServiceProvider.GetRequiredService<DirectSaleService>().MoveUnpaidTopUpCrabsAsync(default);
+        }
+        await ProposeSoonAsync(farmer, no);
+        Assert.Equal(0, await MoveAsync()); // còn hạn trả
+
+        await using (var db = f.OpenDb())
+        {
+            var order = await db.SalesOrders.SingleAsync(o => o.OrderNo == no);
+            order.DeliveryBasisJson = JsonSerializer.Serialize(Distribution.Plan(order)! with { TopUpBy = DateTimeOffset.UtcNow.AddMinutes(-1) });
+            await db.SaveChangesAsync();
+            await db.PaymentRequests.Where(r => r.OrderId == order.OrderId).ExecuteUpdateAsync(u => u.SetProperty(r => r.ExpiresAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
+        Assert.Equal("distribution.topup_late", await Br15Fixture.ErrorCode(await investor.PostAsync($"/api/distributions/{no}/top-up", null)));
+        Assert.Equal(1, await MoveAsync());
+        Assert.Equal(0, await MoveAsync());
+
+        await using var check = f.OpenDb();
+        var orders = await check.SalesOrders.AsNoTracking().Where(o => o.BatchId == batch.BatchId && o.OrderType == Distribution.OrderType).ToListAsync();
+        Assert.Equal("Cancelled", orders.Single(o => o.OrderNo == no).Status);
+        var other = orders.Single(o => o.OrderNo != no);
+        Assert.NotEqual(investorId, other.CustomerId);
+        Assert.Equal(("Confirmed", value), (other.Status, (long)other.TotalAmount));
+        Assert.Equal(1, await check.InventoryAllocations.CountAsync(a => a.OrderId == other.OrderId && a.ReleasedAt == null));
+        Assert.False(await check.PaymentRequests.AnyAsync(r => r.Purpose == PaymentPurposes.DistributionTopUp && r.Order!.BatchId == batch.BatchId && r.Status != "Cancelled"));
+        Assert.Contains("Phần cua được chia đã thay đổi", await DistributionNoticesAsync(investorId));
+        await ProposeSoonAsync(farmer, other.OrderNo);
+        Assert.Equal("Delivered", (await Br15Fixture.Body(await farmer.PostAsync($"/api/distributions/{other.OrderNo}/hand-over", DistributionPhoto()))).GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task A_top_up_is_cancelled_when_the_crabs_die_before_hand_over()
     {
         var (batch, crab, investor, _, farmer, no, _) = await SplitOneCrabBetweenTwoAsync();

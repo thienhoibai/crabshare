@@ -155,6 +155,7 @@ function TopUpBox({ order }: { order: DistributionResponse }) {
     <>
       <OpNote tone="warn">
         Trả thêm <b>{formatVnd(topUp.amount)}</b> trước khi nhận cua. Cua không cắt được nên bạn nhận nhiều hơn phần theo vốn, và tiền chia ước tính của bạn không đủ để trừ.
+        {order.plan.topUpBy && ` Hạn trả ${formatDateTime(order.plan.topUpBy)}; quá hạn thì con cua vượt phần chuyển cho nhà đầu tư khác.`}
       </OpNote>
       {status === 'Pending' ? live.data && (
         <>

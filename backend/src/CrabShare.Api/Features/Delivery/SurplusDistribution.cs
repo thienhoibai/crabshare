@@ -30,7 +30,7 @@ public sealed record DistributionPlan(DateTimeOffset SplitAt, DateTimeOffset Pro
     DateTimeOffset? HandedAt = null, string? HandoverPhotoUri = null, string? HandoverPhotoSha256 = null, DateTimeOffset? ReceiveBy = null,
     DateTimeOffset? ReceivedAt = null, bool AutoReceived = false, DateTimeOffset? NotReceivedAt = null, string? NotReceivedNote = null,
     List<DistributionMiss>? Misses = null, DateTimeOffset? ForfeitedAt = null, string Method = DistributionMethods.Pickup, DateTimeOffset? MethodChosenAt = null,
-    DateTimeOffset? UpheldAt = null, long? Compensation = null);
+    DateTimeOffset? UpheldAt = null, long? Compensation = null, DateTimeOffset? TopUpBy = null, DateTimeOffset? MovedAt = null);
 
 /// <summary>Cách nhà đầu tư nhận cua được chia.</summary>
 public static class DistributionMethods
@@ -271,27 +271,12 @@ public sealed partial class DirectSaleService
         var assigned = Distribution.Assign(values, shares.Select(s => (s.InvestorId, (long)s.ConfirmedAmount)).ToList(), received);
         var proposeHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.DistributionProposeHours, 48, now, ct);
         var basePlan = new DistributionPlan(now, now.AddHours(proposeHours));
-        var people = await db.AppUsers.AsNoTracking().Where(u => assigned.Keys.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => new { u.FullName, u.Phone }, ct);
         var created = new Dictionary<long, SalesOrder>();
         foreach (var (investorId, picks) in assigned.Where(a => a.Value.Count > 0))
         {
             var value = picks.Sum(i => values[i]);
-            // Chưa chọn cách nhận thì giao về địa chỉ mặc định trong hồ sơ nếu địa chỉ đó giao được; không thì hẹn tới trại lấy.
-            var home = await DefaultDestinationAsync(batch, investorId, ct);
-            var plan = basePlan with
-            {
-                Values = picks.ToDictionary(i => crabs[i].Crab.CrabUnitId, i => values[i]),
-                Method = home is null ? DistributionMethods.Pickup : DistributionMethods.Delivery,
-            };
-            var order = new SalesOrder
-            {
-                OrderNo = OrderNumber.New(), CustomerId = investorId, BatchId = batchId, OrderType = Distribution.OrderType, Status = "Confirmed",
-                TotalAmount = value, EstimatedValue = value, DepositAmount = 0, RecipientName = home?.Site.ContactName ?? people.GetValueOrDefault(investorId)?.FullName ?? "",
-                RecipientPhone = home?.Site.ContactPhone ?? people.GetValueOrDefault(investorId)?.Phone ?? "",
-                ShippingAddress = home?.Site.FullAddress ?? await FarmAddressAsync(batch, ct), DeliverySiteId = home?.Site.PartyRecordId, DeliveryDistanceKm = home?.Km,
-                DeliveryBasisJson = JsonSerializer.Serialize(plan), PlacedAt = now, ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
-            };
-            db.SalesOrders.Add(order);
+            var order = await NewShareOrderAsync(batch, investorId, value,
+                basePlan with { Values = picks.ToDictionary(i => crabs[i].Crab.CrabUnitId, i => values[i]) }, now, ct);
             await db.SaveChangesAsync(ct);
             await allocations.HoldForOrderAsync(picks.Select(i => (crabs[i].Crab, crabs[i].Decision)), order.OrderId, ct);
             await audit.WriteAsync("sales_order", order.OrderId, "distribution_split", null,
@@ -301,6 +286,123 @@ public sealed partial class DirectSaleService
         await RequestTopUpsAsync(batch, created, basePlan, now, ct);
         return true;
     }, ct, IsolationLevel.Serializable);
+
+    private async Task<SalesOrder> NewShareOrderAsync(Batch batch, long investorId, long value, DistributionPlan basePlan, DateTimeOffset now, CancellationToken ct)
+    {
+        // Chưa chọn cách nhận thì giao về địa chỉ mặc định trong hồ sơ nếu địa chỉ đó giao được; không thì hẹn tới trại lấy.
+        var person = await db.AppUsers.AsNoTracking().Where(u => u.UserId == investorId).Select(u => new { u.FullName, u.Phone }).SingleOrDefaultAsync(ct);
+        var home = await DefaultDestinationAsync(batch, investorId, ct);
+        var plan = basePlan with { Method = home is null ? DistributionMethods.Pickup : DistributionMethods.Delivery };
+        var order = new SalesOrder
+        {
+            OrderNo = OrderNumber.New(), CustomerId = investorId, BatchId = batch.BatchId, OrderType = Distribution.OrderType, Status = "Confirmed",
+            TotalAmount = value, EstimatedValue = value, DepositAmount = 0, RecipientName = home?.Site.ContactName ?? person?.FullName ?? "",
+            RecipientPhone = home?.Site.ContactPhone ?? person?.Phone ?? "",
+            ShippingAddress = home?.Site.FullAddress ?? await FarmAddressAsync(batch, ct), DeliverySiteId = home?.Site.PartyRecordId, DeliveryDistanceKm = home?.Km,
+            DeliveryBasisJson = JsonSerializer.Serialize(plan), PlacedAt = now, ConfirmedAt = now, CreatedAt = now, UpdatedAt = now,
+        };
+        db.SalesOrders.Add(order);
+        return order;
+    }
+
+    /// <summary>
+    /// Quá hạn mà người nhận vượt chưa trả thêm: chuyển con cua gây vượt sang nhà đầu tư đang nhận thiếu nhất, phần còn lại vẫn giao bình thường.
+    /// Người được nhận thêm không phải trả thêm (họ không chọn nhận vượt).
+    /// </summary>
+    public async Task<int> MoveUnpaidTopUpCrabsAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var waiting = await db.SalesOrders.AsNoTracking()
+            .Where(o => o.OrderType == Distribution.OrderType && o.Status == "Confirmed"
+                && db.PaymentRequests.Any(r => r.OrderId == o.OrderId && r.Purpose == PaymentPurposes.DistributionTopUp && r.Status != "Cancelled")
+                && !db.PaymentRequests.Any(r => r.OrderId == o.OrderId && r.Purpose == PaymentPurposes.DistributionTopUp && r.Status == "Paid"))
+            .ToListAsync(ct);
+        var moved = 0;
+        foreach (var o in waiting)
+        {
+            if (Distribution.Plan(o)?.TopUpBy is not { } by || now < by) continue;
+            await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var order = await db.SalesOrders.FromSqlInterpolated($"SELECT * FROM dbo.sales_order WITH (UPDLOCK, HOLDLOCK) WHERE order_id = {o.OrderId}").SingleAsync(ct);
+                if (order.Status != "Confirmed" || await db.PaymentRequests.AnyAsync(r => r.OrderId == order.OrderId
+                        && r.Purpose == PaymentPurposes.DistributionTopUp && r.Status == "Paid", ct)) return;
+                var batch = await db.Batches.SingleAsync(b => b.BatchId == order.BatchId, ct);
+                moved += await MoveExcessCrabsAsync(batch, order, now, ct);
+            }, ct, IsolationLevel.Serializable);
+        }
+        return moved;
+    }
+
+    private async Task<int> MoveExcessCrabsAsync(Batch batch, SalesOrder order, DateTimeOffset now, CancellationToken ct)
+    {
+        var moved = 0;
+        while ((await TopUpsDueAsync(batch, order.OrderId, ct)).GetValueOrDefault(order.CustomerId) is > 0 and var due)
+        {
+            var plan = Distribution.Plan(order)!;
+            var held = await (from a in db.InventoryAllocations
+                              join c in db.CrabUnits on a.CrabUnitId equals c.CrabUnitId
+                              join d in db.GradeDecisions on a.GradeDecisionId equals d.GradeDecisionId
+                              where a.OrderId == order.OrderId && a.ReleasedAt == null && a.Status == "Active"
+                              select new { Allocation = a, Crab = c, Decision = d }).ToListAsync(ct);
+            var total = held.Sum(x => x.Decision.WeightG ?? 0m);
+            var live = held.Where(x => Distribution.Counts(x.Allocation.Status, x.Crab.InventoryStatus))
+                .Select(x => (x.Allocation, x.Crab, x.Decision, Value: Distribution.ValueOf(order, plan, x.Crab.CrabUnitId, x.Decision.WeightG ?? 0, total)))
+                .OrderBy(x => x.Value).ThenBy(x => x.Crab.CrabUnitId).ToList();
+            var under = (await Distribution.SharesAsync(db, batch.BatchId, ct)).Where(s => s.InvestorId != order.CustomerId && s.Target > s.Received)
+                .OrderByDescending(s => s.Target - s.Received).ThenBy(s => s.InvestorId).FirstOrDefault();
+            if (live.Count == 0 || under is null) break;
+            // Con nhỏ nhất đủ bù phần vượt; không con nào đủ thì chuyển con lớn nhất rồi xét tiếp.
+            var pick = live.Any(x => x.Value >= due) ? live.First(x => x.Value >= due) : live[^1];
+
+            var receiver = await db.SalesOrders.Where(x => x.BatchId == batch.BatchId && x.OrderType == Distribution.OrderType && x.Status == "Confirmed"
+                    && x.CustomerId == under.InvestorId).OrderByDescending(x => x.OrderId).FirstOrDefaultAsync(ct);
+            if (receiver is null)
+            {
+                var proposeHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.DistributionProposeHours, 48, now, ct);
+                receiver = await NewShareOrderAsync(batch, under.InvestorId, 0, new DistributionPlan(now, now.AddHours(proposeHours), Values: []), now, ct);
+            }
+            var reason = $"Người nhận quá hạn trả thêm, chuyển cua từ đơn {order.OrderNo}";
+            await allocations.ReleaseAsync(pick.Allocation, reason, ct);
+            await db.SaveChangesAsync(ct);
+            await allocations.HoldForOrderAsync([(pick.Crab, pick.Decision)], receiver.OrderId, ct);
+
+            var theirs = Distribution.Plan(receiver)!;
+            var values = new Dictionary<long, long>(theirs.Values ?? []) { [pick.Crab.CrabUnitId] = pick.Value };
+            receiver.DeliveryBasisJson = JsonSerializer.Serialize(theirs with { Values = values, MovedAt = now });
+            receiver.TotalAmount += pick.Value;
+            receiver.EstimatedValue = receiver.TotalAmount;
+            receiver.UpdatedAt = now;
+            var mine = new Dictionary<long, long>(plan.Values ?? []);
+            mine.Remove(pick.Crab.CrabUnitId);
+            order.DeliveryBasisJson = JsonSerializer.Serialize(plan with { Values = mine });
+            order.TotalAmount = Math.Max(0, order.TotalAmount - pick.Value);
+            order.EstimatedValue = order.TotalAmount;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "distribution_crab_moved", null,
+                new { from = order.OrderNo, to = receiver.OrderNo, pick.Crab.CrabCode, value = pick.Value }, now, ct);
+            moved++;
+        }
+
+        await CancelTopUpAsync(order, now, ct);
+        var latest = Distribution.Plan(order)!;
+        var left = await db.InventoryAllocations.AnyAsync(a => a.OrderId == order.OrderId && a.ReleasedAt == null && a.Status == "Active", ct);
+        if (!left)
+        {
+            order.Status = "Cancelled";
+            order.CancelledAt = now;
+            order.CancelReason = "Quá hạn trả thêm nên cua được chuyển cho nhà đầu tư khác";
+        }
+        // Cua của đơn đã đổi: trại báo lại giờ giao, nhà đầu tư được đổi giờ lại một lần.
+        var hours = (int)await parameters.GetOrDefaultAsync(ParamKeys.DistributionProposeHours, 48, now, ct);
+        order.DeliveryBasisJson = JsonSerializer.Serialize(latest with
+        {
+            HandoverAt = null, ProposedAt = null, RescheduleBy = null, RescheduledAt = null, ProposeBy = now.AddHours(hours), TopUpBy = null, MovedAt = now,
+        });
+        order.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        return moved;
+    }
 
     /// <summary>
     /// Người nhận cua vượt phần theo vốn mà tiền chia ước tính không đủ bù: lập khoản chuyển khoản phần thiếu vào tài khoản Lô,
@@ -312,7 +414,11 @@ public sealed partial class DirectSaleService
         var hours = await TopUpHoursAsync(now, ct);
         foreach (var (investorId, due) in await TopUpsDueAsync(batch, null, ct))
             if (created.TryGetValue(investorId, out var order))
-                await CreateTopUpAsync(batch, order, due, plan.ProposeBy.AddHours(hours), now, ct);
+            {
+                var by = plan.ProposeBy.AddHours(hours);
+                order.DeliveryBasisJson = JsonSerializer.Serialize(Distribution.Plan(order)! with { TopUpBy = by });
+                await CreateTopUpAsync(batch, order, due, by, now, ct);
+            }
     }
 
     private async Task<int> TopUpHoursAsync(DateTimeOffset now, CancellationToken ct)
@@ -358,9 +464,12 @@ public sealed partial class DirectSaleService
                 throw new BusinessRuleException("distribution.no_topup", "Phần cua này không còn khoản phải trả thêm.");
             var due = (await TopUpsDueAsync(batch, order.OrderId, ct)).GetValueOrDefault(order.CustomerId);
             if (requests.Any(r => r.Status == "Pending" && r.ExpiresAt > now && (long)r.Amount == due)) return plan;
+            if (plan.TopUpBy is { } deadline && now >= deadline)
+                throw new BusinessRuleException("distribution.topup_late", "Đã quá hạn trả thêm; con cua vượt phần được chuyển cho nhà đầu tư khác.");
             await CancelTopUpAsync(order, now, ct);
             await db.SaveChangesAsync(ct);
-            if (due > 0) await CreateTopUpAsync(batch, order, due, now.AddHours(await TopUpHoursAsync(now, ct)), now, ct);
+            var expires = now.AddHours(await TopUpHoursAsync(now, ct));
+            if (due > 0) await CreateTopUpAsync(batch, order, due, plan.TopUpBy is { } cap && cap < expires ? cap : expires, now, ct);
             return plan;
         });
 

@@ -1494,6 +1494,8 @@ export interface DistributionPlan {
   methodChosenAt?: string | null
   upheldAt?: string | null
   compensation?: number | null
+  topUpBy?: string | null
+  movedAt?: string | null
 }
 
 export interface DistributionResponse {
