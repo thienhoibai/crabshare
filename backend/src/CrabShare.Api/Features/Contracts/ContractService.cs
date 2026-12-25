@@ -325,10 +325,23 @@ public sealed class ContractService(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("investment_contract", contract.ContractRecordId, admin ? "scan_reject" : "scan_withdraw", before,
             new { contract.Status, contract.SigningMethod, by = me.UserId }, now, ct);
+        ScanReturned? returned = null;
         // Chính chủ hộ nuôi rút thì họ đã biết, không báo
-        var returned = role != ContractStatuses.Operator
-            && Funding.ContributionConfirmation.OperatorSignDueAt(contract.Contribution, contract.Contribution.Batch, now) is { } dueAt
-                ? new ScanReturned(admin, dueAt > now ? dueAt : null) : null;
+        var contribution = contract.Contribution;
+        if (role != ContractStatuses.Operator && Funding.ContributionConfirmation.OperatorSignDueAt(contribution, contribution.Batch, now) is { } dueAt)
+        {
+            returned = new ScanReturned(admin, dueAt > now ? dueAt : null);
+            // Tin trả lại đã mời họ ký. Đã qua giờ nhắc thì ghi luôn mốc nhắc, để job không gửi thêm một tin gần giống hệt ngay sau đó
+            const byte reminded = Funding.OperatorSignReminderService.Reminded;
+            if (contribution.SignNoticeStage < reminded && now >= Funding.FundingPolicy.OperatorRemindAt(contribution.PaidAt!.Value, dueAt))
+            {
+                var stage = contribution.SignNoticeStage;
+                contribution.SignNoticeStage = reminded;
+                contribution.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("contribution", contribution.ContributionId, "sign_notice", new { stage }, new { stage = reminded, DueAt = dueAt }, now, ct);
+            }
+        }
         return (await DescribeAsync(contract.ContractRecordId, ct), returned);
     }, ct);
 
@@ -511,6 +524,7 @@ public sealed class ContractService(
         var role = await SignerRoleAsync(c, ct);
         var canSign = IsActive(c.Contribution, now) && AwaitsSignature(c, role)
             && !(role == ContractStatuses.Operator && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution));
+        var dueAt = Funding.ContributionConfirmation.OperatorSignDueAt(c.Contribution, c.Contribution.Batch, now);
         return new ContractResponse(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Batch.Operator.LegalName, InvestorName(c.Contribution.Investor), c.ContributionId, (long)c.Contribution.Amount,
@@ -518,7 +532,7 @@ public sealed class ContractService(
             c.ContractSignatures.OrderBy(s => s.SigningOrder)
                 .Select(s => new ContractSignatureResponse(s.SignerRole, s.SigningOrder, s.SignerUser.FullName, s.SignedAt, s.SignedHash, s.ProviderRequestId))
                 .ToList(),
-            next, canSign, IsAwaitingPayment(c, now), LegalNotice);
+            next, canSign, IsAwaitingPayment(c, now), dueAt, role == ContractStatuses.Investor && dueAt <= now, LegalNotice);
     }
 
     /// <summary>Ai được xem: nhà đầu tư của khoản góp, thành viên hộ nuôi của lô, admin. Người khác → 404 (không lộ là có hợp đồng).</summary>

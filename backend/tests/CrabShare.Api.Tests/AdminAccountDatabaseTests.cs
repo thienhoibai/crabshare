@@ -123,6 +123,32 @@ public class AdminAccountDatabaseTests(KycDatabaseFixture fixture) : IClassFixtu
             Assert.Equal(Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes((audit.PrevHash ?? "") + content))), audit.RowHash); return true; });
     }
 
+    /// <summary>Người đã xác minh từ trước khi hệ thống lưu số CCCD phải xác minh lại một lần để góp Lô mới. Lần đó thất bại thì Admin duyệt
+    /// ngoại lệ được, kèm số CCCD như mọi trường hợp; đã có số rồi thì không còn gì để duyệt.</summary>
+    [Fact]
+    public async Task Exception_is_offered_to_a_verified_investor_without_a_stored_number()
+    {
+        var admin = await CreateUser(); var investor = await CreateUser(Roles.Investor); var id = await Check(investor.UserId); var idNumber = NewIdNumber();
+        await Run(async db => { var row = await db.Investors.SingleAsync(i => i.UserId == investor.UserId);
+            row.VerificationStatus = "Verified"; row.VerifiedAt = DateTimeOffset.UtcNow.AddMonths(-3); await db.SaveChangesAsync(); return true; });
+        using var client = Client(admin.UserId);
+        async Task<bool[]> OfferedAsync() => [
+            (await client.GetFromJsonAsync<PagedResult<AdminKycResponse>>($"/api/admin/kyc-checks?q={investor.UserId}"))!.Items.Single(c => c.Id == id).CanApproveException,
+            (await client.GetFromJsonAsync<AdminUserDetailResponse>($"/api/admin/users/{investor.UserId}"))!.KycChecks.Single(c => c.Id == id).CanApproveException];
+        Assert.Equal(new[] { true, true }, await OfferedAsync());
+
+        (await Approve(client, id, idNumber)).EnsureSuccessStatusCode();
+
+        var saved = await InvestorAsync(investor.UserId);
+        Assert.Equal(("Verified", idNumber[^4..]), (saved.VerificationStatus, saved.IdNumberLast4));
+        Assert.Equal(await Run(db => Task.FromResult(PartyDirectory.RelatedIdDigest(db, idNumber))), saved.IdNumberDigest);
+
+        // Đã xác minh và đã có số: lần thất bại sau đó không còn được duyệt ngoại lệ.
+        id = await Check(investor.UserId);
+        Assert.Equal(new[] { false, false }, await OfferedAsync());
+        Assert.Equal("kyc.exception_not_allowed", (await ErrorAsync(await Approve(client, id, NewIdNumber()))).Code);
+    }
+
     [Fact]
     public async Task Bank_checks_old_attempts_passed_checks_and_locked_investors_cannot_be_approved()
     {

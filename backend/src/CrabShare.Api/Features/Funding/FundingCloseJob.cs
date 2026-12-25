@@ -4,7 +4,8 @@ using CrabShare.Api.Features.Payments;
 namespace CrabShare.Api.Features.Funding;
 
 /// <summary>
-/// Mỗi phút: hết hạn giữ chỗ, chốt vốn hoặc huỷ lô tới hạn gọi vốn (TH-07), tự gửi lệnh hoàn của Lô không mở (BR-079), rồi nhắc người nuôi ký hợp đồng đã có tiền.
+/// Mỗi phút: chốt vốn hoặc huỷ lô tới hạn gọi vốn (TH-07), hết hạn giữ chỗ, tự gửi lệnh hoàn của Lô không mở (BR-079), rồi nhắc người nuôi ký
+/// hợp đồng đã có tiền (ở giữa khoảng từ khi tiền về tới hạn ký) và báo khoản đã quá hạn ký.
 /// Việc thật nằm ở <see cref="FundingCloseService"/> và <see cref="OperatorSignReminderService"/>.
 /// Tắt riêng job này bằng <c>Funding:CloseJob:Enabled = false</c> (biến môi trường <c>Funding__CloseJob__Enabled</c>;
 /// test đặt trong TestBackgroundJobs); tắt mọi job bằng <c>Jobs:Enabled</c>.

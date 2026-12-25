@@ -273,14 +273,19 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
         Assert.Contains("24 giờ", overdue.TextBody);
         Assert.Contains("chờ người nuôi ký", overdue.TextBody);
         Assert.Contains("rút lại và được hoàn đủ 100% số tiền đã chuyển", overdue.TextBody);
-        Assert.Contains($"https://crabshare.vercel.app/investor/contracts?id={contractId}", overdue.TextBody);
+        Assert.Contains($"https://crabshare.vercel.app/investor/contribute/{s.BatchCode}", overdue.TextBody);
+        Assert.Contains("Xem và rút lại", overdue.TextBody);
 
         // Bản ký tay còn chờ Admin: không nói người nuôi chưa ký, nhà đầu tư vẫn có đủ hai lựa chọn.
         var waiting = fake.Sent[2];
         Assert.Contains("vẫn chờ Admin đối chiếu", waiting.Subject);
         Assert.DoesNotContain("chưa ký", waiting.Subject + waiting.TextBody);
         Assert.Contains("tiếp tục chờ, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển", waiting.TextBody);
-        Assert.Contains($"https://crabshare.vercel.app/investor/contracts?id={contractId}", waiting.TextBody);
+        Assert.Contains($"https://crabshare.vercel.app/investor/contribute/{s.BatchCode}", waiting.TextBody);
+        Assert.Contains("Xem và rút lại", waiting.TextBody);
+        // Người đọc thấy tên Lô, mã Lô chỉ còn trong đường dẫn.
+        Assert.All(fake.Sent, m => Assert.Contains("Lô \"Lô Email Test\"", m.TextBody));
+        Assert.All(fake.Sent, m => Assert.DoesNotContain(s.BatchCode, m.Subject + m.TextBody.Replace($"/investor/contribute/{s.BatchCode}", "")));
     }
 
     [Fact]

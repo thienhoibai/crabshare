@@ -30,13 +30,16 @@ public sealed record ContractSignatureResponse(string Role, byte Order, string S
 /// chưa ai ký thì là Investor ở Lô ký trước trả sau, null ở Lô cũ (bên nào ký trước cũng được). Đã đủ chữ ký hoặc đã huỷ thì null.</param>
 /// <param name="CanSign">Người đang xem có được bấm ký ngay bây giờ không.</param>
 /// <param name="AwaitingPayment">Lô ký trước trả sau: nhà đầu tư đã ký số, người nuôi chờ tiền về rồi mới ký được. Bản ký tay đang chờ Admin đối chiếu thì là false.</param>
+/// <param name="OperatorSignDueAt">Hạn người nuôi ký. Chỉ có ở Lô ký trước trả sau, khi khoản góp đang giữ chỗ và đã trả tiền.</param>
+/// <param name="CanWithdraw">Đã quá <paramref name="OperatorSignDueAt"/> mà hợp đồng chưa đủ chữ ký: nhà đầu tư rút lại được. Người xem khác thì luôn là false.</param>
 /// <param name="LegalNotice">Cảnh báo bản demo: mẫu chưa rà soát pháp lý.</param>
 public sealed record ContractResponse(
     long ContractId, string ContractNo, string Status, string SigningMethod,
     string BatchCode, string BatchTitle, string OperatorName, string InvestorName,
     long ContributionId, long Amount, string ContributionStatus, string TemplateVersion,
     string DraftHash, string CurrentHash, string? FinalHash, DateTimeOffset? FullySignedAt, DateTimeOffset CreatedAt,
-    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, bool AwaitingPayment, string LegalNotice);
+    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, bool AwaitingPayment,
+    DateTimeOffset? OperatorSignDueAt, bool CanWithdraw, string LegalNotice);
 
 /// <summary>Một dòng trong danh sách hợp đồng (người nuôi, nhà đầu tư, admin).</summary>
 /// <param name="Group">Nhóm theo người đang xem, cùng quy tắc với bộ lọc <see cref="ContractListQuery.Group"/>: AwaitingMe (tới lượt tôi ký hoặc chuyển khoản),

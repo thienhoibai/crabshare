@@ -6,7 +6,7 @@ public static class FundingPolicy
 {
     public const int Version = 1;
     public const int OperatorSignHours = 24;
-    public const int OperatorRemindHours = 12;
+
     public const int MaxAbandonedHolds = 2;
     public const int AbandonedHoldWaitHours = 24;
     public const int ShortHoldMinutes = 5;
@@ -17,6 +17,9 @@ public static class FundingPolicy
         var due = paidAt.AddHours(OperatorSignHours);
         return fundingDeadline < due ? fundingDeadline.Value : due;
     }
+
+    /// <summary>Lúc nhắc người nuôi ký: giữa khoảng từ khi tiền về tới hạn ký, để cửa sổ ngắn (Lô sắp hết hạn gọi vốn) vẫn được nhắc.</summary>
+    public static DateTimeOffset OperatorRemindAt(DateTimeOffset paidAt, DateTimeOffset dueAt) => paidAt + (dueAt - paidAt) / 2;
 
     /// <summary>Mức góp thấp nhất và cao nhất của một người (đồng). Thấp nhất đủ để không quá <paramref name="maxInvestors"/> người lấp đầy vốn mục tiêu;
     /// cao nhất không quá <paramref name="maxPct"/>% vốn mục tiêu và không quá nửa vốn tối thiểu mở Lô. Max &lt; Min: Lô không chia được.</summary>
@@ -43,5 +46,6 @@ public static class FundingPolicy
     }
 }
 
-/// <param name="Block">null: góp được từ Min tới Max. Ngược lại Min = Max = 0, lý do là <c>WaitingForHolds</c>, <c>InvestorLimit</c> hoặc <c>Full</c>.</param>
+/// <param name="Block">null: góp được từ Min tới Max. Ngược lại Min = Max = 0, lý do là <c>WaitingForHolds</c>, <c>InvestorLimit</c> hoặc <c>Full</c>.
+/// Khi mọi khoản giữ chỗ đều đã trả tiền thì FundingService đổi <c>WaitingForHolds</c> thành <c>WaitingForSignatures</c>.</param>
 public sealed record FundingRoom(long Min, long Max, string? Block);

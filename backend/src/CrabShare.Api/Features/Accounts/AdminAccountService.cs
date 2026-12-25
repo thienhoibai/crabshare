@@ -55,7 +55,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
             .Select(c => new AdminKycResponse(c.UserRecordId, c.UserId, c.User.FullName, c.User.Email, c.CheckType, c.Result,
                 c.ProviderRef, c.ConsentAt, c.CheckedAt, c.FailureReason, c.ReviewedBy,
                 c.UserId != me.UserId && c.CheckType == "EkycIdFace" && c.Result == "Failed" && c.ConsentAt != null && c.User.Status == "Active"
-                && c.User.Investor != null && c.User.Investor.VerificationStatus != "Verified"
+                && c.User.Investor != null && (c.User.Investor.VerificationStatus != "Verified" || c.User.Investor.IdNumberDigest == null)
                 && c.UserRecordId == db.KycChecks.Where(k => k.UserId == c.UserId && k.CheckType == "EkycIdFace")
                     .OrderByDescending(k => k.CheckedAt).ThenByDescending(k => k.UserRecordId).Select(k => k.UserRecordId).First()))
             .ToPagedAsync(paging, ct);
@@ -113,7 +113,7 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
             var checks = await db.KycChecks.Include(c => c.User).Where(c => c.UserId == candidate.UserId && c.CheckType == "EkycIdFace")
                 .OrderByDescending(c => c.CheckedAt).ThenByDescending(c => c.UserRecordId).ToListAsync(ct);
             var check = checks.First();
-            if (check.UserRecordId != id || check.Result != "Failed" || check.ConsentAt is null || investor.VerificationStatus == "Verified" || investor.User.Status != "Active")
+            if (check.UserRecordId != id || check.Result != "Failed" || check.ConsentAt is null || HasProvenIdentity(investor) || investor.User.Status != "Active")
                 throw InvalidCheck();
             if (await db.AppUserRoles.AnyAsync(r => r.UserId == candidate.UserId && r.RoleCode == Roles.OperatorMember, ct)
                 || await db.OperatorMembers.AnyAsync(m => m.UserId == candidate.UserId, ct))
@@ -204,9 +204,12 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
     private AdminKycResponse Check(KycCheck c, long? latestId) => new(c.UserRecordId, c.UserId, c.User.FullName, c.User.Email,
         c.CheckType, c.Result, c.ProviderRef, c.ConsentAt, c.CheckedAt, c.FailureReason, c.ReviewedBy,
         c.UserId != me.UserId && c.CheckType == "EkycIdFace" && c.Result == "Failed" && c.ConsentAt != null && c.UserRecordId == latestId
-        && c.User.Status == "Active" && c.User.Investor is { VerificationStatus: not "Verified" });
+        && c.User.Status == "Active" && c.User.Investor is { } investor && !HasProvenIdentity(investor));
+    /// <summary>Đã xác minh và đã lưu số CCCD. Người xác minh từ trước khi hệ thống lưu số phải làm lại, nên lần làm lại bị lỗi vẫn duyệt ngoại lệ được.
+    /// Câu truy vấn ở <see cref="ListChecksAsync"/> viết lại cùng điều kiện này.</summary>
+    private static bool HasProvenIdentity(Investor investor) => investor.VerificationStatus == "Verified" && investor.IdNumberDigest is not null;
     private static AdminUserResponse User(AppUser u) => new(u.UserId, u.FullName, u.Email, u.Phone, u.Status,
         u.AppUserRoles.Select(r => r.RoleCode).Order().ToList(), u.Investor?.VerificationStatus, u.Investor?.IdNumberLast4, u.CreatedAt, u.LastLoginAt);
     private static NotFoundException MissingUser() => new("users.not_found", "Không tìm thấy người dùng.");
-    private static BusinessRuleException InvalidCheck() => new("kyc.exception_not_allowed", "Chỉ được duyệt lần eKYC thất bại mới nhất, có đồng ý điều khoản, của nhà đầu tư đang hoạt động và chưa Verified.");
+    private static BusinessRuleException InvalidCheck() => new("kyc.exception_not_allowed", "Chỉ được duyệt lần eKYC thất bại mới nhất, có đồng ý điều khoản, của nhà đầu tư đang hoạt động và chưa xác minh hoặc chưa có số CCCD.");
 }

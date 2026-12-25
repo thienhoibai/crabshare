@@ -304,7 +304,52 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         Assert.Equal(until, view.GetProperty("waitUntil").GetDateTimeOffset());
 
         var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.waiting_for_holds");
-        Assert.Contains(Time(until), message);
+        Assert.Equal($"Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau {Time(until)}.", message);
+    }
+
+    /// <summary>Khoản đã trả tiền giữ chỗ tới hạn gọi vốn, nhưng được quyết định sớm hơn: lúc người nuôi hết hạn ký. Người đến sau được hẹn
+    /// đúng giờ gần nhất còn ở phía trước, và được biết là đang chờ chữ ký khi mọi khoản chắn chỗ đều đã trả tiền.</summary>
+    /// <param name="paidAgoA">Khoản A trả tiền cách đây mấy giờ; null là chưa trả, hết giữ chỗ sau 30 phút.</param>
+    /// <param name="waitFor">Khoản quyết định giờ hẹn; null là không còn giờ nào ở phía trước.</param>
+    [Theory]
+    [InlineData(3d, 1d, "A", "WaitingForSignatures")]
+    [InlineData(30d, 1d, "B", "WaitingForSignatures")]
+    [InlineData(30d, 26d, null, "WaitingForSignatures")]
+    [InlineData(3d, null, "B", "WaitingForHolds")]
+    [InlineData(30d, null, "B", "WaitingForHolds")]
+    [InlineData(23.8d, null, "A", "WaitingForHolds")]
+    public async Task Space_taken_by_paid_holds_asks_to_wait_for_the_operators_signature(double paidAgoA, double? paidAgoB, string? waitFor, string block)
+    {
+        var batch = await OpenBatchAsync();
+        foreach (var amount in new long[] { 8_000_000, 2_000_000 })
+            await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, amount);
+        var a = await HeldSinceAsync(batch, 5_000_000, paidAgoA);
+        var b = await HeldSinceAsync(batch, 4_000_000, paidAgoB);
+        var (_, client) = await InvestorAsync();
+        DateTimeOffset? until = waitFor switch { "A" => a, "B" => b, _ => null };
+
+        var view = await FundingViewAsync(client, batch);
+        Assert.Equal(block, view.GetProperty("amountBlock").GetString());
+        if (until is { } at) Assert.Equal(at, view.GetProperty("waitUntil").GetDateTimeOffset());
+        else Assert.Equal(JsonValueKind.Null, view.GetProperty("waitUntil").ValueKind);
+
+        var message = await RejectedAsync(await ReserveAsync(client, batch, 2_000_000), "funding.waiting_for_holds");
+        Assert.Equal(block == "WaitingForHolds"
+            ? $"Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau {Time(until!.Value)}."
+            : "Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước." + (until is { } time ? $" Xem lại sau {Time(time)}." : ""), message);
+    }
+
+    /// <summary>Một người khác giữ chỗ, đã trả tiền <paramref name="paidHoursAgo"/> giờ trước (null: chưa trả). Trả về lúc khoản đó nhả chỗ hoặc hết hạn ký.</summary>
+    private async Task<DateTimeOffset> HeldSinceAsync(Batch batch, long amount, double? paidHoursAgo)
+    {
+        var held = await ReservedAsync(await ReserveAsync((await InvestorAsync()).Client, batch, amount));
+        if (paidHoursAgo is not { } hours) return held.GetProperty("expiresAt").GetDateTimeOffset();
+        var id = held.GetProperty("contributionId").GetInt64();
+        await using var db = f.OpenDb();
+        // Tiền về thì khoản giữ chỗ được kéo tới hạn gọi vốn (ContributionPaymentHandler)
+        await db.Contributions.Where(c => c.ContributionId == id).ExecuteUpdateAsync(s => s
+            .SetProperty(c => c.PaidAt, DateTimeOffset.UtcNow.AddHours(-hours)).SetProperty(c => c.ExpiresAt, batch.FundingDeadline!.Value));
+        return (await db.Contributions.Where(c => c.ContributionId == id).Select(c => c.PaidAt).SingleAsync())!.Value.AddHours(24);
     }
 
     [Fact]

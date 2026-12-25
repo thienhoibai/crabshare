@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auditing;
@@ -46,10 +47,10 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
 
     private sealed record Hold(Br15Scenario.BatchHandle Batch, HttpClient Investor, HttpClient Owner, long ContributionId);
 
-    /// <summary>Một nhà đầu tư vừa giữ chỗ ở một Lô riêng.</summary>
-    private async Task<Hold> HoldAsync(bool legacy = false)
+    /// <summary>Một nhà đầu tư vừa giữ chỗ ở một Lô riêng. <paramref name="noPreorders"/>: Lô mở được mà không cần đơn đặt trước.</summary>
+    private async Task<Hold> HoldAsync(bool legacy = false, bool noPreorders = false)
     {
-        var batch = await Br15Scenario.FundingBatchAsync(f, legacyFunding: legacy);
+        var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: noPreorders, legacyFunding: legacy);
         var (_, investor) = await Br15Scenario.FundingInvestorAsync(f);
         var reserved = await Br15Fixture.Body(await investor.PostAsJsonAsync($"/api/batches/{batch.Code}/contributions", new { amount = Amount }));
         return new Hold(batch, investor, batch.Farmer.Client(f), reserved.GetProperty("contributionId").GetInt64());
@@ -331,8 +332,12 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
 
         await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-23 * 60 - 55));
         Assert.False(Flag(await ContributionAsync(hold), "canWithdraw"));
+        Assert.False(Flag(await ContractAsync(hold.Investor, contractId), "canWithdraw"));
         await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-6));
         Assert.True(Flag(await ContributionAsync(hold), "canWithdraw"));
+        // Trang hợp đồng cũng mời rút lại, chỉ với nhà đầu tư.
+        Assert.True(Flag(await ContractAsync(hold.Investor, contractId), "canWithdraw"));
+        Assert.False(Flag(await ContractAsync(hold.Owner, contractId), "canWithdraw"));
 
         // Nhà đầu tư không rút thì vẫn giữ chỗ, người nuôi ký muộn vẫn được.
         await Br15Fixture.Body(await SignAsync(hold.Owner, contractId));
@@ -598,8 +603,14 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
     private Task<List<UserNotification>> OperatorNoticesAsync(Hold hold, long contractId)
         => NoticesAsync(hold.Batch.Farmer.UserId, $"/operator/contract?id={contractId}");
 
-    private async Task<List<UserNotification>> InvestorNoticesAsync(Hold hold, long contractId)
-        => await NoticesAsync((await RowAsync(hold)).InvestorId, $"/investor/contracts?id={contractId}");
+    /// <summary>Tin báo quá hạn ký: dẫn tới trang góp vốn, nơi có nút rút lại.</summary>
+    private async Task<List<UserNotification>> InvestorNoticesAsync(Hold hold)
+        => (await NoticesAsync((await RowAsync(hold)).InvestorId, ContributePage(hold))).Where(n => !n.Title.Contains(Lapsed)).ToList();
+
+    private static string ContributePage(Hold hold) => $"/investor/contribute/{hold.Batch.Code}";
+
+    /// <summary>Có trong tiêu đề của tin báo khoản góp hết hiệu lực, không có trong tin khác.</summary>
+    private const string Lapsed = "được hoàn đủ";
 
     private async Task<List<Alert>> AlertsAsync(Hold hold)
     {
@@ -635,14 +646,14 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.Contains("vẫn chờ bạn ký", both[1].Title);
         Assert.Contains(VnTime((await RowAsync(hold)).PaidAt!.Value.AddHours(24)), both[1].Body);
         Assert.Equal(2, (await RowAsync(hold)).SignNoticeStage);
-        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await InvestorNoticesAsync(hold));
         Assert.Empty(await AlertsAsync(hold));
 
         await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-12));
         await RunJobAsync();
         await RunJobAsync();
         Assert.Equal(2, (await OperatorNoticesAsync(hold, contractId)).Count);
-        var overdue = Assert.Single(await InvestorNoticesAsync(hold, contractId));
+        var overdue = Assert.Single(await InvestorNoticesAsync(hold));
         Assert.Contains("chưa ký hợp đồng sau 24 giờ", overdue.Title);
         Assert.Contains("hoàn đủ 100%", overdue.Body);
         var alert = Assert.Single(await AlertsAsync(hold));
@@ -666,7 +677,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         await RunJobAsync();
 
         Assert.Single(await OperatorNoticesAsync(hold, contractId));
-        Assert.DoesNotContain(await InvestorNoticesAsync(hold, contractId), n => n.Title.Contains("chưa ký"));
+        Assert.DoesNotContain(await InvestorNoticesAsync(hold), n => n.Title.Contains("chưa ký"));
         Assert.Empty(await AlertsAsync(hold));
     }
 
@@ -681,7 +692,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         await RunJobAsync();
 
         Assert.DoesNotContain(await OperatorNoticesAsync(hold, contractId), n => n.Title.Contains("vẫn chờ bạn ký"));
-        Assert.Single(await InvestorNoticesAsync(hold, contractId));
+        Assert.Single(await InvestorNoticesAsync(hold));
         Assert.Single(await AlertsAsync(hold));
         Assert.Equal(3, (await RowAsync(hold)).SignNoticeStage);
     }
@@ -797,8 +808,25 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         var reminders = (await OperatorNoticesAsync(hold, contractId)).Where(n => n.Title.Contains("vẫn chờ bạn ký")).ToList();
         if (over) Assert.Empty(reminders);
         else Assert.Contains(VnTime(deadline), Assert.Single(reminders).Body);
-        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await InvestorNoticesAsync(hold));
         Assert.Empty(await AlertsAsync(hold));
+    }
+
+    /// <summary>Cửa sổ ký ngắn hơn 24 giờ vì Lô sắp đóng: nhắc ở giữa cửa sổ, không phải sau 12 giờ (khi đó có thể đã đóng).</summary>
+    [Theory]
+    [InlineData(290, false)]
+    [InlineData(310, true)]
+    public async Task Reminder_comes_at_the_middle_of_a_ten_hour_window(int minutesSincePaid, bool reminded)
+    {
+        var hold = await HoldAsync();
+        var contractId = await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromMinutes(-minutesSincePaid));
+        await SetDeadlineAsync(hold, DateTimeOffset.UtcNow.AddMinutes(10 * 60 - minutesSincePaid));
+
+        await RemindAsync();
+
+        Assert.Equal(reminded ? 1 : 0, (await OperatorNoticesAsync(hold, contractId)).Count(n => n.Title.Contains("vẫn chờ bạn ký")));
+        Assert.Equal(reminded ? 2 : 0, (await RowAsync(hold)).SignNoticeStage);
     }
 
     /// <summary>Hạn gọi vốn tới trước 24 giờ: khoản góp hết hạn và được hoàn ngay lúc đó, nên không ai được hứa là rút lại được.</summary>
@@ -813,27 +841,36 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable");
         await RunJobAsync();
 
+        Assert.Contains("đã bị huỷ", Assert.Single(await LapseNoticesAsync(hold)).Body);
         Assert.Single(await OperatorNoticesAsync(hold, contractId));   // chỉ có tin báo tiền về
-        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await InvestorNoticesAsync(hold));
         Assert.Empty(await AlertsAsync(hold));
         Assert.Equal("Void", await ContractStatusAsync(contractId));
         Assert.Equal(1, await RefundsAsync(hold));
     }
 
-    /// <summary>Người nuôi ký tay, bản quét đang chờ Admin đối chiếu: họ không ký số được nên không nhắc; Admin trả lại thì nhắc tiếp.</summary>
-    [Fact]
-    public async Task Operator_is_not_reminded_while_admin_checks_the_scan()
+    /// <summary>Người nuôi ký tay, bản quét đang chờ Admin đối chiếu: họ không ký số được nên không nhắc. Admin trả lại sau giờ nhắc thì tin
+    /// "bản ký tay bị trả lại" đã mời ký, nên không nhắc thêm; trả lại sớm hơn thì tới giờ vẫn nhắc.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(13)]
+    public async Task Returned_scan_and_the_reminder_never_come_together(int returnedAfterHours)
     {
         var hold = await HoldAsync();
         var contractId = await SignAndPayAsync(hold);
         await UploadScanAsync(hold, contractId);
-        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-13));
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-returnedAfterHours));
         await RunJobAsync();
-        Assert.DoesNotContain(await OperatorNoticesAsync(hold, contractId), n => n.Title.Contains("vẫn chờ bạn ký"));
+        var before = (await OperatorNoticesAsync(hold, contractId)).Count;
 
         await RejectScanAsync(contractId);
+        Assert.Equal(returnedAfterHours > 12 ? 2 : 0, (await RowAsync(hold)).SignNoticeStage);
         await RunJobAsync();
-        Assert.Single(await OperatorNoticesAsync(hold, contractId), n => n.Title.Contains("vẫn chờ bạn ký"));
+        Assert.Contains("trả lại bản ký tay", Assert.Single((await OperatorNoticesAsync(hold, contractId)).Skip(before)).Title);
+
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(returnedAfterHours - 14));
+        await RunJobAsync();
+        Assert.Equal(returnedAfterHours > 12 ? 0 : 1, (await OperatorNoticesAsync(hold, contractId)).Count(n => n.Title.Contains("vẫn chờ bạn ký")));
     }
 
     private static async Task UploadScanAsync(Hold hold, long contractId)
@@ -866,8 +903,9 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         var alert = Assert.Single(await AlertsAsync(hold));
         Assert.Contains($"bản ký tay chờ đối chiếu {await ContractNoAsync(contractId)}", alert.Message);
         Assert.DoesNotContain("chưa ký", alert.Message);
-        var notice = Assert.Single(await InvestorNoticesAsync(hold, contractId));
-        var mail = Assert.Single(MailTo(await EmailAsync((await RowAsync(hold)).InvestorId)), m => m.TextBody.Contains($"/investor/contracts?id={contractId}"));
+        var notice = Assert.Single(await InvestorNoticesAsync(hold));
+        var mail = Assert.Single(MailTo(await EmailAsync((await RowAsync(hold)).InvestorId)), m => m.TextBody.Contains($"/investor/contribute/{hold.Batch.Code}"));
+        Assert.Contains("Xem và rút lại", mail.TextBody);
         foreach (var text in new[] { notice.Title + notice.Body, mail.Subject + mail.TextBody })
         {
             Assert.Contains("vẫn chờ Admin đối chiếu", text);
@@ -879,7 +917,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         await RunJobAsync();
         alert = Assert.Single(await AlertsAsync(hold));
         Assert.Contains($"bản ký tay chờ đối chiếu {await ContractNoAsync(contractId)}; người nuôi chưa ký {await ContractNoAsync(unsignedId)}.", alert.Message);
-        Assert.Contains("Người nuôi chưa ký", Assert.Single(await InvestorNoticesAsync(unsigned, unsignedId)).Title);
+        Assert.Contains("Người nuôi chưa ký", Assert.Single(await InvestorNoticesAsync(unsigned)).Title);
 
         Assert.True(Flag(await ContributionAsync(hold), "canWithdraw"));
         Assert.Equal(HttpStatusCode.NoContent, (await WithdrawAsync(hold)).StatusCode);
@@ -892,6 +930,246 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.Equal(2, audits.Count);
         Assert.All(audits, json => Assert.Equal("Nhà đầu tư rút lại vì bản ký tay chưa được đối chiếu sau 24 giờ",
             JsonDocument.Parse(json).RootElement.GetProperty("reason").GetString()));
+    }
+
+    // ---------- Khoản đã trả tiền kết thúc mà chưa được xác nhận ----------
+
+    /// <summary>Tin báo khoản góp đã trả tiền được hoàn đủ vì hết hiệu lực. Tin về tiền khác của người này (đã nhận tiền, đã hoàn xong) không tính.</summary>
+    private async Task<List<UserNotification>> LapseNoticesAsync(Hold hold)
+    {
+        var investorId = (await RowAsync(hold)).InvestorId;
+        await using var db = f.OpenDb();
+        return await db.UserNotifications.AsNoTracking().Where(n => n.UserId == investorId && n.Title.Contains(Lapsed))
+            .OrderBy(n => n.UserRecordId).ToListAsync();
+    }
+
+    private async Task<List<EmailMessage>> LapseMailAsync(Hold hold)
+        => MailTo(await EmailAsync((await RowAsync(hold)).InvestorId)).Where(m => m.Subject.Contains(Lapsed)).ToList();
+
+    /// <summary>Đúng một tin và một thư, cùng nội dung. Trả về phần nội dung của tin.</summary>
+    private async Task<string> SingleLapseMessageAsync(Hold hold)
+    {
+        var notice = Assert.Single(await LapseNoticesAsync(hold));
+        var mail = Assert.Single(await LapseMailAsync(hold));
+        Assert.Contains(notice.Body, mail.TextBody);
+        await using var db = f.OpenDb();
+        var title = await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Title).SingleAsync();
+        Assert.Contains($"Lô \"{title}\"", notice.Body);
+        Assert.Contains("12.000.000 đ", notice.Title);
+        Assert.DoesNotContain(hold.Batch.Code, notice.Title + notice.Body + mail.Subject);
+        return notice.Body;
+    }
+
+    private async Task<string> BatchStatusAsync(Hold hold)
+    {
+        await using var db = f.OpenDb();
+        return await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.Status).SingleAsync();
+    }
+
+    /// <summary>Người khác góp đủ vốn mục tiêu, nên Lô mở được khi tới hạn hoặc mở sớm.</summary>
+    private async Task EnoughCapitalAsync(Hold hold)
+    {
+        await using var db = f.OpenDb();
+        var target = await db.Batches.Where(b => b.BatchId == hold.Batch.BatchId).Select(b => b.TargetCapital).SingleAsync();
+        await Br15Scenario.ConfirmedContributionAsync(f, hold.Batch.BatchId, (long)target);
+    }
+
+    private async Task<(JsonElement Row, int RefundsOpen)> FundingBoardAsync(Hold hold)
+    {
+        using var admin = f.Admin();
+        var page = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/funding/batches?q={hold.Batch.Code}"));
+        return (page.GetProperty("items").EnumerateArray().SingleOrDefault(), page.GetProperty("summary").GetProperty("refundOpenCount").GetInt32());
+    }
+
+    private async Task RaiseAsync(Hold hold, string message)
+    {
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<AlertService>().RaiseAsync(hold.Batch.BatchId, AlertType.MilestoneDelay, AlertSeverity.High, message, TimeSpan.FromHours(1));
+    }
+
+    /// <summary>Trả tiền 10 giờ trước hạn gọi vốn, người nuôi chưa ký, Lô vẫn mở được: người góp và Admin đều được báo, đúng một lần.</summary>
+    [Fact]
+    public async Task Paid_contribution_that_lapses_when_the_batch_opens_is_reported_once()
+    {
+        var hold = await HoldAsync(noPreorders: true);
+        var second = await JoinAsync(hold);
+        var unpaid = await JoinAsync(hold);
+        await SignAndPayAsync(hold);
+        await SignAndPayAsync(second);
+        await EnoughCapitalAsync(hold);
+        foreach (var paid in new[] { hold, second })
+        {
+            await ShiftPaidAtAsync(paid, TimeSpan.FromHours(-10));
+            await SetDeadlineAsync(paid, DateTimeOffset.UtcNow.AddSeconds(-1));
+        }
+        await SetDeadlineAsync(unpaid, DateTimeOffset.UtcNow.AddSeconds(-1));
+        await RaiseAsync(hold, "Đợt 1 trễ hạn.");
+        var refundsBefore = (await FundingBoardAsync(hold)).RefundsOpen;
+
+        await RunJobAsync();
+        await RunJobAsync();
+
+        Assert.Equal("Sourcing", await BatchStatusAsync(hold));
+        foreach (var paid in new[] { hold, second })
+        {
+            var text = await SingleLapseMessageAsync(paid);
+            Assert.Contains("chưa đủ chữ ký hai Bên", text);
+            Assert.Contains("Admin", text);
+            Assert.DoesNotContain("huỷ", text);
+            Assert.DoesNotContain("Hệ thống tự", text);
+        }
+        Assert.Equal(ContributePage(hold), (await LapseNoticesAsync(hold))[0].Link);   // trang này ghi khoản đang được hoàn
+        Assert.Empty(await LapseNoticesAsync(unpaid));
+
+        var alerts = await AlertsAsync(hold);
+        var alert = Assert.Single(alerts, a => a.Message.StartsWith("Hoàn tiền góp:"));
+        Assert.Contains("2 khoản", alert.Message);
+        Assert.Contains("24.000.000 đ", alert.Message);
+        Assert.Equal("Đợt 1 trễ hạn.", Assert.Single(alerts, a => a != alert).Message);
+
+        // Lô đã mở mà còn lệnh hoàn chưa gửi thì vẫn thấy ở trang Gọi vốn; hoàn xong thì thôi.
+        var (row, refundsOpen) = await FundingBoardAsync(hold);
+        Assert.Equal(refundsBefore + 2, refundsOpen);
+        Assert.Equal(2, row.GetProperty("refundOpenCount").GetInt32());
+        Assert.Equal("CapitalClosed", row.GetProperty("stage").GetString());
+        await using (var db = f.OpenDb())
+            await db.PaymentInstructions.Where(i => i.Contribution!.BatchId == hold.Batch.BatchId).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, "Succeeded"));
+        (row, refundsOpen) = await FundingBoardAsync(hold);
+        Assert.Equal(refundsBefore, refundsOpen);
+        Assert.Equal(JsonValueKind.Undefined, row.ValueKind);
+    }
+
+    /// <summary>Cảnh báo hoàn tiền và cảnh báo khác cùng loại của một Lô không ghi đè nhau, dù cái nào tới trước.</summary>
+    [Fact]
+    public async Task Refund_alert_and_another_open_alert_keep_their_own_text()
+    {
+        var hold = await HoldAsync(noPreorders: true);
+        await SignAndPayAsync(hold);
+        await EnoughCapitalAsync(hold);
+        await SetDeadlineAsync(hold, DateTimeOffset.UtcNow.AddSeconds(-1));
+        await RunJobAsync();
+        var refund = Assert.Single(await AlertsAsync(hold)).Message;
+
+        await RaiseAsync(hold, "Đợt 1 trễ hạn.");
+        await RaiseAsync(hold, "Đợt 2 trễ hạn.");
+
+        Assert.Equal(new[] { refund, "Đợt 2 trễ hạn." }, (await AlertsAsync(hold)).OrderBy(a => a.CareRecordId).Select(a => a.Message));
+    }
+
+    /// <summary>Lô huỷ vì thiếu vốn: tiền tự hoàn. Người còn một khoản đã xác nhận ở Lô này đã có thư "Lô huỷ, hoàn 100% vốn góp" nên không nhận tin thứ hai.</summary>
+    [Fact]
+    public async Task Paid_contribution_that_lapses_when_the_batch_is_cancelled_is_reported_once()
+    {
+        var hold = await HoldAsync(noPreorders: true);
+        var alsoConfirmed = await JoinAsync(hold);
+        await SignAndPayAsync(hold);
+        await SignAndPayAsync(alsoConfirmed);
+        await Br15Scenario.ConfirmedContributionAsync(f, hold.Batch.BatchId, 1_000_000, (await RowAsync(alsoConfirmed)).InvestorId);
+        foreach (var paid in new[] { hold, alsoConfirmed })
+        {
+            await ShiftPaidAtAsync(paid, TimeSpan.FromHours(-10));
+            await SetDeadlineAsync(paid, DateTimeOffset.UtcNow.AddSeconds(-1));
+        }
+
+        await RunJobAsync();
+        await RunJobAsync();
+
+        Assert.Equal("Cancelled", await BatchStatusAsync(hold));
+        var text = await SingleLapseMessageAsync(hold);
+        Assert.Contains("đã bị huỷ", text);
+        Assert.Contains("Hệ thống tự hoàn", text);
+        Assert.DoesNotContain("Admin", text);
+        Assert.Empty(await LapseNoticesAsync(alsoConfirmed));
+        Assert.Single(MailTo(await EmailAsync((await RowAsync(alsoConfirmed)).InvestorId)), m => m.Subject.Contains("huỷ gọi vốn và đang hoàn tiền"));
+        Assert.Equal(1, await RefundsAsync(alsoConfirmed));
+        Assert.Empty(await AlertsAsync(hold));
+    }
+
+    [Fact]
+    public async Task Paid_contribution_that_lapses_when_the_batch_opens_early_is_reported()
+    {
+        var hold = await HoldAsync(noPreorders: true);
+        await SignAndPayAsync(hold);
+        await EnoughCapitalAsync(hold);
+
+        await Br15Fixture.Body(await hold.Owner.PostAsync($"/api/batches/{hold.Batch.Code}/open-early", null));
+
+        Assert.Equal("Sourcing", await BatchStatusAsync(hold));
+        Assert.Contains("Admin", await SingleLapseMessageAsync(hold));
+        Assert.StartsWith("Hoàn tiền góp: 1 khoản", Assert.Single(await AlertsAsync(hold)).Message);
+        await RunJobAsync();
+        Assert.Single(await LapseNoticesAsync(hold));
+    }
+
+    /// <summary>Người nuôi huỷ Lô: người đã trả tiền được báo, người chưa trả thì không có tiền nào để báo.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Paid_contribution_is_reported_when_the_operator_cancels_the_batch(bool legacy)
+    {
+        var hold = await HoldAsync(legacy);
+        var unpaid = await JoinAsync(hold);
+        await SignAndPayAsync(hold);
+
+        await Br15Fixture.Body(await CancelBatchAsync(hold));
+
+        var text = await SingleLapseMessageAsync(hold);
+        Assert.Contains("đã bị huỷ", text);
+        Assert.Contains("Hệ thống tự hoàn", text);
+        // Trang góp vốn của Lô cũ không ghi khoản đang hoàn, nên mở danh sách hợp đồng.
+        Assert.Equal(legacy ? "/investor/contracts" : ContributePage(hold), (await LapseNoticesAsync(hold))[0].Link);
+        Assert.Empty(await LapseNoticesAsync(unpaid));
+        await RunJobAsync();
+        Assert.Single(await LapseNoticesAsync(hold));
+    }
+
+    /// <summary>Tự rút lại thì nhà đầu tư đã biết, không báo.</summary>
+    [Fact]
+    public async Task Investor_who_withdraws_is_not_told_about_their_own_refund()
+    {
+        var hold = await HoldAsync();
+        await SignAndPayAsync(hold);
+        await ShiftPaidAtAsync(hold, TimeSpan.FromHours(-25));
+        Assert.Equal(HttpStatusCode.NoContent, (await WithdrawAsync(hold)).StatusCode);
+        await RunJobAsync();
+        Assert.Empty(await LapseNoticesAsync(hold));
+    }
+
+    /// <summary>Bộ gửi tin lỗi ở lần đầu, các lần sau chạy như thật.</summary>
+    public class FirstLapseMessageFails : DispatchProxy
+    {
+        public IWorkflowEmailNotifier Real = null!;
+        private bool failed;
+
+        protected override object? Invoke(MethodInfo? method, object?[]? args)
+        {
+            if (method!.Name != nameof(IWorkflowEmailNotifier.NotifyContributionLapsedAsync) || failed) return method.Invoke(Real, args);
+            failed = true;
+            throw new InvalidOperationException("Không gửi được tin");
+        }
+    }
+
+    [Fact]
+    public async Task Failing_message_stops_neither_the_next_investor_nor_the_closing()
+    {
+        await RunJobAsync();   // xử lý hết phần tới hạn các test trước để lại
+        var hold = await HoldAsync(noPreorders: true);
+        var second = await JoinAsync(hold);
+        foreach (var paid in new[] { hold, second }) await SignAndPayAsync(paid);
+        await EnoughCapitalAsync(hold);
+        foreach (var paid in new[] { hold, second }) await SetDeadlineAsync(paid, DateTimeOffset.UtcNow.AddSeconds(-1));
+
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+        {
+            var notifier = DispatchProxy.Create<IWorkflowEmailNotifier, FirstLapseMessageFails>();
+            ((FirstLapseMessageFails)(object)notifier).Real = scope.ServiceProvider.GetRequiredService<IWorkflowEmailNotifier>();
+            var result = await ActivatorUtilities.CreateInstance<FundingCloseService>(scope.ServiceProvider, notifier).RunAsync(CancellationToken.None);
+            Assert.Contains(result.Batches, b => b.BatchCode == hold.Batch.Code && b.Outcome == FundingCloseService.OutcomeCapitalClosed);
+        }
+
+        Assert.Equal("Sourcing", await BatchStatusAsync(hold));
+        Assert.Equal(1, (await LapseNoticesAsync(hold)).Count + (await LapseNoticesAsync(second)).Count);
+        Assert.Equal((1, 1), (await RefundsAsync(hold), await RefundsAsync(second)));
     }
 
     // ---------- Báo chủ hộ nuôi khi tiền về ----------
@@ -1332,7 +1610,8 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
 
     // ---------- Nhà đầu tư rút lại ----------
 
-    private const string NotWithdrawable = "Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.";
+    /// <summary>Câu này cũng đúng khi bản ký tay còn chờ Admin đối chiếu, nên không nói người nuôi chưa ký.</summary>
+    private const string NotWithdrawable = "Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.";
 
     private static Task<HttpResponseMessage> WithdrawAsync(Hold hold, HttpClient? client = null)
         => (client ?? hold.Investor).PostAsync($"/api/contributions/{hold.ContributionId}/withdraw", null);
@@ -1460,7 +1739,7 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.Equal(NotWithdrawable, await RejectedAsync(await WithdrawAsync(hold), "contribution.not_withdrawable"));
 
         Assert.Equal(before, (await OperatorNoticesAsync(hold, contractId)).Count);
-        Assert.Empty(await InvestorNoticesAsync(hold, contractId));
+        Assert.Empty(await InvestorNoticesAsync(hold));
         Assert.Empty(await AlertsAsync(hold));
         var row = await RowAsync(hold);
         Assert.Equal(("Reserved", (byte)0), (row.Status, row.SignNoticeStage));

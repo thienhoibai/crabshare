@@ -9,10 +9,12 @@ using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Evidence;
+using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sourcing;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
@@ -26,7 +28,7 @@ namespace CrabShare.Api.Features.Batches;
 /// </summary>
 public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PartyDirectory parties,
     PlatformParameters parameters, IBatchLifecycleHooks hooks, IFileStorage files, EvidenceImageProcessor images,
-    RefundService refunds, CapitalPolicyService? capitalPolicies = null)
+    RefundService refunds, CapitalPolicyService? capitalPolicies = null, IWorkflowEmailNotifier? emailNotifier = null, ILogger<BatchService>? log = null)
 {
     private static readonly string[] Editable = ["Draft", "NeedsRevision"];
     private static readonly string[] Cancellable = ["Draft", "PendingApproval", "NeedsRevision", "Funding"];
@@ -1489,8 +1491,15 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
     }
 
     /// <summary>BR-054: người nuôi huỷ Lô bất kỳ lúc nào trước khi Lô mở, miễn chưa có khoản góp nào được xác nhận.
-    /// Mọi khoản đã trả (vốn góp chưa ký xong hợp đồng, cọc đặt trước) được hoàn.</summary>
-    public Task<BatchResponse> CancelAsync(string code, CancelBatchRequest req, CancellationToken ct)
+    /// Mọi khoản đã trả (vốn góp chưa ký xong hợp đồng, cọc đặt trước) được hoàn, và nhà đầu tư đã trả tiền được báo sau khi huỷ xong.</summary>
+    public async Task<BatchResponse> CancelAsync(string code, CancelBatchRequest req, CancellationToken ct)
+    {
+        var (response, lapsed) = await CancelInTransactionAsync(code, req, ct);
+        await lapsed.TellInvestorsAsync(emailNotifier, log);
+        return response;
+    }
+
+    private Task<(BatchResponse Response, List<LapsedPayment> Lapsed)> CancelInTransactionAsync(string code, CancelBatchRequest req, CancellationToken ct)
         => WriteAsync(code, async (_, batch) =>
         {
             Validate(req);
@@ -1521,12 +1530,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             // Khoản còn giữ chỗ mà hợp đồng đã đủ chữ ký thì chắc chắn chưa có tiền (có cả hai là đã xác nhận): Lô ký trước trả sau huỷ cả bản đó.
             await ContractVoiding.VoidUnsignedAsync(db, audit, reserved.Select(c => c.ContributionId).ToList(), "Người nuôi huỷ Lô", now, ct,
                 includeFullySigned: batch.FundingPolicyVersion is not null);
+            var lapsed = new List<LapsedPayment>();
             foreach (var c in reserved)
-                await refunds.RefundPaidContributionAsync(c, $"Hoàn 100% vốn góp: người nuôi huỷ lô {batch.BatchCode}", now, ct);
+                if (await refunds.RefundPaidContributionAsync(c, $"Hoàn 100% vốn góp: người nuôi huỷ lô {batch.BatchCode}", now, ct) is > 0 and var refunded)
+                    lapsed.Add(new LapsedPayment(c.ContributionId, c.InvestorId, refunded));
             await hooks.OnBatchCancelledAsync(batch, "Người nuôi huỷ Lô", ct);
             var after = await ResponseAsync(batch, ct);
             await audit.WriteAsync("batch", batch.BatchId, "cancel", before, after, ct);
-            return after;
+            return (after, lapsed);
         }, ct);
 
     // ---------- chi phí thực tế (BR-037) ----------

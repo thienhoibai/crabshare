@@ -10,15 +10,17 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Funding;
 
 /// <summary>
-/// Lô ký trước trả sau: tiền đã về 12 giờ mà người nuôi chưa ký thì nhắc họ (mốc 2), quá hạn ký thì cảnh báo Admin và báo nhà đầu tư
-/// được chọn chờ tiếp hoặc rút lại (mốc 3). Mỗi lượt chỉ gửi mốc mới nhất đã tới, mốc bị lỡ thì bỏ qua.
+/// Lô ký trước trả sau: tới giữa khoảng từ khi tiền về tới hạn ký (12 giờ khi có đủ 24 giờ) mà người nuôi chưa ký thì nhắc họ (mốc 2),
+/// quá hạn ký thì cảnh báo Admin và báo nhà đầu tư được chọn chờ tiếp hoặc rút lại (mốc 3). Mỗi lượt chỉ gửi mốc mới nhất đã tới, mốc bị lỡ
+/// thì bỏ qua. Bản ký tay bị trả lại sau giờ nhắc thì tin trả lại đã mời ký, nên <see cref="ContractService.WithdrawScanAsync"/> tự ghi mốc 2.
 /// Tin báo tiền về kèm lời mời ký do <see cref="Payments.PaymentWebhookService"/> gửi ngay lúc khớp tiền, không nằm ở đây (mốc 1 không còn dùng).
 /// Mốc được lưu trong transaction rồi mới gửi, nên chạy lại hoặc chạy trùng không gửi hai lần; thư gửi lỗi thì không gửi lại.
 /// </summary>
 public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit, TimeProvider clock, IAlertRaiser alerts,
     IWorkflowEmailNotifier emailNotifier, ILogger<OperatorSignReminderService> log)
 {
-    private const byte Reminded = 2, Overdue = 3;
+    internal const byte Reminded = 2;
+    private const byte Overdue = 3;
 
     /// <summary>Số hợp đồng tối đa nêu tên trong một cảnh báo (nội dung cảnh báo dài tối đa 300 ký tự).</summary>
     private const int MaxContractsInAlert = 10;
@@ -72,7 +74,7 @@ public sealed class OperatorSignReminderService(AppDbContext db, IAuditLog audit
     private static Notice? NextNotice(Contribution c, DateTimeOffset now)
     {
         if (c.InvestmentContract is not { } contract || ContributionConfirmation.OperatorSignDueAt(c, c.Batch, now) is not { } dueAt) return null;
-        if (dueAt > now && c.PaidAt!.Value.AddHours(FundingPolicy.OperatorRemindHours) > now) return null;
+        if (dueAt > now && FundingPolicy.OperatorRemindAt(c.PaidAt!.Value, dueAt) > now) return null;
         var stage = dueAt <= now ? Overdue : Reminded;
         if (stage <= c.SignNoticeStage) return null;
         // Bản ký tay đang chờ Admin đối chiếu thì người nuôi không ký số được, nên không nhắc họ ký

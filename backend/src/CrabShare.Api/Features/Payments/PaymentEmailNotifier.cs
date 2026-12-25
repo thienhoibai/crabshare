@@ -193,7 +193,7 @@ public sealed class PaymentEmailNotifier(
                 .Where(x => x.ContributionId == contributionId)
                 .Select(x => new
                 {
-                    x.Status, x.PaidAt, x.BatchId, x.Batch.BatchCode, x.Batch.OperatorId, x.Batch.TargetCapital, x.Batch.FundingDeadline,
+                    x.Status, x.PaidAt, x.BatchId, x.Batch.BatchCode, x.Batch.Title, x.Batch.OperatorId, x.Batch.TargetCapital, x.Batch.FundingDeadline,
                     SignFirst = x.Batch.FundingPolicyVersion != null, Contract = x.InvestmentContract,
                     InvestorName = x.Investor.InvestorKind == "Organization" && x.Investor.OrganizationName != null
                         ? x.Investor.OrganizationName : x.Investor.User.FullName,
@@ -205,25 +205,26 @@ public sealed class PaymentEmailNotifier(
             if (owner is null) return;
 
             var money = FormatVnd(amount);
-            var code = Mask(c.BatchCode);
             if (c is { SignFirst: true, Status: "Reserved", Contract: { } contract, PaidAt: { } paidAt })
             {
+                var lot = $"Lô \"{c.Title}\"";
                 var paid = $"Nhà đầu tư {c.InvestorName} đã chuyển {money}";
                 var contractLink = $"{BaseUrl()}/operator/contract?id={contract.ContractRecordId}";
                 if (ContractService.IsScanPending(contract))
                     await SendTemplateAsync(owner, "Góp vốn", EmailTone.Success, "Đã nhận tiền",
-                        $"[CrabShare] {paid} góp vốn Lô {code}", $"{paid} góp vốn",
-                        $"Lô {code}: tiền đã về tài khoản của Lô. Bản ký tay của hợp đồng {contract.ContractNo} đang chờ Admin đối chiếu, hiện bạn chưa cần ký gì.",
+                        $"[CrabShare] {paid} góp vốn {lot}", $"{paid} góp vốn",
+                        $"{lot}: tiền đã về tài khoản của Lô. Bản ký tay của hợp đồng {contract.ContractNo} đang chờ Admin đối chiếu, hiện bạn chưa cần ký gì.",
                         "Xem hợp đồng", contractLink, ct);
                 else
                     await SendTemplateAsync(owner, "Góp vốn", EmailTone.Brand, "Chờ bạn ký",
-                        $"[CrabShare] {paid}, chờ bạn ký hợp đồng Lô {code}", $"{paid}, chỉ còn chữ ký của bạn",
-                        $"Lô {code}: tiền đã về tài khoản của Lô. Mở hợp đồng {contract.ContractNo}, xem lại rồi bấm Ký số. " +
+                        $"[CrabShare] {paid}, chờ bạn ký hợp đồng {lot}", $"{paid}, chỉ còn chữ ký của bạn",
+                        $"{lot}: tiền đã về tài khoản của Lô. Mở hợp đồng {contract.ContractNo}, xem lại rồi bấm Ký số. " +
                         $"Ký trước {FormatVnTime(FundingPolicy.OperatorSignDueAt(paidAt, c.FundingDeadline))}.",
                         "Ký hợp đồng", contractLink, ct);
                 return;
             }
 
+            var code = Mask(c.BatchCode);
             var confirmed = c.Status == "Confirmed";
             var confirmedTotal = await db.Contributions.AsNoTracking()
                 .Where(x => x.BatchId == c.BatchId && x.Status == "Confirmed").SumAsync(x => (decimal?)x.Amount, ct) ?? 0;

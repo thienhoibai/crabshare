@@ -11,6 +11,10 @@ namespace CrabShare.Api.Features.Alerts;
 
 public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeProvider clock)
 {
+    /// <summary>Đầu câu của cảnh báo "có tiền góp cần hoàn khi Lô mở". Cảnh báo này đi theo dòng riêng: không ghi đè và không bị ghi đè bởi
+    /// cảnh báo khác cùng loại đang mở của Lô.</summary>
+    internal const string ContributionRefunds = "Hoàn tiền góp: ";
+
     /// <summary>Hàm nội bộ dùng chung; tham gia transaction của caller nếu có. Caller phải khóa
     /// AuditChain trước khi đọc/sửa nghiệp vụ để cùng thứ tự khóa với CS-25.</summary>
     public Task<AlertResponse> RaiseAsync(long batchId, AlertType type, AlertSeverity severity, string message,
@@ -24,7 +28,9 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
             var batch = await db.Batches.Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchId == batchId, ct)
                 ?? throw new NotFoundException("alerts.batch_not_found", "Không tìm thấy lô nuôi.");
             var kind = type.ToString();
-            var alert = await db.Alerts.Where(a => a.BatchId == batchId && a.AlertType == kind && (a.Status == "Open" || a.Status == "Escalated"))
+            var aboutRefunds = message.Trim().StartsWith(ContributionRefunds, StringComparison.Ordinal);
+            var alert = await db.Alerts.Where(a => a.BatchId == batchId && a.AlertType == kind && (a.Status == "Open" || a.Status == "Escalated")
+                    && a.Message.StartsWith(ContributionRefunds) == aboutRefunds)
                 .OrderByDescending(a => a.CareRecordId).FirstOrDefaultAsync(ct);
             var old = alert is null ? null : Snapshot(alert);
             var now = Now();

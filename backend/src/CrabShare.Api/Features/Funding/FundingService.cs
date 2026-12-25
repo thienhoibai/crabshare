@@ -109,9 +109,7 @@ public sealed class FundingService(
         var room = newPolicy
             ? RoomFor(batch, confirmed, reserved, own)
             : new FundingRoom((long)batch.MinContribution, remaining, null);
-        var waitUntil = room.Block == "WaitingForHolds"
-            ? contributions.Where(c => c.Status == "Reserved").Min(c => (DateTimeOffset?)c.ExpiresAt)
-            : null;
+        var (amountBlock, waitUntil) = room.Block == "WaitingForHolds" ? WaitFor(contributions, batch, now) : (room.Block, null);
 
         var blockedByOperator = await IsBlockedByOperatorAsync(investor.UserId, investor.PartyType, ct);
 
@@ -124,7 +122,7 @@ public sealed class FundingService(
             new FundingEligibility(investor.KycVerified && (!newPolicy || investor.HasIdNumber), await HasAcknowledgedActiveAsync(investor.UserId, ct), null, blockedByOperator),
             mine is null ? null : ToResponse(mine, batch, now, await ContributionConfirmation.IsPaidAsync(db, mine.ContributionId, ct),
                 await ContributionConfirmation.IsInvestorSignedAsync(db, mine.ContributionId, ct)),
-            (long?)batch.MaxInvestorContribution, room.Min, room.Max, room.Block, waitUntil, SignFirst: newPolicy,
+            (long?)batch.MaxInvestorContribution, room.Min, room.Max, amountBlock, waitUntil, SignFirst: newPolicy,
             ReserveBlockedUntil: mine is null ? (await ReserveBlockAsync(batch, investor.UserId, now, ct))?.Until : null);
     }
 
@@ -231,9 +229,10 @@ public sealed class FundingService(
                 throw new BusinessRuleException("funding.over_investor_limit",
                     own > 0 ? $"{ownMessage}, thấp hơn mức góp ít nhất của lô." : $"{ownMessage}.");
             case "WaitingForHolds":
-                var until = active.Where(c => c.Status == "Reserved").Min(c => c.ExpiresAt);
-                throw new BusinessRuleException("funding.waiting_for_holds",
-                    $"Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau {VietnamTime(until)}.");
+                var (block, until) = WaitFor(active, batch, now);
+                throw new BusinessRuleException("funding.waiting_for_holds", block == "WaitingForSignatures"
+                    ? "Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước." + (until is { } at ? $" Xem lại sau {VietnamTime(at)}." : "")
+                    : $"Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau {VietnamTime(until!.Value)}.");
         }
 
         // Quy đổi % làm tròn tới đồng nên có thể lệch 1 đồng so với mức cho phép.
@@ -250,6 +249,19 @@ public sealed class FundingService(
                 ? new BusinessRuleException("funding.over_investor_limit", $"{ownMessage}.")
                 : new BusinessRuleException("funding.over_max_capital", RemainingMessage(room.Max));
         return amount;
+    }
+
+    /// <summary>
+    /// Phần còn trống của Lô đang bị khoản giữ chỗ chiếm: đang chờ việc gì và khi nào nên xem lại. Trang góp vốn và lời từ chối cùng dùng hàm này.
+    /// Khoản chưa trả tiền nhả chỗ lúc hết giờ giữ; khoản đã trả tiền ngã ngũ ở hạn người nuôi ký (ký xong, hoặc nhà đầu tư rút lại được).
+    /// Khoản đã quá hạn ký thì không còn mốc nào để hẹn, nên thời điểm có thể null khi mọi khoản đều đã trả tiền.
+    /// </summary>
+    private static (string Block, DateTimeOffset? Until) WaitFor(IReadOnlyCollection<Contribution> active, Batch batch, DateTimeOffset now)
+    {
+        var holds = active.Where(c => c.Status == "Reserved").ToList();
+        var until = holds.Select(c => ContributionConfirmation.OperatorSignDueAt(c, batch, now) ?? c.ExpiresAt)
+            .Where(at => at > now).Min(at => (DateTimeOffset?)at);
+        return (holds.All(c => c.PaidAt is not null) ? "WaitingForSignatures" : "WaitingForHolds", until);
     }
 
     private static FundingRoom RoomFor(Batch batch, decimal confirmed, decimal reserved, decimal mine)

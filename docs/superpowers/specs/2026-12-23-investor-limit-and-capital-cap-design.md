@@ -124,7 +124,7 @@ Bộ luật Dân sự 2015, Điều 400: hợp đồng bằng văn bản đượ
 | K1 | Chỉ cấp mã VietQR hoặc link VNPay khi nhà đầu tư đã ký. Máy chủ chặn, không chỉ ẩn nút |
 | K2 | Đồng hồ 30 phút tính cho cả ký và trả tiền. Hết giờ thì nhả chỗ, hủy hợp đồng |
 | K3 | Người nuôi ký sau khi tiền về. Nhờ vậy không có hợp đồng đủ hai chữ ký mà không có tiền (hiện nay hợp đồng loại này không bị hủy khi hết giữ chỗ) |
-| K4 | Tiền về: báo người nuôi ngay, nhắc lại sau 12 giờ. Sau 24 giờ: báo Admin, và nhà đầu tư có nút "Rút lại, hoàn đủ 100%". Nhà đầu tư không rút thì vẫn giữ chỗ |
+| K4 | Tiền về: báo người nuôi ngay, nhắc lại ở giữa khoảng từ khi tiền về tới hạn ký (12 giờ khi có đủ 24 giờ). Sau 24 giờ: báo Admin, và nhà đầu tư có nút "Rút lại, hoàn đủ 100%". Nhà đầu tư không rút thì vẫn giữ chỗ |
 | K5 | Tới hạn gọi vốn mà người nuôi chưa ký: hoàn đủ (BR-073, như hiện nay). Màn chuyển khoản báo trước giờ này khi lô còn dưới 24 giờ |
 | K6 | Quá 2 lần giữ chỗ rồi bỏ trong một lô: chờ 24 giờ mới giữ chỗ lại ở lô đó. Hủy trong 5 phút đầu không tính, để sửa được số tiền |
 | K7 | Chỉ áp cho lô được duyệt sau khi có tính năng. Lô cũ giữ cách cũ, kể cả trần 40% và yêu cầu có số CCCD |

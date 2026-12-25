@@ -57,8 +57,10 @@ public sealed record FundingEligibility(bool KycVerified, bool RiskAcknowledged,
 /// <param name="MyMin">Số tiền ít nhất người đang đăng nhập giữ chỗ được lúc này; 0 khi có <paramref name="AmountBlock"/>.
 /// Lô theo quy tắc cũ: mức góp tối thiểu, chưa xét điều kiện không để lại phần lẻ (<c>funding.remainder_below_min</c>).</param>
 /// <param name="MyMax">Số tiền nhiều nhất người đang đăng nhập giữ chỗ được lúc này; 0 khi có <paramref name="AmountBlock"/>.</param>
-/// <param name="AmountBlock">null, <c>WaitingForHolds</c>, <c>InvestorLimit</c> hoặc <c>Full</c> (xem <see cref="FundingRoom"/>).</param>
-/// <param name="WaitUntil">Lúc khoản giữ chỗ sớm nhất của Lô hết hạn, chỉ có khi <paramref name="AmountBlock"/> là <c>WaitingForHolds</c>.</param>
+/// <param name="AmountBlock">null, <c>WaitingForHolds</c> (phần còn trống đang bị giữ chỗ, có khoản chưa trả tiền), <c>WaitingForSignatures</c>
+/// (như trên nhưng mọi khoản đều đã trả tiền, chỉ chờ người nuôi ký), <c>InvestorLimit</c> hoặc <c>Full</c> (xem <see cref="FundingRoom"/>).</param>
+/// <param name="WaitUntil">Lúc nên xem lại, chỉ có khi <paramref name="AmountBlock"/> là <c>WaitingForHolds</c> hoặc <c>WaitingForSignatures</c>: mốc sớm nhất
+/// còn ở phía trước trong các mốc hết giờ giữ chỗ (khoản chưa trả tiền) và hạn người nuôi ký (khoản đã trả tiền); không còn mốc nào thì null.</param>
 /// <param name="SignFirst">Lô ký hợp đồng trước, trả tiền sau.</param>
 /// <param name="ReserveBlockedUntil">Tôi đã giữ chỗ nhiều lần ở Lô này mà không chuyển tiền: tới thời điểm này mới giữ chỗ lại được. Null là được giữ chỗ, hoặc tôi đang có khoản giữ chỗ.</param>
 public sealed record FundingBatchResponse(
