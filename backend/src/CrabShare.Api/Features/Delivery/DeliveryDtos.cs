@@ -149,10 +149,14 @@ public sealed record ClaimResponse(string ClaimNo, string OrderNo, string Shipme
 
 /// <summary>
 /// Bộ lọc hàng đợi khiếu nại. Group: Waiting = Admin phải quyết định, Running = đang trong hạn phản hồi hoặc chờ khách,
-/// Answered = người nuôi đã trả lời, Closed = đã chốt. Q tìm theo mã khiếu nại, mã đơn, mã chuyến, mã Lô, tên trại.
+/// Answered = người nuôi đã trả lời, Closed = đã chốt. Q tìm theo tên và số điện thoại người nhận, tên Lô, tên trại, mã khiếu nại, mã đơn, mã chuyến,
+/// mã Lô; from/to là ngày gửi.
 /// </summary>
-public sealed class ClaimListQuery : SearchQuery
+public sealed class ClaimListQuery : DatedSearchQuery
 {
+    [AllowedValues(null, "Dead", "Weak", "WrongSize", "WrongWeight", "Late", "FoodSafety")]
+    public string? IssueType { get; set; }
+
     [AllowedValues(null, "Open", "OperatorAccepted", "OperatorRejected", "Escalated", "Accepted", "Rejected")]
     public string? Status { get; set; }
 

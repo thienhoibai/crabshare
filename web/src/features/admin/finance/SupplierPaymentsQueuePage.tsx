@@ -10,7 +10,7 @@ import type {
   ReviewSupplierPaymentRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, TextArea,
+  AuthImage, DateRange, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, TextArea,
   errorMessage, formatDate, formatDateTime, formatVnd, http, toast, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { adjustmentKindLabel, paymentReviewStatusLabel, proofKindLabel } from '../../operator/opA'
@@ -169,13 +169,16 @@ export default function SupplierPaymentsQueuePage() {
   const filters = useUrlFilters()
   const tab: Tab = filters.get('tab') === 'adjustments' ? 'adjustments' : 'payments'
   const q = filters.get('q')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || from || to)
   const status = filters.get('status') || 'PendingReview'
   const setStatus = (value: string) => filters.set({ status: value === 'PendingReview' ? null : value })
   const [payReview, setPayReview] = useState<{ item: AdminSupplierPaymentQueueItem; decision: 'Verify' | 'Reject' } | null>(null)
   const [adjReview, setAdjReview] = useState<{ item: AdminPayableAdjustmentQueueItem; decision: 'Approve' | 'Reject' } | null>(null)
 
   // Tab không mở chỉ cần số hồ sơ đang chờ để hiện trên tab.
-  const list = { q, status, page: filters.page, pageSize: 20 }
+  const list = { q, status, from, to, page: filters.page, pageSize: 20 }
   const payments = useGet<AdminSupplierPaymentPage>('/api/admin/supplier-payments', tab === 'payments' ? list : { pageSize: 1 })
   const adjustments = useGet<AdminPayableAdjustmentPage>('/api/admin/supplier-adjustments', tab === 'adjustments' ? list : { pageSize: 1 })
 
@@ -189,7 +192,7 @@ export default function SupplierPaymentsQueuePage() {
 
       <OpTabs
         value={tab}
-        onChange={(key) => filters.set({ tab: key === 'payments' ? null : key, q: null, status: null })}
+        onChange={(key) => filters.set({ tab: key === 'payments' ? null : key, q: null, status: null, from: null, to: null })}
         items={[
           { key: 'payments', label: 'Chứng từ trả vựa', count: payments.data?.pendingCount || undefined },
           { key: 'adjustments', label: 'Điều chỉnh công nợ', count: adjustments.data?.pendingCount || undefined },
@@ -199,11 +202,13 @@ export default function SupplierPaymentsQueuePage() {
       {tab === 'payments' ? (
         <>
           <div className="op-toolbar">
-            <SearchBox key="payments" label="Tìm chứng từ trả vựa" placeholder="Mã chứng từ, mã giao dịch, mã Lô, vựa hoặc số tiền" value={q} onSearch={(term) => filters.set({ q: term })} />
+            <SearchBox key="payments" label="Tìm chứng từ trả vựa" placeholder="Tên vựa, tên Lô, số tiền hoặc mã giao dịch" value={q} onSearch={(term) => filters.set({ q: term })} />
             <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ kiểm tra</OpBtn>
             <OpBtn sm variant={status === 'Verified' ? 'selected' : 'outline'} onClick={() => setStatus('Verified')}>Đã xác nhận</OpBtn>
             <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Đã từ chối</OpBtn>
             <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
+            <DateRange label="Ngày trả" from={from} to={to} onChange={filters.set} />
+            {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
           </div>
           <QueryView query={payments}>
             {(page) => (
@@ -218,7 +223,7 @@ export default function SupplierPaymentsQueuePage() {
                   <OpTable
                     rows={page.items}
                     rowKey={(r) => `${r.itemKind ?? 'LegacyPayment'}-${r.paymentId}`}
-                    empty={q ? 'Không có chứng từ nào khớp' : 'Không có chứng từ trả vựa nào'}
+                    empty={filtered ? 'Không có chứng từ nào khớp' : 'Không có chứng từ trả vựa nào'}
                     columns={[
                       {
                         key: 'no',
@@ -263,11 +268,13 @@ export default function SupplierPaymentsQueuePage() {
       ) : (
         <>
           <div className="op-toolbar">
-            <SearchBox key="adjustments" label="Tìm điều chỉnh công nợ" placeholder="Mã đề nghị, mã công nợ, mã Lô hoặc vựa" value={q} onSearch={(term) => filters.set({ q: term })} />
+            <SearchBox key="adjustments" label="Tìm điều chỉnh công nợ" placeholder="Tên vựa, tên Lô, số tiền hoặc mã công nợ" value={q} onSearch={(term) => filters.set({ q: term })} />
             <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
             <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
             <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
             <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
+            <DateRange label="Ngày gửi" from={from} to={to} onChange={filters.set} />
+            {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
           </div>
           <QueryView query={adjustments}>
             {(page) => (
@@ -275,7 +282,7 @@ export default function SupplierPaymentsQueuePage() {
                 <OpTable
                   rows={page.items}
                   rowKey={(r) => r.adjustmentId}
-                  empty={q ? 'Không có đề nghị nào khớp' : 'Không có đề nghị điều chỉnh công nợ nào'}
+                  empty={filtered ? 'Không có đề nghị nào khớp' : 'Không có đề nghị điều chỉnh công nợ nào'}
                   columns={[
                     { key: 'no', header: 'Lô & Vựa', cell: (r) => <Cell main={<><b>{r.batchCode}</b> · <span className="op-mono">{r.payableNo}</span></>} sub={r.supplierName} /> },
                     { key: 'kind', header: 'Đề nghị', cell: (r) => <Cell main={adjustmentKindLabel(r.adjustmentKind)} sub={r.reason} /> },

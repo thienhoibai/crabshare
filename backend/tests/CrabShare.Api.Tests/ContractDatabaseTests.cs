@@ -14,6 +14,7 @@ using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using SkiaSharp;
 
 namespace CrabShare.Api.Tests;
@@ -758,6 +759,20 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("4", preview.Values["batch.sourcing_lead_days"]);
         Assert.Equal("Trong vòng 4 ngày sau hạn gọi vốn", preview.Values["batch.expected_receipt_date"]);
         Assert.Equal("Chưa khai tài khoản nhận tiền trên CrabShare (cần bổ sung trước khi giải ngân)", preview.Values["operator.payout_account"]);
+    }
+
+    /// <summary>Phụ lục 1 của Lô trả thẳng nhà cung cấp ghi "áp dụng thay khoản 1 Điều 9" và "áp dụng thay khoản 3 Điều 8" cho mọi mẫu: số khoản phải còn đúng ở từng mẫu.</summary>
+    [Theory]
+    [InlineData("CT-2026-07")]
+    [InlineData("CT-2026-08")]
+    public async Task Direct_supplier_payment_rows_name_clauses_that_exist_in_the_template(string version)
+    {
+        await using var db = fixture.OpenDb();
+        var template = await db.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == version);
+        var text = new ContractTemplateDocuments(NullLogger<ContractTemplateDocuments>.Instance).Read(version, template.ContentHash).ReplaceLineEndings("\n");
+        string Article(int no) => text[text.IndexOf($"\n## Điều {no}. ", StringComparison.Ordinal)..text.IndexOf($"\n## Điều {no + 1}. ", StringComparison.Ordinal)];
+        Assert.Contains("\n1. Chi phí chuẩn được giải ngân từ Tài khoản của Lô vào tài khoản nhận tiền đã xác minh của Bên A", Article(9));
+        Assert.Contains("\n3. Phần tiết kiệm so với Chi phí chuẩn thuộc Bên A", Article(8));
     }
 
     [Fact]

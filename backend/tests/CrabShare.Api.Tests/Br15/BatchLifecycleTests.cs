@@ -1487,7 +1487,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal(33.9m, feed.GetProperty("quantity").GetDecimal());
         Assert.Equal(1_017_000L, feed.GetProperty("amount").GetInt64());
         var feedPlan = saved.GetProperty("capitalPlanSummary").GetProperty("feedPlan");
-        Assert.Equal((30_000L, 275L, 37), (feedPlan.GetProperty("unitPriceVnd").GetInt64(),
+        // Tiền mỗi con và %/ngày chia theo 33,5 ngày quy đổi, nên khớp mức 4,5%/ngày hiện lúc soạn Lô.
+        Assert.Equal((4.5m, 20m), (feedPlan.GetProperty("dailyPct").GetDecimal(), feedPlan.GetProperty("estimateTolerancePct").GetDecimal()));
+        Assert.Equal((30_000L, 304L, 37), (feedPlan.GetProperty("unitPriceVnd").GetInt64(),
             feedPlan.GetProperty("perCrabPerDayVnd").GetInt64(), feedPlan.GetProperty("fundedDays").GetInt32()));
 
         // Đổi số cua thì số kg tự đổi theo: 50 con = 11,25 kg -> 17,0 kg.

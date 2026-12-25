@@ -2,9 +2,9 @@
    xin giải ngân, hạn giải trình. GET /api/operator/tranches, POST /api/batches/{code}/tranches/{no}/request (BR-144, BR-145, BR-233). */
 import { OpEmpty, OpFacts, OpHeading, OpMeter, OpMore, OpPanel, QueryView, formatVnd, useGet } from '../../../shared/ui/console'
 import { MilestoneFlow, needsAction } from './MilestoneFlow'
-import { batchHref, useIsOwner, type MilestoneTranche } from './common'
+import { batchHref, operatorAmount, useIsOwner, type MilestoneTranche } from './common'
 
-const sum = (rows: MilestoneTranche[]) => rows.reduce((total, t) => total + t.plannedAmount, 0)
+const sum = (rows: MilestoneTranche[]) => rows.reduce((total, t) => total + operatorAmount(t), 0)
 const released = (rows: MilestoneTranche[]) => rows.filter((t) => t.status === 'Released')
 
 export default function DisbursementsPage() {

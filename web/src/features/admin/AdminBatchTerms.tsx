@@ -13,6 +13,8 @@ import { BEFORE_APPROVAL } from '../../shared/batch/batchStages'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
+import { SupplierAccountReview } from './SupplierAccountReview'
 
 const partyLink = (party: { partyId: number; legalName: string } | null) =>
   party ? <a className="op-link" href={`/admin/parties/${party.partyId}`}>{party.legalName}</a> : null
@@ -285,9 +287,16 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
                   : null,
               },
               { label: 'Đơn giá đầu vào', value: st.pricePerKgVnd != null ? `${formatVnd(st.pricePerKgVnd)} / kg` : null },
+              {
+                label: 'Sai số khối lượng cua',
+                value: detail.batch.costPlan?.seedWeightTolerancePct != null
+                  ? `±${detail.batch.costPlan.seedWeightTolerancePct.toLocaleString('vi-VN')}% (người nuôi khai, ghi trong hợp đồng)` : null,
+              },
               { label: 'Ngân sách mua cua dự kiến', value: st.plannedSeedBudgetVnd != null ? formatVnd(st.plannedSeedBudgetVnd) : null },
               { label: 'Thời hạn giao bù', value: st.replacementWindowHours != null ? `${st.replacementWindowHours} giờ` : null },
-              { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },
+              paysSupplierDirectly(b)
+                ? { label: 'Trả tiền cua', value: 'Chuyển thẳng cho nhà cung cấp trong 24 giờ sau khi QC nhận xong cua' }
+                : { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },
               { label: 'Hiệu lực báo giá tới', value: st.priceValidUntil ? formatDate(st.priceValidUntil) : 'Không giới hạn ngày' },
               { label: 'Ghi chú thoả thuận', value: st.agreementNote },
               {
@@ -302,6 +311,7 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
           </OpPanel>
         )
       })()}
+      {paysSupplierDirectly(b) && b.supplierTerms?.supplierPartyId && <SupplierAccountReview partyId={b.supplierTerms.supplierPartyId} />}
 
       {isP && (
         <OpPanel title="Vốn và thù lao người nuôi">
@@ -521,7 +531,18 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
             rows={detail.tranches}
             rowKey={(t) => t.no}
             columns={[
-              { key: 'no', header: 'Mốc', cell: (t) => <><b>{t.no}. {t.name ?? milestoneKindLabel(t.kind)}</b><br /><small className="rd-muted">{t.unlockCondition}</small></> },
+              {
+                key: 'no', header: 'Mốc',
+                cell: (t) => (
+                  <>
+                    <b>{t.no}. {t.name ?? milestoneKindLabel(t.kind)}</b><br />
+                    <small className="rd-muted">
+                      {t.unlockCondition}
+                      {t.kind === 'Receipt' && paysSupplierDirectly(detail.batch) && '. Gồm tiền cua chuyển thẳng nhà cung cấp.'}
+                    </small>
+                  </>
+                ),
+              },
               { key: 'pct', header: 'Tỷ lệ', num: true, cell: (t) => (t.pct !== null ? `${formatNumber(t.pct)}%` : '—') },
               { key: 'amount', header: 'Số tiền', num: true, cell: (t) => <Money value={t.plannedAmount} /> },
               { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="tranche" value={t.status} /> },

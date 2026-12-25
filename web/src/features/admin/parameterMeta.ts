@@ -86,6 +86,7 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   HarvestLocationMaxAgeSeconds: { group: 'Thu hoạch', name: 'Tuổi tối đa của mẫu vị trí', unit: 'giây', min: 30, max: 900, integer: true, help: 'Mẫu vị trí cũ hơn mức này phải lấy lại (mặc định 120).' },
   HarvestLocationMaxAccuracyM: { group: 'Thu hoạch', name: 'Sai số vị trí tối đa', unit: 'm', min: 10, max: 1000, integer: true, help: 'Sai số lớn hơn mức này thì phải thử lại hoặc nhờ Admin xác minh (mặc định 100).' },
   QcOnSiteRegionFilterEnabled: { group: 'Mua nguồn & Công nợ', name: 'Bật lọc QC kiểm thực địa theo tỉnh/thành', unit: '', min: 0, max: 1, integer: true, help: '1 = chỉ phân QC cùng tỉnh/thành đã duyệt; 0 = tắt lọc theo địa bàn.' },
+  MidCycleVisitAutoAssignEnabled: { group: 'Cảnh báo', name: 'Tự động phân QC thăm trại giữa vụ', unit: '', min: 0, max: 1, integer: true, help: '1 = hệ thống tự mời QC từ 48 giờ trước mốc giữa vụ; 0 = chỉ cảnh báo, Admin tự bố trí. Bật khi QC đã dùng bản ứng dụng có nút nhận lịch.' },
 }
 
 /** Giá trị kèm đơn vị: 1.000.000 đ, 30 phút, 2 %, 0,8. */

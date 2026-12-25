@@ -382,6 +382,7 @@ export function mockAdmin(api: Api): void {
   api.get(/^\/api\/batches\/[^/]+\/settlement-readiness$/, (call) => (call.path.includes(sellingReadiness.batchCode) ? sellingReadiness : batchReadiness))
   // Tiền
   api.get('/api/admin/tranches', trancheListReply(tranches))
+  api.get('/api/admin/supplier-payouts', { ...page1([], 20), waitingCount: 0 })
   api.get('/api/admin/funding/batches', fundingListReply(fundingBatches))
   api.get('/api/admin/settlements', settlementListReply(settlements))
   api.get(`/api/admin/settlements/${draftSettlement.settlementId}`, draftSettlement)

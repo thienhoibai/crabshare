@@ -12,12 +12,20 @@ import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../../account/data/sites_repository.dart';
+import '../batches/ras_batch_model.dart' show formatPct;
 import '../data/holding_repository.dart';
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
 import '../data/operator_repository.dart';
 import '../evidence/evidence_repository.dart';
 import '../measure/work_common.dart';
+
+/// Số kg ước tính kèm sai số người nuôi đã khai trong hợp đồng; lô cũ chưa khai thì chỉ có số kg.
+String _estimatedKg(SourcingConfirmPreviewModel p) {
+  final kg = formatNumber(p.estimatedWeightKg, 'kg');
+  final tolerance = p.seedWeightTolerancePct;
+  return tolerance == null ? kg : '$kg (±${formatPct(tolerance)}%)';
+}
 
 /// Màn Nguồn cua của một Lô (`/o/batches/:code/sourcing`):
 /// Đơn mua nguồn + Lập đơn mới + Lập phiếu nhận hàng + Xem tiến độ kiểm đầu vào (poll 15s).
@@ -1198,7 +1206,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                     : (preview.inputWeightBracketId ?? '—'),
                               ),
                               ('Đơn giá đầu vào', '${formatVnd(preview.pricePerKgVnd)}/kg'),
-                              ('Khối lượng ước tính', formatNumber(preview.estimatedWeightKg, 'kg')),
+                              ('Khối lượng ước tính', _estimatedKg(preview)),
                               ('Ngân sách mua nguồn', formatVnd(preview.seedBudgetVnd)),
                               if ((preview.expectedDeliveryDate ?? '').isNotEmpty)
                                 ('Ngày giao dự kiến', preview.expectedDeliveryDate!),
@@ -1208,7 +1216,10 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                   '${preview.receivingSiteName}${(preview.receivingSiteAddress ?? '').isNotEmpty ? ' — ${preview.receivingSiteAddress}' : ''}',
                                 ),
                               ('Thời hạn giao bù', '${preview.replacementWindowHours} giờ'),
-                              ('Hạn công nợ vựa', '${preview.creditDays} ngày'),
+                              if (_payables?.paysSupplierDirectly ?? false)
+                                ('Trả tiền cua', 'CrabShare trả thẳng vựa trong 24 giờ sau khi QC nhận xong')
+                              else
+                                ('Hạn công nợ vựa', '${preview.creditDays} ngày'),
                             ],
                           ),
                           if (preview.scheduleRecoveryRequiresAdmin) ...[
@@ -1268,6 +1279,11 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                     } else if (p.totalRemainingVnd <= 0) {
                       statusLine = 'Đã thanh toán xong';
                       statusColor = palette.success;
+                    } else if (p.platformPayVnd > 0) {
+                      statusLine = p.totalReportableRemainingVnd > 0
+                          ? 'CrabShare trả ${formatVnd(p.platformPayVnd)} · Bạn trả phần vượt ${formatVnd(p.totalReportableRemainingVnd)}'
+                          : 'CrabShare trả ${formatVnd(p.platformPayVnd)}, bạn không phải trả khoản này';
+                      statusColor = palette.info;
                     } else if (p.overdueCount > 0) {
                       statusLine = 'Quá hạn trả · còn phải trả ${formatVnd(p.totalRemainingVnd)}';
                       statusColor = palette.danger;
@@ -1295,13 +1311,15 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                               ('Đã xác nhận trả', formatVnd(p.totalVerifiedPaidVnd)),
                               if (p.totalPendingPaidVnd > 0)
                                 ('Đang chờ Admin duyệt', formatVnd(p.totalPendingPaidVnd)),
-                              ('Còn được báo trả', formatVnd(p.totalReportableRemainingVnd)),
-                              (
-                                'Hạn trả chung',
-                                p.commonEffectiveDueDate != null && p.commonEffectiveDueDate!.isNotEmpty
-                                    ? p.commonEffectiveDueDate!
-                                    : 'Chờ hoàn tất nghiệm thu',
-                              ),
+                              if (!p.paysSupplierDirectly || p.totalReportableRemainingVnd > 0)
+                                ('Còn được báo trả', formatVnd(p.totalReportableRemainingVnd)),
+                              if (!p.paysSupplierDirectly)
+                                (
+                                  'Hạn trả chung',
+                                  p.commonEffectiveDueDate != null && p.commonEffectiveDueDate!.isNotEmpty
+                                      ? p.commonEffectiveDueDate!
+                                      : 'Chờ hoàn tất nghiệm thu',
+                                ),
                               if (p.operatorOverageVnd > 0)
                                 ('Hộ nuôi tự bù vượt ngân sách', formatVnd(p.operatorOverageVnd)),
                               if (p.underBudgetVnd > 0 && (p.dueDateStatus == 'Locked' || p.dueDateStatus == 'ShortCloseLocked'))
@@ -1315,7 +1333,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                               style: TextStyle(color: palette.warning, fontSize: 12),
                             ),
                           ],
-                          if ((p.blockedReason ?? '').isNotEmpty) ...[
+                          if ((p.blockedReason ?? '').isNotEmpty && p.platformPayVnd == 0) ...[
                             const SizedBox(height: 6),
                             Text(p.blockedReason!, style: TextStyle(color: palette.danger, fontSize: 12)),
                           ],
@@ -1414,7 +1432,7 @@ class _SourcingPageState extends ConsumerState<SourcingPage> {
                                   ),
                                   if (isV2) ('Có thể nhận thêm', '${o.availableToReceiveCount} con'),
                                   ('Đơn giá', '${formatVnd(o.unitPrice)}/kg'),
-                                  if (o.creditDays != null) ('Thời hạn trả vựa', '${o.creditDays} ngày'),
+                                  if (o.creditDays != null && !(_payables?.paysSupplierDirectly ?? false)) ('Thời hạn trả vựa', '${o.creditDays} ngày'),
                                   if (o.orderedOn != null) ('Ngày đặt', formatDate(o.orderedOn!)),
                                   if (isV2 && (o.scheduledDate ?? '').isNotEmpty)
                                     (

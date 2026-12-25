@@ -1,11 +1,21 @@
+using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Payments;
 
 // Tiền là số nguyên đồng (long).
 
-/// <summary>Bộ lọc danh sách lệnh chi; để trống là không lọc. Q tìm theo số lệnh, mã Lô, tên người nhận, ghi chú.</summary>
-public sealed class PaymentInstructionQuery : SearchQuery
+/// <summary>Tiền vào chờ đối soát. Q tìm theo nội dung chuyển khoản, số tiền, mã giao dịch, mã khoản thu, tên Lô, tên trại, mã Lô; from/to là ngày tiền vào.</summary>
+public sealed class UnmatchedTransactionQuery : DatedSearchQuery
+{
+    [AllowedValues(null, "Unmatched", "LatePayment")]
+    public string? MatchStatus { get; set; }
+}
+
+/// <summary>
+/// Bộ lọc danh sách lệnh chi; để trống là không lọc. Q tìm theo số lệnh, số tiền, tên người nhận, ghi chú, tên Lô, tên trại, mã Lô; from/to là ngày lập lệnh.
+/// </summary>
+public sealed class PaymentInstructionQuery : DatedSearchQuery
 {
     /// <summary>Disbursement, Payout, Refund, TaxPayment.</summary>
     public string? Type { get; set; }

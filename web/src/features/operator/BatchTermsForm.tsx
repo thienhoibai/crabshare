@@ -443,10 +443,10 @@ export default function BatchTermsForm({
   const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
   const crabTypeOptions = showLegacyOilRoe
     ? [
-        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub })),
-        { value: 'OilRoeCrab', label: 'Cua gạch dầu', sub: 'Nuôi cua gạch dầu' },
+        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label })),
+        { value: 'OilRoeCrab', label: 'Cua gạch dầu' },
       ]
-    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub }))
+    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label }))
 
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]

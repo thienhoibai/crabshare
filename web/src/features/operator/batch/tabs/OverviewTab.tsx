@@ -40,6 +40,7 @@ import {
 } from '../../../../shared/ui/console'
 import { settlementBasisLabel } from '../../opA'
 import { useDirectSale } from '../../sales/useDirectSale'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BatchTabProps } from '../types'
 
 type Next = { title: string; stage: number; links: { tab: string; text: string }[] }
@@ -188,6 +189,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   return (
     <div className="op-split">
       <div>
+        <FarmVisitCard batch={b} />
         <OpPanel
           accent={canOpenEarly}
           title={next.title}

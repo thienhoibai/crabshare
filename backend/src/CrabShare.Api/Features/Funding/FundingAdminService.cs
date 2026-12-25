@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -30,9 +31,11 @@ public sealed class FundingAdminService(AppDbContext db, TimeProvider clock)
             var rank = Array.IndexOf(Stages, stage);
             query = query.Where(x => x.Rank == rank);
         }
-        if (filter.Term() is { } term)
-            query = query.Where(x => x.Batch.BatchCode.Contains(term) || EF.Functions.Collate(x.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(x.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        foreach (var (word, _) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(x => lots.Any(b => b.BatchId == x.Batch.BatchId));
+        }
 
         var page = await query.OrderBy(x => x.Rank).ThenBy(x => x.Batch.FundingDeadline).ThenBy(x => x.Batch.BatchId)
             .Select(x => x.Batch)

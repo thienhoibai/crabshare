@@ -78,6 +78,8 @@ public class Br15Fixture : IAsyncLifetime
             foreach (var batch in Regex.Split(await File.ReadAllTextAsync(file), @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
                 if (!string.IsNullOrWhiteSpace(batch))
                     await new SqlCommand(batch, connection) { CommandTimeout = 120 }.ExecuteNonQueryAsync();
+            // Phần lớn ca kiểm thử theo dõi luồng mua chịu của các Lô cũ; ca trả thẳng nhà cung cấp (V117) tự bật bằng SeedPayAsync.
+            await SetSeedPayPolicyAsync(connection, direct: false);
         }
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -87,6 +89,7 @@ public class Br15Fixture : IAsyncLifetime
                 .UseSetting("Sourcing:QcResponseTimeoutJob:Enabled", "false")
                 .UseSetting("Holding:HarvestScheduleJob:Enabled", "false")
                 .UseSetting("Quality:HarvestQcJob:Enabled", "false")
+                .UseSetting("Quality:MidCycleVisitJob:Enabled", "false")
                 .UseSetting("Detection:Enabled", "false")
                 .UseSetting("Detection:ModelPath", "")
                 .UseSetting("Storage:Provider", "Local")
@@ -112,6 +115,18 @@ public class Br15Fixture : IAsyncLifetime
             await db.SaveChangesAsync();
         }
     }
+
+    /// <summary>Chọn cách trả tiền cua mà chính sách cho phép: trả thẳng nhà cung cấp hoặc mua chịu qua hộ nuôi.</summary>
+    public async Task SeedPayAsync(bool direct)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await SetSeedPayPolicyAsync(connection, direct);
+    }
+
+    private static Task SetSeedPayPolicyAsync(SqlConnection connection, bool direct) => new SqlCommand(
+        $"UPDATE dbo.batch_capital_policy SET allow_direct_supplier_payout = {(direct ? 1 : 0)}, allow_credit_reimburse_payout = {(direct ? 0 : 1)}", connection)
+        .ExecuteNonQueryAsync();
 
     public async Task DisposeAsync()
     {

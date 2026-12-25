@@ -20,6 +20,8 @@ import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useActi
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import type { BatchTabProps } from '../types'
 import ProcurementCaseForm from './ProcurementCaseForm'
+import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
+import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import SupplierPayablesSection from './SupplierPayablesSection'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
@@ -1208,12 +1210,14 @@ function SingleSupplierConfirmCard({
   code,
   api,
   preview,
+  paysDirect,
   onConfirmed,
   onReload,
 }: {
   code: string
   api: string
   preview: SourcingConfirmPreviewResponse
+  paysDirect: boolean
   onConfirmed: () => void
   onReload: () => void
 }) {
@@ -1339,11 +1343,15 @@ function SingleSupplierConfirmCard({
               : preview.inputWeightBracketId ?? '—',
           },
           { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
-          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
+          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg${
+            preview.seedWeightTolerancePct != null ? ` (±${num(preview.seedWeightTolerancePct)}%)` : ''
+          }` },
           { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">
-          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · Trả vựa <b>{preview.creditDays} ngày</b> sau khi hoàn tất nghiệm thu đầu vào cả lô
+          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · {paysDirect
+            ? <>CrabShare trả thẳng vựa trong <b>24 giờ</b> sau khi QC nhận xong cua</>
+            : <>Trả vựa <b>{preview.creditDays} ngày</b> sau khi hoàn tất nghiệm thu đầu vào cả lô</>}
           {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
           {preview.receivingSiteName ? ` · Nhận tại ${preview.receivingSiteName}${preview.receivingSiteAddress ? ` (${preview.receivingSiteAddress})` : ''}` : ''}
           {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.
@@ -1602,6 +1610,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           code={code}
           api={api}
           preview={preview.data}
+          paysDirect={paysSupplierDirectly(b)}
           onConfirmed={() => {
             void queryClient.invalidateQueries()
             void orders.refetch()
@@ -1706,7 +1715,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                         `Đặt ${formatDate(o.orderedOn)}`,
                         o.expectedDeliveryDate ? `Giao dự kiến ${formatDate(o.expectedDeliveryDate)}` : null,
                         o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null,
-                        o.creditDays ? `Hạn trả +${o.creditDays} ngày` : null,
+                        o.creditDays && !paysSupplierDirectly(b) ? `Hạn trả +${o.creditDays} ngày` : null,
                         o.minWeightG && o.maxWeightG ? `Cỡ ${o.minWeightG}–${o.maxWeightG} g` : null,
                         o.agreedSpec || null,
                       ].filter(Boolean).join(' · ')
@@ -1806,6 +1815,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           </OpPanel>
         )}
 
+        {paysSupplierDirectly(b) && received > 0 && <SupplierPayoutCard code={code} />}
         <SupplierPayablesSection code={code} settlementBasis={b.settlementBasis} sourcingPolicy={b.sourcingPolicy} />
 
         {!isSingleSupplierV2 && ordering && <OrderDialog code={code} batch={b} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}

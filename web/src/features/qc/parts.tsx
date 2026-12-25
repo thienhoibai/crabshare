@@ -19,9 +19,11 @@ export function Group({ title, hint, required, source, children }: { title: stri
 }
 
 /** Địa điểm trại/trạm kiểm phẩm và người liên hệ cho đúng nhiệm vụ đang phân cho QC. */
-export function QcLocationCard({ location, kind, heading = true }: {
+export function QcLocationCard({ location, kind, scheduled = false, heading = true }: {
   location?: QcTaskLocationResponse | null
   kind?: string
+  /** Lần thăm đã hẹn giờ và báo chủ hộ, nên không còn là kiểm tra đột xuất. */
+  scheduled?: boolean
   heading?: boolean
 }) {
   if (!location || (!location.siteName && !location.address && location.latitude == null && !location.contactName && !location.contactPhone)) {
@@ -54,7 +56,11 @@ export function QcLocationCard({ location, kind, heading = true }: {
         </a>
       )}
       {kind === 'SiteVisit' && (
-        <OpNote tone="info">Chỉ xác nhận khi đã đến gần trại, để việc kiểm tra là đột xuất (hệ thống kiểm GPS trong bán kính 2 km).</OpNote>
+        <OpNote tone="info">
+          {scheduled
+            ? 'Lập biên bản ngay tại trại: hệ thống kiểm GPS trong bán kính 2 km.'
+            : 'Chỉ xác nhận khi đã đến gần trại, để việc kiểm tra là đột xuất (hệ thống kiểm GPS trong bán kính 2 km).'}
+        </OpNote>
       )}
     </div>
   )

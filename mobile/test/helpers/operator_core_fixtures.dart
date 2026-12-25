@@ -280,6 +280,9 @@ class FarmServer {
   List<Map<String, dynamic>> careBatches = [careBatchJson()];
   List<Map<String, dynamic>> logs = [];
   List<Map<String, dynamic>> water = [];
+
+  /// Lịch QC thăm trại giữa vụ mà chủ hộ thấy; null là chưa có lịch.
+  Map<String, dynamic>? farmVisit;
   String evidenceStatus = 'Accepted';
   String duplicateMatch = 'None';
   int nextEvidenceId = 500;
@@ -361,6 +364,7 @@ class FarmServer {
       }
       if (path.endsWith('/boxes')) return _json(boxes);
       if (path.endsWith('/crab-units')) return _json(crabs);
+      if (path.endsWith('/mid-cycle-visit')) return _json(farmVisit ?? {'state': 'None', 'notices': <dynamic>[]});
       if (path.endsWith('/holding')) return holding == null ? _problem(404, 'Lô chưa có đợt lưu nuôi.') : _json(holding);
       if (path.endsWith('/water-readings')) return _json(water);
       if (path.startsWith('/api/crab-units/')) return _json(_crab(segments.last));

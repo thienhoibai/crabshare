@@ -28,14 +28,17 @@ export const isIdNumber = (value: string) => /^[0-9]{12}$/.test(value.trim())
 const compact = (value: string) => value.replace(/[\s.\-\u2010-\u2015]/g, '')
 /** Chuỗi có chứa số CCCD. */
 const hasIdNumber = (value: string) => /[0-9]{12}/.test(compact(value))
-/** Phần đầu của một số CCCD đang gõ dở. Số điện thoại cũng có dạng này, nên chỉ dùng ở ô không tìm theo số điện thoại. */
-const startsIdNumber = (value: string) => /^0[0-9]{3,}$/.test(compact(value))
+/** Số di động đã gõ đủ. */
+const isMobileNumber = (value: string) => /^0[35789][0-9]{8}$/.test(compact(value))
+/** Phần đầu của một số CCCD đang gõ dở. Số điện thoại gõ dở cũng có dạng này; chỉ khi gõ đủ mới phân biệt được. */
+const startsIdNumber = (value: string) => /^0[0-9]{3,}$/.test(compact(value)) && !isMobileNumber(value)
 
 /**
  * Từ khoá `q` của danh sách người dùng và hàng eKYC. Từ khoá nằm trên thanh địa chỉ (lịch sử trình duyệt, nhật ký máy chủ) nên số CCCD
  * không bao giờ được vào đây: gõ hoặc dán số thì không tìm, chỉ hiện `note`; mở đường dẫn có sẵn số thì bỏ nó khỏi địa chỉ.
- * `partial`: ô tự tìm trong lúc gõ nên từ chối cả số đang gõ dở, và bỏ khỏi địa chỉ mấy chữ số đầu đã lỡ gửi. `typed` là chữ để lại
- * trong ô: từ khoá bị từ chối vẫn nằm đó, nếu xoá thì phần gõ tiếp không còn giống số CCCD và sẽ được gửi đi.
+ * `partial`: ô tự tìm trong lúc gõ nên từ chối cả số đang gõ dở (trừ số di động đã đủ), và bỏ khỏi địa chỉ mấy chữ số đầu đã lỡ gửi.
+ * `typed` là chữ để lại trong ô: từ khoá bị từ chối vẫn nằm đó, nếu xoá thì phần gõ tiếp không còn giống số CCCD và sẽ được gửi đi.
+ * Số di động gửi đi ở dạng liền, vì máy chủ không ghép số viết có dấu chấm. `forget`: bỏ từ khoá vừa bị từ chối, dùng khi xoá mọi bộ lọc.
  */
 export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>, where: string, partial = false) {
   const refuses = (value: string) => hasIdNumber(value) || (partial && startsIdNumber(value))
@@ -56,13 +59,14 @@ export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>,
     search: (term: string) => {
       if (!refuses(term)) {
         setLast(null)
-        set({ q: term })
+        set({ q: partial && isMobileNumber(term) ? compact(term) : term })
         return
       }
       const begun = partial && /^[0-9]+$/.test(compact(q)) && compact(term).startsWith(compact(q))
       setLast({ term, q: begun ? '' : q })
       if (begun) set({ q: null })
     },
+    forget: () => setLast(null),
     note: refused ? <OpNote tone="info">Ô này không tìm theo số CCCD. {where}</OpNote> : null,
   }
 }

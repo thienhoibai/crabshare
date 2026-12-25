@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, api }) => {
 test('hàng chờ xử lý: mỗi mốc hiện Lô, điều kiện mở mốc, số tiền, tiến trình và trạng thái', async ({ page, api }) => {
   await page.goto('/admin/tranches')
   await expect(page.getByRole('heading', { name: 'Duyệt giải ngân', level: 1 })).toBeVisible()
-  await expect(page.getByRole('tab')).toHaveText(['Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
+  await expect(page.getByRole('tab')).toHaveText(['Trả nhà cung cấp', 'Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
   await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveAttribute('aria-selected', 'true')
   // Mục chờ xử lý không gửi status: máy chủ tự trả các mốc đã xin và các mốc cần giải trình.
   expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])

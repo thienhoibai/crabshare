@@ -39,13 +39,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
     public async Task<PagedResult<AdminBatchResponse>> ListAsync(BatchListQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var query = db.Batches.AsNoTracking().Include(b => b.Operator)
-            .Where(b => (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
-        if (filter.PhaseStatusList() is { } phaseStatuses) query = query.Where(b => phaseStatuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        var page = await db.Batches.AsNoTracking().Include(b => b.Operator).Filter(filter).OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         return page.With(await DetailsAsync(page.Items, includeCost: false, ct));
     }
 
@@ -84,6 +78,10 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 await db.StandardCostVersions.AnyAsync(v => v.BatchId == b.BatchId && v.Status == "Locked", ct))
                 throw new BusinessRuleException("batch.invalid_cost_version", "Cần đúng một phiên bản kế hoạch chi phí đã gửi, chưa có phiên bản khoá.");
             await batches.ValidateForReviewAsync(b, cost, ct);
+            if (b.PaysSupplierDirectly() && b.SupplierPartyId is { } supplierId &&
+                await Accounts.SupplierAccountService.StateForPartyAsync(db, supplierId, ct) != Accounts.SupplierAccountService.Verified)
+                throw new BusinessRuleException("batch.supplier_account_unverified",
+                    "Xác minh tài khoản ngân hàng của nhà cung cấp trước khi duyệt Lô, vì tiền cua sẽ chuyển thẳng vào đó.");
             if (b.HasHolding) await batches.EnsureUnreservedBoxesAsync(b, includePending: false, ct);
             var receipt = b.ExpectedReceiptDate is { } date ? new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)) : (DateTimeOffset?)null;
             var before = await DetailAsync(b, ct);

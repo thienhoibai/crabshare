@@ -1,12 +1,12 @@
-/* /admin/audit-log — Nhật ký kiểm toán (UC43): lọc theo loại đối tượng và khoảng ngày, phân trang, xuất CSV.
-   GET /api/admin/audit-log (EntityType, From, To, ThroughAuditId, Page, PageSize) trả kèm kết quả kiểm tra chuỗi băm.
+/* /admin/audit-log — Nhật ký kiểm toán (UC43): tìm theo từ khoá, lọc theo loại đối tượng và khoảng ngày, phân trang, xuất CSV.
+   GET /api/admin/audit-log (Q, EntityType, From, To, ThroughAuditId, Page, PageSize) trả kèm kết quả kiểm tra chuỗi băm.
    GET /api/admin/audit-log/export xuất CSV cùng bộ lọc (tối đa 5.000 dòng mỗi lần). */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Download, RefreshCw } from '../../shared/ui/icons'
 import type { AuditChainResult, AuditLogPage, AuditLogRow } from '../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, Pager, QueryView, Select, formatDateTime, openFile, useGet, useUrlFilters,
+  Input, OpBadge, OpBtn, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, formatDateTime, openFile, useGet, useUrlFilters,
 } from '../../shared/ui/console'
 
 /** Tên dễ đọc của các loại đối tượng hay gặp; loại khác hiện nguyên mã. */
@@ -32,6 +32,7 @@ const pretty = (json: string | null) => {
 export default function AdminAuditLog() {
   const filters = useUrlFilters()
   const queryClient = useQueryClient()
+  const q = filters.get('q')
   const entityType = filters.get('entityType')
   const from = filters.get('from')
   const to = filters.get('to')
@@ -41,7 +42,7 @@ export default function AdminAuditLog() {
   const [verified, setVerified] = useState<AuditChainResult | null>(null)
   const rangeOk = !from || !to || from <= to
   const log = useGet<AuditLogPage>(rangeOk ? '/api/admin/audit-log' : null, {
-    entityType, from, to, throughAuditId: through, page: filters.page, pageSize: 50,
+    q, entityType, from, to, throughAuditId: through, page: filters.page, pageSize: 50,
     verifyChain: filters.page > 1 && verified ? false : undefined,
   })
 
@@ -49,6 +50,7 @@ export default function AdminAuditLog() {
 
   const exportCsv = () => {
     const query = new URLSearchParams()
+    if (q) query.set('q', q)
     if (entityType) query.set('entityType', entityType)
     if (from) query.set('from', from)
     if (to) query.set('to', to)
@@ -71,6 +73,7 @@ export default function AdminAuditLog() {
       />
 
       <div className="op-toolbar">
+        <SearchBox label="Tìm nhật ký" placeholder="Người thực hiện, hành động hoặc số của đối tượng" value={q} onSearch={(term) => filters.set({ q: term, through: null })} />
         <Select aria-label="Loại đối tượng" value={entityType} onChange={(e) => filters.set({ entityType: e.target.value, through: null })}>
           <option value="">Mọi loại đối tượng</option>
           {Object.entries(ENTITY).sort((a, b) => a[1].localeCompare(b[1], 'vi')).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -78,7 +81,7 @@ export default function AdminAuditLog() {
         </Select>
         <Input type="date" aria-label="Từ ngày" value={from} max={to || undefined} onChange={(e) => filters.set({ from: e.target.value, through: null })} />
         <Input type="date" aria-label="Đến ngày" value={to} min={from || undefined} onChange={(e) => filters.set({ to: e.target.value, through: null })} />
-        {(entityType || from || to) && <OpBtn variant="ghost" sm onClick={() => filters.set({ entityType: null, from: null, to: null, through: null })}>Bỏ lọc</OpBtn>}
+        {(q || entityType || from || to) && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, entityType: null, from: null, to: null, through: null })}>Bỏ lọc</OpBtn>}
       </div>
       {!rangeOk && <OpNote tone="danger">Ngày bắt đầu không được sau ngày kết thúc.</OpNote>}
 

@@ -7,14 +7,18 @@ import { awaitsMySignature, scanPending, useContract } from '../../shared/contra
 import { useSignActions } from '../../shared/contracts/useSignActions'
 import { contributeHref } from './investorShared'
 import {
-  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, Pager, QueryView, SearchBox, StatusBadge, openFile, useGet,
+  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge, openFile, useGet,
   useUrlFilters,
 } from '../../shared/ui/console'
+
+/** Nhóm hợp đồng do máy chủ chia theo bên đang đăng nhập và loại Lô: ở Lô ký trước trả sau, ký rồi mà chưa chuyển khoản vẫn là việc của nhà đầu tư. */
+const GROUPS = { AwaitingMe: 'Chờ tôi ký hoặc chuyển khoản', AwaitingOther: 'Chờ người nuôi', Done: 'Đủ chữ ký' }
 
 export default function ContractsPage() {
   const filters = useUrlFilters()
   const q = filters.get('q')
-  const list = useGet<ContractPage>('/api/me/contracts/paged', { q, page: filters.page, pageSize: 20 })
+  const group = filters.get('group') in GROUPS ? filters.get('group') : ''
+  const list = useGet<ContractPage>('/api/me/contracts/paged', { q, group, page: filters.page, pageSize: 20 })
   const picked = Number(filters.get('id')) || null
   // Máy chủ xếp hợp đồng chờ tôi ký lên đầu nên trang 1 luôn có nó.
   const selected = picked ?? list.data?.items.find(awaitsMySignature)?.contractId ?? null
@@ -29,12 +33,16 @@ export default function ContractsPage() {
       <OpHeading title="Hợp đồng" description="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token." />
 
       <QueryView query={list}>
-        {({ items, page, pageSize, total }) => total === 0 && !q ? (
+        {({ items, page, pageSize, total }) => total === 0 && !q && !group ? (
           <OpEmpty title="Bạn chưa có hợp đồng nào"><a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô đang gọi vốn</a></OpEmpty>
         ) : (
           <>
             <div className="op-toolbar">
-              <SearchBox label="Tìm hợp đồng" placeholder="Số hợp đồng, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm hợp đồng" placeholder="Tên Lô, tên trại hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <Select aria-label="Chữ ký" value={group} onChange={(e) => filters.set({ group: e.target.value })}>
+                <option value="">Mọi trạng thái ký</option>
+                {Object.entries(GROUPS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+              </Select>
             </div>
             <OpPanel>
               <OpTable

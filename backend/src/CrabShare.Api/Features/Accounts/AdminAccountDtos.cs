@@ -13,8 +13,8 @@ public sealed class AdminUserQuery
     public string? Q { get; set; }
 }
 
-/// <summary>Q tìm theo mã, họ tên hoặc email của tài khoản được kiểm tra.</summary>
-public sealed class AdminKycQuery : SearchQuery
+/// <summary>Q tìm theo mã, họ tên, email hoặc số điện thoại của tài khoản được kiểm tra; from/to là ngày kiểm tra.</summary>
+public sealed class AdminKycQuery : DatedSearchQuery
 {
     [AllowedValues(null, "Pending", "Passed", "Failed", "ExceptionApproved")]
     public string? Result { get; set; } = "Failed";

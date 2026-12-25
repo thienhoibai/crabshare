@@ -22,8 +22,8 @@ public sealed class AdminPaymentsController(PaymentInstructionQueryService instr
     public async Task<ActionResult<PaymentInstructionResponse>> Send(long id, CancellationToken ct) => Ok(await payouts.SendAsync(id, ct));
 
     [HttpGet("payments/unmatched")]
-    [EndpointSummary("UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay; q tìm theo mã giao dịch, nội dung, số tiền, mã Lô")]
-    public async Task<ActionResult<PagedResult<UnmatchedTransactionResponse>>> Unmatched([FromQuery] SearchQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+    [EndpointSummary("UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay; q tìm theo nội dung, số tiền, tên Lô, tên trại, mã giao dịch")]
+    public async Task<ActionResult<PagedResult<UnmatchedTransactionResponse>>> Unmatched([FromQuery] UnmatchedTransactionQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await payouts.ListUnmatchedAsync(filter, paging, ct));
 
     [HttpGet("payments/unmatched/{id:long}/orders")]

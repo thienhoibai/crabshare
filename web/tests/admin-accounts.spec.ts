@@ -72,7 +72,7 @@ test.describe('Quản trị', () => {
 
   for (const { name, path, list, box, hint } of [
     { name: 'người dùng', path: '/admin/users', list: USERS, box: 'Tìm người dùng', hint: 'Ô này không tìm theo số CCCD. Sang mục Kiểm tra eKYC rồi bấm Tìm theo số CCCD.' },
-    { name: 'kiểm tra eKYC', path: '/admin/users?tab=kyc', list: KYC, box: 'Tìm lần kiểm tra', hint: 'Ô này không tìm theo số CCCD. Bấm Tìm theo số CCCD để tra.' },
+    { name: 'kiểm tra eKYC', path: '/admin/users?tab=kyc', list: KYC, box: 'Tìm lần kiểm tra', hint: 'Ô này không tìm theo số CCCD. Số điện thoại thì gõ đủ 10 số; số CCCD thì bấm Tìm theo số CCCD.' },
   ]) {
     test(`ô tìm ${name}: dán số CCCD thì không gửi đi, không lên địa chỉ, chỉ nhắc chỗ tra đúng`, async ({ page, api }) => {
       const digits = (text: string) => decodeURIComponent(text).replace(/\D/g, '')
@@ -98,14 +98,11 @@ test.describe('Quản trị', () => {
       expect(api.calls.filter((c) => digits(c.path + JSON.stringify(c.query)).includes(ID_NUMBER))).toEqual([])
       expect(digits(page.url().split('?')[1])).toBe('')
 
-      // Số điện thoại 10 chữ số vẫn tìm như thường ở danh sách người dùng. Hàng eKYC không tìm theo số điện thoại, nên coi là số đang gõ dở.
+      // Số điện thoại 10 chữ số vẫn tìm như thường.
       await input.fill('0912 345 678')
       await input.press('Enter')
-      if (list === USERS) await expect.poll(() => api.sent('GET', list).at(-1)!.query.q).toBe('0912 345 678')
-      else {
-        await expect(page.getByText(hint)).toBeVisible()
-        expect(api.sent('GET', list)).toHaveLength(before)
-      }
+      await expect.poll(() => api.sent('GET', list).at(-1)!.query.q?.replace(/ /g, '')).toBe('0912345678')
+      await expect(page.getByText(hint)).toHaveCount(0)
     })
 
     test(`địa chỉ mở sẵn có số CCCD ở danh sách ${name}: bỏ khỏi địa chỉ và không gửi đi`, async ({ page, api }) => {
@@ -121,7 +118,7 @@ test.describe('Quản trị', () => {
 
   test('ô tìm eKYC tự tìm khi đang gõ: gõ chậm một số CCCD thì phần đầu không ở lại địa chỉ, phần gõ tiếp không gửi đi', async ({ page, api }) => {
     await page.goto('/admin/users?tab=kyc')
-    const hint = page.getByText('Ô này không tìm theo số CCCD. Bấm Tìm theo số CCCD để tra.')
+    const hint = page.getByText('Số điện thoại thì gõ đủ 10 số; số CCCD thì bấm Tìm theo số CCCD.')
     const input = page.getByLabel('Tìm lần kiểm tra')
     await input.fill('001')
     await expect(page).toHaveURL(/q=001/)
@@ -143,6 +140,43 @@ test.describe('Quản trị', () => {
     await input.fill('2041')
     await expect.poll(() => api.sent('GET', KYC).at(-1)!.query.q).toBe('2041')
     await expect(hint).toHaveCount(0)
+  })
+
+  test('ô tìm eKYC: số di động gõ đủ 10 số thì tìm, viết liền hay cách quãng đều được; gõ thêm số nữa thì bỏ khỏi địa chỉ', async ({ page, api }) => {
+    await page.goto('/admin/users?tab=kyc')
+    const hint = page.getByText('Số điện thoại thì gõ đủ 10 số; số CCCD thì bấm Tìm theo số CCCD.')
+    const input = page.getByLabel('Tìm lần kiểm tra')
+    await expect(input).toHaveAttribute('placeholder', 'Họ tên, email hoặc số điện thoại')
+    for (const typed of ['0912345678', '038 456 7890', '0703.345.678']) {
+      await input.fill(typed)
+      await expect.poll(() => api.sent('GET', KYC).at(-1)!.query.q).toBe(typed.replace(/[ .]/g, ''))
+      await expect(hint).toHaveCount(0)
+    }
+    await input.pressSequentially('9')
+    await expect(hint).toBeVisible()
+    await expect(page).not.toHaveURL(/q=/)
+    await expect(input).toHaveValue('07033456789')
+  })
+
+  test('ô tìm eKYC: dãy số bắt đầu bằng 0 mà không phải số di động đủ 10 số thì không gửi đi, Bỏ lọc thì xoá khỏi ô', async ({ page, api }) => {
+    await page.goto('/admin/users?tab=kyc&checkType=EkycIdFace')
+    const hint = page.getByText('Số điện thoại thì gõ đủ 10 số; số CCCD thì bấm Tìm theo số CCCD.')
+    const input = page.getByLabel('Tìm lần kiểm tra')
+    await expect.poll(() => api.sent('GET', KYC).some((c) => c.query.checkType === 'EkycIdFace')).toBe(true)
+    for (const typed of ['0912', '0912 345 67', '0012345678', '0212 345 678', '0912 345 6789']) {
+      await input.fill('')
+      await expect(hint).toHaveCount(0)
+      await input.fill(typed)
+      await expect(hint).toBeVisible()
+      await expect(input).toHaveValue(typed)
+    }
+    expect(api.sent('GET', KYC).filter((c) => c.query.q)).toEqual([])
+    await expect(page).not.toHaveURL(/q=/)
+
+    await page.getByRole('button', { name: 'Bỏ lọc' }).click()
+    await expect(input).toHaveValue('')
+    await expect(hint).toHaveCount(0)
+    await expect(page).not.toHaveURL(/checkType=/)
   })
 
   test('khoá rồi mở khoá tài khoản: bắt buộc lý do, trạng thái hiện theo máy chủ', async ({ page, api }) => {

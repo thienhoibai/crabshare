@@ -65,7 +65,7 @@ export default function AdminFunding() {
       )}
 
       <div className="op-toolbar">
-        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
         <Select aria-label="Giai đoạn" value={stage} onChange={(e) => filters.set({ stage: e.target.value })}>
           <option value="">Mọi giai đoạn</option>
           {FUNDING_STAGE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}

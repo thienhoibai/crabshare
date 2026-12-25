@@ -73,6 +73,7 @@ public static class ParamKeys
     public const string HarvestCheckInEarlyMinutes = "HarvestCheckInEarlyMinutes";
     public const string HarvestLocationMaxAgeSeconds = "HarvestLocationMaxAgeSeconds";
     public const string HarvestLocationMaxAccuracyM = "HarvestLocationMaxAccuracyM";
+    public const string MidCycleVisitAutoAssignEnabled = "MidCycleVisitAutoAssignEnabled";
     public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
     public const string TransportLossAlertPct = "TransportLossAlertPct";
     public const string LiquidationMinTurnoutPct = "LiquidationMinTurnoutPct";
@@ -120,6 +121,7 @@ public static class ParamKeys
         HarvestCheckInEarlyMinutes,
         HarvestLocationMaxAgeSeconds,
         HarvestLocationMaxAccuracyM,
+        MidCycleVisitAutoAssignEnabled,
         FeedUnitPriceHardMaxVnd,
         WholesaleHoldMinutes,
         WholesaleReceiveOpenHour,
@@ -213,6 +215,7 @@ public static class ParamKeys
         [HarvestCheckInEarlyMinutes] = (0, 180, "Cho điểm danh sớm hơn giờ hẹn thu hoạch (phút)"),
         [HarvestLocationMaxAgeSeconds] = (30, 900, "Mẫu vị trí cũ hơn số giây này thì không tin được"),
         [HarvestLocationMaxAccuracyM] = (10, 1000, "Sai số vị trí lớn hơn mức này thì không tự xác nhận (m)"),
+        [MidCycleVisitAutoAssignEnabled] = (0, 1, "Tự động phân QC thăm trại giữa vụ (0 = Tắt, 1 = Bật)"),
         [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
         [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
         [LiquidationMinTurnoutPct] = (0, 100, "Thanh lý sớm: hết hạn mà vốn đã bỏ phiếu dưới mức này thì gia hạn một lần (% vốn có quyền)"),
@@ -260,6 +263,7 @@ public static class ParamKeys
         [HarvestCheckInEarlyMinutes] = 30m,
         [HarvestLocationMaxAgeSeconds] = 120m,
         [HarvestLocationMaxAccuracyM] = 100m,
+        [MidCycleVisitAutoAssignEnabled] = 0m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

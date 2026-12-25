@@ -293,7 +293,7 @@ test('CostTab và MoneyTab trên lô CreditA1: chặn nhập tay Seed và giải
   await signIn(page, 'OperatorMember')
 
   await page.goto(`/operator/batches/${CODE}/cost`)
-  await expect(page.getByText(/Chi phí thực tế của Cua đầu vào trên lô mua chịu V2 mới được tự động ghi nhận/)).toBeVisible()
+  await expect(page.getByText(/Chi phí Cua đầu vào tự ghi khi bạn tải Biên nhận bàn giao/)).toBeVisible()
   await page.getByRole('button', { name: 'Ghi chi phí thực tế' }).click()
   const dlg = page.getByRole('dialog', { name: 'Ghi chi phí thực tế' })
   await expect(dlg.locator('option', { hasText: 'Cua đầu vào' })).toHaveCount(0)

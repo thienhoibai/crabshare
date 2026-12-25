@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate, useParams, useSearchParams } from 'react-router'
-import { ArrowLeft, Ban, Check, Send } from '../../shared/ui/icons'
+import { ArrowLeft, Ban, Check, FileText, Send } from '../../shared/ui/icons'
 import type { BatchResponse, CancelBatchRequest, OperatorResponse, PayoutProfileResponse, SubmitBatchRequest } from '../../shared/api/api.gen'
 import { http } from '../../shared/api/http'
 import {
@@ -31,6 +31,8 @@ import { BatchReviewFeedback } from '../../shared/batch/batchReviewSections'
 import BatchContractPreview from './BatchContractPreview'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
+import { SupplierAccountPanel, supplierAccountReady, useSupplierAccount } from './SupplierAccountPanel'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
 import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
@@ -60,6 +62,10 @@ function StepNav({ step, onSelect, canJump }: { step: WizardStep; onSelect?: (ne
   )
 }
 
+/** Những trang hợp đồng người tạo lô đã kéo tới cuối, theo đúng phiên bản mẫu đang xem. */
+interface ContractReadProgress { pages: number[]; total: number; templateVersion: string | null }
+const NOTHING_READ: ContractReadProgress = { pages: [], total: 0, templateVersion: null }
+
 function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => void }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -67,6 +73,8 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
   const [previewTab, setPreviewTab] = useState<'investor' | 'contract'>('investor')
   const [reason, setReason] = useState('')
   const [confirmed, setConfirmed] = useState(false)
+  const [contractRead, setContractRead] = useState<ContractReadProgress>(NOTHING_READ)
+  const docRef = useRef<HTMLDivElement | null>(null)
   const [conflictNote, setConflictNote] = useState<string | null>(null)
   const base = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const workspace = `/operator/batches/${encodeURIComponent(batch.batchCode)}`
@@ -108,10 +116,26 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
   const payoutReady = payoutAccount?.status === 'Active' && payoutAccount?.nameMatchStatus === 'Matched'
   const isV2 = (batch.sourcingTermsVersion ?? 1) === 2
   const st = batch.supplierTerms
+  const paysDirect = paysSupplierDirectly(batch)
+  const supplierAccount = useSupplierAccount(paysDirect ? batch.batchCode : null)
 
+  // Lô đổi số liệu thì hợp đồng cũng đổi, nên phải đọc và xác nhận lại.
+  const contractKey = `${batch.batchCode}-${plan?.versionNo ?? 0}-${st?.termsVersion ?? 0}`
   useEffect(() => {
     setConfirmed(false)
-  }, [batch.batchCode, plan?.versionNo, st?.termsVersion])
+    setContractRead(NOTHING_READ)
+  }, [contractKey])
+
+  const onPageRead = (page: number, total: number, templateVersion: string) =>
+    setContractRead((prev) => {
+      const pages = prev.templateVersion === templateVersion && prev.total === total ? prev.pages : []
+      return pages.includes(page) ? prev : { pages: [...pages, page], total, templateVersion }
+    })
+  const contractDone = contractRead.total > 0 && contractRead.pages.length >= contractRead.total
+  const openContract = () => {
+    setPreviewTab('contract')
+    docRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   const checks: FlowStep[] = [
     {
@@ -123,6 +147,15 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           : 'Chưa khai hoặc chưa khớp tên hộ nuôi',
       state: payout.isPending ? 'todo' : payoutReady ? 'done' : 'bad',
     },
+    ...(paysDirect ? [{
+      title: 'Tài khoản nhà cung cấp',
+      sub: supplierAccount.isPending
+        ? 'Đang kiểm tra…'
+        : !supplierAccountReady(supplierAccount.data)
+          ? 'Chưa khai'
+          : supplierAccount.data?.verified ? 'Đã xác minh' : 'Đã khai, Admin xác minh khi duyệt lô',
+      state: supplierAccount.isPending ? 'todo' as const : supplierAccountReady(supplierAccount.data) ? 'done' as const : 'bad' as const,
+    }] : []),
     {
       title: 'Kế hoạch nuôi RAS',
       sub: `${batch.plannedQuantity} con · ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · ${batch.plannedSupplier.legalName}` : ''}`,
@@ -165,8 +198,24 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
 
   const submitAside = (
     <OpAside className="bf-summary">
-      <Checkbox checked={confirmed} onChange={setConfirmed} disabled={!ready}>
-        Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).
+      {contractDone ? (
+        <p className="bf-read is-done"><Check size={15} /> Đã xem hết {contractRead.total} trang hợp đồng</p>
+      ) : (
+        <div className="bf-read">
+          <p id="bf-read-hint">
+            Đọc hết hợp đồng rồi mới xác nhận được.
+            {contractRead.total > 0 && ` Đã xem ${contractRead.pages.length}/${contractRead.total} trang.`}
+          </p>
+          {previewTab !== 'contract' && (
+            <OpBtn full variant="ghost" onClick={openContract}>
+              <FileText size={16} /> Đọc hợp đồng
+            </OpBtn>
+          )}
+        </div>
+      )}
+      <Checkbox checked={confirmed} onChange={setConfirmed} disabled={!ready || !contractDone}
+        aria-describedby={contractDone ? undefined : 'bf-read-hint'}>
+        Tôi đã đọc hợp đồng, thông tin lô là đúng và đồng ý gửi duyệt. Admin duyệt xong thì không sửa được nữa.
       </Checkbox>
 
       {batch.canSubmit && (
@@ -187,7 +236,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
 
   return (
     <div className="bf-submit-layout">
-      <div className="bf-submit-doc op-stack">
+      <div ref={docRef} className="bf-submit-doc op-stack">
         <OpTabs
           value={previewTab}
           onChange={setPreviewTab}
@@ -200,7 +249,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
         {previewTab === 'investor' ? (
           <BatchInvestorPreview batch={batch} />
         ) : (
-          <BatchContractPreview batch={batch} />
+          <BatchContractPreview key={contractKey} batch={batch} onPageRead={onPageRead} />
         )}
       </div>
 
@@ -219,6 +268,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
             </a>
           </OpNote>
         )}
+        {paysDirect && <SupplierAccountPanel code={batch.batchCode} />}
         {ready ? (
           <>
             {submitAside}
@@ -240,7 +290,11 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           pending={submit.isPending}
           error={submit.error}
           onConfirm={() => submit.mutate(isV2
-            ? { termsVersion: st?.termsVersion ?? null, supplierTermsConfirmed: confirmed }
+            ? {
+                termsVersion: st?.termsVersion ?? null,
+                supplierTermsConfirmed: confirmed,
+                contractReadVersion: contractRead.templateVersion,
+              }
             : undefined)}
           onClose={() => setDialog(null)}
         >
