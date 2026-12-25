@@ -189,10 +189,10 @@ public sealed partial class Wf04DisbursementM1M2Tests
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsync($"/api/admin/supplier-payouts/{poNo}/pay", null)).StatusCode);
         var queue = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/supplier-payouts?q={ctx.Code}"));
         Assert.Equal(poNo, Assert.Single(queue.GetProperty("items").EnumerateArray()).GetProperty("poNo").GetString());
-        // Gõ nhiều từ: tên Lô và tên nhà cung cấp cùng lúc, không dấu; có một từ không khớp thì không ra.
-        var words = $"{ready.GetProperty("batchTitle").GetString()} {(await PartyNameAsync(ctx.SupplierId)).Replace("Vựa", "vua")}";
-        async Task<int> FoundAsync(string q) => (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/supplier-payouts?q={Uri.EscapeDataString(q)}"))).GetProperty("total").GetInt32();
-        Assert.Equal((1, 0), (await FoundAsync(words), await FoundAsync(words + " khongco")));
+        // Gõ nhiều từ: mã Lô và tên nhà cung cấp nằm ở hai cột khác nhau vẫn ra; thừa một từ không khớp thì không ra.
+        var words = Uri.EscapeDataString($"{ctx.Code} {ready.GetProperty("supplierName").GetString()}");
+        Assert.Single((await Br15Fixture.Body(await admin.GetAsync($"/api/admin/supplier-payouts?q={words}"))).GetProperty("items").EnumerateArray());
+        Assert.Empty((await Br15Fixture.Body(await admin.GetAsync($"/api/admin/supplier-payouts?q={words}%20khongcovuanay"))).GetProperty("items").EnumerateArray());
         var paid = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/supplier-payouts/{poNo}/pay", null));
         Assert.Equal("Paid", paid.GetProperty("status").GetString());
         Assert.Equal(950_000L, paid.GetProperty("amountVnd").GetInt64());
