@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart' show AppLifecycleListener;
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
@@ -60,12 +61,33 @@ final qcTaskRepositoryProvider = Provider<QcTaskRepository>((ref) => ApiQcTaskRe
 /// Mã người dùng đang đăng nhập, để biết việc nào, phiếu nào là của tôi.
 final myUserIdProvider = Provider<int?>((ref) => ref.watch(sessionProvider.select((s) => s.user?.userId)));
 
-/// Việc đang chờ của tôi. Tự hỏi lại mỗi phút vì việc được phân bất kỳ lúc nào.
+/// Còn bao lâu thì hỏi lại việc: mỗi phút, hoặc sớm hơn nếu sắp tới hạn trả lời hay đầu, cuối khung hẹn, để nút không đứng ở
+/// tình trạng cũ.
+Duration nextTaskReload(Iterable<QcTask> tasks, DateTime now) {
+  var wait = const Duration(minutes: 1);
+  for (final t in tasks) {
+    for (final mark in [t.responseDueAt, t.slotStartsAt, t.slotEndsAt]) {
+      if (mark == null || !mark.isAfter(now)) continue;
+      final left = mark.difference(now) + const Duration(milliseconds: 500);
+      if (left < wait) wait = left;
+    }
+  }
+  return wait;
+}
+
+/// Việc đang chờ của tôi. Tự hỏi lại theo [nextTaskReload] vì việc được phân bất kỳ lúc nào, và hỏi ngay khi mở lại ứng dụng.
 final qcTasksProvider = FutureProvider.autoDispose<List<QcTask>>((ref) async {
   if (ref.watch(myUserIdProvider) == null) return const [];
-  final timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
-  return ref.watch(qcTaskRepositoryProvider).tasks();
+  var timer = Timer(const Duration(minutes: 1), ref.invalidateSelf);
+  ref.onDispose(() => timer.cancel());
+  final lifecycle = AppLifecycleListener(onResume: ref.invalidateSelf);
+  ref.onDispose(lifecycle.dispose);
+  final tasks = await ref.watch(qcTaskRepositoryProvider).tasks();
+  if (ref.mounted) {
+    timer.cancel();
+    timer = Timer(nextTaskReload(tasks, DateTime.now()), ref.invalidateSelf);
+  }
+  return tasks;
 }, retry: (_, _) => null);
 
 final batchHeadProvider = FutureProvider.autoDispose.family<BatchHead, String>(
