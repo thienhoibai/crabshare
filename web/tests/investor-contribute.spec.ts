@@ -122,6 +122,7 @@ function serve(api: Api, start: Partial<Server> = {}): Server {
     if (s.payment) s.payment = { ...s.payment, status: 'Cancelled', qrContent: null }
     return reply(204)
   })
+  api.get('/api/me/sites', [{ siteId: 1 }])
   api.get('/api/me/contracts', () => (s.contract ? [summaryOf(s.contract)] : []))
   api.get(`/api/investor/portfolio/${NEW}`, () => detailOf(s) ?? reply(404, { status: 404, detail: 'Không tìm thấy lô trong danh mục của bạn.' }))
   api.post('/api/contributions/905/contract', () => reply(201, (s.contract ??= contractAt('Draft', s.mine.find((c) => c.contributionId === 905)!))))
@@ -708,4 +709,12 @@ test('trang kết quả VNPay mở không kèm tham số thì nói rõ và khôn
   await page.goto('/payments/vnpay')
   await expect(page.getByText('Không có kết quả thanh toán nào để hiển thị')).toBeVisible()
   expect(api.calls).toEqual([])
+})
+
+test('chưa khai địa chỉ thì được nhắc trước khi giữ chỗ, vì hợp đồng in địa chỉ của Bên B', async ({ page, api }) => {
+  serve(api, { funding: fundingNew, risk: riskDisclosure })
+  api.get('/api/me/sites', [])
+  await page.goto(URL)
+  await expect(page.getByText('Hợp đồng cần địa chỉ của bạn nhưng bạn chưa khai.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Thêm địa chỉ' })).toHaveAttribute('href', '/investor/sites')
 })
