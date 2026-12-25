@@ -590,6 +590,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(o => o.Status == filter.Status);
         if (filter.Term() is { } term)
             query = query.Where(o => o.OrderNo.Contains(term) || o.RecipientPhone.Contains(term) || o.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(o.Batch.Title, PagingExtensions.NoAccent).Contains(term)
                 || EF.Functions.Collate(o.RecipientName, PagingExtensions.NoAccent).Contains(term));
         var page = await query.OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
 

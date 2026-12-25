@@ -35,7 +35,8 @@ public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess a
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            rows = rows.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || (e.Slot != null && e.Slot.SlotCode.Contains(text)));
+            rows = rows.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || EF.Functions.Collate(e.Batch.Title, PagingExtensions.NoAccent).Contains(text)
+                || (e.Slot != null && e.Slot.SlotCode.Contains(text)));
         }
         return await rows.OrderByDescending(e => e.ReceivedAt).ThenByDescending(e => e.EvidenceRecordId).Select(Projection).ToPagedAsync(paging, ct);
     }

@@ -24,7 +24,8 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
         if (!string.IsNullOrWhiteSpace(filter.Q))
         {
             var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            query = query.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || e.Batch.Operator.LegalName.Contains(text)
+            query = query.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || EF.Functions.Collate(e.Batch.Title, PagingExtensions.NoAccent).Contains(text)
+                || e.Batch.Operator.LegalName.Contains(text)
                 || (e.Slot != null && e.Slot.SlotCode.Contains(text)));
         }
         return await query.OrderBy(e => e.ReceivedAt).ThenBy(e => e.EvidenceRecordId)

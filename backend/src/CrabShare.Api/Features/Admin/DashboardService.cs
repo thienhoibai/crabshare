@@ -2,6 +2,7 @@ using System.Data;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Exports;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,8 +32,9 @@ public sealed class DashboardService(AppDbContext db, ICurrentUser me, TimeProvi
         var batches = await db.Batches.AsNoTracking().GroupBy(b => b.Status).OrderBy(g => g.Key).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
         var escalated = db.Alerts.AsNoTracking().Where(a => a.Status == "Escalated");
         var alertCount = await escalated.CountAsync(ct);
-        var alerts = await escalated.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId).Take(5)
-            .Select(a => new DashboardAlert(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName, a.Severity, a.Message, a.RaisedAt)).ToListAsync(ct);
+        var alerts = (await escalated.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId).Take(5)
+            .Select(a => new { a.CareRecordId, a.Batch.BatchCode, a.Batch.Title, a.Batch.Operator.LegalName, a.Severity, a.Message, a.RaisedAt }).ToListAsync(ct))
+            .Select(a => new DashboardAlert(a.CareRecordId, a.BatchCode, a.LegalName, a.Severity, LotNames.Use(a.Message, a.BatchCode, a.Title), a.RaisedAt)).ToList();
         var orders = await db.SalesOrders.AsNoTracking().Where(o => o.PlacedAt >= range.Start && o.PlacedAt < range.End && o.PlacedAt <= now)
             .GroupBy(o => o.Status).OrderBy(g => g.Key).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
         var revenue = await db.SalesOrders.AsNoTracking().Where(o => o.Status == "Completed" && o.CompletedAt >= range.Start && o.CompletedAt < range.End && o.CompletedAt <= now).SumAsync(o => (decimal?)o.TotalAmount, ct) ?? 0;

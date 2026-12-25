@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -69,7 +70,8 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
             var status => mine.Where(a => a.Status == status),
         };
         if (filter.Term() is { } term)
-            query = query.Where(a => a.Batch.BatchCode.Contains(term) || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(term));
+            query = query.Where(a => a.Batch.BatchCode.Contains(term) || EF.Functions.Collate(a.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(term));
         var page = await query.Include(a => a.Batch).ThenInclude(b => b.Operator)
             .OrderByDescending(a => a.RaisedAt).ThenByDescending(a => a.CareRecordId).ToPagedAsync(paging, ct);
         var statuses = await mine.GroupBy(a => a.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
@@ -163,7 +165,8 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
     private static string Snapshot(Alert a) => AuditChain.Snapshot(new { a.BatchId, a.AlertType, a.Severity, a.Message, a.Status,
         a.RaisedAt, a.AckDeadline, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt });
     private static AlertResponse Response(Alert a) => new(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName,
-        a.AlertType, a.Severity, a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt);
+        a.AlertType, a.Severity, LotNames.Use(a.Message, a.Batch.BatchCode, a.Batch.Title), a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy,
+        a.ResponseNote, a.EscalatedAt, BatchTitle: a.Batch.Title);
     private static ForbiddenException Denied() => new("alerts.access_denied", "Bạn không có quyền truy cập cảnh báo này.");
     private static NotFoundException Missing() => new("alerts.not_found", "Không tìm thấy cảnh báo của hộ nuôi.");
     private static void ValidateNote(string note)

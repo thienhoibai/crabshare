@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
@@ -191,7 +192,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
         }, ct);
 
         await NotifyAsync(notify, ct);
-        return response;
+        return response.Note is { } note ? response with { Note = (await LotNames.ForAsync(db, [note], ct))(note) } : response;
     }
 
     /// <summary>
@@ -381,6 +382,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
         {
             var id = PagingExtensions.AsId(term);
             rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == id || t.ProviderTxnId.Contains(term) || t.BatchAccount.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(t.BatchAccount.Batch.Title, PagingExtensions.NoAccent).Contains(term)
                 || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(term) || t.PaymentRequest!.ReferenceCode.Contains(term));
         }
         return await rows.OrderByDescending(t => t.PaymentRecordId)

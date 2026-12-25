@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Infrastructure.Email;
@@ -81,7 +82,9 @@ public sealed class InboxController(AppDbContext db, ICurrentUser me, TimeProvid
         var rows = await db.UserNotifications.AsNoTracking().Where(n => n.UserId == me.UserId && (before == null || n.UserRecordId < before))
             .OrderByDescending(n => n.UserRecordId).Take(take + 1)
             .Select(n => new InboxItem(n.UserRecordId, n.Category, n.Title, n.Body, n.Link, n.Tone ?? "Brand", n.CreatedAt, n.ReadAt != null)).ToListAsync(ct);
-        return Ok(new InboxPage(rows.Take(take).ToList(), rows.Count > take));
+        // Thông báo cũ còn ghi mã Lô: đổi sang tên lúc đọc.
+        var named = await LotNames.ForAsync(db, rows.SelectMany(r => new[] { r.Title, r.Body }), ct);
+        return Ok(new InboxPage(rows.Take(take).Select(r => r with { Title = named(r.Title), Body = named(r.Body) }).ToList(), rows.Count > take));
     }
 
     [HttpPost("read")]

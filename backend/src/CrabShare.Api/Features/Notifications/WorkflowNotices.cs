@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using System.Globalization;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
@@ -423,6 +424,9 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
     {
         var fresh = await inbox.PushAsync(me.IsAuthenticated ? userIds.Where(u => u != me.UserId) : userIds, message, ct);
         if (!mail || fresh.Count == 0) return;
+        // Tin lưu trong hộp thư giữ mã Lô (đổi sang tên lúc đọc); email gửi đi thì ghi tên luôn.
+        var named = await LotNames.ForAsync(db, [message.Title, message.Body], ct);
+        message = message with { Title = named(message.Title), Body = named(message.Body) };
         var baseUrl = (options.Value.WebBaseUrl ?? "").TrimEnd('/');
         foreach (var u in await db.AppUsers.AsNoTracking().Where(u => fresh.Contains(u.UserId) && u.Status == "Active").Select(u => new { u.Email, u.FullName }).ToListAsync(ct))
         {

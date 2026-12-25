@@ -607,12 +607,12 @@ public sealed partial class SupplierPayableService(
         {
             var amount = PagingExtensions.AsId(term);
             reportQuery = reportQuery.Where(r => r.PaymentNo.Contains(term) || r.PaymentReference!.Contains(term) || r.AmountVnd == amount
-                || db.Batches.Any(b => b.BatchId == r.BatchId && b.BatchCode.Contains(term))
+                || db.Batches.Any(b => b.BatchId == r.BatchId && (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)))
                 || db.Parties.Any(p => p.PartyId == r.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
                 || db.SupplierPayments.Any(c => c.PaymentReportId == r.SupplyRecordId
                     && db.SupplierPayables.Any(x => x.SupplyRecordId == c.ParentSupplyRecordId && x.PayableNo.Contains(term))));
             paymentQuery = paymentQuery.Where(p => p.PaymentNo.Contains(term) || p.PaymentReference!.Contains(term) || p.AmountVnd == amount
-                || db.Batches.Any(b => b.BatchId == p.BatchId && b.BatchCode.Contains(term))
+                || db.Batches.Any(b => b.BatchId == p.BatchId && (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)))
                 || db.Parties.Any(x => x.PartyId == p.SupplierPartyId && EF.Functions.Collate(x.LegalName, PagingExtensions.NoAccent).Contains(term))
                 || db.SupplierPayables.Any(x => x.SupplyRecordId == p.ParentSupplyRecordId && x.PayableNo.Contains(term)));
         }
@@ -956,7 +956,7 @@ public sealed partial class SupplierPayableService(
         if (status != "All") query = query.Where(a => a.ReviewStatus == status);
         if (filter.Term() is { } term)
             query = query.Where(a => a.AdjustmentNo.Contains(term)
-                || db.Batches.Any(b => b.BatchId == a.BatchId && b.BatchCode.Contains(term))
+                || db.Batches.Any(b => b.BatchId == a.BatchId && (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)))
                 || db.Parties.Any(p => p.PartyId == a.SupplierPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term))
                 || db.SupplierPayables.Any(x => x.SupplyRecordId == a.ParentSupplyRecordId && x.PayableNo.Contains(term)));
         var page = await query.OrderByDescending(a => a.CreatedAt).ThenByDescending(a => a.SupplyRecordId).ToPagedAsync(paging, ct);

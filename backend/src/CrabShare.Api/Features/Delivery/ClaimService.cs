@@ -286,7 +286,7 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         };
         if (filter.Term() is { } term)
             query = query.Where(c => c.ClaimNo.Contains(term)
-                || db.SalesOrders.Any(o => o.OrderId == c.OrderId && (o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term)
+                || db.SalesOrders.Any(o => o.OrderId == c.OrderId && (o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term) || EF.Functions.Collate(o.Batch.Title, PagingExtensions.NoAccent).Contains(term)
                     || EF.Functions.Collate(o.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term)))
                 || db.Shipments.Any(s => s.DeliveryRecordId == c.ShipmentId && s.ShipmentNo.Contains(term)));
         var page = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.SalesRecordId).ToPagedAsync(paging, ct);

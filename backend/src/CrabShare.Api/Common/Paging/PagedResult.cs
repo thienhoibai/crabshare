@@ -37,8 +37,8 @@ public static class PagingExtensions
     /// </summary>
     public const string NoAccent = "Latin1_General_100_CI_AI";
 
-    /// <summary>Từ khoá đã bỏ khoảng trắng hai đầu; null khi để trống, tức là không lọc.</summary>
-    public static string? Term(this SearchQuery query) => string.IsNullOrWhiteSpace(query.Q) ? null : query.Q.Trim();
+    /// <summary>Từ khoá đã bỏ khoảng trắng hai đầu và dấu # của mã rút gọn (#7K2M) mà màn hình hiện; null khi để trống, tức là không lọc.</summary>
+    public static string? Term(this SearchQuery query) => query.Q?.Trim().TrimStart('#') is { Length: > 0 } term ? term : null;
 
     /// <summary>Từ khoá là số thì tìm được theo mã số của dòng (ví dụ số lệnh chi); không phải số thì trả -1 để không khớp dòng nào.</summary>
     public static long AsId(string? term) => long.TryParse(term, out var id) && id > 0 ? id : -1;

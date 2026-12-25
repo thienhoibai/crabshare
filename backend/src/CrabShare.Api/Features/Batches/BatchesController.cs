@@ -21,6 +21,10 @@ public sealed class BatchesController(BatchService batches, BatchExploreService 
         return CreatedAtAction(nameof(MineByCode), new { code = batch.BatchCode }, batch);
     }
 
+    [HttpGet("names")]
+    [EndpointSummary("Tên các Lô người gọi được biết, để màn hình gọi Lô bằng tên thay cho mã")]
+    public Task<IReadOnlyList<LotNameResponse>> Names([FromServices] BatchAccess access, CancellationToken ct) => access.NamesAsync(ct);
+
     /// <summary>Người nuôi và Admin xem bản soạn thảo; người khác xem trang gọi vốn hoặc đặt trước.</summary>
     [EndpointSummary("Xem thông tin lô theo mã")]
     [HttpGet("{code}"), AllowAnonymous]

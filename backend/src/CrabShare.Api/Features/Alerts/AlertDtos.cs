@@ -9,7 +9,7 @@ public enum AlertSeverity { Low, Medium, High, Critical }
 public sealed record AlertResponse(long Id, string BatchCode, string FarmName, string Type, string Severity,
     string Message, DateTimeOffset RaisedAt, DateTimeOffset AckDeadline, string Status,
     DateTimeOffset? AcknowledgedAt, long? AcknowledgedBy, string? ResponseNote, DateTimeOffset? EscalatedAt,
-    string? ResolutionNote = null, string? ResolutionDecision = null);
+    string? ResolutionNote = null, string? ResolutionDecision = null, string? BatchTitle = null);
 
 public sealed class AlertFilter
 {

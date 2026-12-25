@@ -117,7 +117,7 @@ public sealed class IntakeExceptionService(
         if (status != "All") query = query.Where(e => e.ReviewStatus == status);
         if (filter.Term() is { } term)
             query = query.Where(e => e.ExceptionNo.Contains(term)
-                || db.Batches.Any(b => b.BatchId == e.BatchId && b.BatchCode.Contains(term))
+                || db.Batches.Any(b => b.BatchId == e.BatchId && (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)))
                 || db.CrabUnits.Any(c => c.CrabUnitId == e.CrabUnitId && c.CrabCode.Contains(term))
                 || db.GoodsReceipts.Any(r => r.SupplyRecordId == e.ParentSupplyRecordId && r.ReceiptNo.Contains(term)));
         var page = await query.OrderByDescending(e => e.CreatedAt).ThenByDescending(e => e.SupplyRecordId).ToPagedAsync(paging, ct);
