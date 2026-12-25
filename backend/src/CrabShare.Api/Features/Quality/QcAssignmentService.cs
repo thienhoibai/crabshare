@@ -402,6 +402,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             ScheduleSiteId = siteId ?? poAssignment.ScheduleSiteId,
             ScheduleVersion = poAssignment.ScheduleVersion,
             SchedulePurpose = poAssignment.SchedulePurpose,
+            AssignmentSource = poAssignment.AssignmentSource,
             ResponseStatus = "Accepted",
             RespondedAt = poAssignment.RespondedAt,
             RespondedBy = poAssignment.RespondedBy,
@@ -611,6 +612,7 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 a.ScheduledSlotCode,
                 a.ScheduleVersion,
                 a.SchedulePurpose,
+                a.AssignmentSource,
                 a.ResponseStatus,
                 a.ResponseDueAt,
                 a.AttemptNo,
@@ -621,7 +623,16 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
             })
             .ToListAsync(ct);
 
+        var now = clock.GetUtcNow();
         var slaSettings = await QcResponsePolicy.ReadSettingsAsync(parameters, ct);
+        var visitDates = rows
+            .Where(r => r is { AssignmentKind: QcAssignmentKinds.SiteVisit, TargetType: "Batch", ScheduledDate: not null })
+            .Select(r => r.ScheduledDate!.Value)
+            .Distinct()
+            .ToList();
+        var autoBatchCounts = visitDates.Count == 0
+            ? new Dictionary<DateOnly, int>()
+            : await CountAutoDirectBatchesByDateAsync(db, userId, visitDates, now, ct);
 
         var poIds = rows.Where(r => r.TargetType is "ProcurementOrder" or "ProcurementOrderReschedule").Select(r => r.TargetId).Distinct().ToList();
         var grIds = rows.Where(r => r.TargetType == "GoodsReceipt").Select(r => r.TargetId).Distinct().ToList();
@@ -681,7 +692,6 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 }).ToListAsync(ct))
                 .ToDictionary(x => x.SupplyRecordId, x => (x.ReceiptNo, x.PoNo, x.SupplierName, x.DeclaredCount, x.InspectionMode));
 
-        var now = clock.GetUtcNow();
         var result = new List<QcTaskResponse>(rows.Count);
         foreach (var r in rows)
         {
@@ -752,7 +762,8 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
 
             var visit = r is { AssignmentKind: QcAssignmentKinds.SiteVisit, TargetType: "Batch", ResponseStatus: { } visitResponse, ScheduledDate: { } visitDate } &&
                         QcScheduleSlots.StartTimeVn(visitDate, r.ScheduledSlotCode) is { } visitStart
-                ? VisitActions.Of(visitResponse, r.ResponseDueAt, visitStart, scheduleExpiresAt!.Value, now)
+                ? VisitActions.Of(visitResponse, r.ResponseDueAt, visitStart, scheduleExpiresAt!.Value, now,
+                    IsAutoSourced(r.AssignmentSource) && autoBatchCounts.GetValueOrDefault(visitDate) >= 2)
                 : null;
             if (visit is not null)
             {
@@ -801,9 +812,57 @@ public sealed class QcAssignmentService(AppDbContext db, PartyDirectory parties,
                 visit?.CanWithdraw,
                 visit?.CanSubmit,
                 visit?.LateReasonRequired,
-                visit?.BlockedReason));
+                visit?.BlockedReason,
+                visit?.CanDecline,
+                visitBoxes?.EligibleLiveBoxCount));
         }
         return result;
+    }
+
+    internal static bool IsAutoSourced(string? source)
+        => source is QcResponsePolicy.SourceAutoSchedule or QcResponsePolicy.SourceAutoReassign;
+
+    /// <summary>Đếm số Lô khác nhau mà QC đang có lịch tự phân trực tiếp còn hiệu lực theo từng ngày VN.</summary>
+    internal static async Task<Dictionary<DateOnly, int>> CountAutoDirectBatchesByDateAsync(
+        AppDbContext db, long qcUserId, IReadOnlyCollection<DateOnly> dates, DateTimeOffset now, CancellationToken ct)
+    {
+        if (dates.Count == 0) return [];
+        var candidates = await db.QcAssignments.AsNoTracking()
+            .Where(a => a.QcUserId == qcUserId
+                && a.Status == "Assigned"
+                && a.ScheduledDate != null
+                && dates.Contains(a.ScheduledDate.Value)
+                && a.ScheduledSlotCode != null
+                && (a.AssignmentSource == QcResponsePolicy.SourceAutoSchedule || a.AssignmentSource == QcResponsePolicy.SourceAutoReassign)
+                && (
+                    (a.AssignmentKind == QcAssignmentKinds.SiteVisit && a.TargetType == "Batch" && a.SchedulePurpose != "RemoteVerify")
+                    || (a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch")
+                    || (a.AssignmentKind == QcAssignmentKinds.IncomingInspection
+                        && (a.TargetType == "ProcurementOrder"
+                            || (a.TargetType == "GoodsReceipt" && db.GoodsReceipts.Any(r => r.SupplyRecordId == a.TargetId && r.InspectionMode == "OnSite"))))))
+            .Select(a => new
+            {
+                Date = a.ScheduledDate!.Value,
+                SlotCode = a.ScheduledSlotCode!,
+                a.BatchId,
+                a.ResponseStatus,
+                a.ResponseDueAt,
+            })
+            .ToListAsync(ct);
+
+        var byDate = new Dictionary<DateOnly, HashSet<long>>();
+        foreach (var c in candidates)
+        {
+            if (QcScheduleSlots.StartTimeVn(c.Date, c.SlotCode) is not { } start
+                || QcScheduleSlots.EndTimeVn(c.Date, c.SlotCode) is not { } end)
+                continue;
+            var valid = (c.ResponseStatus == "Accepted" && now < end)
+                || (c.ResponseStatus == "Pending" && (c.ResponseDueAt is null || now < c.ResponseDueAt.Value) && now < start);
+            if (!valid) continue;
+            if (!byDate.TryGetValue(c.Date, out var set)) byDate[c.Date] = set = [];
+            set.Add(c.BatchId);
+        }
+        return byDate.ToDictionary(kv => kv.Key, kv => kv.Value.Count);
     }
 
     /// <summary>
@@ -950,19 +1009,22 @@ public sealed record QcTaskResponse(
     bool? CanWithdraw = null,
     bool? CanSubmit = null,
     bool? LateReasonRequired = null,
-    string? BlockedReason = null);
+    string? BlockedReason = null,
+    bool? CanDecline = null,
+    /// <summary>Số hộp đang nuôi cua sống hợp lệ (N) dùng để tính mẫu 20%; null trước khi QC nhận lịch hoặc với việc không chọn hộp.</summary>
+    int? EligibleLiveBoxCount = null);
 
 /// <summary>Việc QC được làm với một lịch thăm trại tại thời điểm đang xét. Máy chủ vẫn kiểm tra lại khi nhận thao tác.</summary>
 internal sealed record VisitActions(DateTimeOffset Start, DateTimeOffset End, bool Accepted, bool CanRespond, bool CanWithdraw, bool CanSubmit,
-    bool LateReasonRequired, string? BlockedReason)
+    bool LateReasonRequired, string? BlockedReason, bool CanDecline)
 {
-    public static VisitActions Of(string responseStatus, DateTimeOffset? responseDueAt, DateTimeOffset start, DateTimeOffset end, DateTimeOffset now)
+    public static VisitActions Of(string responseStatus, DateTimeOffset? responseDueAt, DateTimeOffset start, DateTimeOffset end, DateTimeOffset now, bool canDecline = false)
     {
         var accepted = responseStatus == "Accepted";
         var canRespond = !accepted && now < responseDueAt && now < start;
         var blocked = accepted
             ? now < start ? $"Lập được biên bản từ {start.ToOffset(TimeSpan.FromHours(7)):HH:mm 'ngày' dd/MM/yyyy}." : null
             : canRespond ? "Nhận lịch trước khi lập biên bản." : "Đã hết hạn trả lời, hệ thống đang mời QC khác.";
-        return new VisitActions(start, end, accepted, canRespond, accepted && now < start, accepted && now >= start, accepted && now >= end, blocked);
+        return new VisitActions(start, end, accepted, canRespond, false, accepted && now >= start, accepted && now >= end, blocked, canRespond && canDecline);
     }
 }

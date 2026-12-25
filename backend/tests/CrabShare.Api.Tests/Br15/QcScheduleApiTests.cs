@@ -32,7 +32,10 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
             accepted.GetProperty("scheduledDate").GetString(), accepted.GetProperty("slotLabel").GetString()));
         Assert.Equal(["accepted"], (await s.BellAsync(s.Lot.Farmer.UserId)).Select(EventOf));
 
-        await Br15Fixture.Body(await s.RespondAsync(visit, "Withdraw", "Xe hỏng giữa đường"));
+        using var admin = f.Admin();
+        var roundVersion = (await s.RoundsAsync()).Last().Version;
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{s.Lot.Code}/mid-cycle-visit/actions",
+            new { action = "Revoke", version = roundVersion, reason = "Xe hỏng giữa đường" }));
         var cancelled = await FarmerViewAsync(s);
         Assert.Equal("Cancelled", cancelled.GetProperty("state").GetString());
         Assert.DoesNotContain("Xe hỏng", cancelled.GetRawText());
@@ -136,7 +139,9 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
     {
         var s = await ArrangeAsync(f);
         await s.SweepAsync(E.AddHours(-48));
-        await Br15Fixture.Body(await s.RespondAsync((await s.ActiveAsync())!, "Decline", "Trùng lịch khám"));
+        var firstVisit = (await s.ActiveAsync())!;
+        await s.AddAutoBatchSameDayAsync(firstVisit.QcUserId, firstVisit.ScheduledDate!.Value);
+        await Br15Fixture.Body(await s.RespondAsync(firstVisit, "Decline", "Trùng lịch khám"));
         var visit = (await s.ActiveAsync())!;
         await Br15Fixture.Body(await s.RespondAsync(visit, "Accept"));
         f.Clock.SetUtcNow(E.AddHours(1));
@@ -194,7 +199,7 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
         foreach (var client in new[] { otherFarmer, investor, qc })
             Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync($"/api/batches/{s.Lot.Code}/mid-cycle-visit")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Br15Fixture.PostJson(owner, $"/api/qc/site-visits/{visit.QcRecordId}/response",
-            new { decision = "Withdraw", reason = "Thử", scheduleVersion = visit.ScheduleVersion })).StatusCode);
+            new { decision = "Accept", scheduleVersion = visit.ScheduleVersion })).StatusCode);
     }
 
     [Fact(DisplayName = "QC29: email lỗi chỉ gửi lại đúng thư lỗi, lịch không bị tạo lại")]

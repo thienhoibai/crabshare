@@ -3,8 +3,10 @@ using System.Globalization;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.Data.SqlClient;
@@ -12,12 +14,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Production;
 
-public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit)
+public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, PlatformParameters parameters)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
     private DateOnly Today() => DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(VietnamOffset).DateTime);
-    private static bool IsRecordingState(string status) => status is "InProduction" or "Harvesting";
     private static bool IsConfigurationState(string status) => status is "Draft" or "PendingApproval" or "Funding" or "Stocked" or "InProduction" or "Harvesting";
+    private async Task<bool> IsRecordingBatchAsync(Batch batch, CancellationToken ct)
+        => batch.Status is "InProduction" or "Harvesting"
+            || (batch.Status is "Selling" or "Liquidating" && batch.HasHolding && await BoxLinks.InFarmBoxes(db, batch.BatchId).AnyAsync(ct));
     private static ConflictException Duplicate() => new("production.log_exists", "Lô này đã có nhật ký thủ công cho hôm nay.");
     private static ForbiddenException Denied() => new("production.access_denied", "Bạn không có quyền truy cập dữ liệu nuôi của lô này.");
 
@@ -70,8 +74,8 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
             {
                 var member = await MemberAsync(false, ct);
                 var (batch, _) = await LockBatchAsync(code, member.OperatorId, ct);
-                if (!IsRecordingState(batch.Status))
-                    throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi hoặc đang thu hoạch.");
+                if (!await IsRecordingBatchAsync(batch, ct))
+                    throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi, đang thu hoạch hoặc còn cua trong hộp chờ bán.");
                 var now = clock.GetUtcNow();
                 var today = DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime);
                 var day = request.LogDate ?? today;
@@ -85,20 +89,42 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                     throw new BusinessRuleException("production.backfill_not_allowed", "Chỉ ghi bù được cho ngày có cảnh báo thiếu nhật ký chưa đóng.");
                 if (await db.ProductionLogs.AnyAsync(l => l.BatchId == batch.BatchId && l.LogDate == day && l.Source == "Manual", ct))
                     throw Duplicate();
+
+                var ctx = await ResolveDayContextAsync(batch, day, now, ct);
+                var ph = ResolveWaterValue("pH", request.Ph, request.PhReadingId, ctx.Ph);
+                var temp = ResolveWaterValue("Nhiệt độ", request.WaterTempC, request.WaterTempReadingId, ctx.WaterTempC);
+                var salinity = ResolveWaterValue("Độ mặn", request.SalinityPpt, request.SalinityReadingId, ctx.SalinityPpt);
+                var feedMode = string.IsNullOrWhiteSpace(request.FeedMode) ? "Actual" : request.FeedMode;
+                decimal feedKg;
+                if (feedMode == "Plan")
+                {
+                    if (ctx.PlannedFeedKg is not { } planned)
+                        throw new BusinessRuleException("production.feed_plan_missing", "Lô chưa có đủ định mức thức ăn theo ngày; vui lòng nhập lượng thực tế.");
+                    if (request.FeedKg is { } sentFeed && sentFeed != planned)
+                        throw new ConflictException("production.feed_plan_changed", "Định mức thức ăn của ngày này vừa thay đổi. Vui lòng tải lại trước khi xác nhận.");
+                    feedKg = planned;
+                }
+                else
+                {
+                    if (request.FeedKg is not { } actualFeed)
+                        throw new AppException(StatusCodes.Status400BadRequest, "production.missing_measurement", "Vui lòng nhập lượng thức ăn thực tế.");
+                    feedKg = actualFeed;
+                }
+
                 // BR-115 (v1.5): chỉ số nước chỉ vẽ biểu đồ, chưa đặt ngưỡng và không cảnh báo theo ngưỡng.
                 // Ngưỡng cũ (nếu lô đã cấu hình) chỉ còn dùng để gắn cờ OutOfRange cho dễ đọc, không tạo cảnh báo.
                 var threshold = await CurrentThresholdAsync(batch.BatchId, ct);
-                var violations = threshold is null ? [] : Violations(request, threshold);
+                var violations = threshold is null ? [] : Violations(ph, temp, salinity, threshold);
                 var log = new ProductionLog
                 {
                     Batch = batch,
                     BatchId = batch.BatchId,
                     LogDate = day,
                     Source = "Manual",
-                    Ph = request.Ph,
-                    WaterTempC = request.WaterTempC,
-                    SalinityPpt = request.SalinityPpt,
-                    FeedKg = request.FeedKg,
+                    Ph = ph,
+                    WaterTempC = temp,
+                    SalinityPpt = salinity,
+                    FeedKg = feedKg,
                     Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
                     PlausibilityFlag = violations.Count == 0 ? "Ok" : "OutOfRange",
                     ThresholdVersion = threshold,
@@ -111,7 +137,19 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                 // DB chặn nhật ký trùng ngày; chỉ tạo cảnh báo sau khi lưu nhật ký thành công.
                 await db.SaveChangesAsync(ct);
                 var result = LogResponse(log);
-                await audit.WriteAsync("production_log", log.CareRecordId, "record", null, result, now, ct);
+                var auditPayload = new
+                {
+                    result.Id, result.BatchCode, result.LogDate, result.Ph, result.WaterTempC, result.SalinityPpt, result.FeedKg,
+                    result.Note, result.Source, result.PlausibilityFlag, result.RecordedBy, result.CreatedAt, result.ThresholdVersion,
+                    FeedMode = feedMode, ctx.PlannedFeedKg, ctx.FeedPhase,
+                    Provenance = new
+                    {
+                        Ph = ProvenanceOf(ctx.Ph),
+                        WaterTempC = ProvenanceOf(ctx.WaterTempC),
+                        SalinityPpt = ProvenanceOf(ctx.SalinityPpt),
+                    },
+                };
+                await audit.WriteAsync("production_log", log.CareRecordId, "record", null, auditPayload, now, ct);
                 // Ghi nhật ký cho ngày D thì cảnh báo thiếu nhật ký của ngày D tự đóng (không cần Admin).
                 var silent = await db.Alerts.Where(a => a.BatchId == batch.BatchId && a.AlertType == "DataSilence"
                     && a.Status != "Resolved" && a.RaisedAt >= dayStart && a.RaisedAt < dayEnd).ToListAsync(ct);
@@ -181,12 +219,12 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
     private Task<ProductionThresholdVersion?> CurrentThresholdAsync(long batchId, CancellationToken ct)
         => db.ProductionThresholdVersions.Where(v => v.BatchId == batchId).OrderByDescending(v => v.VersionNo).FirstOrDefaultAsync(ct);
 
-    private static List<string> Violations(ProductionLogRequest request, ProductionThresholdVersion thresholds)
+    private static List<string> Violations(decimal ph, decimal waterTempC, decimal salinityPpt, ProductionThresholdVersion thresholds)
     {
         var messages = new List<string>();
-        Check("pH", request.Ph!.Value, thresholds.PhMin, thresholds.PhMax, "");
-        Check("Nhiệt độ", request.WaterTempC!.Value, thresholds.WaterTempMinC, thresholds.WaterTempMaxC, " °C");
-        Check("Độ mặn", request.SalinityPpt!.Value, thresholds.SalinityMinPpt, thresholds.SalinityMaxPpt, " ppt");
+        Check("pH", ph, thresholds.PhMin, thresholds.PhMax, "");
+        Check("Nhiệt độ", waterTempC, thresholds.WaterTempMinC, thresholds.WaterTempMaxC, " °C");
+        Check("Độ mặn", salinityPpt, thresholds.SalinityMinPpt, thresholds.SalinityMaxPpt, " ppt");
         return messages;
 
         void Check(string label, decimal value, decimal min, decimal max, string unit)
@@ -197,6 +235,35 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
 
         static string FormatReading(decimal value) => value.ToString("0.#", CultureInfo.InvariantCulture);
     }
+
+    private static decimal ResolveWaterValue(string label, decimal? requested, long? expectedReadingId, WaterMetricPreview preview)
+    {
+        if (preview.Locked && preview.Value is { } iotValue)
+        {
+            if (expectedReadingId is { } rid && rid != preview.ReadingId)
+                throw new ConflictException("production.water_reading_changed",
+                    $"Số đo {label} từ cảm biến vừa được cập nhật. Vui lòng tải lại và xác nhận lại.");
+            if (requested is { } sent && sent != iotValue)
+                throw new BusinessRuleException("production.iot_water_locked",
+                    $"Số đo {label} hợp lệ từ cảm biến chỉ đọc, không được sửa tay.");
+            return iotValue;
+        }
+        if (expectedReadingId is not null)
+            throw new ConflictException("production.water_reading_changed",
+                $"Trạng thái cảm biến {label} vừa thay đổi. Vui lòng tải lại và xác nhận lại.");
+        return requested ?? throw new AppException(StatusCodes.Status400BadRequest, "production.missing_measurement",
+            $"Vui lòng nhập {label} đo thủ công.");
+    }
+
+    private static object ProvenanceOf(WaterMetricPreview m) => new
+    {
+        Source = m.Locked ? "IoT" : "Manual",
+        m.ReadingId,
+        m.MeasuredAt,
+        m.DeviceCode,
+        m.DeviceSource,
+        m.Quality,
+    };
 
     private static ProductionThresholdResponse ThresholdResponse(ProductionThresholdVersion v)
         => new(v.BatchRecordId, v.VersionNo, v.PhMin, v.PhMax, v.WaterTempMinC, v.WaterTempMaxC, v.SalinityMinPpt, v.SalinityMaxPpt, v.CreatedBy, v.CreatedAt);

@@ -3601,11 +3601,29 @@ export interface ProductionBatchResponse {
   businessDate: string
 }
 
+export interface ProductionLogPreviewResponse {
+  batchCode: string
+  logDate: string
+  canRecord: boolean
+  alreadyLogged: boolean
+  existingLog: ProductionLogResponse | null
+  plannedFeedKg: number | null
+  feedPhase: string | null
+  feedPlanNote: string | null
+  ph: WaterMetricPreview
+  waterTempC: WaterMetricPreview
+  salinityPpt: WaterMetricPreview
+}
+
 export interface ProductionLogRequest {
-  ph: number | null
-  waterTempC: number | null
-  salinityPpt: number | null
-  feedKg: number | null
+  ph?: number | null
+  waterTempC?: number | null
+  salinityPpt?: number | null
+  feedKg?: number | null
+  feedMode?: string | null
+  phReadingId?: number | null
+  waterTempReadingId?: number | null
+  salinityReadingId?: number | null
   note?: string | null
   logDate?: string | null
 }
@@ -3890,6 +3908,8 @@ export interface QcTaskResponse {
   canSubmit?: boolean | null
   lateReasonRequired?: boolean | null
   blockedReason?: string | null
+  canDecline?: boolean | null
+  eligibleLiveBoxCount?: number | null
 }
 
 export interface RailCameraLayoutDto {
@@ -4336,13 +4356,13 @@ export interface ScheduleSlotsResponse {
   priceValidUntil?: string | null
 }
 
-export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
-
 export interface SeedPlanSummaryResponse {
   quantityKg: number
   unitPriceVnd: number
   tolerancePct: number
 }
+
+export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
 
 export interface SellableCrab {
   crabCode: string
@@ -4956,7 +4976,7 @@ export interface SupplierAccountResponse {
 }
 
 export interface SupplierAccountReviewRequest {
-  payoutAccountId: number
+  payoutAccountId?: number
   note?: string | null
 }
 
@@ -5523,6 +5543,17 @@ export interface VnPayUrlResponse {
 export interface VnProvinceInfo {
   code: string
   name: string
+}
+
+export interface WaterMetricPreview {
+  value: number | null
+  locked: boolean
+  readingId: number | null
+  measuredAt: string | null
+  deviceCode: string | null
+  deviceSource: string | null
+  quality: string | null
+  missingReason: string | null
 }
 
 export interface WaterReadingMessage {

@@ -33,7 +33,7 @@ public sealed class MidCycleVisitAdminTests(MidCycleVisitFixture f) : IClassFixt
         Assert.Equal(visits[1].QcRecordId, state.GetProperty("current").GetProperty("assignmentId").GetInt64());
         Assert.Equal(["accepted", "cancelled"], (await s.BellAsync(s.Lot.Farmer.UserId)).Select(EventOf));
         Assert.Contains(await s.MailAsync(visit.QcUserId), n => n.Kind == "VisitCancelled" && n.AssignmentId == visit.QcRecordId);
-        Assert.Equal("qc.schedule_changed", await Br15Fixture.ErrorCode(await s.RespondAsync(visit, "Withdraw", "Bận")));
+        Assert.Equal("qc.schedule_changed", await Br15Fixture.ErrorCode(await s.RespondAsync(visit, "Accept")));
 
         await Br15Fixture.Body(await s.RespondAsync(visits[1], "Accept"));
         Assert.Equal(3, (await s.BellAsync(s.Lot.Farmer.UserId)).Count);
@@ -93,7 +93,9 @@ public sealed class MidCycleVisitAdminTests(MidCycleVisitFixture f) : IClassFixt
     {
         var s = await ArrangeAsync(f, qcs: 1);
         await s.SweepAsync(E.AddHours(-48));
-        await Br15Fixture.Body(await s.RespondAsync((await s.ActiveAsync())!, "Decline", "Đi công tác", "Visit"));
+        var first = (await s.ActiveAsync())!;
+        await s.AddAutoBatchSameDayAsync(first.QcUserId, first.ScheduledDate!.Value);
+        await Br15Fixture.Body(await s.RespondAsync(first, "Decline", "Đi công tác", "Visit"));
         Assert.Null(await s.ActiveAsync());
         f.Clock.Advance(TimeSpan.FromMinutes(10));
 
@@ -161,10 +163,12 @@ public sealed class MidCycleVisitAdminTests(MidCycleVisitFixture f) : IClassFixt
             Assert.Null(await s.ActiveAsync());
 
             await Br15Fixture.Body(await ActAsync(s, "Arrange", VisitDay, "S10_12"));
-            await Br15Fixture.Body(await s.RespondAsync((await s.ActiveAsync())!, "Decline", "Bận"));
+            var manual = (await s.ActiveAsync())!;
+            Assert.Equal("sitevisit.decline_not_allowed", await Br15Fixture.ErrorCode(await s.RespondAsync(manual, "Decline", "Bận")));
+            await Br15Fixture.Body(await ActAsync(s, "Revoke", reason: "Bận"));
 
             Assert.Null(await s.ActiveAsync());
-            Assert.Equal(("NeedsAdmin", "AutoAssignOff"), (await s.RoundsAsync()).Select(r => (r.State, r.Reason)).Single());
+            Assert.Equal(("NeedsAdmin", "Revoked"), (await s.RoundsAsync()).Select(r => (r.State, r.Reason)).Single());
         }
         finally { await f.SetParameterAsync("MidCycleVisitAutoAssignEnabled", 1); }
     }

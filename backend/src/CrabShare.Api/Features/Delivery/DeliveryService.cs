@@ -174,6 +174,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             if (!shipment.Lines.Select(l => l.LineId).Order().SequenceEqual(req.Lines.Select(l => l.LineId).Order()))
                 throw new BusinessRuleException("delivery.dispatch_lines", "Mỗi quy cách cần đúng một dòng cân.");
             var weightRanges = await DispatchWeightRangesAsync(shipment.TrancheId, now, ct);
+            if (allocated.Count == 0)
+                throw new BusinessRuleException("delivery.no_allocated_crabs", "Lô giao không còn con cua sống nào đang phân bổ để xuất.");
             foreach (var line in shipment.Lines)
             {
                 var input = req.Lines.SingleOrDefault(l => l.LineId == line.LineId)

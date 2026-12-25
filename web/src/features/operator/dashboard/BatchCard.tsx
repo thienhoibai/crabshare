@@ -40,7 +40,7 @@ export default function BatchCard({
   const hasStarted = batch.hasHolding && !['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Funding', 'Funded', 'Sourcing'].includes(batch.status)
   const holding = useGet<HoldingResponse>(hasStarted ? `/api/batches/${encodeURIComponent(batch.batchCode)}/holding` : null, undefined, { retry: false })
   const logs = useGet<PagedResultOfProductionLogResponse>(
-    batch.hasHolding && batch.status === 'InProduction' ? `/api/batches/${encodeURIComponent(batch.batchCode)}/production-logs` : null,
+    batch.hasHolding && ['InProduction', 'Harvesting', 'Selling', 'Liquidating'].includes(batch.status) ? `/api/batches/${encodeURIComponent(batch.batchCode)}/production-logs` : null,
     { pageSize: 7 }, { retry: false },
   )
   const period = holding.data

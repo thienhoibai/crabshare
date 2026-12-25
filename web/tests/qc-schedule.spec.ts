@@ -363,9 +363,18 @@ test.describe('QC · lịch thăm trại', () => {
 
     await expect(card).toContainText('Đã nhận lịch')
     await expect(card).toContainText('Lập được biên bản từ 08:00 ngày mai.')
-    await expect(card.getByRole('button', { name: 'Báo bận' })).toBeVisible()
+    await expect(card).toContainText('Nếu có sự cố, liên hệ Admin để điều phối.')
+    await expect(card.getByRole('button', { name: 'Báo bận' })).toHaveCount(0)
     const body: SiteVisitDecisionRequest = { decision: 'Accept', scheduleVersion: 3 }
     expect(api.sent('POST', RESPONSE).map((c) => c.body)).toEqual([body])
+  })
+
+  test('chỉ có một lô trong ngày: không hiện nút Từ chối', async ({ page, api }) => {
+    api.get('/api/qc/tasks', [visitTask({ canDecline: false })])
+    await page.goto('/qc/site-visits')
+    const card = page.getByRole('main').getByRole('article').filter({ hasText: taskVisit.batchCode })
+    await expect(card.getByRole('button', { name: 'Nhận lịch' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Từ chối' })).toHaveCount(0)
   })
 
   test('từ chối: chọn bận khung này hay không nhận cả lần thăm, bắt buộc lý do', async ({ page, api }) => {
@@ -387,22 +396,26 @@ test.describe('QC · lịch thăm trại', () => {
     expect(api.sent('POST', RESPONSE).map((c) => c.body)).toEqual([body])
   })
 
-  test('đã nhận rồi báo bận; lịch vừa đổi thì hiện lỗi và tải lại việc', async ({ page, api }) => {
+  test('đã nhận không có nút Báo bận; từ chối bị 409 khi lịch vừa đổi thì hiện lỗi và tải lại việc', async ({ page, api }) => {
     let task = acceptedTask()
     api.get('/api/qc/tasks', () => [task])
+    await page.goto('/qc/site-visits')
+    const card = page.getByRole('main').getByRole('article').filter({ hasText: task.batchCode })
+    await expect(card.getByRole('button', { name: 'Báo bận' })).toHaveCount(0)
+    await expect(card).toContainText('Nếu có sự cố, liên hệ Admin để điều phối.')
+
+    task = visitTask()
     api.post(RESPONSE, () => {
       task = visitTask({ scheduleVersion: 4, scheduledSlotLabel: '16:00–18:00', scheduledSlotCode: 'S16_18' })
       return reply(409, { status: 409, code: 'qc.schedule_changed', detail: 'Lịch vừa thay đổi. Tải lại để xem lịch mới.' })
     })
-    await page.goto('/qc/site-visits')
-    const card = page.getByRole('main').getByRole('article').filter({ hasText: task.batchCode })
-    await card.getByRole('button', { name: 'Báo bận' }).click()
-    const dialog = page.getByRole('dialog', { name: 'Báo bận lịch đã nhận' })
-    await expect(dialog).toContainText('chủ hộ')
+    await page.reload()
+    await card.getByRole('button', { name: 'Từ chối' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Từ chối lịch thăm trại' })
     await dialog.getByLabel(/^Lý do/).fill('Con ốm')
-    await dialog.getByRole('button', { name: 'Báo bận' }).click()
+    await dialog.getByRole('button', { name: 'Từ chối' }).click()
     await expect(dialog).toContainText('Lịch vừa thay đổi')
-    expect((api.sent('POST', RESPONSE)[0].body as SiteVisitDecisionRequest).decision).toBe('Withdraw')
+    expect((api.sent('POST', RESPONSE)[0].body as SiteVisitDecisionRequest).decision).toBe('Decline')
     await dialog.getByRole('button', { name: 'Đóng' }).last().click()
     await expect(card).toContainText('16:00–18:00')
     await expect(card.getByRole('button', { name: 'Nhận lịch' })).toBeVisible()

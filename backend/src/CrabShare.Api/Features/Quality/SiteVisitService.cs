@@ -87,7 +87,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
 
     /// <summary>Danh sách hộp chỉ QC được phân công thấy, để không lộ cho trại trước buổi thăm.</summary>
     private async Task<QcTaskResponse> TaskForAdminAsync(long qcUserId, long assignmentId, CancellationToken ct)
-        => (await qc.MyTasksAsync(qcUserId, ct)).Single(t => t.AssignmentId == assignmentId) with { RequiredBoxCodes = null, RecheckBoxCodes = null };
+        => (await qc.MyTasksAsync(qcUserId, ct)).Single(t => t.AssignmentId == assignmentId) with { RequiredBoxCodes = null, RecheckBoxCodes = null, EligibleLiveBoxCount = null };
 
     public async Task<SiteVisitReportResponse> SubmitAsync(long assignmentId, SiteVisitReportRequest req, CancellationToken ct)
     {
@@ -159,6 +159,8 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
                 .Select(a => a.SlotId)
                 .Distinct()
                 .ToListAsync(ct)).ToHashSet();
+            if (activeSlotIds.Count == 0)
+                throw new BusinessRuleException("sitevisit.no_eligible_boxes", "Không còn hộp đang nuôi đủ điều kiện kiểm.");
             var invalidBoxes = operatorSlots.Where(s => !activeSlotIds.Contains(s.SlotId)).Select(s => s.SlotCode).ToList();
             if (invalidBoxes.Count > 0)
                 throw new BusinessRuleException("sitevisit.box_not_in_batch",

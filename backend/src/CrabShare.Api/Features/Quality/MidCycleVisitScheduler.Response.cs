@@ -38,6 +38,9 @@ public sealed partial class MidCycleVisitScheduler
             if (visit.ScheduleVersion != req.ScheduleVersion)
                 throw new ConflictException("qc.schedule_changed", "Lịch đã thay đổi, tải lại để xem lịch mới nhất.");
             var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == visit.BatchId, ct);
+            if (req.Decision == "Withdraw")
+                return (null, new BusinessRuleException("sitevisit.withdraw_not_allowed",
+                    "Lịch đã nhận không thể tự rút. Nếu có sự cố, liên hệ Admin để điều phối."), batch.BatchId);
             if (IsRepeated(visit, req.Decision)) return (Describe(visit, batch), (AppException?)null, batch.BatchId);
 
             // Lịch hết hạn hoặc không còn hợp lệ phải được xử lý trước; kết quả đó vẫn được lưu dù câu trả lời bị từ chối.
@@ -45,14 +48,21 @@ public sealed partial class MidCycleVisitScheduler
             if (Refusal(visit, req.Decision) is { } refused) return (null, refused, batch.BatchId);
 
             var now = clock.GetUtcNow();
-            if (req.Decision != "Accept" && reason is null)
-                throw new BusinessRuleException("sitevisit.reason_required", "Cần nêu lý do để Admin theo dõi.");
-            if (req.Decision == "Accept") await AcceptAsync(batch, visit, now, ct);
-            else if (req.Decision == "Decline") await EndVisitAsync(batch, visit, "Declined", req.DeclineScope ?? "Slot", reason!, me.UserId, now, ct);
+            if (req.Decision == "Decline")
+            {
+                var sameDayCount = visit.ScheduledDate is { } d
+                    ? (await QcAssignmentService.CountAutoDirectBatchesByDateAsync(db, me.UserId, [d], now, ct)).GetValueOrDefault(d)
+                    : 0;
+                if (!QcAssignmentService.IsAutoSourced(visit.AssignmentSource) || sameDayCount < 2)
+                    return (null, new BusinessRuleException("sitevisit.decline_not_allowed",
+                        "Chỉ được từ chối khi hệ thống phân từ hai lô khác nhau cùng ngày. Vui lòng tải lại để xem lịch mới nhất."), batch.BatchId);
+                if (reason is null)
+                    throw new BusinessRuleException("sitevisit.reason_required", "Cần nêu lý do để Admin theo dõi.");
+                await EndVisitAsync(batch, visit, "Declined", req.DeclineScope ?? "Slot", reason, me.UserId, now, ct);
+            }
             else
             {
-                visit.DeclineScope = req.DeclineScope ?? "Slot";
-                await CancelVisitAsync(batch, visit, $"QC báo bận: {reason}", now, ct, notifyQc: false);
+                await AcceptAsync(batch, visit, now, ct);
             }
             await ReconcileAsync(batch.BatchId, ct);
             return (Describe(visit, batch), null, batch.BatchId);
@@ -87,7 +97,7 @@ public sealed partial class MidCycleVisitScheduler
     {
         "Accept" => visit is { ResponseStatus: "Accepted", Status: "Assigned" or "Completed" },
         "Decline" => visit.ResponseStatus == "Declined",
-        _ => visit is { ResponseStatus: "Accepted", Status: "Cancelled", DeclineScope: not null },
+        _ => false,
     };
 
     private AppException? Refusal(QcAssignment visit, string decision)
@@ -95,15 +105,10 @@ public sealed partial class MidCycleVisitScheduler
         if (visit.ResponseStatus == "TimedOut")
             return new ConflictException("qc.response_expired", "Đã hết hạn trả lời, hệ thống đang mời QC khác.");
         if (visit.ResponseStatus == "Declined" || (visit is { ResponseStatus: "Accepted", Status: "Assigned" } && decision == "Decline"))
-            return new ConflictException("qc.already_responded", "Bạn đã trả lời lịch này. Nếu đã nhận mà không đi được, dùng Báo bận.");
+            return new ConflictException("qc.already_responded", "Bạn đã trả lời lịch này. Nếu đã nhận mà có sự cố, liên hệ Admin để điều phối.");
         if (visit.Status != "Assigned")
             return new ConflictException("qc.schedule_changed", "Lịch này không còn hiệu lực, tải lại để xem lịch mới nhất.");
-        if (decision != "Withdraw") return null;
-        if (visit.ResponseStatus != "Accepted")
-            return new BusinessRuleException("sitevisit.not_accepted", "Bạn chưa nhận lịch này; hãy từ chối thay vì báo bận.");
-        return clock.GetUtcNow() >= QcScheduleSlots.StartTimeVn(visit.ScheduledDate!.Value, visit.ScheduledSlotCode)
-            ? new BusinessRuleException("sitevisit.slot_started", "Đã tới giờ thăm trại nên không báo bận được nữa. Liên hệ Admin để xử lý.")
-            : null;
+        return null;
     }
 
     private static SiteVisitDecisionResponse Describe(QcAssignment visit, Batch batch) => new(visit.QcRecordId, batch.BatchCode, visit.Status,

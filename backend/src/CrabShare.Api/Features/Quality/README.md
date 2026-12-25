@@ -26,7 +26,7 @@ Dừng cả job: `Quality:MidCycleVisitJob:Enabled = false`.
 | Admin | `GET /api/admin/qc-schedule`, `GET /api/admin/qc-schedule/{assignmentId}` | Lịch mọi việc QC, khối cần xử lý, lịch sử từng việc |
 | Admin | `GET /api/admin/batches/{code}/mid-cycle-visit`, `.../slots?date=` | Tình trạng vòng thăm của Lô, khung chọn được và lý do bị khoá, người mời đích danh được ở từng khung |
 | Admin | `POST /api/admin/batches/{code}/mid-cycle-visit/actions` | `Retry`, `Arrange`, `Reschedule`, `Revoke`, `Recheck`; kèm `version` đang xem, `qcUserId` nếu mời đích danh |
-| QC | `POST /api/qc/site-visits/{assignmentId}/response` | `Accept`, `Decline`, `Withdraw`; kèm `scheduleVersion` |
+| QC | `POST /api/qc/site-visits/{assignmentId}/response` | `Accept`, `Decline`; kèm `scheduleVersion`. Không hỗ trợ `Withdraw` (lịch đã nhận liên hệ Admin để điều phối). `Decline` chỉ hợp lệ khi lời mời là tự động và QC có từ 2 lô trực tiếp khác nhau cùng ngày (`canDecline`). |
 | QC | `POST /api/qc/site-visits/{assignmentId}/report` | Biên bản; gửi sau khung hẹn phải có `LateReason` |
 | Chủ hộ | `GET /api/batches/{code}/mid-cycle-visit` | Chỉ lịch đã có QC nhận |
 

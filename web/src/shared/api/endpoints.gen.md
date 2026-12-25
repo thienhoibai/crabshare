@@ -660,6 +660,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/batches/{code}/production-logs/preview` | logDate |  | ProductionLogPreviewResponse | Xem trước dữ liệu ghi nhật ký chăm sóc của lô theo ngày |
 | GET | `/api/batches/{code}/production-logs` | From, To, Page, PageSize |  | PagedResultOfProductionLogResponse | Tra cứu nhật ký sản xuất theo lô |
 | GET | `/api/batches/{code}/production-thresholds` |  |  | ProductionThresholdState | Xem ngưỡng theo dõi sản xuất của lô |
 | GET | `/api/operators/me/production-batches` | Page, PageSize |  | PagedResultOfProductionBatchResponse | Liệt kê lô sản xuất của hộ nuôi |
