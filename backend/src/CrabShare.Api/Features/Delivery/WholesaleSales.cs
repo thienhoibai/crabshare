@@ -219,6 +219,7 @@ public sealed partial class DirectSaleService
             if (!await db.Customers.AnyAsync(c => c.UserId == userId, ct))
                 throw new ForbiddenException("preorder.customer_required", "Tài khoản chưa có hồ sơ khách hàng.");
             var partyId = await directory.PartyIdOfUserAsync(userId, ct);
+            await directory.RequireCanBuyAsync(userId, ct);
             var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_code = {req.BatchCode}")
                             .SingleOrDefaultAsync(ct) ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             if (!await WholesaleBatches().AnyAsync(b => b.BatchId == batch.BatchId, ct))

@@ -24,12 +24,12 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
     public async Task<PartyResponse> GetMineAsync(CancellationToken ct)
     {
         var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
-        return await GetAsync(partyId, ct);
+        return await GetAsync(partyId, ct) with { CanBuyWholesale = await parties.CanBuyAsync(me.UserId, ct) };
     }
 
     public async Task<PartyResponse> UpdateMineAsync(UpdatePartyRequest req, CancellationToken ct)
     {
-        var id = await db.InTransactionAsync(async () =>
+        await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
@@ -156,17 +156,32 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
 
             if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
             {
+                // Khách mua sỉ là hộ kinh doanh hoặc doanh nghiệp: gửi hồ sơ như chủ trại. Nhà đầu tư và chủ trại đã có luồng xác minh riêng.
+                var mustSendDossier = !isInvestor && !isOperator && !await parties.IsLegacyBuyerAsync(user.UserId, ct);
+                if (mustSendDossier && req.PartyType == "Individual")
+                    throw new BusinessRuleException("party.customer_business_required", "Khách mua sỉ phải là hộ kinh doanh hoặc doanh nghiệp.");
+                if (mustSendDossier && regNo is null)
+                    throw new BusinessRuleException("party.tax_code_required", "Vui lòng nhập mã số thuế của hộ kinh doanh hoặc doanh nghiệp.");
                 if (!await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "DeliveryAddress" && s.Status == "Active" && s.DeliveryPinConfirmed, ct))
                     throw new BusinessRuleException("party.delivery_site_required", "Vui lòng thêm và ghim vị trí ít nhất 1 địa chỉ giao hàng trước khi hoàn tất.");
-
-                user.CustomerProfileCompletedAt ??= now;
+                if (mustSendDossier)
+                {
+                    if (!await db.PartyDocuments.AnyAsync(d => d.PartyId == partyId && d.DocType == "BusinessRegistration" && d.RemovedAt == null, ct))
+                        throw new BusinessRuleException("party.documents_required", "Vui lòng gửi giấy chứng nhận đăng ký kinh doanh trước khi hoàn tất.");
+                    if (party.VerificationStatus is "Unverified" or "Rejected")
+                    {
+                        party.VerificationStatus = "Pending";
+                        party.RejectReason = null;
+                    }
+                }
+                // Nhà đầu tư, chủ trại chưa xác minh thì không ghi mốc, nếu không họ sẽ được tính là khách cũ và mua được khi chưa ai duyệt.
+                if (mustSendDossier || party.VerificationStatus == "Verified") user.CustomerProfileCompletedAt ??= now;
             }
 
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("party", party.PartyId, "update", before, Snapshot(party), ct);
-            return party.PartyId;
         }, ct);
-        return await GetAsync(id, ct);
+        return await GetMineAsync(ct);
     }
 
     // ---------- địa điểm ----------

@@ -374,6 +374,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/review/evidence` | Status, Q, Page, PageSize |  | PagedResultOfReviewEvidenceSummary | Liệt kê minh chứng cần thẩm định |
 | POST | `/api/review/evidence/{id}/verdict` |  | EvidenceVerdictRequest | ReviewEvidenceDetail | Ghi nhận kết quả thẩm định minh chứng |
 
+## FarmVisit
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/batches/{code}/mid-cycle-visit` |  |  | FarmVisitResponse | Lịch QC thăm trại đã được xác nhận, dành cho hộ nuôi của Lô (BR-233) |
+
 ## Funding
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -678,6 +684,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | PUT | `/api/admin/qc/{qcUserId}/regions` |  | SetQcRegionsRequest | AdminQcInspectorRegionsResponse | Admin thiết lập trực tiếp tỉnh/thành phụ trách đã duyệt cho QC |
 | PUT | `/api/qc/regions` |  | SetQcRegionsRequest | QcRegionsSelfResponse | QC khai báo tỉnh/thành phụ trách kiểm thực địa để Admin duyệt |
 
+## QcSchedule
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/batches/{code}/mid-cycle-visit/slots` | date |  | AdminVisitSlotOption[] | Khung giờ Admin chọn được trong một ngày và lý do khung bị khoá |
+| GET | `/api/admin/batches/{code}/mid-cycle-visit` |  |  | AdminVisitResponse | Lịch thăm trại giữa vụ của Lô, có cả khi chưa có QC nào (BR-233) |
+| GET | `/api/admin/qc-schedule/{assignmentId}` |  |  | QcScheduleDetail | Chi tiết một việc QC và lịch sử đổi người, đổi lịch |
+| GET | `/api/admin/qc-schedule` | From, To, Batch, QcUserId, Site, Kind, State, Page, PageSize |  | QcScheduleResponse | Lịch QC tổng hợp theo ngày, QC, Lô, trại, loại việc và tình trạng, kèm việc cần xử lý (BR-017) |
+| POST | `/api/admin/batches/{code}/mid-cycle-visit/actions` |  | AdminVisitActionRequest | AdminVisitResponse | Thử lại, bố trí, đổi, thu hồi hoặc yêu cầu kiểm lại; hệ thống bốc QC ngẫu nhiên, Admin chỉ chọn đích danh khi việc đã chuyển cho mình (BR-017, BR-233) |
+
 ## QcTasks
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -705,7 +721,8 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/site-visits` |  |  | SiteVisitReportResponse[] | Xem các lần kiểm tra thực địa của lô |
 | POST | `/api/admin/batches/{code}/site-visits` |  |  | QcTaskResponse | Phân ngẫu nhiên Nhân viên kiểm phẩm thăm trại giữa vụ (BR-233) |
-| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/report` |  | { Latitude?: number Longitude?: number BoxCodes?: string CrabsSeen?: number MissingBoxCodes?: string Findings?: string LateReason?: string Photo?: IFormFile } [form] | SiteVisitReportResponse | Nhân viên kiểm phẩm lập biên bản thăm trại tại trại, kèm ảnh có vị trí và số hộp (BR-233) |
+| POST | `/api/qc/site-visits/{assignmentId}/response` |  | SiteVisitDecisionRequest | SiteVisitDecisionResponse | Nhân viên kiểm phẩm nhận, từ chối hoặc báo bận lịch thăm trại giữa vụ (BR-017, BR-233) |
 
 ## Sourcing
 
@@ -799,6 +816,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | PUT | `/api/operators/me/devices/{code}/work` |  | StationWorkChange |  |  |
 | PUT | `/api/qc/batches/{batchCode}/devices/{code}/work` |  | StationWorkChange |  |  |
 
+## SupplierAccounts
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/parties/{id}/payout-account` |  |  | SupplierAccountResponse | Tài khoản nhận tiền của nhà cung cấp, đủ số để Admin đối chiếu |
+| GET | `/api/batches/{code}/supplier-account` |  |  | SupplierAccountResponse | Tài khoản nhận tiền của nhà cung cấp trong Lô; số tài khoản chỉ hiện bốn số cuối |
+| POST | `/api/admin/parties/{id}/payout-account/reject` |  | SupplierAccountReviewRequest | SupplierAccountResponse | Từ chối tài khoản nhà cung cấp kèm lý do |
+| POST | `/api/admin/parties/{id}/payout-account/verify` |  | SupplierAccountReviewRequest | SupplierAccountResponse | Xác minh tài khoản nhà cung cấp; tên khác nhà cung cấp thì bắt buộc ghi căn cứ |
+| PUT | `/api/batches/{code}/supplier-account` |  | PayoutAccountRequest | SupplierAccountResponse | Chủ hộ nuôi khai hoặc đổi tài khoản nhà cung cấp; Admin xác minh rồi mới dùng để trả tiền cua |
+
 ## SupplierPayables
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -817,6 +844,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/supplier-payables/{id}/adjustments` |  | { AdjustmentKind?: string AmountVnd?: number AfterDueDate?: string RelatedPaymentId?: number Reason?: string Proof?: IFormFile } [form] | PayableAdjustmentResponse | Gửi đề nghị gia hạn, giảm trừ, đảo ghi nhận hoặc đánh dấu tranh chấp công nợ |
 | POST | `/api/supplier-payables/{id}/documents` |  | { DocKind?: string Note?: string File?: IFormFile } [form] | SupplierDocumentResponse | Tải lên biên nhận bàn giao, xác nhận vựa hoặc báo giá gắn với khoản công nợ |
 | POST | `/api/supplier-payables/{id}/payments` |  | { AmountVnd?: number PaidAt?: string PaymentMethod?: string PaymentReference?: string ProofKind?: string IsOperatorAdvance?: boolean IdempotencyKey?: string Note?: string Proof?: IFormFile } [form] | SupplierPaymentResponse | Chủ trại báo đã thanh toán ngoài hệ thống cho nhà cung cấp (kèm chứng từ, Idempotency-Key) |
+
+## SupplierPayouts
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/supplier-payouts` | Status, Q, Page, PageSize |  | SupplierPayoutPage | Các khoản tiền cua phải trả thẳng nhà cung cấp, gần hết hạn trước; status=Paid để xem khoản đã trả |
+| GET | `/api/batches/{code}/supplier-payout` |  |  | SupplierPayoutResponse | Hộ nuôi xem tiền cua của Lô đã trả nhà cung cấp chưa |
+| POST | `/api/admin/supplier-payouts/{poNo}/pay` |  |  | SupplierPayoutResponse | Duyệt và chuyển tiền cua cho nhà cung cấp; lệnh bị ngân hàng từ chối thì gọi lại để gửi tiếp |
 
 ## Timeline
 

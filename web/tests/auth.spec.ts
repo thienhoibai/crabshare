@@ -2,7 +2,7 @@
 import { kycUnverified, kycVerified, party, payoutEmpty } from './support/investor'
 import type { AuthResponse, LoginRequest, PartyResponse, PartySiteResponse } from '../src/shared/api/api.gen'
 import type { Page } from '@playwright/test'
-import { expect, reply, signIn, test, userOf, type Api, type Role } from './support/app'
+import { expect, photo, reply, signIn, test, userOf, type Api, type Role } from './support/app'
 import { confirmDeliveryPin } from './support/deliveryPin'
 import { batchP, explorePage } from './support/public'
 
@@ -141,7 +141,7 @@ test('gửi biểu mẫu khi chỉ còn thiếu đồng ý điều khoản thì 
   expect(api.writes()).toEqual([])
 })
 
-test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản không cần eKYC hay MST và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách mua sỉ gửi hồ sơ có mã số thuế và giấy chứng nhận như chủ trại, vào trang cua đang bán và chờ duyệt', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -179,6 +179,11 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
     sites = [savedSite]
     return reply(201, savedSite)
   })
+  api.get('/api/me/party/documents', [])
+  api.post('/api/me/party/documents', () => {
+    profile = { ...profile, verificationStatus: 'Pending', canBuyWholesale: false }
+    return reply(201, { documentId: 71, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-25T02:00:00Z' })
+  })
   api.put('/api/me/party', (call) => {
     const body = call.body as { legalName: string; partyType: string; registrationNo: string | null; representative: string | null; phone: string | null }
     profile = { ...profile, ...body }
@@ -197,27 +202,30 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
   await signIn(page, userOf('Customer', { phone: '0901234567', customerProfileRequired: true }))
   await page.goto('/profile-setup')
 
-  await expect(page.getByRole('heading', { name: 'Thiết lập tài khoản mua sỉ B2B', level: 1 })).toBeVisible({ timeout: 15_000 })
-  await expect(page.locator('input[type="file"]')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Hồ sơ khách hàng mua sỉ', level: 1 })).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('radio')).toHaveCount(0)
   await expect(page.getByLabel(/Phân loại mua sỉ/)).toHaveCount(0)
-  await expect(page.getByLabel(/Mã số thuế/)).toHaveCount(0)
   await expect(page.getByLabel(/Tên điểm giao hàng/)).toHaveCount(0)
   await expect(page.getByText('Áp dụng số lượng đặt tối thiểu (MOQ) theo từng lô')).toBeVisible()
   await expect(page.getByText('Đặt cọc qua VietQR theo quy định từng lô')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
-  await expect(page.getByText('Vui lòng nhập tên quán ăn, nhà hàng hoặc đơn vị mua.')).toBeVisible()
+  await page.getByRole('button', { name: 'Gửi hồ sơ duyệt' }).click()
+  await expect(page.getByText('Vui lòng nhập tên hộ kinh doanh hoặc doanh nghiệp.')).toBeVisible()
+  await expect(page.getByText('Nhập 12 số CCCD của chủ hộ, hoặc 10 số mã số thuế của doanh nghiệp.')).toBeVisible()
+  await expect(page.getByText('Vui lòng chọn ảnh hoặc PDF giấy chứng nhận đăng ký kinh doanh.')).toBeVisible()
   await expect(page.locator('#customer-legal-name')).toBeFocused()
 
-  await page.getByLabel(/Tên quán \/ đơn vị mua/).fill('Quán Hải Sản Biển Xanh')
-  await page.getByLabel(/Người liên hệ nhận hàng/).fill('Trần Thu Hà')
+  await page.getByLabel(/^Tên hộ kinh doanh \/ doanh nghiệp/).fill('Quán Hải Sản Biển Xanh')
+  await page.getByLabel(/^Mã số thuế hoặc số CCCD chủ hộ/).fill('079190001234')
+  await expect(page.getByText('Loại hình: Hộ kinh doanh')).toBeVisible()
+  await page.getByLabel(/^Chủ hộ \/ Người đại diện/).fill('Trần Thu Hà')
+  await page.locator('#customer-certificate').setInputFiles(photo('dkkd.png'))
   await page.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Thành phố Hồ Chí Minh')
   await page.getByLabel(/^Phường \/ Xã/).fill('Phường Thủ Đức')
   await page.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await page.getByLabel(/^Số nhà, đường/).fill('12 Lê Lợi')
   await confirmDeliveryPin(page, page.getByRole('main'))
-  await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
+  await page.getByRole('button', { name: 'Gửi hồ sơ duyệt' }).click()
 
   await expect(page).toHaveURL(/\/customer\/direct-sales$/)
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
@@ -228,19 +236,21 @@ test('khách hàng B2B hoàn tất thiết lập 1 màn hình tối giản khôn
     contactName: 'Trần Thu Hà',
     contactPhone: '0901234567',
   })
-  expect(api.sent('PUT', '/api/me/party')[0].body).toEqual({
-    legalName: 'Quán Hải Sản Biển Xanh',
-    partyType: 'Individual',
-    registrationNo: null,
-    representative: 'Trần Thu Hà',
-    phone: '0901234567',
-    completeCustomerProfile: true,
-    customerType: null,
-  })
-  expect(api.sent('POST', '/api/me/party/documents')).toHaveLength(0)
+  await expect(page.getByText('Hồ sơ mua sỉ đang chờ Admin duyệt.')).toBeVisible()
+  // Máy chủ chỉ nhận giấy tờ khi đã biết đây là hộ kinh doanh, nên lưu thông tin trước, gửi giấy, rồi mới hoàn tất.
+  expect(api.writes().filter((w) => w.includes('/api/me/'))).toEqual([
+    'POST /api/me/sites', 'PUT /api/me/party', 'POST /api/me/party/documents', 'PUT /api/me/party',
+  ])
+  expect(api.sent('POST', '/api/me/party/documents')[0].body).toMatchObject({ DocType: 'BusinessRegistration', File: 'file:dkkd.png' })
+  const saved = {
+    legalName: 'Quán Hải Sản Biển Xanh', partyType: 'Household', registrationNo: '079190001234', representative: 'Trần Thu Hà', phone: '0901234567', customerType: null,
+  }
+  expect(api.sent('PUT', '/api/me/party').map((c) => c.body)).toEqual([
+    { ...saved, completeCustomerProfile: false }, { ...saved, completeCustomerProfile: true },
+  ])
 })
 
-test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ trống MST VAT và vào thẳng trang cua đang bán', { tag: '@smoke' }, async ({ page, api }) => {
+test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT rồi mới gửi được hồ sơ', { tag: '@smoke' }, async ({ page, api }) => {
   await page.route('https://tile.openstreetmap.org/**', (route) => route.fulfill({ status: 204 }))
   let profile: PartyResponse = {
     ...party,
@@ -278,6 +288,11 @@ test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ
     sites = [savedSite]
     return reply(201, savedSite)
   })
+  api.get('/api/me/party/documents', [])
+  api.post('/api/me/party/documents', () => {
+    profile = { ...profile, verificationStatus: 'Pending', canBuyWholesale: false }
+    return reply(201, { documentId: 71, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-25T02:00:00Z' })
+  })
   api.put('/api/me/party', (call) => {
     const body = call.body as { legalName: string; partyType: string; registrationNo: string | null; phone: string | null }
     profile = { ...profile, ...body }
@@ -296,8 +311,11 @@ test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   await signIn(page, userOf('Customer', { phone: null, customerProfileRequired: true }))
   await page.goto('/profile-setup')
 
-  await page.getByLabel(/Tên quán \/ đơn vị mua/).fill('Quán Hải Sản Cô Ba')
-  await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
+  await page.getByLabel(/^Tên hộ kinh doanh \/ doanh nghiệp/).fill('Quán Hải Sản Cô Ba')
+  await page.getByLabel(/^Mã số thuế hoặc số CCCD chủ hộ/).fill('0312345678')
+  await expect(page.getByText('Loại hình: Doanh nghiệp')).toBeVisible()
+  await page.locator('#customer-certificate').setInputFiles(photo('dkkd.png'))
+  await page.getByRole('button', { name: 'Gửi hồ sơ duyệt' }).click()
 
   const phone = page.getByLabel('Số điện thoại liên hệ')
   await expect(page.getByText('Vui lòng nhập số điện thoại liên hệ.')).toBeVisible()
@@ -309,16 +327,16 @@ test('khách có tài khoản cũ thiếu SĐT bắt buộc bổ sung SĐT, bỏ
   await page.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await page.getByLabel(/^Số nhà, đường/).fill('88 Nguyễn Huệ')
   await confirmDeliveryPin(page, page.getByRole('main'))
-  await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
+  await page.getByRole('button', { name: 'Gửi hồ sơ duyệt' }).click()
 
   await expect(page).toHaveURL(/\/customer\/direct-sales$/)
   expect(api.sent('POST', '/api/me/sites')[0].body).toMatchObject({
     name: 'Quán Hải Sản Cô Ba',
   })
-  expect(api.sent('PUT', '/api/me/party')[0].body).toEqual({
+  expect(api.sent('PUT', '/api/me/party').at(-1)?.body).toEqual({
     legalName: 'Quán Hải Sản Cô Ba',
-    partyType: 'Individual',
-    registrationNo: null,
+    partyType: 'Company',
+    registrationNo: '0312345678',
     representative: 'Trần Thu Hà',
     phone: '0909111222',
     completeCustomerProfile: true,
@@ -565,6 +583,7 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   api.get('/api/me/party', { ...party, phone: '0901234567', registrationNo: null, roles: [{ roleType: 'Customer', status: 'Active', validFrom: '2026-12-06T00:00:00Z', validTo: null, note: null }] })
   api.get('/api/me/sites', () => (complete ? [savedSite] : []))
   api.post('/api/me/sites', () => reply(201, savedSite))
+  api.post('/api/me/party/documents', () => reply(201, { documentId: 72, docType: 'BusinessRegistration', contentType: 'image/png', note: null, uploadedAt: '2026-12-25T02:00:00Z' }))
   api.put('/api/me/party', () => {
     complete = true
     return party
@@ -580,18 +599,20 @@ test('khách chưa hoàn tất quay lại hồ sơ khi đăng nhập và chỉ v
   await page.goto('/customer/sites')
   await expect(page).toHaveURL(/\/profile-setup$/)
 
-  await page.getByLabel(/Tên quán \/ đơn vị mua/).fill('Vựa Cua Biển Xanh')
-  await page.getByLabel(/Người liên hệ nhận hàng/).fill('Trần Thu Hà')
+  await page.getByLabel(/^Tên hộ kinh doanh \/ doanh nghiệp/).fill('Vựa Cua Biển Xanh')
+  await page.getByLabel(/^Mã số thuế hoặc số CCCD chủ hộ/).fill('079190001234')
+  await page.getByLabel(/^Chủ hộ \/ Người đại diện/).fill('Trần Thu Hà')
+  await page.locator('#customer-certificate').setInputFiles(photo('dkkd.png'))
   await page.getByLabel('Số điện thoại liên hệ').fill('0901234567')
   await page.getByLabel(/^Tỉnh \/ Thành phố/).selectOption('Thành phố Hồ Chí Minh')
   await page.getByLabel(/^Phường \/ Xã/).fill('Phường Thủ Đức')
   await page.getByRole('option', { name: 'Phường Thủ Đức', exact: true }).click()
   await page.getByLabel(/^Số nhà, đường/).fill('10 Võ Văn Ngân')
   await confirmDeliveryPin(page, page.getByRole('main'))
-  await page.getByRole('button', { name: 'Hoàn tất & vào xem lô' }).click()
+  await page.getByRole('button', { name: 'Gửi hồ sơ duyệt' }).click()
 
   await expect(page).toHaveURL(/\/customer\/direct-sales$/)
-  expect(api.sent('PUT', '/api/me/party')[0].body).toMatchObject({ completeCustomerProfile: true })
+  expect(api.sent('PUT', '/api/me/party').at(-1)?.body).toMatchObject({ completeCustomerProfile: true })
 
   await page.goto('/login')
   await page.getByLabel('Email').fill('customer@test.local')
@@ -699,7 +720,7 @@ test('chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-
 })
 
 const ROLE_REQUIREMENTS = [
-  { name: /Khách hàng mua sỉ/, requirement: 'Không cần CCCD hay giấy phép kinh doanh' },
+  { name: /Khách hàng mua sỉ/, requirement: 'Cần mã số thuế và giấy đăng ký kinh doanh' },
   { name: /Nhà đầu tư cá nhân/, requirement: 'Xác minh bằng CCCD' },
   { name: /Chủ trại nuôi/, requirement: 'Cần giấy đăng ký kinh doanh và ảnh trại' },
 ]

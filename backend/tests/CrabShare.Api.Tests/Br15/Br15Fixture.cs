@@ -83,6 +83,7 @@ public class Br15Fixture : IAsyncLifetime
                 .UseSetting("Sourcing:QcResponseTimeoutJob:Enabled", "false")
                 .UseSetting("Holding:HarvestScheduleJob:Enabled", "false")
                 .UseSetting("Quality:HarvestQcJob:Enabled", "false")
+                .UseSetting("Quality:MidCycleVisitJob:Enabled", "false")
                 .UseSetting("Detection:Enabled", "false")
                 .UseSetting("Detection:ModelPath", "")
                 .UseSetting("Storage:Provider", "Local")

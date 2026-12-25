@@ -54,7 +54,6 @@ test.describe('hộ nuôi', () => {
     await expect(panel).toContainText('Chờ Admin xác minh')
     await expect(panel).toContainText('••••6789')
     await expect(page.getByText('Đã khai, Admin xác minh khi duyệt lô')).toBeAttached()
-    await page.screenshot({ path: 'test-results/direct-review.png', fullPage: true })
   })
 
   test('trang tiền của Lô hiện CrabShare trả nhà cung cấp và phần vượt hộ nuôi tự trả', async ({ page, api }) => {
@@ -70,7 +69,6 @@ test.describe('hộ nuôi', () => {
     await expect(card).toContainText('Bạn tự trả phần vượt')
     await expect(card).toContainText(vnd(1_088_000))
     await expect(page.getByText(/mua chịu/i)).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/direct-money.png', fullPage: true })
   })
 })
 
@@ -95,7 +93,6 @@ test.describe('Admin', () => {
     const panel = page.locator('.op-panel').filter({ has: page.getByRole('heading', { name: 'Tài khoản nhận tiền cua' }) })
     await expect(panel).toContainText('0071000456789')
     await expect(panel).toContainText('Khác tên nhà cung cấp')
-    await page.screenshot({ path: 'test-results/direct-admin-review.png', fullPage: true })
     await panel.getByRole('button', { name: 'Xác minh' }).click()
     const dialog = page.getByRole('dialog', { name: 'Xác minh tài khoản' })
     await expect(dialog.getByRole('button', { name: 'Xác minh' })).toBeDisabled()
@@ -124,13 +121,11 @@ test.describe('Admin', () => {
     const blocked = page.getByRole('row').filter({ hasText: 'Cua thịt Cái Nước tháng 1' })
     await expect(blocked).toContainText('Nhà cung cấp chưa có tài khoản đã xác minh.')
     await expect(blocked.getByRole('button')).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/direct-admin-payouts.png', fullPage: true })
 
     await row.getByRole('button', { name: 'Duyệt và chuyển' }).click()
     const dialog = page.getByRole('dialog', { name: 'Trả tiền cua cho nhà cung cấp' })
     await expect(dialog).toContainText('VUA CUA NAM CAN')
     await expect(dialog).toContainText('Hộ nuôi tự trả phần vượt')
-    await page.screenshot({ path: 'test-results/direct-admin-pay-dialog.png' })
     await dialog.getByRole('button', { name: /^Chuyển/ }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Đã chuyển tiền cua cho nhà cung cấp.' })).toBeVisible()
     await expect(row).toHaveCount(0)

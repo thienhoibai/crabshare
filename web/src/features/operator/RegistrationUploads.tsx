@@ -1,7 +1,14 @@
-/* Ô tải tệp và ảnh xem trước của Hồ sơ hộ nuôi. Ảnh luôn hiện trọn (không cắt), bấm để xem lớn. */
+/* Ô tải tệp và ảnh xem trước của Hồ sơ hộ nuôi và Hồ sơ khách mua sỉ. Ảnh luôn hiện trọn (không cắt), bấm để xem lớn. */
 import { useEffect, useState, type ReactNode } from 'react'
-import { FileText } from '../../shared/ui/icons'
-import { ZoomImage } from '../../shared/ui/console'
+import { FileText, FileUp, X } from '../../shared/ui/icons'
+import type { PartyDocumentResponse } from '../../shared/api/api.gen'
+import { compressImage } from '../../shared/lib/compressImage'
+import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
+import { Field, OpBtn, ZoomImage, formatDateTime } from '../../shared/ui/console'
+
+export const MAX_FILE_BYTES = 5 * 1024 * 1024
+/** Cạnh dài tối đa sau khi thu nhỏ: giấy tờ cần nét hơn ảnh thường để đọc chữ. */
+const CERT_EDGE = 2400
 
 export function isPdf(file: File) {
   return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
@@ -83,4 +90,78 @@ export async function runUploads(tasks: (() => Promise<void>)[], limit: number):
     }
   }))
   return errors
+}
+
+/** API trả giấy tờ cũ trước; tờ đang dùng để xét duyệt là tờ tải lên sau cùng. */
+export function latestCertificate(documents: PartyDocumentResponse[] | undefined) {
+  return documents?.filter((d) => d.docType === 'BusinessRegistration').at(-1) ?? null
+}
+
+/** Chuẩn bị tệp giấy chứng nhận vừa chọn: thu nhỏ ảnh lớn, sửa kiểu của tệp PDF, chặn tệp quá 5 MB. */
+export async function prepareCertificate(selected: File): Promise<{ file?: File; error?: string }> {
+  const ready = isPdf(selected)
+    ? selected.type === 'application/pdf' ? selected : new File([selected], selected.name, { type: 'application/pdf' })
+    : await compressImage(selected, CERT_EDGE, 0.88)
+  return ready.size > MAX_FILE_BYTES ? { error: `Tệp "${ready.name}" vượt quá 5 MB.` } : { file: ready }
+}
+
+/** Ô giấy chứng nhận đăng ký kinh doanh: chọn tệp, xem trước, thay hoặc bỏ tệp vừa chọn. */
+export function CertificateField({ id, file, existing, error, editable = true, disabled, processing, onPick, onRemove }: {
+  id: string
+  /** Tệp vừa chọn, chưa tải lên. */
+  file: File | null
+  /** Giấy đã tải lên trước đó. */
+  existing: PartyDocumentResponse | null
+  error?: string
+  editable?: boolean
+  disabled?: boolean
+  processing?: boolean
+  onPick: (file: File) => void
+  onRemove: () => void
+}) {
+  const upload = {
+    id,
+    accept: 'image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf',
+    disabled,
+    processing,
+    invalid: Boolean(error),
+    describedBy: `${id}-description`,
+    onFiles: ([selected]: File[]) => onPick(selected),
+  }
+  const replaceIcon = <FileUp size={16} aria-hidden="true" />
+  return (
+    <Field
+      label="Giấy chứng nhận đăng ký kinh doanh"
+      required
+      htmlFor={id}
+      error={error ? <span role="alert">{error}</span> : undefined}
+      hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
+      descriptionId={`${id}-description`}
+    >
+      {file ? (
+        <div className="op-reg__doc">
+          <LocalPreview file={file} alt="Giấy chứng nhận đã chọn" />
+          <div className="op-reg__doc-bar">
+            <span className="op-reg__doc-name"><b>{file.name}</b><small>{formatFileSize(file.size)} · chưa tải lên</small></span>
+            <UploadZone {...upload} variant="button" icon={replaceIcon} title="Thay tệp" />
+            <OpBtn type="button" sm variant="ghost" disabled={disabled} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={onRemove}>
+              <X size={16} aria-hidden="true" /> Bỏ
+            </OpBtn>
+          </div>
+        </div>
+      ) : existing ? (
+        <div className="op-reg__doc">
+          <PartyDocumentFile document={existing} path={`/api/me/party/documents/${existing.documentId}/file`} />
+          <div className="op-reg__doc-bar">
+            <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existing.uploadedAt)}</small></span>
+            {editable && <UploadZone {...upload} variant="button" icon={replaceIcon} title="Thay tệp" />}
+          </div>
+        </div>
+      ) : editable ? (
+        <div>
+          <UploadZone {...upload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
+        </div>
+      ) : null}
+    </Field>
+  )
 }

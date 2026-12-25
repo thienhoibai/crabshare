@@ -22,3 +22,9 @@
 .ab-sheet .is-total th, .ab-sheet .is-total td { font-size: 16px; font-weight: 700; background: var(--input); }
 .ab-sheet .is-total th:first-child { border-radius: 6px 0 0 6px; }
 .ab-sheet .is-total td:last-child { border-radius: 0 6px 6px 0; }
+
+/* Danh sách việc cần xử lý và thông báo ở trang Lịch QC: mỗi việc một dòng, nút nằm bên phải và xuống dòng khi hẹp. */
+.ab-incidents { display: grid; margin: 0; padding: 0; list-style: none; }
+.ab-incidents > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0; }
+.ab-incidents > li + li { border-top: 1px solid var(--line); }
+.ab-incidents > li > .ab-cell { flex: 1 1 320px; overflow-wrap: anywhere; }

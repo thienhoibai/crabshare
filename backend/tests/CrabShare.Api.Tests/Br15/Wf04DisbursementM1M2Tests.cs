@@ -1547,4 +1547,22 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         Assert.Equal("Flagged", again.GetProperty("reviewStatus").GetString());
         await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", "2 bằng chứng bị gắn cờ");
     }
+
+    [Fact]
+    public async Task GN36_LateM1ReleaseMovesTheMidCycleVisitDateAtOnce()
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
+        await StockOnSiteAsync(ctx, 10);
+        await using var db = f.OpenDb();
+        var stockedAt = (await db.HoldingOperations.AsNoTracking().SingleAsync(x => x.BatchId == ctx.BatchId)).StockedAt;
+        f.Clock.SetUtcNow(stockedAt.AddHours(20 * 12 + 1));
+
+        await ReleaseM1Async(ctx);
+
+        var releasedAt = await db.DisbursementTranches.Where(t => t.BatchId == ctx.BatchId && t.MilestoneKind == "Receipt").Select(t => t.ReleasedAt).SingleAsync();
+        var round = await db.QcVisitDispatches.AsNoTracking().SingleAsync(d => d.BatchId == ctx.BatchId);
+        Assert.Equal(releasedAt, round.EligibleAt);
+        Assert.Equal("Urgent", (await db.QcVisitAlerts.AsNoTracking().SingleAsync(a => a.BatchId == ctx.BatchId && a.ClosedAt == null)).Level);
+    }
 }
