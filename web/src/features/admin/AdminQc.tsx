@@ -9,7 +9,7 @@ import type {
   PagedResultOfAdminUserResponse, QcInspectorResponse, ReviewQcRegionsRequest, SetQcRegionsRequest,
 } from '../../shared/api/api.gen'
 import {
-  Field, Input, OpBtn, OpConfirm, OpFacts, OpHeading, OpNote, OpPanel, OpTable, QueryView, RadioCards, StatusBadge,
+  errorMessage, Field, Input, OpBtn, OpConfirm, OpFacts, OpHeading, OpNote, OpPanel, OpTable, QueryView, RadioCards, StatusBadge,
   formatDate, http, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { HarvestIncidentsPanel } from './HarvestIncidents'
@@ -33,6 +33,7 @@ export default function AdminQc() {
       toast(vars.approve ? 'Đã duyệt địa bàn phụ trách cho QC.' : 'Đã từ chối khai báo địa bàn chờ duyệt.')
       void queryClient.invalidateQueries({ queryKey: ['/api/admin/qc/regions'] })
     },
+    onError: (error) => toast(errorMessage(error), 'danger'),
   })
   const regionMap = new Map((regions.data?.inspectors ?? []).map((i) => [i.qcUserId, i]))
 

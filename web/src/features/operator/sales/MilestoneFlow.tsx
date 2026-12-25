@@ -108,7 +108,7 @@ export function MilestoneFlow({ rows, owner, names }: {
         >
           <p>Gửi Admin duyệt chi <b><Money value={operatorAmount(target)} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
           {needsNote && (
-            <Field label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
+            <Field name="explanationNote" label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
               <TextArea rows={3} maxLength={1000} value={explanationNote} onChange={(e) => setExplanationNote(e.target.value)} />
             </Field>
           )}

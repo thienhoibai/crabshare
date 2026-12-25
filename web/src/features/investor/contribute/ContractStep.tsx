@@ -9,7 +9,7 @@ import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
 import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { useSignActions } from '../../../shared/contracts/useSignActions'
-import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
+import { ErrorNote, OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
 
 export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
@@ -91,7 +91,7 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
             { label: 'Khoản góp', value: formatVnd(current.amount) },
             { label: 'Trạng thái', value: <StatusBadge kind="contribution" value={current.status} /> },
           ]} />
-          {(create.isError || contract.isError) && <OpNote tone="danger">{errorMessage(create.error ?? contract.error)}</OpNote>}
+          <ErrorNote error={create.error ?? contract.error} />
           <div className="op-formfoot">
             <OpBtn disabled={create.isPending}
               onClick={() => create.mutate(current.contributionId, { onSuccess: (k) => setMade({ contributionId: current.contributionId, contractId: k.contractId }) })}>

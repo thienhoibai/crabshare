@@ -3,8 +3,8 @@ import { useState, type ReactNode } from 'react'
 import { AlertTriangle, Plus, Save, Trash2, Zap } from '../../../shared/ui/icons'
 import type { GradeRuleSetResponse, ReplaceRulesRequest } from '../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, Input, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpNote, OpPanel, OpTable, Select, StatusBadge, TextArea,
-  errorMessage, label, useSend, type Column,
+  ErrorNote, FormErrors, DecimalInput, Field, Input, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpNote, OpPanel, OpTable, Select, StatusBadge, TextArea,
+  label, useSend, type Column,
 } from '../../../shared/ui/console'
 import {
   BOUNDARIES, KIND_SPEC, RULE_KINDS, activationGaps, newRule, resultName, signature, toDrafts, toRequests, validate,
@@ -106,18 +106,19 @@ export default function RuleSetEditor({ set, standardCode, activeVersion, crumb 
         title={`Bản nháp phiên bản ${set.versionNo}`}
         action={<>{dirty ? <OpBadge tone="warn">Chưa lưu</OpBadge> : <StatusBadge kind="ruleSet" value={set.status} />}{actions}</>}
       />
+      <FormErrors error={save.error}>
       {/* Chỉ một ghi chú: lỗi lưu, rồi lỗi nhập, rồi phần còn thiếu để áp dụng. */}
-      {save.isError ? <OpNote tone="danger">{errorMessage(save.error)}</OpNote>
+      {save.isError ? <ErrorNote error={save.error} />
         : check.problems.length > 0 ? <OpNote tone="danger">{check.problems.join(' ')}</OpNote>
           : !dirty && gaps.length > 0 ? <OpNote>Chưa áp dụng được. {gaps.join(' ')}</OpNote>
             : null}
 
       <OpPanel title="Thông số chung">
         <div className="op-form__row">
-          <Field label="Dải sát ngưỡng" required hint="Từ 0 đến 20%.">
+          <Field name="nearThresholdPct" label="Dải sát ngưỡng" required hint="Từ 0 đến 20%.">
             <DecimalInput value={nearPct} onChange={setNearPct} unit="%" />
           </Field>
-          <Field label="Ghi chú">
+          <Field name="note" label="Ghi chú">
             <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
           </Field>
         </div>
@@ -134,6 +135,7 @@ export default function RuleSetEditor({ set, standardCode, activeVersion, crumb 
         </OpPanel>
       ))}
       <div className="op-formfoot">{actions}</div>
+      </FormErrors>
 
       {activating && (
         <OpConfirm

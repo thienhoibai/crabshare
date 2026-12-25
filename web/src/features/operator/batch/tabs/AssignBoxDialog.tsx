@@ -20,7 +20,7 @@ import {
 } from '../../../../shared/ui/console'
 import { crabReceiptOrder } from '../../../../shared/lib/crabOrder'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
-import { actionError, hourMinute, useAction, usePhotoUpload } from '../../opA'
+import { hourMinute, useAction, usePhotoUpload } from '../../opA'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
 import { shortCode } from '../../../../shared/lib/shortCode'
 
@@ -128,6 +128,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       sub={targetSlot ? `Hộp ${targetSlot}` : undefined}
       confirmLabel={mode === 'restock' ? 'Thả bù' : 'Xếp vào hộp'}
       pending={assign.isPending}
+      error={assign.error}
       disabled={!crabCode || !targetSlot || !readyToSubmit}
       wide
       onClose={onClose}
@@ -138,7 +139,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       )}
       {waiting.length === 0 ? <OpNote tone="danger">Không còn con nào chờ xếp hộp.</OpNote> : (
         <>
-          <Field
+          <Field name="crabCode"
             label="Con cua"
             required
             hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất (đối chiếu số 1, 2… với màn hình QC)` : undefined}
@@ -157,11 +158,11 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
             </Select>
           </Field>
           {mode === 'stock' ? (
-            <Field label="Chọn hộp trống" required>
+            <Field name="slotCode" label="Chọn hộp trống" required>
               <BoxGridPicker value={slotCode} onChange={setSlotCode} slots={pickerSlots} loading={layout.isLoading} />
             </Field>
           ) : (
-            <Field label="Thay cho con đã chết" required>
+            <Field name="replacesCrabCode" label="Thay cho con đã chết" required>
               <Select value={replaces} onChange={(e) => setReplaces(e.target.value)}>
                 {unreplaced.map((c) => <option key={c.crabCode} value={c.crabCode}>Con {shortCode(c.crabCode)} · hộp {c.boxes[c.boxes.length - 1]?.slotCode}</option>)}
               </Select>
@@ -197,7 +198,6 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
           )}
         </>
       )}
-      {assign.isError && <OpNote tone="danger">{actionError(assign.error)}</OpNote>}
     </OpConfirm>
   )
 }

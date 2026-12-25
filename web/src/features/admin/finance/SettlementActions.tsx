@@ -165,7 +165,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
           onConfirm={() => propose.mutate({ feedbackDays: days ?? 7 })}
         >
           {debtWarning}
-          <Field label="Số ngày nhận góp ý" required error={daysOk ? undefined : 'Từ 7 đến 14 ngày.'}>
+          <Field name="feedbackDays" label="Số ngày nhận góp ý" required error={daysOk ? undefined : 'Từ 7 đến 14 ngày.'}>
             <NumberInput value={days} onChange={setDays} unit="ngày" />
           </Field>
         </OpConfirm>

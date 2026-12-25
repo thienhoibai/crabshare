@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { MeasurementValuesRequest, SessionMeasurementsResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, http } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, http } from '../../shared/ui/console'
 import { RefreshCw } from '../../shared/ui/icons'
 import { ManualWarnings, manualErrors } from '../operator/sales/SessionPanel'
 import { isConflict, isUncertain } from './decisionSend'
@@ -169,7 +169,7 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', co
   }
 
   const input = (key: ValueKey, main = true) => (
-    <Field key={key} label={FIELDS[key].label} required={key === 'weightG' && first} error={errorOf(key)} hint={FIELDS[key].hint}>
+    <Field name={key} key={key} label={FIELDS[key].label} required={key === 'weightG' && first} error={errorOf(key)} hint={FIELDS[key].hint}>
       <DecimalInput
         value={values[key]} unit={FIELDS[key].unit} maxLength={8} autoComplete="off" enterKeyHint="next" disabled={locked}
         data-value={key} data-main={main} aria-invalid={!!errorOf(key)} onKeyDown={onKeyDown}
@@ -185,7 +185,7 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', co
   )
 
   return (
-    <form ref={formRef} className="op-form" noValidate onSubmit={(e) => { e.preventDefault(); submit() }}>
+    <form ref={formRef} className="op-form" noValidate onSubmit={(e) => { e.preventDefault(); submit() }}><FormErrors error={error}>
       <div className="op-form__row qc-measure">
         {input('weightG')}
         {input('carapaceLengthCm')}
@@ -201,7 +201,7 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', co
       {phase === 'checking' && <OpNote tone="info">Mất phản hồi, đang đọc lại từ máy chủ…</OpNote>}
       {note && <div role="alert"><OpNote tone="warn">{note}</OpNote></div>}
       {conflicted && <div role="alert"><OpNote tone="warn">{refused ?? MEASUREMENT_CONFLICT}</OpNote></div>}
-      {error != null && <div role="alert"><OpNote tone="danger">{errorMessage(error)}</OpNote></div>}
+      <ErrorNote error={error} />
       <div className="qc-acts">
         {phase === 'unknown'
           ? <OpBtn key="recheck" type="button" onClick={() => void recheck()}><RefreshCw size={17} /> Kiểm tra lại</OpBtn>
@@ -209,6 +209,6 @@ export function ManualMeasureForm({ lock, data, needsBand, focus = 'weightG', co
         {conflicted && <OpBtn key="latest" type="button" onClick={onViewLatest}><RefreshCw size={16} /> Xem bản mới</OpBtn>}
         {children}
       </div>
-    </form>
+    </FormErrors></form>
   )
 }

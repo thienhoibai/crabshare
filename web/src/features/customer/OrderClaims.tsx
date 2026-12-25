@@ -11,7 +11,7 @@ import type {
 import { useSpecName } from '../../shared/api/useSizeName'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpLoading, OpModal, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  ErrorNote, FormErrors, AuthImage, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpLoading, OpModal, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   TextArea, errorMessage, formatDateTime, formatVnd, http, label, options, useSend,
 } from '../../shared/ui/console'
 import { fmtKg, inReturnWindow, rememberClaim, rememberRating, rememberedClaims, rememberedRating } from './customerData'
@@ -73,18 +73,18 @@ function ClaimForm({ orderNo, shipments, specName, weakWaived, prepaid = false, 
 
   return (
     <OpModal title="Gửi khiếu nại" onClose={onClose} wide>
-      <form className="op-form" onSubmit={submit} noValidate>
+      <form className="op-form" onSubmit={submit} noValidate><FormErrors error={create.error}>
         {(shipments.length > 1 || lines.length > 1) && (
           <div className="op-form__row">
             {shipments.length > 1 && (
-              <Field label="Chuyến giao">
+              <Field name="shipmentNo" label="Chuyến giao">
                 <Select value={shipmentNo} onChange={(e) => { setShipmentNo(e.target.value); setSpecCode('') }}>
                   {shipments.map((s) => <option key={s.shipmentNo} value={s.shipmentNo}>Chuyến {shortCode(s.shipmentNo)} · đợt {s.trancheSeq}</option>)}
                 </Select>
               </Field>
             )}
             {lines.length > 1 && (
-              <Field label="Quy cách">
+              <Field name="specCode" label="Quy cách">
                 <Select value={line?.specCode ?? ''} onChange={(e) => setSpecCode(e.target.value)}>
                   {lines.map((l) => <option key={l.specCode} value={l.specCode}>{specName(l.specCode)}</option>)}
                 </Select>
@@ -98,30 +98,30 @@ function ClaimForm({ orderNo, shipments, specName, weakWaived, prepaid = false, 
           options={[{ value: 'Complaint', label: 'Khiếu nại', hint: 'Giữ hàng, xin hoàn tiền' }, { value: 'Return', label: 'Trả hàng' }]}
         />}
         <div className="op-form__row">
-          <Field label="Vấn đề" hint={weakWaived ? 'Bạn đã xác nhận cam kết giao xa nên không chọn được lý do cua yếu.' : undefined}>
+          <Field name="issueType" label="Vấn đề" hint={weakWaived ? 'Bạn đã xác nhận cam kết giao xa nên không chọn được lý do cua yếu.' : undefined}>
             <Select value={issueType} onChange={(e) => setIssueType(e.target.value)}>
               {options('issueType').filter((o) => !(weakWaived && o.value === 'Weak')).map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
-          <Field label="Số con bị ảnh hưởng" hint={line ? `Đã nghiệm thu ${line.acceptedCrabs} con` : undefined}>
+          <Field name="affectedCrabs" label="Số con bị ảnh hưởng" hint={line ? `Đã nghiệm thu ${line.acceptedCrabs} con` : undefined}>
             <NumberInput unit="con" value={crabs} max={line?.acceptedCrabs ?? undefined} onChange={setCrabs} />
           </Field>
         </div>
-        <Field label="Mô tả" required>
+        <Field name="description" label="Mô tả" required>
           <TextArea value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} />
         </Field>
         <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh bằng chứng" />
         <OpMore label="Tuỳ chọn thêm">
-          <Field label="Số kg bị ảnh hưởng" hint={line ? `Đã nghiệm thu ${fmtKg(line.acceptedKg)}` : undefined}>
+          <Field name="affectedKg" label="Số kg bị ảnh hưởng" hint={line ? `Đã nghiệm thu ${fmtKg(line.acceptedKg)}` : undefined}>
             <DecimalInput unit="kg" value={kg} onChange={setKg} />
           </Field>
         </OpMore>
-        {(message || create.isError) && <OpNote tone="danger">{message || errorMessage(create.error)}</OpNote>}
+        {message ? <OpNote tone="danger">{message}</OpNote> : <ErrorNote error={create.error} />}
         <div className="op-modal__foot">
           <OpBtn type="button" variant="ghost" onClick={onClose}>Đóng</OpBtn>
           <OpBtn type="submit" disabled={create.isPending}>{create.isPending ? 'Đang gửi…' : 'Gửi khiếu nại'}</OpBtn>
         </div>
-      </form>
+      </FormErrors></form>
     </OpModal>
   )
 }
@@ -209,7 +209,7 @@ function OrderRating({ order }: { order: PreorderResponse }) {
         {done ? (done.comment ? <p>{done.comment}</p> : null) : stars > 0 && (
           <>
             <TextArea value={comment} maxLength={1000} placeholder="Nhận xét (không bắt buộc)" aria-label="Nhận xét" onChange={(e) => setComment(e.target.value)} />
-            {rate.isError && <OpNote tone="danger">{errorMessage(rate.error)}</OpNote>}
+            <ErrorNote error={rate.error} />
             <div className="op-formfoot">
               <OpBtn disabled={rate.isPending} onClick={() => rate.mutate({ stars, comment: comment.trim() || null })}>{rate.isPending ? 'Đang gửi…' : 'Gửi đánh giá'}</OpBtn>
             </div>

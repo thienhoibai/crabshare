@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ArrowLeft, ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
-import { Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import { useForgotPassword } from './authApi'
 
@@ -50,15 +50,15 @@ export default function ForgotPasswordPage() {
       <p className="auth-sublead">
         Nhập email đã đăng ký. Chúng tôi sẽ gửi liên kết đặt lại mật khẩu có hiệu lực 30 phút.
       </p>
-      <form className="op-form" onSubmit={onSubmit} noValidate>
-        <Field htmlFor="forgot-email" label="Email" descriptionId="forgot-email-error"
+      <form className="op-form" onSubmit={onSubmit} noValidate><FormErrors error={forgot.error}>
+        <Field name="email" htmlFor="forgot-email" label="Email" descriptionId="forgot-email-error"
           error={emailError && <span role="alert">{emailError}</span>}>
           <Input id="forgot-email" name="email" type="email" autoComplete="email" value={email} placeholder="Nhập địa chỉ email" required
             aria-invalid={!!emailError} aria-describedby={emailError ? 'forgot-email-error' : undefined}
             onChange={(e) => { setEmail(e.target.value); setEmailError(undefined); setError('') }} />
         </Field>
         {sentMessage && <div role="status"><OpNote tone="ok">{sentMessage}</OpNote></div>}
-        {error && <div role="alert"><OpNote tone="danger">{error}</OpNote></div>}
+        {error && <ErrorNote error={forgot.error} />}
         <OpBtn className="auth-submit" type="submit" full disabled={forgot.isPending || cooldown > 0} aria-busy={forgot.isPending}>
           {forgot.isPending
             ? 'Đang gửi liên kết…'
@@ -69,7 +69,7 @@ export default function ForgotPasswordPage() {
             ? <LoaderCircle className="auth-spinner" size={18} aria-hidden="true" />
             : <ArrowRight size={18} aria-hidden="true" />}
         </OpBtn>
-      </form>
+      </FormErrors></form>
       <Link className="auth-back-link" to="/login">
         <ArrowLeft size={15} aria-hidden="true" /> Quay lại đăng nhập
       </Link>

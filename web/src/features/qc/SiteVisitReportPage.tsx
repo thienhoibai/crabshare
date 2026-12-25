@@ -158,19 +158,19 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
       <OpPanel title="Ghi nhận" subtitle="Biên bản phải lập ngay tại trại, cách trại không quá 2 km.">
         <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (missing.length === 0) setConfirming(true) }} noValidate>
           {!assigned && (
-            <Field label="Số cua đã thấy" required>
+            <Field name="crabsSeen" label="Số cua đã thấy" required>
               <NumberInput value={counted} onChange={setCounted} unit="con" max={100000} />
             </Field>
           )}
-          <Field label="Nhận xét" required>
+          <Field name="findings" label="Nhận xét" required>
             <TextArea rows={3} maxLength={1000} value={findings} onChange={(e) => setFindings(e.target.value)} />
           </Field>
           {task.lateReasonRequired && (
-            <Field label="Lý do nộp muộn" required hint="Đã quá khung giờ hẹn, lý do được ghi vào biên bản">
+            <Field name="lateReason" label="Lý do nộp muộn" required hint="Đã quá khung giờ hẹn, lý do được ghi vào biên bản">
               <TextArea rows={2} maxLength={300} value={lateReason} onChange={(e) => setLateReason(e.target.value)} />
             </Field>
           )}
-          <Field label="Ảnh tại trại" required>
+          <Field name="photo" label="Ảnh tại trại" required>
             <OpPhoto value={photo} onChange={setPhoto} />
           </Field>
           <div className="op-between">

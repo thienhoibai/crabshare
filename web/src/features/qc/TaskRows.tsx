@@ -5,8 +5,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
 import {
-  Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
-  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
+  ErrorNote, Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
+  StatusBadge, TextArea, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
 import { isPoScheduleTask, isScheduledVisit, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, useTaskClock, type ReceiptTask } from './qc'
 import VisitScheduleCard from './VisitScheduleCard'
@@ -102,7 +102,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
             </small>
           )}
           {(respond.isError || checkIn.isError) && !declining && (
-            <OpNote tone="danger">{errorMessage(respond.error ?? checkIn.error)}</OpNote>
+            <ErrorNote error={respond.error ?? checkIn.error} />
           )}
         </div>
         {(task.responseStatus ?? 'Pending') === 'Pending' ? (
@@ -156,7 +156,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               ? 'Từ chối đề nghị đổi lịch sẽ giữ nguyên lịch hẹn cũ cho đến khi hai bên xử lý.'
               : 'Hệ thống sẽ loại bạn khỏi khung giờ này trên đơn mua và tự phân công lại QC phù hợp khác.'}
           </OpNote>
-          <Field label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
+          <Field name="reason" label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
             <TextArea
               rows={2}
               maxLength={500}

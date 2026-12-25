@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Check, MapPin, X } from '../../shared/ui/icons'
 import type { QcTaskResponse, SiteVisitDecisionRequest, SiteVisitDecisionResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBadge, OpBtn, OpConfirm, OpNote, RadioCards, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, useSend,
+  ErrorNote, Field, OpBadge, OpBtn, OpConfirm, OpNote, RadioCards, StatusBadge, TextArea, formatDate, formatDateTime, useSend,
 } from '../../shared/ui/console'
 import { lotLabel } from '../../shared/lots/lots'
 import { useBatchHead, useTaskClock } from './qc'
@@ -48,7 +48,7 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
         {place && <small className="rd-muted">{place}</small>}
         {!accepted && task.responseDueAt && <small className={expired ? 'op-danger' : 'rd-muted'}>Hạn trả lời {formatDateTime(task.responseDueAt)}</small>}
         {task.blockedReason && (accepted || expired) && <OpNote tone={expired ? 'warn' : 'info'}>{task.blockedReason}</OpNote>}
-        {send.isError && !refusing && <OpNote tone="danger">{errorMessage(send.error)}</OpNote>}
+        {!refusing && <ErrorNote error={send.error} />}
       </div>
       <div className="op-actions">
         {!accepted && !expired && (
@@ -84,7 +84,7 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
               ]}
             />
           </div>
-          <Field label="Lý do" required>
+          <Field name="reason" label="Lý do" required>
             <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

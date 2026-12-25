@@ -80,7 +80,7 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
       ]} />
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (amount && !problem) { reserve.reset(); setConfirming(true) } }}>
         <div className="inv-amount-or">
-          <Field label="Số tiền" required error={amountProblem}
+          <Field name="amount" label="Số tiền" required error={amountProblem}
             hint={maxPartial >= f.minContribution ? `Từ ${formatVnd(f.minContribution)} đến ${formatVnd(room)}` : `Góp đủ ${formatVnd(room)}`}>
             <MoneyInput value={amount} onChange={typeAmount} max={f.maxCapital} autoComplete="off" />
           </Field>

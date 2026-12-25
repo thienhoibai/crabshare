@@ -41,7 +41,7 @@ function ReviewDialog({ base, account, verify, onClose }: { base: string; accoun
       onClose={onClose}
     >
       {verify && <p className="rd-muted">Tiền cua của các Lô mua từ nhà cung cấp này sẽ chuyển vào đây.</p>}
-      <Field
+      <Field name="note"
         label={verify ? 'Căn cứ xác minh' : 'Lý do từ chối'}
         required={required}
         hint={verify && required ? 'Tên khác nhà cung cấp nên cần ghi căn cứ, ví dụ đã gọi điện hỏi vựa.' : undefined}

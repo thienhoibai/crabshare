@@ -59,7 +59,7 @@ export function DispatchForm({ s, mark, ordered, allocated, nameOf, tooEarly = f
           ))}
         </div>
         <OpMore label="Tuỳ chọn thêm">
-          <Field label="Điều kiện vận chuyển">
+          <Field name="transportCondition" label="Điều kiện vận chuyển">
             <Input value={transport} onChange={(e) => setTransport(e.target.value)} maxLength={300} />
           </Field>
         </OpMore>

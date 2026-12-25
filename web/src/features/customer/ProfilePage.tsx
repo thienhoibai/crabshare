@@ -76,10 +76,10 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
         </OpNote>
       )}
       <div className="op-form__row">
-        <Field label={crossRoleLocked ? 'Tên cửa hàng / đơn vị mua hiển thị' : 'Tên cửa hàng / đơn vị mua'} required>
+        <Field name="legalName" label={crossRoleLocked ? 'Tên cửa hàng / đơn vị mua hiển thị' : 'Tên cửa hàng / đơn vị mua'} required>
           <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} />
         </Field>
-        <Field label="Phân loại mua sỉ (không bắt buộc)">
+        <Field name="customerType" label="Phân loại mua sỉ (không bắt buộc)">
           <Select value={customerType} onChange={(e) => setCustomerType(e.target.value)}>
             <option value="">Giữ nguyên / không chọn</option>
             {options('customerType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -88,23 +88,23 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
       </div>
       <div className="op-form__row">
         {!crossRoleLocked && (
-          <Field label="Hình thức đơn vị mua">
+          <Field name="partyType" label="Hình thức đơn vị mua">
             <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
               {options('customerPartyType').filter((o) => o.value !== 'Individual' || party.partyType === 'Individual').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
         )}
-        <Field label="Số điện thoại liên hệ">
+        <Field name="phone" label="Số điện thoại liên hệ">
           <Input type="tel" inputMode="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} />
         </Field>
         {!crossRoleLocked && (
-          <Field label={organisation ? 'Người đại diện / liên hệ' : 'Người liên hệ'} required={organisation}>
+          <Field name="representative" label={organisation ? 'Người đại diện / liên hệ' : 'Người liên hệ'} required={organisation}>
             <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
           </Field>
         )}
       </div>
       {!crossRoleLocked && (
-        <Field
+        <Field name="registrationNo"
           label={taxRequired ? 'Mã số thuế' : 'Mã số thuế (không bắt buộc)'}
           required={taxRequired}
           hint={effectivePartyType === 'Company'

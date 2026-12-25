@@ -6,7 +6,7 @@ import { DeviceMobile, QrCode, ShieldCheck } from '../../shared/ui/icons'
 import type { KycStatusResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  Checkbox, Field, OpBtn, OpKv, OpMore, OpNote, OpPhoto, QueryView, StatusBadge, errorMessage,
+  ErrorNote, FormErrors, Checkbox, Field, OpBtn, OpKv, OpMore, OpNote, OpPhoto, QueryView, StatusBadge, errorMessage,
   formatDateTime, label, useSend,
 } from '../../shared/ui/console'
 import {
@@ -17,9 +17,9 @@ import {
 type EkycForm = { IdCardFront: File; IdCardBack: File; Selfie: File; Consent: boolean }
 
 const PHOTOS = [
-  { key: 'front', label: 'CCCD mặt trước', hint: 'Chụp rõ bốn góc, không loá' },
-  { key: 'back', label: 'CCCD mặt sau', hint: 'Chụp rõ bốn góc, không loá' },
-  { key: 'selfie', label: 'Ảnh khuôn mặt', hint: 'Nhìn thẳng, không che mặt' },
+  { key: 'front', field: 'idCardFront', label: 'CCCD mặt trước', hint: 'Chụp rõ bốn góc, không loá' },
+  { key: 'back', field: 'idCardBack', label: 'CCCD mặt sau', hint: 'Chụp rõ bốn góc, không loá' },
+  { key: 'selfie', field: 'selfie', label: 'Ảnh khuôn mặt', hint: 'Nhìn thẳng, không che mặt' },
 ] as const
 type PhotoKey = (typeof PHOTOS)[number]['key']
 
@@ -47,6 +47,7 @@ function InvestorKyc() {
   const [cancelledLocally, setCancelledLocally] = useState(false)
   const verify = useSend<KycStatusResponse, EkycForm>('post', '/api/kyc/ekyc', {
     form: true,
+    quietError: true,
     success: (res) => (res.verificationStatus === 'Verified' ? 'Đã xác minh danh tính.' : 'Xác minh chưa đạt. Gửi lại ảnh rõ hơn.'),
     onSuccess: () => setFiles({ front: null, back: null, selfie: null }),
   })
@@ -122,7 +123,7 @@ function InvestorKyc() {
                     <OpBtn variant="ghost" onClick={() => { void handoffStatus.refetch() }}>Thử kiểm tra lại</OpBtn>
                   </>
                 )}
-                {createHandoff.isError && <OpNote tone="danger">{errorMessage(createHandoff.error)}</OpNote>}
+                <ErrorNote error={createHandoff.error} />
 
                 {(!handoff || status === 'Claimed' || status === 'Expired' || status === 'Cancelled' || createHandoff.isError) && (
                   <OpBtn disabled={createHandoff.isPending} onClick={() => createHandoff.mutate()}>
@@ -137,10 +138,10 @@ function InvestorKyc() {
             {!verified && last?.failureReason && <OpNote tone="danger">{last.failureReason}</OpNote>}
 
             {!verified && (
-              <form className="op-form" onSubmit={submit}>
+              <form className="op-form" onSubmit={submit}><FormErrors error={verify.error}>
                 <div className="op-form__row">
                   {PHOTOS.map((photo) => (
-                    <Field key={photo.key} label={photo.label} required>
+                    <Field name={photo.field} key={photo.key} label={photo.label} required>
                       <OpPhoto value={files[photo.key]} onChange={(file) => pick(photo.key, file)} label={photo.label} hint={photo.hint} capture={photo.key === 'selfie' ? 'user' : 'environment'} />
                     </Field>
                   ))}
@@ -148,13 +149,13 @@ function InvestorKyc() {
                 <Checkbox checked={consent} onChange={setConsent} disabled={verify.isPending}>
                   Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống chỉ lưu kết quả, không lưu ảnh.
                 </Checkbox>
-                {problem && <OpNote tone="danger">{problem}</OpNote>}
+                {problem ? <OpNote tone="danger">{problem}</OpNote> : <ErrorNote error={verify.error} />}
                 <div className="op-formfoot">
                   <OpBtn type="submit" disabled={!ready || verify.isPending}>
                     {verify.isPending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang xác minh…</> : 'Gửi xác minh'}
                   </OpBtn>
                 </div>
-              </form>
+              </FormErrors></form>
             )}
 
             {last && (

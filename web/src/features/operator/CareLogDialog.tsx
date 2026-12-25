@@ -38,17 +38,17 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
       onClose={onClose}
       onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null, logDate })}
     >
-      <Field label="Thức ăn đã cho" required>
+      <Field name="feedKg" label="Thức ăn đã cho" required>
         <DecimalInput unit="kg" value={feedKg} onChange={setFeedKg} autoFocus />
       </Field>
       <div className="op-form__row">
-        <Field label="pH" required>
+        <Field name="ph" label="pH" required>
           <DecimalInput value={ph} onChange={setPh} />
         </Field>
-        <Field label="Nhiệt độ" required>
+        <Field name="waterTempC" label="Nhiệt độ" required>
           <DecimalInput unit="°C" value={waterTempC} onChange={setTemp} />
         </Field>
-        <Field label="Độ mặn" required>
+        <Field name="salinityPpt" label="Độ mặn" required>
           <DecimalInput unit="‰" value={salinityPpt} onChange={setSalinity} />
         </Field>
       </div>
@@ -59,7 +59,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
             : `Chỉ số nước lấy từ cảm biến, đo lúc ${formatDateTime(latest.measuredAt)}.`}
         </small>
       )}
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Thay nước, vệ sinh hộp, cua bỏ ăn…" aria-label="Ghi chú chăm sóc" />
       </Field>
     </OpConfirm>

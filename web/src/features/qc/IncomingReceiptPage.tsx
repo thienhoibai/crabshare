@@ -11,8 +11,8 @@ import type {
   ProcurementOrderResponse, RemoteReceiptReviewRequest, ScaleEvidenceUploadResponse,
 } from '../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
-  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, http, label, options, toast, useGet, useSend,
+  ErrorNote, FormErrors, AuthImage, DecimalInput, Field, Input, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpMeter, OpMore, OpNote, OpPanel, QueryView, RadioCards,
+  StatusBadge, TextArea, formatDate, formatDateTime, http, label, options, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
@@ -247,10 +247,10 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
             <Group title="Độ trưởng thành">
               <RadioCards<string> value={pickedMaturity} onChange={setMaturity} options={options('maturity')} />
             </Group>
-            <Field label="Loài">
+            <Field name="species" label="Loài">
               <Input value={species} maxLength={60} onChange={(e) => setSpecies(e.target.value)} />
             </Field>
-            <Field label="Ghi chú">
+            <Field name="note" label="Ghi chú">
               <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
             </Field>
           </OpMore>
@@ -290,9 +290,9 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
             />
 
             <div className="op-split qc-intake-layout">
-              <div>
+              <div><FormErrors error={inspect.error}>
                 {openOnSite && !mine && <OpNote tone="info">Phiếu này phân cho người kiểm khác.</OpNote>}
-                {openOnSite && mine && inspect.isError && !rejecting && <OpNote tone="danger">{errorMessage(inspect.error)}</OpNote>}
+                {openOnSite && mine && !rejecting && <ErrorNote error={inspect.error} />}
                 {openOnSite && mine && left > 0 && r.rejectedCount > 0 && (
                   <OpNote tone="info">
                     Đã loại <b>{r.rejectedCount} con</b> — có thể kiểm con đổi bù ngay tại chỗ để đạt đủ {r.declaredCount} con, hoặc bấm Hoàn tất phiếu nếu nhà cung cấp hẹn giao bù sau.
@@ -327,16 +327,16 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                       {manual ? (
                         <div className="op-stack" style={{ gap: 10 }}>
                           <div className="op-form__row">
-                            <Field label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
+                            <Field name="weightG" label="Khối lượng" required hint={`Ngưỡng đạt đầu vào: ${num(minWeightG)} – ${num(maxWeightG)} g`}>
                               <DecimalInput id={WEIGHT_ID} value={weight} onChange={setWeight} unit="g" autoFocus enterKeyHint="done" />
                             </Field>
-                            <Field label="Trừ dây / bì (tuỳ chọn)" hint={manual && tareWeightG && tareWeightG > 0 && activeWeight !== null ? `Khối lượng tịnh: ${num(activeWeight, 1)} g` : undefined} error={tareInvalid ? 'Trừ bì phải nhỏ hơn khối lượng cân.' : undefined}>
+                            <Field name="tareWeightG" label="Trừ dây / bì (tuỳ chọn)" hint={manual && tareWeightG && tareWeightG > 0 && activeWeight !== null ? `Khối lượng tịnh: ${num(activeWeight, 1)} g` : undefined} error={tareInvalid ? 'Trừ bì phải nhỏ hơn khối lượng cân.' : undefined}>
                               <DecimalInput value={tareWeightG} onChange={setTareWeightG} unit="g" />
                             </Field>
                           </div>
                           {isV2 && (
                             <div className="op-stack" style={{ gap: 8 }}>
-                              <Field label="Ảnh chụp số cân ngoài" required hint={scaleEvidenceId ? `Đã tải ảnh bằng chứng #${scaleEvidenceId}` : 'Bắt buộc chụp ảnh rõ số cân khi không dùng cân GradeAI'}>
+                              <Field name="intakeEvidenceId" label="Ảnh chụp số cân ngoài" required hint={scaleEvidenceId ? `Đã tải ảnh bằng chứng #${scaleEvidenceId}` : 'Bắt buộc chụp ảnh rõ số cân khi không dùng cân GradeAI'}>
                                 <input
                                   type="file"
                                   accept="image/*"
@@ -345,8 +345,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                                   onChange={(e) => void uploadScalePhoto(e.target.files?.[0] ?? null)}
                                 />
                               </Field>
-                              {scaleUploadError ? <OpNote tone="danger">{errorMessage(scaleUploadError)}</OpNote> : null}
-                              <Field label="Lý do dùng cân ngoài" required hint="Ít nhất 3 ký tự">
+                              <ErrorNote error={scaleUploadError} />
+                              <Field name="externalScaleReason" label="Lý do dùng cân ngoài" required hint="Ít nhất 3 ký tự">
                                 <Input
                                   value={scaleReason}
                                   maxLength={300}
@@ -360,7 +360,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                       ) : <>
                         <p>Mở cửa trạm, đặt một con cua lên cân và chờ số ổn định.</p>
                         <strong role="status">{reading ? `${num(reading.weightG, 1)} g · Đã chốt${reading.isDemo ? ' · Dữ liệu demo' : ''}` : capture.isError ? 'Chưa có kết quả cân' : 'Đang chờ số cân cuối cùng…'}</strong>
-                        {capture.isError && <OpNote tone="danger">{errorMessage(capture.error)}</OpNote>}
+                        <ErrorNote error={capture.error} />
                       </>}
                       {inspectionChecks}
                       <OpBtn type="submit" full className="rd-btn--lg" variant={fails.length > 0 ? 'danger' : 'primary'} disabled={!ready || inspect.isPending}>
@@ -441,7 +441,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
 
                     {canReviewRemote && (
                       <OpPanel title="Quyết định duyệt từ xa" accent>
-                        <div className="op-form">
+                        <div className="op-form"><FormErrors error={reviewRemote.error}>
                           {r.status === 'Flagged' && r.remoteFlagReason && (
                             <OpNote tone="warn">
                               Trạng thái cờ hiện tại: <StatusBadge kind="remoteFlagReason" value={r.remoteFlagReason} />
@@ -450,7 +450,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                                 : ' · Đang chờ hoàn tất biên bản kiểm tra thực địa.'}
                             </OpNote>
                           )}
-                          <Field label="Ghi chú duyệt / lý do" hint="Bắt buộc nhập khi yêu cầu chụp lại, kiểm thực địa, rút cờ hoặc từ chối">
+                          <Field name="note" label="Ghi chú duyệt / lý do" hint="Bắt buộc nhập khi yêu cầu chụp lại, kiểm thực địa, rút cờ hoặc từ chối">
                             <TextArea
                               rows={2}
                               maxLength={500}
@@ -459,7 +459,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                               placeholder="Nhập nhận xét hoặc lý do yêu cầu chụp lại / kiểm tra thực địa / rút cờ / từ chối…"
                             />
                           </Field>
-                          {reviewRemote.isError && <OpNote tone="danger">{errorMessage(reviewRemote.error)}</OpNote>}
+                          <ErrorNote error={reviewRemote.error} />
                           <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
                             <OpBtn
                               type="button"
@@ -504,7 +504,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                               <X size={16} /> Từ chối phiếu
                             </OpBtn>
                           </div>
-                        </div>
+                        </FormErrors></div>
                       </OpPanel>
                     )}
                   </>
@@ -545,7 +545,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                     </ul>
                   </OpMore>
                 )}
-              </div>
+              </FormErrors></div>
 
               <OpAside>
                 <h2 className="rd-h3">Lô nguồn</h2>
@@ -622,7 +622,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 ]} />
                 {left > 0 && <OpNote tone="info">Còn thiếu {left} con so với khai báo. Nếu hoàn tất ngay, chủ trại có thể lập phiếu nhận bù cho {left} con còn thiếu trên cùng đơn mua nguồn này.</OpNote>}
                 {batch.data?.sourcingPolicy === 'CreditA1' && uninspected > 0 && (
-                  <Field label={`Lý do lệch ${uninspected} con chưa kiểm (trên ${r.declaredCount} con khai báo)`} required>
+                  <Field name="discrepancyReason" label={`Lý do lệch ${uninspected} con chưa kiểm (trên ${r.declaredCount} con khai báo)`} required>
                     <Input
                       value={discrepancyReason}
                       maxLength={300}

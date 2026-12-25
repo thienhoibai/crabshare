@@ -73,13 +73,13 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
         ]}
       />
       <div className="op-form__row">
-        <Field label="Tên pháp lý" required>
+        <Field name="legalName" label="Tên pháp lý" required>
           <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} autoFocus />
         </Field>
-        <Field label="Số điện thoại" required>
+        <Field name="phone" label="Số điện thoại" required>
           <Input type="tel" inputMode="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} />
         </Field>
-        <Field label="Loại đối tác">
+        <Field name="partyType" label="Loại đối tác">
           <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
             {options('partyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </Select>
@@ -88,31 +88,31 @@ export default function AdminPartyRecordDialog({ onClose }: { onClose: () => voi
 
       <OpMore label="Tuỳ chọn thêm">
         <div className="op-form__row">
-          <Field label="Mã số thuế hoặc số đăng ký">
+          <Field name="registrationNo" label="Mã số thuế hoặc số đăng ký">
             <Input value={registrationNo} maxLength={30} onChange={(e) => setRegistrationNo(e.target.value)} />
           </Field>
-          <Field label="Người đại diện">
+          <Field name="representative" label="Người đại diện">
             <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
           </Field>
         </div>
         <Checkbox checked={withSite} onChange={setWithSite}>Khai một địa điểm (kho, trại, địa chỉ giao)</Checkbox>
         {withSite && (
           <div className="op-subform">
-            <Field label="Loại địa điểm">
+            <Field name="siteType" label="Loại địa điểm">
               <Select value={siteType} onChange={(e) => setSiteType(e.target.value)}>
                 {options('siteType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             </Field>
-            <Field label="Tên địa điểm" required>
+            <Field name="site.name" label="Tên địa điểm" required>
               <Input value={siteName} maxLength={150} onChange={(e) => setSiteName(e.target.value)} />
             </Field>
             <div className="op-form is-wide">
               <VnAddressPicker value={address} onChange={setAddress} provinces={provinces} />
             </div>
-            <Field label="Vĩ độ">
+            <Field name="latitude" label="Vĩ độ">
               <DecimalInput value={latitude} onChange={setLatitude} />
             </Field>
-            <Field label="Kinh độ" error={coordinatesPaired ? undefined : 'Nhập cả vĩ độ và kinh độ.'}>
+            <Field name="longitude" label="Kinh độ" error={coordinatesPaired ? undefined : 'Nhập cả vĩ độ và kinh độ.'}>
               <DecimalInput value={longitude} onChange={setLongitude} />
             </Field>
           </div>

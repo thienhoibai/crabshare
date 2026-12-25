@@ -4,7 +4,8 @@ import type { AdminBatchResponse } from '../../shared/api/api.gen'
 import { Field, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
 
 /** Ô lý do trong hộp xác nhận. API giới hạn 300 ký tự. */
-export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true }: {
+export function ReasonField({ name = 'reason', value, onChange, label = 'Lý do', hint, required = true }: {
+  name?: string
   value: string
   onChange: (value: string) => void
   label?: string
@@ -12,7 +13,7 @@ export function ReasonField({ value, onChange, label = 'Lý do', hint, required 
   required?: boolean
 }) {
   return (
-    <Field label={label} required={required} hint={hint ?? `${value.length} / 300 ký tự`}>
+    <Field name={name} label={label} required={required} hint={hint ?? `${value.length} / 300 ký tự`}>
       <TextArea value={value} maxLength={300} onChange={(e) => onChange(e.target.value)} autoFocus />
     </Field>
   )

@@ -95,7 +95,7 @@ export function ApproveFields({ form: f, compact = false }: { form: ReturnType<t
             <span className="op-label">Đề xuất</span>
             <b>{d.proposedGrade ? label('gradeCode', d.proposedGrade) : 'Chưa có hạng'}</b>
           </div>
-          <Field label="Hạng QC">
+          <Field name="finalGrade" label="Hạng QC">
             <Select value={f.grade ?? ''} onChange={(e) => f.setGrade(e.target.value || null)}>
               {f.grade === null && <option value="">Chọn hạng…</option>}
               {f.allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
@@ -124,7 +124,7 @@ export function ApproveFields({ form: f, compact = false }: { form: ReturnType<t
         </OpNote>
       )}
       {f.lowered && (
-        <Field label="Lý do hạ hạng" required>
+        <Field name="reason" label="Lý do hạ hạng" required>
           <TextArea rows={2} maxLength={300} value={f.reason} onChange={(e) => f.setReason(e.target.value)} />
         </Field>
       )}

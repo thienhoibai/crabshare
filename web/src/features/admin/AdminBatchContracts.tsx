@@ -93,7 +93,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
           onConfirm={() => { if (file) upload.mutate({ file, confirmedBothSigned: true }) }}
           onClose={() => setTarget(null)}
         >
-          <Field label="Tệp PDF đã ký" required hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
+          <Field name="file" label="Tệp PDF đã ký" required hint="Tối đa 10 MB" error={tooLarge ? 'Tệp lớn hơn 10 MB.' : undefined}>
             <input className="op-input" type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
           </Field>
           <Checkbox checked={confirmed} onChange={setConfirmed}>Tôi đã đối chiếu, bản này đủ chữ ký hai bên.</Checkbox>

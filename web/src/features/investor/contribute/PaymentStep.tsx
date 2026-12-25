@@ -8,7 +8,7 @@ import { contractDraftRequested, useCreateContract } from '../../../shared/contr
 import { usePaymentRequest } from '../../../shared/payments/paymentsApi'
 import { SimulatePaymentButton } from '../../../shared/payments/SimulatePaymentButton'
 import { VietQrBox } from '../../../shared/payments/VietQrBox'
-import { OpBtn, OpConfirm, OpLoading, OpMore, OpNote, OpPanel, errorMessage, formatVnd, toast, useSend } from '../../../shared/ui/console'
+import { ErrorNote, OpBtn, OpConfirm, OpLoading, OpMore, OpNote, OpPanel, formatVnd, toast, useSend } from '../../../shared/ui/console'
 import { LotName } from '../../../shared/lots/lots'
 
 export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPaid, onContract, onReserveAgain }: {
@@ -72,7 +72,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
       {payment.data ? (
         <VietQrBox payment={payment.data} status={payment.data.status} onExpire={onExpire} />
       ) : create.isError ? (
-        <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
+        <ErrorNote error={create.error} />
       ) : reservation === null ? (
         <OpNote tone="danger">Đã hết thời gian giữ chỗ.</OpNote>
       ) : (

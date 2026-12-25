@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import type { PartySummaryResponse, ProcurementOrderResponse } from '../../../../shared/api/api.gen'
-import { Field, Input, OpBadge, OpBtn, OpNote, Select, TextArea, errorMessage, formatDateTime, formatVnd, http, useGet } from '../../../../shared/ui/console'
+import { ErrorNote, FormErrors, Field, Input, OpBadge, OpBtn, OpNote, Select, TextArea, formatDateTime, formatVnd, http, useGet } from '../../../../shared/ui/console'
 
 interface PendingCaseInfo {
   Kind: string
@@ -110,25 +110,25 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
       )}
 
       {open && (
-        <form onSubmit={send} className="op-stack" style={{ gap: 10, padding: 14, borderRadius: 8, border: '1px solid var(--line)', marginTop: 8 }}>
+        <form onSubmit={send} className="op-stack" style={{ gap: 10, padding: 14, borderRadius: 8, border: '1px solid var(--line)', marginTop: 8 }}><FormErrors error={submit.error}>
           {pending ? (
             <>
               <OpNote tone="info">
                 Đang có đề nghị <b>{pending.Kind}</b>: {pending.Reason}
               </OpNote>
-              <Field label="Thao tác">
+              <Field name="action" label="Thao tác">
                 <Select value={supplementAction} onChange={(e) => setSupplementAction(e.target.value as 'Supplement' | 'Withdraw')}>
                   <option value="Supplement">Bổ sung giải trình / chứng cứ</option>
                   <option value="Withdraw">Rút đề nghị</option>
                 </Select>
               </Field>
-              <Field label="Nội dung" required>
+              <Field name="reason" label="Nội dung" required>
                 <TextArea name="reason" required minLength={3} maxLength={300} rows={2} />
               </Field>
             </>
           ) : (
             <>
-              <Field label="Loại đề nghị">
+              <Field name="kind" label="Loại đề nghị">
                 <Select value={kind} onChange={(e) => setKind(e.target.value)}>
                   {!extUsed && <option value="Extend">Gia hạn giao lần đầu (tối đa D10)</option>}
                   {!supUsed && <option value="ReplaceSupplier">Thay nhà cung cấp (tối đa 1 lần)</option>}
@@ -136,7 +136,7 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
                   <option value="UnableToSource">Dừng mua và đối soát</option>
                 </Select>
               </Field>
-              <Field label="Lý do" required>
+              <Field name="reason" label="Lý do" required>
                 <TextArea name="reason" required minLength={3} maxLength={300} rows={2} />
               </Field>
               {kind === 'ReplaceSupplier' && (
@@ -145,7 +145,7 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
                   <small className="rd-muted">
                     Giữ nguyên: {order.quantity} con · giá cũ {formatVnd(order.unitPrice)}/kg · công nợ {order.creditDays ?? 7} ngày · giao bù {order.replacementWindowHours ?? 24} giờ.
                   </small>
-                  <Field label="Vựa thay thế" required>
+                  <Field name="supplierId" label="Vựa thay thế" required>
                     <Select name="supplier" required defaultValue="">
                       <option value="">Chọn vựa đã xác minh</option>
                       {suppliers.data?.filter((p) => p.partyId !== order.supplierPartyId).map((p) => (
@@ -154,14 +154,14 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
                     </Select>
                   </Field>
                   <div className="op-form__row">
-                    <Field label="Giá mới (đ/kg)" required>
+                    <Field name="pricePerKg" label="Giá mới (đ/kg)" required>
                       <Input type="number" name="price" required min={1} max={100000000} />
                     </Field>
-                    <Field label="Giữ giá đến" required>
+                    <Field name="validUntil" label="Giữ giá đến" required>
                       <Input type="date" name="until" required />
                     </Field>
                   </div>
-                  <Field label="Chứng từ vựa cũ ngừng giao và thoả thuận mới" required>
+                  <Field name="evidenceId" label="Chứng từ vựa cũ ngừng giao và thoả thuận mới" required>
                     <Input type="file" name="proof" required />
                   </Field>
                   <label className="op-inline" style={{ alignItems: 'flex-start', gap: 8, cursor: 'pointer' }}>
@@ -181,8 +181,8 @@ export default function ProcurementCaseForm({ order, reload }: { order: Procurem
           <div className="op-inline">
             <OpBtn sm disabled={submit.isPending}>{submit.isPending ? 'Đang gửi…' : 'Gửi yêu cầu'}</OpBtn>
           </div>
-          {submit.isError && <OpNote tone="danger">{errorMessage(submit.error)}</OpNote>}
-        </form>
+          <ErrorNote error={submit.error} />
+        </FormErrors></form>
       )}
     </div>
   )

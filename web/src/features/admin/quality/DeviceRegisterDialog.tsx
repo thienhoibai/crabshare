@@ -96,7 +96,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       onClose={onClose}
       onConfirm={submit}
     >
-      <Field label="Loại thiết bị" required>
+      <Field name="deviceType" label="Loại thiết bị" required>
         <RadioCards value={deviceType} onChange={handleTypeChange} options={TYPES} />
       </Field>
 
@@ -107,11 +107,11 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       )}
 
       <div className="op-form__row">
-        <Field label="Mã thiết bị" required hint="Chữ không dấu, số, gạch. Ví dụ RC-KH-R01." error={deviceCode && !codeOk ? 'Từ 3 đến 40 ký tự, không dấu, không khoảng trắng.' : undefined}>
+        <Field name="deviceCode" label="Mã thiết bị" required hint="Chữ không dấu, số, gạch. Ví dụ RC-KH-R01." error={deviceCode && !codeOk ? 'Từ 3 đến 40 ký tự, không dấu, không khoảng trắng.' : undefined}>
           <Input className="op-mono" value={deviceCode} maxLength={40} onChange={(e) => setDeviceCode(e.target.value.trim())} />
         </Field>
         {!isOpenRail && (
-          <Field label="Hộ nuôi" required>
+          <Field name="operatorId" label="Hộ nuôi" required>
             <Select value={operatorId} onChange={(e) => { setOperatorId(e.target.value); setBatchCode('') }}>
               <option value="">Chọn hộ nuôi</option>
               {operators.map((o) => <option key={o.operatorId} value={o.operatorId}>{o.legalName}</option>)}
@@ -121,7 +121,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       </div>
 
       {deviceType === 'Camera' && (
-        <Field label="Mã hộp" required>
+        <Field name="slotCode" label="Mã hộp" required>
           <Input value={slotCode} maxLength={30} onChange={(e) => setSlotCode(e.target.value)} />
         </Field>
       )}
@@ -129,15 +129,15 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       {deviceType === 'RailCamera' && (
         <>
           {!isOpenRail && (
-            <Field label="Mã dàn" required hint="Dạng R01 là kệ số 1." error={rackCode && !RACK.test(rack) ? 'Mã dàn gồm chữ R và hai chữ số.' : undefined}>
+            <Field name="rackCode" label="Mã dàn" required hint="Dạng R01 là kệ số 1." error={rackCode && !RACK.test(rack) ? 'Mã dàn gồm chữ R và hai chữ số.' : undefined}>
               <Input className="op-mono" value={rackCode} maxLength={3} onChange={(e) => setRackCode(e.target.value)} />
             </Field>
           )}
           <div className="op-form__row">
-            <Field label="Số tầng thực tế của dàn" required={isOpenRail} error={!tiersOk && hardwareTiers !== null ? 'Từ 1 đến 20 tầng.' : undefined}>
+            <Field name="hardwareTiers" label="Số tầng thực tế của dàn" required={isOpenRail} error={!tiersOk && hardwareTiers !== null ? 'Từ 1 đến 20 tầng.' : undefined}>
               <NumberInput value={hardwareTiers} onChange={setHardwareTiers} unit="tầng" />
             </Field>
-            <Field label="Số cột mỗi tầng" required={isOpenRail} error={!colsOk && hardwareColumns !== null ? 'Từ 1 đến 50 cột.' : undefined}>
+            <Field name="hardwareColumns" label="Số cột mỗi tầng" required={isOpenRail} error={!colsOk && hardwareColumns !== null ? 'Từ 1 đến 50 cột.' : undefined}>
               <NumberInput value={hardwareColumns} onChange={setHardwareColumns} unit="cột" />
             </Field>
           </div>
@@ -155,7 +155,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
       {deviceType === 'WaterSensor' && (
         <>
           <OpNote>Chưa có cảm biến nước thật nên nguồn dữ liệu mặc định là Giả lập.</OpNote>
-          <Field label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
+          <Field name="batchCode" label="Lô đang lưu nuôi" required hint={!operatorId ? 'Chọn hộ nuôi trước.' : farmBatches.length === 0 ? 'Hộ nuôi này chưa có Lô lưu nuôi.' : undefined}>
             <Select value={batchCode} disabled={!operatorId || farmBatches.length === 0} onChange={(e) => setBatchCode(e.target.value)}>
               <option value="">Chọn Lô</option>
               {farmBatches.map((b) => <option key={b.batch.batchCode} value={b.batch.batchCode}>{b.batch.title}</option>)}
@@ -172,7 +172,7 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
               {(parties.data?.items ?? []).map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
             </Select>
           </Field>
-          <Field label="Địa điểm đặt trạm" required hint={partyId && !party.isPending && sites.length === 0 ? 'Đối tác này chưa có trạm hay trại.' : undefined}>
+          <Field name="siteId" label="Địa điểm đặt trạm" required hint={partyId && !party.isPending && sites.length === 0 ? 'Đối tác này chưa có trạm hay trại.' : undefined}>
             <Select value={siteId} disabled={!partyId || sites.length === 0} onChange={(e) => setSiteId(e.target.value)}>
               <option value="">Chọn địa điểm</option>
               {sites.map((s) => <option key={s.siteId} value={s.siteId}>{s.name}</option>)}
@@ -183,17 +183,17 @@ export default function DeviceRegisterDialog({ operators, onClose, onRegistered 
 
       <OpMore label="Tuỳ chọn thêm">
         <div className="op-form__row">
-          <Field label="Nguồn dữ liệu">
+          <Field name="source" label="Nguồn dữ liệu">
             <Select value={source} onChange={(e) => setSource(e.target.value as 'Real' | 'Simulated')}>
               <option value="Real">Thiết bị thật</option>
               <option value="Simulated">Giả lập</option>
             </Select>
           </Field>
-          <Field label="Chu kỳ hiệu chuẩn" error={daysOk ? undefined : 'Từ 1 đến 365 ngày.'}>
+          <Field name="calibrationPeriodDays" label="Chu kỳ hiệu chuẩn" error={daysOk ? undefined : 'Từ 1 đến 365 ngày.'}>
             <NumberInput value={calibrationDays} onChange={setCalibrationDays} unit="ngày" />
           </Field>
           {deviceType !== 'WaterSensor' && (
-            <Field label="Độ cao camera" error={heightOk ? undefined : 'Từ 50 đến 2.000 mm.'}>
+            <Field name="cameraHeightMm" label="Độ cao camera" error={heightOk ? undefined : 'Từ 50 đến 2.000 mm.'}>
               <NumberInput value={cameraHeight} onChange={setCameraHeight} unit="mm" />
             </Field>
           )}

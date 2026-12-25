@@ -83,7 +83,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
         ]}
       />
       {reason === 'ForfeitResale' && forfeitedOrders.length > 1 && (
-        <Field label="Đơn đã mất cọc" required>
+        <Field name="sourceOrderNo" label="Đơn đã mất cọc" required>
           <Select value={source} onChange={(e) => setSource(e.target.value)} required>
             <option value="">Chọn đơn</option>
             {forfeitedOrders.map((no) => <option key={no} value={no}>{no}</option>)}
@@ -108,7 +108,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
         </div>
       )}
 
-      <Field label="Bên mua" required><Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={200} required /></Field>
+      <Field name="buyerName" label="Bên mua" required><Input value={buyerName} onChange={(e) => setBuyerName(e.target.value)} maxLength={200} required /></Field>
       <div className="op-form__row">
         <Field label="Khối lượng bán" hint="Lấy từ lần cân phân hạng" error={unweighed > 0 ? `${unweighed} con chưa có số cân phân hạng` : undefined}>
           <Input value={fmtKg(weighed)} readOnly />
@@ -117,13 +117,13 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
           <Field label="Giá mỗi kg" hint="Bằng giá cua Đạt cùng khoảng cân, trừ mức giảm của Lô. Muốn bán rẻ hơn, mở biểu quyết ở mục Giải ngân và quyết toán">
             <Input value={weighed > 0 ? formatVnd(Math.round(total / weighed)) : '—'} readOnly />
           </Field>
-        ) : <Field label="Giá mỗi kg" required>
+        ) : <Field name="pricePerKg" label="Giá mỗi kg" required>
           <MoneyInput value={price} onChange={setPrice} />
         </Field>}
       </div>
       {total > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(total), total: true }]} />}
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Điện thoại bên mua"><Input value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} maxLength={15} inputMode="tel" /></Field>
+        <Field name="buyerPhone" label="Điện thoại bên mua"><Input value={buyerPhone} onChange={(e) => setBuyerPhone(e.target.value)} maxLength={15} inputMode="tel" /></Field>
       </OpMore>
     </OpConfirm>
   )
@@ -156,7 +156,7 @@ export function FinalOrderDialog({ batch, crabs, onClose }: { batch: BatchRespon
       <Field label="Khối lượng" hint="Lấy từ lần cân phân hạng" error={unweighed > 0 ? `${unweighed} con chưa có số cân phân hạng` : undefined}>
         <Input value={fmtKg(weighed)} readOnly />
       </Field>
-      <Field label="Giá mỗi kg" required error={below ? `Không dưới giá sàn ${formatVnd(floor)}` : undefined} hint={floor > 0 ? `Giá sàn ${formatVnd(floor)}` : undefined}>
+      <Field name="pricePerKg" label="Giá mỗi kg" required error={below ? `Không dưới giá sàn ${formatVnd(floor)}` : undefined} hint={floor > 0 ? `Giá sàn ${formatVnd(floor)}` : undefined}>
         <MoneyInput value={price} onChange={setPrice} />
       </Field>
       {weighed > 0 && (price ?? 0) > 0 && <OpDl items={[{ label: 'Tiền hàng', value: formatVnd(weighed * (price ?? 0)), total: true }]} />}
@@ -214,7 +214,7 @@ export function CancelSaleDialog({ order, onClose }: { order: DirectSaleResponse
       onClose={onClose}
     >
       <p>Hoá đơn và mã chuyển khoản bị huỷ, cua quay về tồn.</p>
-      <Field label="Lý do" required>
+      <Field name="reason" label="Lý do" required>
         <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
       </Field>
     </OpConfirm>

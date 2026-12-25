@@ -17,9 +17,10 @@ import { sameLegalName } from '../../shared/lib/legalNames'
 import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
 import { householdRegNoError, normalizeHouseholdRegNo, partyTypeOfTaxCode, taxCodeError } from '../../shared/lib/vnBusinessReg'
 import { formatVnPhone, normalizeVnPhone, validateVnPhone } from '../../shared/lib/vnPhone'
+import { fieldErrors } from '../../shared/api/errors'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  AuthImage, ErrorNote, Field, FormErrors, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
   errorMessage, formatDateTime, http, toFormData, toast, useGet,
 } from '../../shared/ui/console'
 import { BankAccountFields, bankAccountErrors, bankShortName, type BankAccountErrors, type BankAccountValue } from '../accounts/BankAccountFields'
@@ -90,7 +91,7 @@ function clearLocalDraft(partyId: number) {
   }
 }
 
-type FormErrors = Partial<Record<
+type RegistrationErrors = Partial<Record<
   'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto'
   | keyof BankAccountValue,
   string
@@ -114,7 +115,7 @@ const FIELD_IDS = {
 } as const
 
 /** Lỗi máy chủ thuộc về một ô cụ thể thì hiện ngay dưới ô đó. */
-const FIELD_OF_ERROR: Record<string, keyof FormErrors> = {
+const FIELD_OF_ERROR: Record<string, keyof RegistrationErrors> = {
   'operator.business_reg_invalid': 'businessRegNo',
   'operator.business_reg_taken': 'businessRegNo',
   'party.phone_invalid': 'phone',
@@ -185,7 +186,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     representative: localDraft?.representative || party.representative || userFullName || '',
     phone: localDraft?.phone || party.phone || '',
   })
-  const [errors, setErrors] = useState<FormErrors>({})
+  const [errors, setErrors] = useState<RegistrationErrors>({})
   // Hồ sơ bị từ chối thì tài khoản ngân hàng vẫn sửa được dù Admin góp ý phần nào.
   const canEditBank = !app || (app.canEdit && app.memberRole === 'Owner')
   const canReadBank = useAuthStore((s) => !!s.user?.roles.includes('OperatorMember'))
@@ -265,7 +266,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       toast('Đã xóa ảnh cơ sở nuôi.')
       void queryClient.invalidateQueries({ queryKey: ['/api/operators/me'] })
     },
-    onError: (err) => toast(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'danger'),
   })
 
   type PersistPayload = {
@@ -454,7 +455,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   }
 
   const validateAll = (intent: 'draft' | 'submit'): { valid: boolean; firstErrorId?: string } => {
-    const next: FormErrors = {}
+    const next: RegistrationErrors = {}
     if (!f.legalName.trim()) next.legalName = 'Vui lòng nhập tên trên giấy chứng nhận đăng ký.'
     const taxErr = taxCodeError(f.taxCode, f.legalName)
     if (taxErr) next.taxCode = taxErr
@@ -497,7 +498,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
     if (!canEditLegal) for (const key of ['legalName', 'taxCode', 'businessRegNo', 'representative', 'phone'] as const) delete next[key]
     setErrors(next)
-    const order: (keyof FormErrors)[] = [
+    const order: (keyof RegistrationErrors)[] = [
       'legalName', 'taxCode', 'businessRegNo', 'representative', 'phone', 'province', 'ward', 'street', 'location', 'businessCert', 'farmPhoto',
       'bankCode', 'accountNo', 'accountHolderName',
     ]
@@ -607,7 +608,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   // Nút Lưu nháp, Gửi hồ sơ dính ở đáy màn hình nên có thể bấm khi khung báo lỗi cuối form đang nằm ngoài tầm nhìn.
   const errorRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (mutationError != null) errorRef.current?.scrollIntoView({ block: 'center' })
+    // Lỗi của ô nào thì con trỏ đã được đưa tới ô đó.
+    if (mutationError != null && Object.keys(fieldErrors(mutationError)).length === 0) errorRef.current?.scrollIntoView({ block: 'center' })
   }, [mutationError])
   const isRoleConflict = errorCode === 'operator.investor_role_conflict' || errorCode === 'party.investor_must_be_individual'
 
@@ -618,9 +620,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         onSubmit={handleSubmit}
         noValidate
         onKeyDown={searchAddressOnEnter}
-      >
+      ><FormErrors error={stepError ? null : mutationError}>
         <div className="op-reg__row">
-          <Field
+          <Field name="legalName"
             className="op-reg__wide"
             label="Tên hộ kinh doanh / doanh nghiệp"
             required
@@ -647,7 +649,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="taxCode"
             label="Mã số thuế hoặc số CCCD chủ hộ"
             required
             htmlFor={FIELD_IDS.taxCode}
@@ -691,7 +693,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="businessRegNo"
             label="Số giấy chứng nhận đăng ký kinh doanh"
             required
             htmlFor={FIELD_IDS.businessRegNo}
@@ -720,7 +722,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               }}
             />
           </Field>
-          <Field
+          <Field name="representative"
             label="Chủ hộ / Người đại diện"
             required
             htmlFor={FIELD_IDS.representative}
@@ -742,7 +744,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="phone"
             label="Số điện thoại liên hệ"
             required
             htmlFor={FIELD_IDS.phone}
@@ -818,7 +820,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             )}
           </>
         ) : (
-          <Field label="Địa chỉ cơ sở nuôi" htmlFor="op-reg-readonly-address">
+          <Field name="farmAddress" label="Địa chỉ cơ sở nuôi" htmlFor="op-reg-readonly-address">
             <Input id="op-reg-readonly-address" value={farmAddress} readOnly />
           </Field>
         )}
@@ -934,9 +936,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             {isRoleConflict ? (
               <InvestorRoleConflictBanner />
             ) : (
-              <div role="alert">
-                <OpNote tone="danger">{stepError ?? errorMessage(mutationError)}</OpNote>
-              </div>
+              stepError ? <div role="alert"><OpNote tone="danger">{stepError}</OpNote></div> : <ErrorNote error={mutationError} />
             )}
           </div>
         )}
@@ -960,7 +960,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             </OpBtn>
           </div>
         )}
-      </form>
+      </FormErrors></form>
       {/* OpConfirm tự render <form>, phải đặt ngoài <form> của ApplicationForm để tránh nested form. */}
       {confirming && (
         <OpConfirm

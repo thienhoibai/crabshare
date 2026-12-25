@@ -34,7 +34,7 @@ function MatchDialog({ transaction, onClose, onMatched }: {
         {list => list.length === 0
           ? <OpNote>Không có đơn đã thu tiền trong lô còn thiếu đúng {formatVnd(transaction.amount)} để ghép.</OpNote>
           : <>
-              <Field label="Đơn cần ghép">
+              <Field name="orderNo" label="Đơn cần ghép">
                 <Select value={selected?.orderNo ?? ''} disabled={match.isPending}
                   onChange={e => { match.reset(); setOrderNo(e.target.value) }}>
                   {list.length > 1 && <option value="">Chọn mã đơn</option>}

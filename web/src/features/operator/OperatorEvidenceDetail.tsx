@@ -6,7 +6,7 @@ import { useParams } from 'react-router'
 import { ArrowLeft, Camera, ImageIcon, Send } from '../../shared/ui/icons'
 import type { EvidenceExplanationRequest, OperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
-  AuthImage, OpAside, OpBack, OpBtn, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpRow, QueryView, StatusBadge, TextArea, errorMessage, formatDateTime, useGet, useSend,
+  ErrorNote, AuthImage, OpAside, OpBack, OpBtn, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpRow, QueryView, StatusBadge, TextArea, formatDateTime, useGet, useSend,
 } from '../../shared/ui/console'
 import BoxPhotoForm from './BoxPhotoForm'
 import { verdictLabel } from './opA'
@@ -19,7 +19,7 @@ function ExplanationForm({ item }: { item: OperatorEvidenceItem }) {
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !unchanged) explain.mutate({ text: text.trim() }) }}>
       <TextArea rows={5} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder="Vì sao ảnh bị gắn cờ và bạn đã làm gì" aria-label="Giải trình của người nuôi" />
-      {explain.isError && <OpNote tone="danger">{errorMessage(explain.error)}</OpNote>}
+      <ErrorNote error={explain.error} />
       <OpBtn type="submit" full disabled={!text.trim() || unchanged || explain.isPending}><Send size={16} /> {explain.isPending ? 'Đang gửi…' : item.explanation ? 'Gửi lại' : 'Gửi giải trình'}</OpBtn>
     </form>
   )

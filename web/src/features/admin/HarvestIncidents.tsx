@@ -173,17 +173,17 @@ function ResolveDialog({ item, action, onClose }: { item: AdminHarvestIncident; 
       {action === 'Replace' && <OpNote tone="info">Người cũ mất quyền ngay. Người mới phải nhận lịch và điểm danh lại. Kết quả đã chốt giữ nguyên.</OpNote>}
       {action === 'Wait' && (
         <>
-          <Field label="Dự kiến đến lúc" required><Input type="datetime-local" value={arrival} onChange={(e) => setArrival(e.target.value)} /></Field>
-          <Field label="Kiểm tra lại lúc" required><Input type="datetime-local" value={recheck} onChange={(e) => setRecheck(e.target.value)} /></Field>
+          <Field name="expectedArrivalAt" label="Dự kiến đến lúc" required><Input type="datetime-local" value={arrival} onChange={(e) => setArrival(e.target.value)} /></Field>
+          <Field name="recheckAt" label="Kiểm tra lại lúc" required><Input type="datetime-local" value={recheck} onChange={(e) => setRecheck(e.target.value)} /></Field>
         </>
       )}
       {action === 'RequestInfo' && (
-        <Field label="Hạn bổ sung" required><Input type="datetime-local" value={followUp} onChange={(e) => setFollowUp(e.target.value)} /></Field>
+        <Field name="followUpAt" label="Hạn bổ sung" required><Input type="datetime-local" value={followUp} onChange={(e) => setFollowUp(e.target.value)} /></Field>
       )}
       {action === 'Reschedule' && (
         <>
-          <Field label="Ngày mới" required><Input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label="Khung giờ">
+          <Field name="date" label="Ngày mới" required><Input type="date" value={date} min={today()} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field name="slotCode" label="Khung giờ">
             <Select value={slot} onChange={(e) => setSlot(e.target.value)}>
               <option value="">Điều phối khẩn, không theo khung</option>
               {SLOTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -192,7 +192,7 @@ function ResolveDialog({ item, action, onClose }: { item: AdminHarvestIncident; 
         </>
       )}
       {(action === 'Replace' || action === 'Reschedule') && (
-        <Field label="Người kiểm">
+        <Field name="qcUserId" label="Người kiểm">
           <Select value={qc} onChange={(e) => setQc(e.target.value)}>
             <option value="">Hệ thống chọn người phù hợp</option>
             {(pool.data ?? []).map((q) => <option key={q.userId} value={q.userId}>{q.fullName}</option>)}
@@ -200,7 +200,7 @@ function ResolveDialog({ item, action, onClose }: { item: AdminHarvestIncident; 
         </Field>
       )}
       {['Wait', 'Replace', 'Reschedule', 'Dismiss'].includes(action) && (
-        <Field label="Nguyên nhân">
+        <Field name="cause" label="Nguyên nhân">
           <Select value={cause} onChange={(e) => setCause(e.target.value)}>
             <option value="">Chưa xác định</option>
             <option value="Qc">Người kiểm</option>
@@ -210,7 +210,7 @@ function ResolveDialog({ item, action, onClose }: { item: AdminHarvestIncident; 
           </Select>
         </Field>
       )}
-      <Field label="Căn cứ xử lý" required><TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
+      <Field name="note" label="Căn cứ xử lý" required><TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} /></Field>
     </OpConfirm>
   )
 }

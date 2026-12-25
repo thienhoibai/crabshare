@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react'
 import { ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
-import { resolveNextPathFor } from '../../shared/auth/authStore'
-import { Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
+import { resolveNextPathFor, useSessionExpired } from '../../shared/auth/authStore'
+import { ErrorNote, FormErrors, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import PasswordInput from './PasswordInput'
 import TermsDialog from './TermsDialog'
@@ -24,6 +24,7 @@ export default function LoginPage() {
 
   const busy = login.isPending
   const resetSucceeded = params.get('reset') === '1'
+  const expired = useSessionExpired()
   const next = params.get('next')
 
   const submit = (creds: { email: string; password: string }) => {
@@ -54,21 +55,26 @@ export default function LoginPage() {
 
   return (
     <AuthLayout mode="login" lead="Một trang đăng nhập cho mọi vai trò.">
-      {resetSucceeded && !message && (
+      {expired && !message && (
+        <div role="status" className="auth-status-banner">
+          <OpNote tone="info">Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục việc đang làm.</OpNote>
+        </div>
+      )}
+      {resetSucceeded && !message && !expired && (
         <div role="status" className="auth-status-banner">
           <OpNote tone="ok">Đã đặt lại mật khẩu thành công. Vui lòng đăng nhập bằng mật khẩu mới.</OpNote>
         </div>
       )}
 
-      <form className="op-form" onSubmit={onSubmit} onChange={() => setMessage('')} noValidate>
-        <Field htmlFor="login-email" label="Email" descriptionId="login-email-error"
+      <form className="op-form" onSubmit={onSubmit} onChange={() => setMessage('')} noValidate><FormErrors error={login.error}>
+        <Field name="email" htmlFor="login-email" label="Email" descriptionId="login-email-error"
           error={errors.email && <span role="alert">{errors.email}</span>}>
           <Input id="login-email" name="email" type="email" autoComplete="email" value={email} placeholder="Nhập địa chỉ email" required
             aria-invalid={!!errors.email} aria-describedby={errors.email ? 'login-email-error' : undefined}
             onChange={(e) => { setEmail(e.target.value); setErrors((current) => ({ ...current, email: undefined })) }} />
         </Field>
         <div className="auth-password">
-          <Field htmlFor="login-password" label="Mật khẩu" descriptionId="login-password-error"
+          <Field name="password" htmlFor="login-password" label="Mật khẩu" descriptionId="login-password-error"
             error={errors.password && <span role="alert">{errors.password}</span>}>
             <PasswordInput id="login-password" name="password" autoComplete="current-password" value={password} placeholder="Nhập mật khẩu" required
               aria-invalid={!!errors.password} aria-describedby={errors.password ? 'login-password-error' : undefined}
@@ -78,12 +84,12 @@ export default function LoginPage() {
             Quên mật khẩu?
           </Link>
         </div>
-        {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
+        {message && <ErrorNote error={login.error} />}
         <OpBtn className="auth-submit" type="submit" full disabled={busy} aria-busy={login.isPending}>
           {login.isPending ? 'Đang đăng nhập…' : 'Đăng nhập'}
           {login.isPending ? <LoaderCircle className="auth-spinner" size={18} aria-hidden="true" /> : <ArrowRight size={18} aria-hidden="true" />}
         </OpBtn>
-      </form>
+      </FormErrors></form>
 
       <p className="auth-legal">
         Bằng việc tiếp tục, bạn đồng ý với{' '}

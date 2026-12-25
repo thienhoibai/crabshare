@@ -40,7 +40,7 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
     >
       <OpNote tone="info">Con này tạm khoá riêng để Admin xác minh. Bạn vẫn cân tiếp các con khác.</OpNote>
       {!crabCode && (
-        <Field label="Con cua" required>
+        <Field name="crabCode" label="Con cua" required>
           <Select value={picked} onChange={(e) => setPicked(e.target.value)}>
             <option value="">Chọn theo mã hộp</option>
             {options.map((c) => <option key={c.crabCode} value={c.crabCode}>Hộp {c.currentSlotCode} · {shortCode(c.crabCode)}</option>)}
@@ -48,7 +48,7 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
         </Field>
       )}
       <OpPhoto value={photo} onChange={setPhoto} label="Chụp hộp trống, thấy rõ mã hộp" />
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

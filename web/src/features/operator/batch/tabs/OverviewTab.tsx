@@ -409,7 +409,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
           onConfirm={() => cancel.mutate({ reason: reason.trim() })}
           onClose={() => setCancelling(false)}
         >
-          <Field label="Lý do huỷ" required>
+          <Field name="reason" label="Lý do huỷ" required>
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <p className="rd-muted">Khoản giữ chỗ và tiền cọc đặt trước được hoàn.</p>

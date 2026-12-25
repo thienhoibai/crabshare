@@ -75,8 +75,8 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
       {reschedule && (
         <>
           <OpNote tone="info">Lịch hiện tại vẫn giữ cho tới khi Quản trị viên chốt lịch mới. Đổi giờ kiểm không đổi hạn nuôi.</OpNote>
-          <Field label="Ngày đề nghị"><DateInput value={date} onChange={setDate} /></Field>
-          <Field label="Khung giờ đề nghị">
+          <Field name="requestedDate" label="Ngày đề nghị"><DateInput value={date} onChange={setDate} /></Field>
+          <Field name="requestedSlotCode" label="Khung giờ đề nghị">
             <Select value={slot} onChange={(e) => setSlot(e.target.value)}>
               <option value="">Khung nào cũng được</option>
               {SLOTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -84,7 +84,7 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
           </Field>
         </>
       )}
-      <Field label={reschedule ? 'Lý do' : 'Mô tả'} required={reschedule}>
+      <Field name="note" label={reschedule ? 'Lý do' : 'Mô tả'} required={reschedule}>
         <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -108,13 +108,13 @@ function ExplainDialog({ incident, onClose }: { incident: HarvestIncidentView; o
       onConfirm={() => send.mutate({ choice, note: note.trim() || null, photo })}
       onClose={onClose}
     >
-      <Field label="Tình hình" required>
+      <Field name="choice" label="Tình hình" required>
         <Select value={choice} onChange={(e) => setChoice(e.target.value)}>
           <option value="">Chọn</option>
           {Object.entries(EXPLANATION).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </Select>
       </Field>
-      <Field label="Ghi chú" required={choice === 'Other'}>
+      <Field name="note" label="Ghi chú" required={choice === 'Other'}>
         <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <OpPhoto value={photo} onChange={setPhoto} label="Ảnh kèm theo (không bắt buộc)" />

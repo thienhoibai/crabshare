@@ -4,7 +4,7 @@ import type { PartySiteResponse, SiteRequest } from '../../shared/api/api.gen'
 import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
-import { Checkbox, Field, Input, OpBtn, OpMore, OpNote, errorMessage, useSend } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, Checkbox, Field, Input, OpBtn, OpMore, OpNote, useSend } from '../../shared/ui/console'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 
@@ -61,12 +61,12 @@ export function SiteForm({ site, onDone, onCancel }: {
 
   const message = submitted ? validation : ''
   return (
-    <form className="op-form" onSubmit={submit} noValidate onKeyDown={searchAddressOnEnter}>
+    <form className="op-form" onSubmit={submit} noValidate onKeyDown={searchAddressOnEnter}><FormErrors error={save.error}>
       <div className="op-form__row">
-        <Field label="Tên địa điểm" required>
+        <Field name="name" label="Tên địa điểm" required>
           <Input value={name} maxLength={150} placeholder="Nhà hàng, kho…" onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Số điện thoại người nhận">
+        <Field name="contactPhone" label="Số điện thoại người nhận">
           <Input type="tel" inputMode="tel" value={contactPhone} maxLength={15} autoComplete="tel" onChange={(e) => setContactPhone(e.target.value)} />
         </Field>
       </div>
@@ -81,16 +81,16 @@ export function SiteForm({ site, onDone, onCancel }: {
         center={center} initialZoom={savedAddress && previousPoint ? 16 : province ? 10 : 6}
         position={pin} onSelect={setPin} />}
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Tên người nhận">
+        <Field name="contactName" label="Tên người nhận">
           <Input value={contactName} maxLength={150} autoComplete="name" onChange={(e) => setContactName(e.target.value)} />
         </Field>
         <Checkbox checked={isDefault} onChange={setIsDefault} disabled={site?.isDefault}>Dùng làm địa điểm mặc định</Checkbox>
       </OpMore>
-      {(message || save.isError) && <div role="alert"><OpNote tone="danger">{message || errorMessage(save.error)}</OpNote></div>}
+      {message ? <div role="alert"><OpNote tone="danger">{message}</OpNote></div> : <ErrorNote error={save.error} />}
       <div className="op-formfoot">
         <OpBtn type="button" variant="ghost" onClick={onCancel}>Đóng</OpBtn>
         <OpBtn type="submit" disabled={save.isPending}>{save.isPending ? 'Đang lưu…' : site ? 'Lưu địa điểm' : 'Thêm địa điểm'}</OpBtn>
       </div>
-    </form>
+    </FormErrors></form>
   )
 }

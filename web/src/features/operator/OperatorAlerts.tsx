@@ -34,7 +34,7 @@ export function AcknowledgeDialog({ alert, onClose }: { alert: AlertResponse; on
       onClose={onClose}
       onConfirm={() => acknowledge.mutate({ responseNote: note.trim() })}
     >
-      <Field label="Đã xử lý thế nào" required>
+      <Field name="responseNote" label="Đã xử lý thế nào" required>
         <TextArea rows={3} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} autoFocus />
       </Field>
       {isLate(alert) && <p className="rd-muted">Đã quá hạn phản hồi nên Admin vẫn theo dõi cảnh báo này.</p>}
