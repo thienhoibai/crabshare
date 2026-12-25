@@ -575,6 +575,8 @@ public sealed class WorkflowEmailNotifier(
         try
         {
             if (await UserEmailAsync(userId, ct) is not { } recipient) return null;
+            var named = await LotNames.ForAsync(db, [title, body], ct);
+            (title, body) = (named(title), named(body));
             var (html, text) = EmailTemplateRenderer.Render("Lịch thăm trại", urgent ? EmailTone.Warning : EmailTone.Brand, "Lịch QC",
                 recipient.FullName, title, body, "Mở CrabShare", BaseUrl() + path);
             await email.SendNowAsync(new EmailMessage(recipient.Email, $"[CrabShare] {title}", html, text), ct);

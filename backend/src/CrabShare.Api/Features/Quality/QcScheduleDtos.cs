@@ -27,7 +27,8 @@ public sealed class QcScheduleQuery
     /// <summary>Ngày đầu (giờ Việt Nam); bỏ trống là hôm nay.</summary>
     public DateOnly? From { get; set; }
     public DateOnly? To { get; set; }
-    [StringLength(30)] public string? Batch { get; set; }
+    /// <summary>Tên Lô, tên trại hoặc mã Lô (đường dẫn trong thông báo dùng mã).</summary>
+    [StringLength(100)] public string? Batch { get; set; }
     public long? QcUserId { get; set; }
     [StringLength(100)] public string? Site { get; set; }
     [StringLength(20)] public string? Kind { get; set; }

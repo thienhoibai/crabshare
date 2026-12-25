@@ -1,5 +1,7 @@
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -29,10 +31,10 @@ public sealed class QcScheduleService(AppDbContext db, ICurrentUser me, TimeProv
             : source.Where(a => a.ScheduledDate >= from && a.ScheduledDate <= to);
         if (query.QcUserId is { } qcUserId) source = source.Where(a => a.QcUserId == qcUserId);
         if (!string.IsNullOrWhiteSpace(query.Kind)) source = source.Where(a => a.AssignmentKind == query.Kind);
-        if (!string.IsNullOrWhiteSpace(query.Batch))
+        foreach (var (word, _) in PagingExtensions.Words(query.Batch))
         {
-            var code = query.Batch.Trim();
-            source = source.Where(a => db.Batches.Any(b => b.BatchId == a.BatchId && b.BatchCode.Contains(code)));
+            var lots = db.Batches.Matching(word);
+            source = source.Where(a => lots.Any(b => b.BatchId == a.BatchId));
         }
         var rows = await DescribeAsync(await source.AsNoTracking().ToListAsync(ct), ct);
         if (!string.IsNullOrWhiteSpace(query.Site))
@@ -152,7 +154,7 @@ public sealed class QcScheduleService(AppDbContext db, ICurrentUser me, TimeProv
                 .Where(x => x.Status != "Closed" && x.Status != "Cancelled" && x.Status != "Liquidating" && x.Status != "Settling")
                 .ToListAsync(ct))
             .Select(x => new QcScheduleAttention("IncomingNeedsQc", "Normal", x.BatchCode,
-                x.ScheduleStatus == "IncidentReported" ? $"QC báo sự cố ở đơn {x.PoNo}: {x.ScheduleIncidentNote}" : $"Đơn {x.PoNo} chưa có QC. {x.ScheduleWaitingDetail}".Trim(),
+                x.ScheduleStatus == "IncidentReported" ? $"QC báo sự cố ở đơn mua: {x.ScheduleIncidentNote}" : $"Đơn mua chưa có QC. {x.ScheduleWaitingDetail}".Trim(),
                 null, x.UpdatedAt, null, null, QcAssignmentKinds.IncomingInspection, null, null, null, x.PoNo, []))
             .ToList();
 

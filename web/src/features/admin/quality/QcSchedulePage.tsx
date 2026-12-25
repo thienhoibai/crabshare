@@ -9,6 +9,8 @@ import {
   DateInput, Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpHeading, OpMore, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, Select, StatusBadge,
   formatDate, formatDateTime, label, options, useGet, useUrlFilters,
 } from '../../../shared/ui/console'
+import { LotName, useLotNames } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 import { vnDate } from '../adminPartA'
 import QcScheduleDetail, { batchQcHref, respondsToInvite } from './QcScheduleDetail'
 import { Cell } from './shared'
@@ -35,12 +37,13 @@ function Incident({ row, onPick }: { row: QcScheduleAttention; onPick: (target: 
         <span className="op-inline">
           <StatusBadge kind="qcAlertLevel" value={row.level} />
           <b>{label('qcAttention', row.kind)}</b>
-          <span className="op-mono">Lô {row.batchCode}</span>
+          <span><LotName code={row.batchCode} /></span>
           {row.siteName && <span>{row.siteName}</span>}
         </span>
         <span>{row.message}</span>
         <small>
           {[
+            row.targetCode && `Mã việc ${shortCode(row.targetCode)}`,
             row.eligibleAt && `Mốc thăm trại ${formatDateTime(row.eligibleAt)}`,
             row.qcName && `QC: ${row.qcName}`,
             row.responseDueAt && `Hạn trả lời ${formatDateTime(row.responseDueAt)}`,
@@ -84,6 +87,9 @@ function reply(row: QcScheduleItem) {
 export default function QcSchedulePage() {
   const filters = useUrlFilters()
   const batch = filters.get('batch')
+  const lots = useLotNames(!!batch)
+  // Đường dẫn trong thông báo mang mã Lô; ô tìm hiện tên của Lô đó.
+  const batchName = batch && lots.name(batch)
   const site = filters.get('site')
   const picked = filters.get('view')
   // Tìm theo Lô mà chưa chọn khoảng ngày thì xem rộng, vì lịch của Lô hiếm khi rơi đúng hôm nay.
@@ -142,7 +148,7 @@ export default function QcSchedulePage() {
           filters.set({ batch: String(form.get('batch')).trim(), site: String(form.get('site')).trim() })
         }}
       >
-        <Input key={`batch-${batch}`} name="batch" type="search" aria-label="Mã Lô" placeholder="Mã Lô" maxLength={40} defaultValue={batch} />
+        <Input key={`batch-${batchName}`} name="batch" type="search" aria-label="Tên Lô" placeholder="Tên Lô" maxLength={100} defaultValue={batchName} />
         <Input key={`site-${site}`} name="site" type="search" aria-label="Tên trại" placeholder="Tên trại" maxLength={100} defaultValue={site} />
         <button type="submit" className="rd-iconbtn" aria-label="Tìm"><Search size={17} /></button>
         <Select aria-label="Nhân viên QC" value={filters.get('qc')} onChange={(e) => filters.set({ qc: e.target.value })}>
@@ -184,7 +190,7 @@ export default function QcSchedulePage() {
                 empty={filtered ? 'Không có việc nào khớp bộ lọc' : 'Không có lịch nào trong khoảng này'}
                 columns={[
                   { key: 'slot', header: 'Ngày và khung', cell: (r) => (r.scheduledDate ? <Cell main={formatDate(r.scheduledDate)} sub={r.slotLabel} /> : <span className="rd-muted">Chưa có khung giờ</span>) },
-                  { key: 'batch', header: 'Lô', cell: (r) => <Cell main={<a href={batchQcHref(r.batchCode)} style={{ whiteSpace: 'nowrap' }}>{r.batchCode}</a>} sub={r.targetCode} /> },
+                  { key: 'batch', header: 'Lô', cell: (r) => <Cell main={<a href={batchQcHref(r.batchCode)}><LotName code={r.batchCode} bare /></a>} sub={r.targetCode && `Mã việc ${shortCode(r.targetCode)}`} /> },
                   { key: 'site', header: 'Trại', cell: (r) => r.siteName ?? '—' },
                   { key: 'kind', header: 'Loại việc', cell: (r) => <Cell main={label('qcKind', r.kind)} sub={r.purpose && r.purpose !== 'MidCycle' ? label('schedulePurpose', r.purpose) : null} /> },
                   { key: 'qc', header: 'QC', cell: (r) => r.qcName },
