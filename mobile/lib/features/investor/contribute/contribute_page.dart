@@ -236,6 +236,9 @@ class _ContributePageState extends ConsumerState<ContributePage> {
   bool _busy = false;
   bool _openingTemplate = false;
   String? _actionError;
+
+  /// Bước mà [_actionError] thuộc về; null khi trang đang tải lại ngay sau thao tác lỗi, bước của lần tải đó được nhận làm bước này.
+  _Step? _errorStep;
   Timer? _statusPoll;
 
   @override
@@ -366,6 +369,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       _loading = false;
       final fixed = funding.fixedAmount;
       if (held == null && fixed != null) _fillAmount(funding, fixed);
+      _dropStaleError(funding);
     });
     if (released) {
       ref.invalidate(myContributionsProvider);
@@ -454,6 +458,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         _hasConfirmed = hasConfirmed;
         _batchContract = batchContract;
         _loading = false;
+        _dropStaleError(funding);
       });
       _syncStatusPoll(funding, batchContract);
       WidgetsBinding.instance.addPostFrameCallback((_) => _onRiskScroll());
@@ -470,6 +475,28 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       }
     }
   }
+
+  /// Báo lỗi của thao tác vừa rồi. [reloading]: trang tải lại ngay sau đó và lý do phải còn hiện ở bước mới.
+  void _fail(Object e, {bool reloading = false}) {
+    final f = _funding;
+    setState(() {
+      _actionError = apiErrorMessage(e);
+      _errorStep = reloading || f == null ? null : _effectiveStep(f);
+    });
+  }
+
+  /// Sang bước khác thì lỗi của bước trước không còn đúng.
+  void _dropStaleError(_FundingBatchData f) {
+    if (_actionError == null) return;
+    final step = _effectiveStep(f);
+    if (_errorStep != null && _errorStep != step) _actionError = null;
+    _errorStep = step;
+  }
+
+  void _go(_Step step) => setState(() {
+    _pickedStep = step;
+    _actionError = null;
+  });
 
   _Step _effectiveStep(_FundingBatchData f) {
     if (f.signFirst) return _signFirstStep(f);
@@ -530,7 +557,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         await _load();
       }
     } catch (e) {
-      if (mounted) setState(() => _actionError = apiErrorMessage(e));
+      if (mounted) _fail(e);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -571,7 +598,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _actionError = apiErrorMessage(e));
+        _fail(e, reloading: f.signFirst);
         // Người khác vừa giữ chỗ hoặc mức còn góp được đã đổi: lấy lại số mới.
         if (f.signFirst) await _load(silent: true);
       }
@@ -625,7 +652,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         ),
       );
     } catch (e) {
-      if (mounted) setState(() => _actionError = apiErrorMessage(e));
+      if (mounted) _fail(e);
     } finally {
       if (mounted) setState(() => _openingTemplate = false);
     }
@@ -665,9 +692,10 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       }
     } catch (e) {
       if (mounted) {
-        setState(() => _actionError = apiErrorMessage(e));
+        final signFirst = _funding?.signFirst ?? false;
+        _fail(e, reloading: signFirst);
         // Tiền vừa về hoặc vừa hết giờ giữ chỗ: sang đúng bước mới.
-        if (_funding?.signFirst ?? false) await _load(silent: true);
+        if (signFirst) await _load(silent: true);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -702,7 +730,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       }
     } catch (e) {
       // Người nuôi vừa ký, hoặc chưa quá hạn: báo lý do, dưới đây tải lại để trang đúng với dữ liệu mới.
-      if (mounted) setState(() => _actionError = apiErrorMessage(e));
+      if (mounted) _fail(e, reloading: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -723,7 +751,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
           .postJson('/api/contributions/$contributionId/contract');
       contractId = intOf(res, 'contractId');
     } catch (e) {
-      if (mounted) setState(() => _actionError = apiErrorMessage(e));
+      if (mounted) _fail(e, reloading: true);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -757,7 +785,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         _createdContractId = contractId;
         ref.invalidate(myContractsProvider);
       } catch (e) {
-        if (mounted) setState(() => _actionError = apiErrorMessage(e));
+        if (mounted) _fail(e);
       } finally {
         if (mounted) setState(() => _busy = false);
       }
@@ -1030,7 +1058,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
                         context,
                         'Đã nhận tiền góp vốn! Kiểm tra hợp đồng để hoàn tất.',
                       );
-                      setState(() => _pickedStep = _Step.contract);
+                      _go(_Step.contract);
                     }
                   },
                   onExpired: _load,
@@ -1058,8 +1086,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
                   Expanded(
                     flex: 2,
                     child: FilledButton(
-                      onPressed: () =>
-                          setState(() => _pickedStep = _Step.contract),
+                      onPressed: () => _go(_Step.contract),
                       child: const Text('Lập / Ký hợp đồng'),
                     ),
                   ),
@@ -1107,8 +1134,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
                     if (f.reservationId != null && _payment?.isPaid != true) ...[
                       const SizedBox(height: 8),
                       OutlinedButton(
-                        onPressed: () =>
-                            setState(() => _pickedStep = _Step.pay),
+                        onPressed: () => _go(_Step.pay),
                         child: const Text('Về bước chuyển khoản'),
                       ),
                     ],
@@ -1174,7 +1200,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
           fundingDeadline: f.fundingDeadline,
           busy: _busy,
           onOpenContract: () => _openContractOf(held.id),
-          onWithdraw: () => _withdraw(held),
+          onWithdraw: _withdrawn?.id == held.id ? null : () => _withdraw(held),
         ),
       ];
     }
@@ -1291,7 +1317,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
             const SizedBox(height: 12),
             if (_hasConfirmed)
               FilledButton(
-                onPressed: () => setState(() => _pickedStep = _Step.contract),
+                onPressed: () => _go(_Step.contract),
                 child: const Text('Xem hợp đồng đã góp'),
               )
             else
@@ -1454,7 +1480,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
           if (_hasConfirmed) ...[
             const SizedBox(height: 8),
             OutlinedButton(
-              onPressed: () => setState(() => _pickedStep = _Step.contract),
+              onPressed: () => _go(_Step.contract),
               child: const Text('Xem hợp đồng khoản đã góp'),
             ),
           ],

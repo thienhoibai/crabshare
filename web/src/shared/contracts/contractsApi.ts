@@ -42,14 +42,9 @@ export const contractStatuses: Record<ContractStatus, string> = {
   Void: 'Đã huỷ',
 }
 
-/** Hợp đồng ký số còn mở mà bên này ký được ngay. Danh sách không có chữ ký nên suy từ trạng thái.
- *  Lô cũ bên nào ký trước cũng được; Lô ký trước trả sau người nuôi chỉ ký sau khi nhà đầu tư đã ký và chuyển tiền. */
-export const awaitsSignature = (
-  c: { status: string; signingMethod: string; nextSigner?: string | null; awaitingPayment?: boolean }, role: SignerRole,
-) =>
-  c.signingMethod === 'DigitalSignature'
-  && !(role === 'Operator' && (c.awaitingPayment || c.nextSigner === 'Investor'))
-  && (c.status === 'Draft' || c.status === (role === 'Operator' ? 'InvestorSigned' : 'OperatorSigned'))
+/** Tới lượt người đang xem ký. Máy chủ chia nhóm (`group`), trang không tự suy lại;
+ *  nhóm chờ tôi của nhà đầu tư còn gồm hợp đồng đã ký mà chưa chuyển khoản (`awaitingPayment`). */
+export const awaitsMySignature = (c: { group: string | null; awaitingPayment: boolean }) => c.group === 'AwaitingMe' && !c.awaitingPayment
 
 export const contractKeys = {
   root: ['contracts'] as const,
@@ -121,15 +116,6 @@ export function useOperatorContracts() {
 /** Hợp đồng của các khoản góp của tôi (cổng nhà đầu tư). */
 export function useMyContracts() {
   return useQuery({ queryKey: [...contractKeys.root, 'mine'], queryFn: async () => (await http.get<ContractSummary[]>('/api/me/contracts')).data })
-}
-
-/** Kho hợp đồng của một Lô cho Admin. */
-export function useBatchContracts(batchCode: string) {
-  return useQuery({
-    queryKey: [...contractKeys.root, 'batch', batchCode],
-    queryFn: async () => (await http.get<ContractSummary[]>(`/api/admin/batches/${encodeURIComponent(batchCode)}/contracts`)).data,
-    enabled: batchCode.length > 0,
-  })
 }
 
 /** UC15: Admin tải bản đã ký ngoài hệ thống (PDF) sau khi xác nhận đã đối chiếu đủ chữ ký hai bên. */

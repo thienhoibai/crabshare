@@ -11,7 +11,7 @@ import {
   Money, OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFlow, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge,
   countOf, formatDateTime, formatVnd, openFile, useBlobUrl, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
-import { awaitsSignature } from '../../../shared/contracts/contractsApi'
+import { awaitsMySignature, scanPending } from '../../../shared/contracts/contractsApi'
 import './sales.css'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
@@ -22,7 +22,7 @@ const waitsForInvestor = (c: { status: string; nextSigner: string | null; awaiti
     : c.status === 'Draft' && c.nextSigner === 'Investor' ? 'Chờ nhà đầu tư ký' : null
 
 function ContractBadge({ c }: { c: ContractSummary | ContractResponse }) {
-  const waiting = waitsForInvestor(c)
+  const waiting = scanPending(c) ? 'Chờ duyệt' : waitsForInvestor(c)
   return waiting ? <OpBadge tone="info">{waiting}</OpBadge> : <StatusBadge kind="contract" value={c.status} />
 }
 
@@ -74,11 +74,11 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                   empty={q ? 'Không có hợp đồng nào khớp' : 'Không có hợp đồng nào ở mục này'}
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
-                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && !c.awaitingPayment && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
+                    { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && awaitsMySignature(c) && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
                     { key: 'batch', header: 'Lô', cell: (c) => c.batchCode },
                     { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
                     { key: 'status', header: 'Trạng thái', cell: (c) => <ContractBadge c={c} /> },
-                    { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsSignature(c, 'Operator') ? 'Xem và ký' : 'Xem'}</OpBtn> },
+                    { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsMySignature(c) ? 'Xem và ký' : 'Xem'}</OpBtn> },
                   ]}
                 />
                 <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />

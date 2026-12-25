@@ -118,21 +118,27 @@ export const claimListReply = (rows: Rows<ClaimResponse>): (call: Pick<Call, 'qu
   extra: (all) => ({ waiting: all.filter(CLAIM_GROUPS.Waiting).length, running: all.filter(CLAIM_GROUPS.Running).length, statuses: countBy(all) }),
 })
 
-/** GET /api/operator/contracts/paged và /api/me/contracts/paged: `me` là Bên đang xem.
+/** Dòng hợp đồng của dữ liệu test: ghi `group` thì giả lập trả đúng nhóm đó, không ghi thì suy từ trạng thái. */
+export type ContractRow = Omit<ContractSummary, 'group'> & { group?: string | null }
+
+/** Điền `group` như máy chủ trả cho `me`. Suy từ trạng thái chỉ đúng khi khoản góp còn giữ chỗ và hợp đồng ký số;
+    hết giờ giữ chỗ hoặc bản quét chờ Admin thì dữ liệu test phải ghi sẵn `group`.
     Lô cũ: bản chưa ai ký chờ cả hai bên. Lô ký trước trả sau (nhận ra nhờ nextSigner của bản chưa ai ký, hoặc awaitingPayment): chờ nhà đầu tư ký và trả xong mới tới người nuôi. */
-export const contractListReply = (rows: Rows<ContractSummary>, me: 'Operator' | 'Investor'): (call: Pick<Call, 'query'>) => ContractPage => {
-  const awaitingInvestor = (c: ContractSummary) => c.awaitingPayment || (c.status === 'Draft' && c.nextSigner === 'Investor')
-  const awaitingMe = (c: ContractSummary) =>
-    awaitingInvestor(c) ? me === 'Investor' : c.status === 'Draft' || c.status === (me === 'Operator' ? 'InvestorSigned' : 'OperatorSigned')
-  const awaitingOther = (c: ContractSummary) => (awaitingInvestor(c) ? me === 'Operator' : c.status === `${me}Signed`)
-  const groups: Record<string, (c: ContractSummary) => boolean> = {
-    AwaitingMe: awaitingMe, AwaitingOther: awaitingOther, Done: (c) => c.status === 'FullySigned',
-  }
-  return listReply(rows, {
-    where: (c, { group }) => !group || groups[group](c),
-    extra: (all) => ({ awaitingMe: all.filter(awaitingMe).length, awaitingOther: all.filter(awaitingOther).length, statuses: countBy(all) }),
-  })
+export const withGroup = (c: ContractRow, me: 'Operator' | 'Investor'): ContractSummary => {
+  if (c.group !== undefined) return { ...c, group: c.group }
+  const awaitingInvestor = c.awaitingPayment || (c.status === 'Draft' && c.nextSigner === 'Investor')
+  const awaitingMe = awaitingInvestor ? me === 'Investor' : c.status === 'Draft' || c.status === (me === 'Operator' ? 'InvestorSigned' : 'OperatorSigned')
+  return { ...c, group: c.status === 'FullySigned' ? 'Done' : c.status === 'Void' ? null : awaitingMe ? 'AwaitingMe' : 'AwaitingOther' }
 }
+
+/** GET /api/operator/contracts/paged và /api/me/contracts/paged: `me` là Bên đang xem. */
+export const contractListReply = (rows: Rows<ContractRow>, me: 'Operator' | 'Investor'): (call: Pick<Call, 'query'>) => ContractPage =>
+  listReply(() => (typeof rows === 'function' ? rows() : rows).map((c) => withGroup(c, me)), {
+    where: (c, { group }) => any(group, c.group),
+    extra: (all) => ({
+      awaitingMe: all.filter((c) => c.group === 'AwaitingMe').length, awaitingOther: all.filter((c) => c.group === 'AwaitingOther').length, statuses: countBy(all),
+    }),
+  })
 
 /** GET /api/operator/settlements/paged và /api/me/settlements/paged. */
 export const settlementSummaryListReply = (rows: Rows<SettlementSummary>) => listReply(rows, { where: (s, { batchCode }) => any(batchCode, s.batchCode) })

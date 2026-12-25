@@ -1,4 +1,4 @@
-/* Lô ký trước trả sau, đã trả tiền: chờ người nuôi ký. Quá hạn mà chưa ký thì nhà đầu tư rút lại được (POST /api/contributions/{id}/withdraw).
+/* Lô ký trước trả sau, đã trả tiền: chờ người nuôi ký. Quá hạn mà hợp đồng chưa đủ chữ ký (kể cả bản ký tay còn chờ Admin) thì nhà đầu tư rút lại được (POST /api/contributions/{id}/withdraw).
    Hạn và quyền rút do máy chủ quyết định (operatorSignDueAt, canWithdraw). */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -16,13 +16,12 @@ export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
     quietError: true,
     onSuccess: () => onWithdrawn(reservation.amount),
   })
-  const due = formatDateTime(reservation.operatorSignDueAt)
   return (
     <>
       <OpNote tone="ok">
         {reservation.canWithdraw
-          ? `Đã nhận ${formatVnd(reservation.amount)}. Đã quá hạn ${due} mà người nuôi chưa ký. Bạn rút lại được và được hoàn đủ 100%.`
-          : `Đã nhận ${formatVnd(reservation.amount)}. Chờ người nuôi ký trước ${due}.`}
+          ? `Đã nhận ${formatVnd(reservation.amount)}. Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.`
+          : `Đã nhận ${formatVnd(reservation.amount)}. Chờ người nuôi ký trước ${formatDateTime(reservation.operatorSignDueAt)}.`}
         {fundingDeadline && ` Lô đóng lúc ${formatDateTime(fundingDeadline)}. Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.`}
       </OpNote>
       {reservation.canWithdraw && (

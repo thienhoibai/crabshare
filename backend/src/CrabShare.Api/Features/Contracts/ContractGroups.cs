@@ -3,10 +3,12 @@ using CrabShare.Api.Infrastructure.Persistence.Entities;
 namespace CrabShare.Api.Features.Contracts;
 
 /// <summary>
-/// Chia hợp đồng thành nhóm theo người xem: chờ tôi, chờ bên kia, đủ chữ ký. Lọc, số của tab và thứ tự sắp xếp đều lấy từ đây, chạy trong SQL.
+/// Chia hợp đồng thành nhóm theo người xem: chờ tôi, chờ bên kia, đủ chữ ký. Lọc, số của tab, thứ tự sắp xếp và trường <c>group</c> của từng dòng
+/// đều lấy từ đây, chạy trong SQL; web và mobile đọc <c>group</c>, không tự suy lại.
 /// Lô cũ: bên nào chưa ký thì ký được ngay. Lô ký trước trả sau (có funding_policy_version): nhà đầu tư ký, chuyển tiền, rồi người nuôi ký;
 /// khoản góp hết giờ giữ chỗ thì không ai còn việc để làm, hợp đồng nằm ở nhóm chờ bên kia tới khi job huỷ nó.
-/// Bản ký tay đang chờ Admin đối chiếu (cả hai loại Lô): chỉ bên đã ký số thấy ở nhóm chờ bên kia, còn lại không thuộc nhóm nào. Hợp đồng huỷ cũng vậy.
+/// Bản ký tay đang chờ Admin đối chiếu: Lô ký trước trả sau thì cả hai bên thấy ở nhóm chờ bên kia; Lô cũ thì chỉ bên đã ký số thấy ở nhóm đó,
+/// bên còn lại không thuộc nhóm nào. Hợp đồng huỷ không thuộc nhóm nào.
 /// </summary>
 public static class ContractGroups
 {
@@ -31,7 +33,8 @@ public static class ContractGroups
             Contract = c,
             Group = c.Status == ContractStatuses.FullySigned ? Done
                 : c.Status == ContractStatuses.Void ? null
-                : c.SigningMethod != ContractStatuses.DigitalSignature ? (c.Status == iSigned ? AwaitingOther : null)
+                : c.SigningMethod != ContractStatuses.DigitalSignature
+                    ? (c.Contribution.Batch.FundingPolicyVersion != null || c.Status == iSigned ? AwaitingOther : null)
                 : c.Contribution.Batch.FundingPolicyVersion == null ? (c.Status == iSigned ? AwaitingOther : AwaitingMe)
                 : c.Contribution.Status != "Confirmed" && !(c.Contribution.Status == "Reserved" && c.Contribution.ExpiresAt > now) ? AwaitingOther
                 // Nhà đầu tư: chưa ký thì ký, ký rồi mà tiền chưa về thì chuyển khoản
@@ -46,17 +49,16 @@ public static class ContractGroups
     /// Việc của người xem đứng trước: chờ tôi ký (bên kia đã ký, rồi chưa ai ký), chờ tôi chuyển khoản, chờ bên kia, đủ chữ ký, đã huỷ; cùng bậc thì mới nhất trước.
     /// Bản ký tay của Lô cũ đứng theo trạng thái chữ ký số như trước.
     /// </summary>
-    internal static IQueryable<InvestmentContract> InTurnOrder(this IQueryable<Row> rows, string viewer)
+    internal static IQueryable<Row> InTurnOrder(this IQueryable<Row> rows, string viewer)
     {
         var otherSigned = viewer == ContractStatuses.Investor ? ContractStatuses.OperatorSigned : ContractStatuses.InvestorSigned;
         return rows
             .OrderBy(r => r.Contract.Status == ContractStatuses.FullySigned ? 4
                 : r.Contract.Status == ContractStatuses.Void ? 5
-                : r.Group == AwaitingOther || (r.Group == null && r.Contract.Contribution.Batch.FundingPolicyVersion != null) ? 3
+                : r.Group == AwaitingOther ? 3
                 : r.Contract.Status == otherSigned ? 0
                 : r.Contract.Status == ContractStatuses.Draft ? 1
                 : 2)
-            .ThenByDescending(r => r.Contract.ContractRecordId)
-            .Select(r => r.Contract);
+            .ThenByDescending(r => r.Contract.ContractRecordId);
     }
 }

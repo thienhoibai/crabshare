@@ -5,6 +5,7 @@
    Không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký số, hoặc xem Lô. */
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
@@ -71,6 +72,13 @@ export function ContractStep({ batchCode, signFirst, fundingDeadline, pending, r
       onError: () => contractDraftRequested.delete(autoId),
     })
   }, [autoId, foreign, createContract])
+
+  // Bên kia ký xong giữa lúc tải khoản góp và lúc tải hợp đồng: hợp đồng đã ghi khoản góp được xác nhận mà trang còn giữ bản cũ thì tải lại.
+  const queryClient = useQueryClient()
+  const outdated = c?.contributionStatus === 'Confirmed' && current?.status === 'Reserved'
+  useEffect(() => {
+    if (outdated) void queryClient.invalidateQueries({ predicate: (q) => !(q.queryKey[0] === 'contracts' && q.queryKey[1] === 'one') })
+  }, [outdated, queryClient])
 
   if (!current) return pending ? <OpLoading /> : <OpEmpty title="Chưa có khoản góp nào ở Lô này" />
 

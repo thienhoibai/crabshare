@@ -30,10 +30,11 @@ public sealed class SignFirstContractListTests(ListFixture f) : IClassFixture<Li
         new("InvestorSigned", Money.LapsedUnpaid, false, Other, Other),
         new("InvestorSigned", Money.LapsedPaid, false, Other, Other),
         new("OperatorSigned", Money.HeldPaid, false, Me, Other),
-        new("Draft", Money.HeldUnpaid, true, null, null),
-        new("InvestorSigned", Money.HeldUnpaid, true, Other, null),
-        new("InvestorSigned", Money.HeldPaid, true, Other, null),
-        new("OperatorSigned", Money.HeldPaid, true, null, Other),
+        // Bản ký tay đang chờ Admin đối chiếu: cả hai bên cùng chờ
+        new("Draft", Money.HeldUnpaid, true, Other, Other),
+        new("InvestorSigned", Money.HeldUnpaid, true, Other, Other),
+        new("InvestorSigned", Money.HeldPaid, true, Other, Other),
+        new("OperatorSigned", Money.HeldPaid, true, Other, Other),
         new("FullySigned", Money.HeldUnpaid, true, Done, Done), // Admin đã nhận bản giấy, tiền chưa về
         new("FullySigned", Money.Confirmed, false, Done, Done),
         new("Void", Money.LapsedUnpaid, false, null, null),
@@ -80,6 +81,12 @@ public sealed class SignFirstContractListTests(ListFixture f) : IClassFixture<Li
 
     private static int Int(JsonElement e, string name) => e.GetProperty(name).GetInt32();
 
+    /// <summary>Nhóm và dấu "chờ tiền về" của từng dòng trong một danh sách, theo số hợp đồng.</summary>
+    private static List<string> Rows(IEnumerable<JsonElement> items)
+        => [.. items.Select(c => Row(c.GetProperty("contractNo").GetString()!, c.GetProperty("group").GetString(), c.GetProperty("awaitingPayment").GetBoolean())).Order()];
+
+    private static string Row(string no, string? group, bool awaitingPayment) => $"{no} {group ?? "-"} {awaitingPayment}";
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -115,7 +122,20 @@ public sealed class SignFirstContractListTests(ListFixture f) : IClassFixture<Li
             var elsewhere = await ListFixture.GetAsync(client, $"{path}?group={Other}&q={mine}");
             Assert.Equal(0, Int(elsewhere, "total"));
             Assert.Equal(Int(all, "awaitingMe"), Int(elsewhere, "awaitingMe"));
+
+            // Từng dòng ghi đúng nhóm mà bộ lọc dùng, ở cả bản không phân trang.
+            var rows = numbers.Select(n => Row(n.Key, groupOf(n.Value), AwaitsMoney(n.Value))).Order().ToList();
+            Assert.Equal(rows, Rows(all.GetProperty("items").EnumerateArray()));
+            Assert.Equal(rows, Rows((await ListFixture.GetAsync(client, path[..^"/paged".Length])).EnumerateArray()));
         }
+
+        // Quản trị không phải một bên nên không có nhóm.
+        using var admin = f.Client(f.AdminId, Roles.PlatformAdmin);
+        var vault = await ListFixture.GetAsync(admin, $"/api/admin/batches/{batch.BatchCode}/contracts?pageSize=100");
+        Assert.Equal(numbers.Select(n => Row(n.Key, null, AwaitsMoney(n.Value))).Order(), Rows(vault.GetProperty("items").EnumerateArray()));
+
+        // Đang chờ Admin đối chiếu bản ký tay thì chưa chờ tiền: dấu này và nhóm của dòng luôn khớp nhau.
+        bool AwaitsMoney(State s) => !legacy && !s.Scan && s is { Status: "InvestorSigned", Money: Money.HeldUnpaid };
     }
 
     [Fact]

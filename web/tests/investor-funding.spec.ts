@@ -1,5 +1,5 @@
 /* /investor/batches và /investor/batches/:code — Các Lô đang mở gọi vốn và trang một Lô với nút góp vốn. */
-import type { FundingBatchResponse } from '../src/shared/api/api.gen'
+import type { ContributionResponse, FundingBatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test, userOf, vnd, daysFromNow } from './support/app'
 import { NEW, OPEN, PDF, contributions, fact, fundingNew, mockInvestor, more, panel, reserved, viDate, viDateTime } from './support/investor'
 import { availabilityP } from './support/public'
@@ -48,7 +48,7 @@ test('nhắc đúng việc tiếp theo của khoản đang giữ: chưa ký, đ�
     [{}, 'Đang giữ chỗ', 'Tiếp tục góp vốn'],
     [{ investorSigned: true }, 'Đang giữ chỗ', 'Chuyển khoản'],
     [{ investorSigned: true, paid: true, operatorSignDueAt: due }, `Chờ người nuôi ký trước ${viDateTime(due)}.`, 'Xem khoản góp'],
-    [{ investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, 'bạn rút lại được và được hoàn đủ 100%.', 'Xem và rút lại'],
+    [{ investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, '. Hợp đồng chưa đủ chữ ký sau 24 giờ, bạn rút lại được và được hoàn đủ 100%.', 'Xem và rút lại'],
     [{ paid: true }, 'Đã nhận', 'Ký hợp đồng'],
   ]
   for (const [extra, text, link] of cases) {

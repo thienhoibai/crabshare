@@ -216,17 +216,24 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
         _changed = true;
       });
       _schedulePoll(updated);
+      // Lô ký trước trả sau: ký xong mà không tới bước chuyển khoản là chỗ đã hết hạn trong lúc ký.
+      final holdEnded =
+          detail.signsBeforePaying &&
+          updated.status == 'InvestorSigned' &&
+          !updated.awaitingPayment;
       final toastMsg = switch (updated.status) {
         _ when updated.awaitingPayment =>
           'Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.',
+        _ when holdEnded =>
+          'Đã hết thời gian giữ chỗ trong lúc ký. Giữ chỗ lại nếu bạn vẫn muốn góp.',
         'InvestorSigned' => 'Đã ký hợp đồng. Đã báo người nuôi ký.',
         'OperatorSigned' => 'Đã ký hợp đồng. Đã báo nhà đầu tư ký.',
         'FullySigned' => 'Hợp đồng ${updated.contractNo} đã đủ hai chữ ký.',
         _ => 'Đã ký hợp đồng ${updated.contractNo}.',
       };
       showAppToast(context, toastMsg);
-      // Việc tiếp theo là chuyển khoản nên đóng tờ này lại, trừ khi người dùng đã tự đóng.
-      if (updated.awaitingPayment &&
+      // Việc tiếp theo là chuyển khoản hoặc giữ chỗ lại nên đóng tờ này, trừ khi người dùng đã tự đóng.
+      if ((updated.awaitingPayment || holdEnded) &&
           (ModalRoute.of(context)?.isCurrent ?? false)) {
         Navigator.of(context).pop(true);
       }

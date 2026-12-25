@@ -2,14 +2,14 @@
    quyết toán, thông báo, hồ sơ.
    Bốn Lô mẫu: RUN đã chốt vốn và đang lưu nuôi, OPEN còn gọi vốn và tôi đã góp, DONE đã đóng và chi trả xong, NEW còn gọi vốn và tôi chưa góp. */
 import type {
-  BatchProgressResponse, ContractResponse, ContractSummary, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
+  BatchProgressResponse, ContractResponse, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
   FundingBatchResponse, FundingBatchSummary, KycStatusResponse, MoneySummaryResponse, NotificationPage, PartyResponse, PaymentRequestResponse,
   PayoutProfileResponse, PortfolioDetail, PortfolioItem, PortfolioOverview, PortfolioPage, RiskDisclosureResponse, SettlementReadinessResponse, SettlementResponse,
   SettlementSummary, SurvivalStatusResponse, TimelineItem, TimelinePage, WaterReadingResponse,
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, userOf, type Api, type Call, type Page, type PageUnderTest } from './app'
-import { contractListReply, settlementSummaryListReply } from './lists'
+import { contractListReply, settlementSummaryListReply, withGroup, type ContractRow } from './lists'
 
 export const investor = userOf('Investor')
 
@@ -196,7 +196,7 @@ export const noSurvivalPolicy = (batchCode: string): SurvivalStatusResponse => (
   openDecisionNo: null, depleted: false, canPropose: false, proposeBlockedReason: null, needsNewIncident: false, incidents: [], disbursementHold: null,
 })
 
-const contractOf = (extra: Partial<ContractSummary>): ContractSummary => ({
+const contractOf = (extra: Partial<ContractRow>): ContractRow => ({
   contractId: 0, contractNo: '', status: 'FullySigned', signingMethod: 'DigitalSignature', batchCode: RUN, batchTitle: running.batch.title,
   investorName: investor.fullName, amount: 0, contributionStatus: 'Confirmed', nextSigner: null, awaitingPayment: false, createdAt: daysFromNow(-23), fullySignedAt: daysFromNow(-22), ...extra,
 })
@@ -207,7 +207,7 @@ export const contractToSign = contractOf({
   nextSigner: 'Investor', createdAt: daysFromNow(-1), fullySignedAt: null,
 })
 
-export const contracts: ContractSummary[] = [
+export const contracts: ContractRow[] = [
   contractToSign,
   contractOf({ contractId: 412, contractNo: 'HD-2610-0412', amount: 20_000_000 }),
   contractOf({ contractId: 415, contractNo: 'HD-2610-0415', amount: 10_000_000 }),
@@ -217,7 +217,7 @@ export const contracts: ContractSummary[] = [
 export const LEGAL_NOTICE = 'Bản demo: mẫu hợp đồng chưa được rà soát pháp lý, chỉ dùng để minh hoạ luồng ký số.'
 
 /** Hợp đồng đầy đủ dựng từ một dòng tóm tắt: người nuôi đã ký; đủ chữ ký thì có thêm chữ ký của tôi, chưa đủ thì tới lượt tôi. */
-export const contractDetail = (summary: ContractSummary, extra: Partial<ContractResponse> = {}): ContractResponse => {
+export const contractDetail = (summary: ContractRow, extra: Partial<ContractResponse> = {}): ContractResponse => {
   const signed = summary.status === 'FullySigned'
   const at = summary.fullySignedAt ?? summary.createdAt
   return {
@@ -476,7 +476,7 @@ export function mockInvestor(api: Api): void {
   api.get(/^\/api\/device-images\/900\d\/file$/, file(PNG, 'image/png'))
 
   // Việc cần làm, hợp đồng, quyết toán
-  api.get('/api/me/contracts', contracts)
+  api.get('/api/me/contracts', contracts.map((c) => withGroup(c, 'Investor')))
   api.get('/api/me/contracts/paged', contractListReply(contracts, 'Investor'))
   for (const c of contracts) api.get(`/api/contracts/${c.contractId}`, contractDetail(c))
   api.get(new RegExp(`^/api/contracts/(${contracts.map((c) => c.contractId).join('|')})/file$`), PDF)

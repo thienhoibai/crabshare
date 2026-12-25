@@ -1,9 +1,9 @@
 /* /investor/contracts — Hợp đồng của các khoản góp của tôi (GET /api/me/contracts/paged): trạng thái, xem và tải PDF (GET /api/contracts/{id}/file),
    ký số khi mình chưa ký (POST /api/contracts/{id}/sign). Lô ký trước trả sau: ký rồi chuyển khoản; Lô cũ bên nào ký trước cũng được. Hợp đồng đang mở chọn bằng ?id=; chưa chọn thì mở hợp đồng đang chờ tôi ký. */
 import { Download } from '../../shared/ui/icons'
-import type { ContractPage, ContractSummary } from '../../shared/api/api.gen'
+import type { ContractPage } from '../../shared/api/api.gen'
 import { ContractViewer } from '../../shared/contracts/ContractViewer'
-import { awaitsSignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
+import { awaitsMySignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
 import { useSignActions } from '../../shared/contracts/useSignActions'
 import { contributeHref } from './investorShared'
 import {
@@ -11,15 +11,13 @@ import {
   useUrlFilters,
 } from '../../shared/ui/console'
 
-const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
-
 export default function ContractsPage() {
   const filters = useUrlFilters()
   const q = filters.get('q')
   const list = useGet<ContractPage>('/api/me/contracts/paged', { q, page: filters.page, pageSize: 20 })
   const picked = Number(filters.get('id')) || null
   // Máy chủ xếp hợp đồng chờ tôi ký lên đầu nên trang 1 luôn có nó.
-  const selected = picked ?? list.data?.items.find(waitsForMe)?.contractId ?? null
+  const selected = picked ?? list.data?.items.find(awaitsMySignature)?.contractId ?? null
   const contract = useContract(selected, 'Operator')
   const signer = useSignActions(selected)
   const c = contract.data
@@ -49,14 +47,14 @@ export default function ContractsPage() {
                   {
                     key: 'status', header: 'Trạng thái', cell: (r) => (scanPending(r)
                       ? <OpBadge tone="info">Chờ duyệt</OpBadge>
-                      : waitsForMe(r) ? <OpBadge tone="gold">Tới lượt bạn ký</OpBadge>
+                      : awaitsMySignature(r) ? <OpBadge tone="gold">Tới lượt bạn ký</OpBadge>
                         : r.awaitingPayment ? <OpBadge tone="warn">Chờ bạn chuyển khoản</OpBadge>
                           : <StatusBadge kind="contract" value={r.status} />),
                   },
                   {
                     key: 'act', header: '', cell: (r) => (
                       <span className="op-inline">
-                        <OpBtn variant={r.contractId === selected ? 'selected' : 'ghost'} sm onClick={() => open(r.contractId)}>{waitsForMe(r) ? 'Xem và ký' : 'Xem'}</OpBtn>
+                        <OpBtn variant={r.contractId === selected ? 'selected' : 'ghost'} sm onClick={() => open(r.contractId)}>{awaitsMySignature(r) ? 'Xem và ký' : 'Xem'}</OpBtn>
                         <OpBtn variant="ghost" sm aria-label={`Tải PDF hợp đồng ${r.contractNo}`} onClick={() => void openFile(`/api/contracts/${r.contractId}/file`, `${r.contractNo}.pdf`)}>
                           <Download size={15} /> PDF
                         </OpBtn>

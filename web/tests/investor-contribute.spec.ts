@@ -6,6 +6,7 @@ import type {
 } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
 import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, kycVerified, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
+import { withGroup } from './support/lists'
 
 const URL = `/investor/contribute/${NEW}`
 const CONTRACT_NO = 'HD-2611-0905'
@@ -47,10 +48,10 @@ const uploaded = (c: ContractResponse): ContractResponse => ({
 /** Ô đồng ý phải đánh dấu trước khi bấm Xác nhận ký (như app ngân hàng). */
 const AGREE = 'Tôi đã đọc và đồng ý toàn bộ nội dung hợp đồng.'
 
-const summaryOf = (c: ContractResponse): ContractSummary => ({
+const summaryOf = (c: ContractResponse): ContractSummary => withGroup({
   contractId: c.contractId, contractNo: c.contractNo, status: c.status, signingMethod: c.signingMethod, batchCode: c.batchCode, batchTitle: c.batchTitle,
   investorName: c.investorName, amount: c.amount, contributionStatus: c.contributionStatus, nextSigner: c.nextSigner, awaitingPayment: c.awaitingPayment, createdAt: c.createdAt, fullySignedAt: c.fullySignedAt,
-})
+}, 'Investor')
 
 const confirmed = (c: ContributionResponse): ContributionResponse => ({ ...c, status: 'Confirmed', confirmedAt: daysFromNow(0) })
 
@@ -834,6 +835,7 @@ test('Lô mới: người nuôi quá hạn thì rút lại được, hộp xác 
     return reply(204)
   })
   await page.goto(URL)
+  await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.`, { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rút lại khoản góp' })
   await expect(dialog).toContainText(`Bạn rút lại ${vnd(10_000_000)} ở Lô ${NEW}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.`)
@@ -1093,20 +1095,30 @@ test('Lô mới: tạo mã lỗi sau khi ký thì có nút Thử lại', async (
   expect(calls).toBe(2)
 })
 
-test('Lô mới: người nuôi ký lúc trang đang mở thì thấy hợp đồng đủ chữ ký', async ({ page, api }) => {
-  const server = serveNew(api, 'paid')
-  await page.goto(URL)
-  await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`, { exact: false })).toBeVisible()
-  const done = confirmed(server.mine[0])
-  server.mine = [done]
-  server.funding = { ...fundingSignFirst }
-  server.contract = contractAt('FullySigned', done)
-  const contract = panel(page, 'Hợp đồng')
-  await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible({ timeout: 12_000 })
-  await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toBeVisible()
-  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toHaveCount(0)
-  await expect(page.getByText(/đang được hoàn/)).toHaveCount(0)
-})
+for (const when of ['sau khi trang đã thấy hợp đồng chờ ký', 'trước khi trang tải xong hợp đồng'] as const) {
+  test(`Lô mới: người nuôi ký lúc trang đang mở, ${when}, thì thấy hợp đồng đủ chữ ký`, async ({ page, api }) => {
+    const server = serveNew(api, 'paid')
+    const contract = panel(page, 'Hợp đồng')
+    let signed = () => {}
+    if (when === 'trước khi trang tải xong hợp đồng') {
+      const signing = new Promise<void>((resolve) => { signed = resolve })
+      api.get('/api/contracts/4905', async () => { await signing; return server.contract })
+    }
+    await page.goto(URL)
+    await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`, { exact: false })).toBeVisible()
+    if (when === 'trước khi trang tải xong hợp đồng') await expect.poll(() => api.sent('GET', '/api/contracts/4905').length).toBeGreaterThan(0)
+    else await expect(contract.getByText('Bạn đã ký. Chờ người nuôi ký', { exact: false })).toBeVisible()
+    const done = confirmed(server.mine[0])
+    server.mine = [done]
+    server.funding = { ...fundingSignFirst }
+    server.contract = contractAt('FullySigned', done)
+    signed()
+    await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible({ timeout: 12_000 })
+    await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toBeVisible()
+    await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toHaveCount(0)
+    await expect(page.getByText(/đang được hoàn/)).toHaveCount(0)
+  })
+}
 
 test('Lô mới: máy chủ từ chối rút lại thì báo lý do và tải lại', async ({ page, api }) => {
   const server = serveNew(api, 'paid', { operatorSignDueAt: daysFromNow(-1), canWithdraw: true })

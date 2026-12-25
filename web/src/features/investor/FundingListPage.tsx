@@ -8,7 +8,7 @@ import { contributeHref, fundingHref } from './investorShared'
 
 /** Việc tiếp theo của khoản đang giữ. Lô cũ hay Lô ký trước trả sau thì khoản góp không nói, nên khoản chưa ký chỉ mời tiếp tục. */
 function nextStep(c: ContributionResponse) {
-  if (c.canWithdraw) return { detail: `. Đã quá hạn ${formatDateTime(c.operatorSignDueAt)} mà người nuôi chưa ký, bạn rút lại được và được hoàn đủ 100%.`, action: 'Xem và rút lại' }
+  if (c.canWithdraw) return { detail: '. Hợp đồng chưa đủ chữ ký sau 24 giờ, bạn rút lại được và được hoàn đủ 100%.', action: 'Xem và rút lại' }
   if (c.operatorSignDueAt) return { detail: `. Chờ người nuôi ký trước ${formatDateTime(c.operatorSignDueAt)}.`, action: 'Xem khoản góp' }
   if (c.paid) return { detail: '.', action: c.investorSigned ? 'Xem khoản góp' : 'Ký hợp đồng' }
   return { detail: ` tới ${formatDateTime(c.expiresAt)}.`, action: c.investorSigned ? 'Chuyển khoản' : 'Tiếp tục góp vốn' }

@@ -24,8 +24,8 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
 
   bool _matches(OperatorContractSummary c, String tab) => switch (tab) {
     'mine' => c.waitsForMe,
-    'investor' => c.status == 'OperatorSigned' || c.awaitingPayment || c.awaitingInvestor,
-    'done' => c.status == 'FullySigned',
+    'investor' => c.group == 'AwaitingOther',
+    'done' => c.group == 'Done',
     _ => true,
   };
 
@@ -89,10 +89,14 @@ class _OperatorContractsPageState extends ConsumerState<OperatorContractsPage> {
                         Row(
                           children: [
                             Expanded(child: Text(c.investorName, style: Theme.of(context).textTheme.titleMedium)),
-                            if (c.awaitingPayment || c.awaitingInvestor)
+                            if (c.scanPending || c.awaitingPayment || c.awaitingInvestor)
                               Flexible(
                                 child: InfoChip(
-                                  label: c.awaitingPayment ? 'Chờ nhà đầu tư chuyển tiền' : 'Chờ nhà đầu tư ký',
+                                  label: c.scanPending
+                                      ? 'Chờ duyệt'
+                                      : c.awaitingPayment
+                                      ? 'Chờ nhà đầu tư chuyển tiền'
+                                      : 'Chờ nhà đầu tư ký',
                                   background: palette.surfaceMuted,
                                   foreground: palette.inkMuted,
                                 ),

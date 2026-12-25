@@ -123,13 +123,13 @@ function renderBlock(block: ContractBlock, index: number, idPrefix: string) {
           <div className="cp-sigs__grid">
             <div className="cp-sigs__col">
               <div className="cp-sigs__who">ĐẠI DIỆN BÊN A</div>
-              <div className="cp-sigs__box">Chữ ký số thứ nhất</div>
+              <div className="cp-sigs__box">Chữ ký số của Bên A</div>
               <div className="cp-sigs__name">{block.operatorName}</div>
               <div className="cp-sigs__role">Bên nuôi</div>
             </div>
             <div className="cp-sigs__col">
               <div className="cp-sigs__who">BÊN B</div>
-              <div className="cp-sigs__box">Chữ ký số thứ hai</div>
+              <div className="cp-sigs__box">Chữ ký số của Bên B</div>
               <div className="cp-sigs__name">{block.investorName}</div>
               <div className="cp-sigs__role">Nhà đầu tư</div>
             </div>

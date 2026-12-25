@@ -382,6 +382,25 @@ public sealed class SignFirstDatabaseTests(SignFirstFixture f) : IClassFixture<S
         Assert.NotNull(row.PaidAt);
     }
 
+    /// <summary>Đã ký số rồi mới có bản quét: hợp đồng chờ Admin chứ không chờ tiền, còn chữ ký số thì vẫn cho nhà đầu tư chuyển khoản.</summary>
+    [Fact]
+    public async Task Scan_on_a_signed_contract_waits_for_admin_not_for_money()
+    {
+        var hold = await HoldAsync();
+        var contractId = await Br15Scenario.SignAsInvestorAsync(hold.Investor, hold.ContributionId);
+        await UploadScanAsync(hold, contractId);
+
+        Assert.False(Flag(await ContractAsync(hold.Investor, contractId), "awaitingPayment"));
+        var row = await OperatorRowAsync(hold, contractId);
+        Assert.False(Flag(row, "awaitingPayment"));
+        Assert.Equal("AwaitingOther", row.GetProperty("group").GetString());
+        Assert.True(Flag(await ContributionAsync(hold), "investorSigned"));
+        Assert.Equal(HttpStatusCode.Created, (await RequestPaymentAsync(hold)).StatusCode);
+
+        await RejectScanAsync(contractId);
+        Assert.True(Flag(await ContractAsync(hold.Investor, contractId), "awaitingPayment"));
+    }
+
     [Theory]
     [InlineData(false, "Void")]
     [InlineData(true, "FullySigned")]

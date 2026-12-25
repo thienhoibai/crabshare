@@ -403,7 +403,9 @@ public sealed class ContractService(
         if (!me.IsInRole(Roles.Investor))
             throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
         var userId = me.UserId;
-        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), clock.GetUtcNow()).ToListAsync(ct);
+        var now = clock.GetUtcNow();
+        var rows = ContractGroups.For(ContractStatuses.Investor, db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), now);
+        return await Summaries(rows.OrderByDescending(r => r.Contract.ContractRecordId), now).ToListAsync(ct);
     }
 
     public Task<ContractPage> PageMineAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
@@ -438,7 +440,10 @@ public sealed class ContractService(
     {
         if (!await db.Batches.AnyAsync(b => b.BatchCode == batchCode, ct))
             throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
-        return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter), clock.GetUtcNow()).ToPagedAsync(paging, ct);
+        // Quản trị không phải một bên của hợp đồng nên không có nhóm
+        var rows = Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)
+            .OrderByDescending(c => c.ContractRecordId).Select(c => new ContractGroups.Row { Contract = c, Group = null });
+        return await Summaries(rows, clock.GetUtcNow()).ToPagedAsync(paging, ct);
     }
 
     /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
@@ -454,29 +459,28 @@ public sealed class ContractService(
 
     // ---------- Dùng chung ----------
 
+    /// <param name="rows">Hợp đồng đã sắp xếp, kèm nhóm của người xem.</param>
     /// <param name="now">Giờ của lượt gọi, để biết khoản góp còn giữ chỗ hay không.</param>
-    internal static IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts, DateTimeOffset now)
-        => Summaries(contracts.OrderByDescending(c => c.ContractRecordId), now);
-
-    /// <param name="contracts">Hợp đồng đã sắp xếp.</param>
-    private static IQueryable<ContractSummary> Summaries(IQueryable<InvestmentContract> contracts, DateTimeOffset now) => contracts
-        .Select(c => new ContractSummary(
-            c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
-            c.Contribution.Investor.User.FullName,
-            (long)c.Contribution.Amount, c.Contribution.Status,
+    private static IQueryable<ContractSummary> Summaries(IQueryable<ContractGroups.Row> rows, DateTimeOffset now) => rows
+        .Select(r => new ContractSummary(
+            r.Contract.ContractRecordId, r.Contract.ContractNo, r.Contract.Status, r.Contract.SigningMethod,
+            r.Contract.Contribution.Batch.BatchCode, r.Contract.Contribution.Batch.Title, r.Contract.Contribution.Investor.User.FullName,
+            (long)r.Contract.Contribution.Amount, r.Contract.Contribution.Status, r.Group,
             // Cùng quy tắc với NextSigner, viết lại để chạy trong SQL
-            c.SigningMethod != ContractStatuses.DigitalSignature ? null
-                : c.Status == ContractStatuses.OperatorSigned
-                  || (c.Status == ContractStatuses.Draft && c.Contribution.Batch.FundingPolicyVersion != null) ? ContractStatuses.Investor
-                : c.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
+            r.Contract.SigningMethod != ContractStatuses.DigitalSignature ? null
+                : r.Contract.Status == ContractStatuses.OperatorSigned
+                  || (r.Contract.Status == ContractStatuses.Draft && r.Contract.Contribution.Batch.FundingPolicyVersion != null) ? ContractStatuses.Investor
+                : r.Contract.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
             // Cùng quy tắc với IsAwaitingPayment, viết lại để chạy trong SQL
-            c.Status == ContractStatuses.InvestorSigned && c.Contribution.Batch.FundingPolicyVersion != null
-                && c.Contribution.Status == "Reserved" && c.Contribution.ExpiresAt > now && c.Contribution.PaidAt == null,
-            c.CreatedAt, c.FullySignedAt));
+            r.Contract.SigningMethod == ContractStatuses.DigitalSignature && r.Contract.Status == ContractStatuses.InvestorSigned
+                && r.Contract.Contribution.Batch.FundingPolicyVersion != null && r.Contract.Contribution.Status == "Reserved"
+                && r.Contract.Contribution.ExpiresAt > now && r.Contract.Contribution.PaidAt == null,
+            r.Contract.CreatedAt, r.Contract.FullySignedAt));
 
-    /// <summary>Nhà đầu tư đã ký, hợp đồng còn mở, chỉ còn chờ tiền về (Lô ký trước trả sau).</summary>
+    /// <summary>Nhà đầu tư đã ký số, hợp đồng còn mở, chỉ còn chờ tiền về (Lô ký trước trả sau). Có bản ký tay chờ đối chiếu thì đang chờ Admin, không tính.</summary>
     private static bool IsAwaitingPayment(InvestmentContract c, DateTimeOffset now)
-        => c.Status == ContractStatuses.InvestorSigned && IsActive(c.Contribution, now) && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution);
+        => c.SigningMethod == ContractStatuses.DigitalSignature && c.Status == ContractStatuses.InvestorSigned
+           && IsActive(c.Contribution, now) && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution);
 
     /// <summary>Bên phải ký tiếp. Chưa ai ký: Lô ký trước trả sau thì là nhà đầu tư, Lô cũ thì null (bên nào ký trước cũng được).</summary>
     private static string? NextSigner(InvestmentContract c) => c.SigningMethod != ContractStatuses.DigitalSignature ? null : c.Status switch

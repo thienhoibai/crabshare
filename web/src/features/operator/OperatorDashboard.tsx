@@ -8,7 +8,7 @@ import {
   AuthImage, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
   errorMessage, formatDate, formatDateTime, formatVnd, http, useGet,
 } from '../../shared/ui/console'
-import { awaitsSignature } from '../../shared/contracts/contractsApi'
+import { awaitsMySignature } from '../../shared/contracts/contractsApi'
 import { isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import CareLogDialog from './CareLogDialog'
@@ -160,7 +160,7 @@ export default function OperatorDashboard() {
   // Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
   // chưa ai ký thì gom một dòng; nhà đầu tư vừa ký cho đủ chữ ký (7 ngày gần đây) thì báo tin.
   const contractRows = contracts.data ?? []
-  const waitingMine = contractRows.filter((c) => awaitsSignature(c, 'Operator'))
+  const waitingMine = contractRows.filter(awaitsMySignature)
   const investorFirst = waitingMine.filter((c) => c.status === 'InvestorSigned')
   const fresh = waitingMine.filter((c) => c.status === 'Draft')
   const contractTasks: DashboardTask[] = investorFirst.map((c) => ({

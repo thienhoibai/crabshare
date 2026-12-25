@@ -9,7 +9,7 @@ import { TOKEN, dateFromNow, daysFromNow, expect, file, paged, reply, signIn, te
 import { CODE, alerts, batch, batchRaising, dashboard, fact, farm, mockOperator, more, noDevReload, panel, vnDay } from './support/operator'
 import { LEGAL_NOTICE, PDF } from './support/investor'
 import { requestedTranche, requestedTranche2 } from './support/admin'
-import { claimListReply, contractListReply, settlementListReply, trancheListReply } from './support/lists'
+import { claimListReply, contractListReply, settlementListReply, trancheListReply, withGroup } from './support/lists'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
@@ -108,11 +108,11 @@ test.describe('tổng quan của người nuôi', () => {
   })
 
   test('nhà đầu tư ký hợp đồng trước: trang chủ báo tên và chỉ còn chữ ký của tôi; ký xong là đủ chữ ký', async ({ page, api }) => {
-    const summary = (id: number, status: string, investorName: string, amount: number, fullySignedAt: string | null = null): ContractSummary => ({
+    const summary = (id: number, status: string, investorName: string, amount: number, fullySignedAt: string | null = null): ContractSummary => withGroup({
       contractId: id, contractNo: `HD20261206-0000${id}`, status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
       investorName, amount, contributionStatus: status === 'FullySigned' ? 'Confirmed' : 'Reserved',
       nextSigner: status === 'InvestorSigned' ? 'Operator' : status === 'OperatorSigned' ? 'Investor' : null, createdAt: daysFromNow(-1), fullySignedAt, awaitingPayment: false,
-    })
+    }, 'Operator')
     const investorSignedAt = daysFromNow(0)
     const detail = (status: 'InvestorSigned' | 'FullySigned'): ContractResponse => ({
       contractId: 41, contractNo: 'HD20261206-000041', status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
@@ -158,13 +158,16 @@ test.describe('tổng quan của người nuôi', () => {
   })
 
   test('Lô mới: chưa tới lượt người nuôi ký thì không đếm là việc của tôi, danh sách ghi đang chờ gì ở nhà đầu tư', async ({ page, api }) => {
-    const row = (id: number, status: string, investorName: string, awaitingPayment: boolean): ContractSummary => ({
+    const row = (id: number, status: string, investorName: string, awaitingPayment: boolean): ContractSummary => withGroup({
       contractId: id, contractNo: `HD20261206-0000${id}`, status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
       investorName, amount: 10_000_000, contributionStatus: 'Reserved', nextSigner: status === 'Draft' ? 'Investor' : 'Operator',
       awaitingPayment, createdAt: daysFromNow(-1), fullySignedAt: null,
-    })
+    }, 'Operator')
     const rows = [row(51, 'Draft', 'Trần Thị Mai', false), row(52, 'InvestorSigned', 'Lê Minh Khôi', true)]
-    api.get('/api/operator/contracts', rows)
+    // Hết giờ giữ chỗ, và bản quét đang chờ Admin: máy chủ xếp ở nhóm chờ bên kia nên trang chủ cũng không tính là việc của tôi.
+    api.get('/api/operator/contracts', [
+      ...rows, { ...rows[1], contractId: 53, awaitingPayment: false }, { ...rows[1], contractId: 54, awaitingPayment: false, signingMethod: 'OfflineUpload', nextSigner: null },
+    ])
     api.get('/api/operator/contracts/paged', contractListReply(rows, 'Operator'))
     api.get('/api/contracts/52', {
       ...rows[1], operatorName: farm.legalName, contributionId: 952, templateVersion: 'CT-2026-07', draftHash: 'a1'.repeat(32),

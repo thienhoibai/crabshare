@@ -92,7 +92,13 @@ class ContractsPage extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (c.waitsForMe)
+                        if (c.scanPending)
+                          InfoChip(
+                            label: 'Chờ duyệt',
+                            background: palette.surfaceMuted,
+                            foreground: palette.inkMuted,
+                          )
+                        else if (c.waitsForMe)
                           InfoChip(
                             label: 'Tới lượt bạn ký',
                             background: palette.accentSoft,

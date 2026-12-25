@@ -1050,6 +1050,7 @@ export interface ContractSummary {
   investorName: string
   amount: number
   contributionStatus: string
+  group: string | null
   nextSigner: string | null
   awaitingPayment: boolean
   createdAt: string

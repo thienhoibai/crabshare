@@ -145,14 +145,17 @@ class OperatorWaitCard extends StatelessWidget {
   final MyContribution held;
   final DateTime? fundingDeadline;
   final bool busy;
-  final VoidCallback onOpenContract, onWithdraw;
+  final VoidCallback onOpenContract;
+
+  /// null khi khoản này vừa được rút lại mà trang chưa tải lại được.
+  final VoidCallback? onWithdraw;
 
   String get _message {
     final amount = formatVnd(held.amount);
     final due = held.operatorSignDueAt;
     final deadline = fundingDeadline;
     final wait = held.canWithdraw
-        ? 'Đã quá hạn${due == null ? '' : ' ${dateTimeText(due)}'} mà người nuôi chưa ký. '
+        ? 'Hợp đồng chưa đủ chữ ký sau 24 giờ. '
               'Bạn rút lại được và được hoàn đủ 100%.'
         : 'Chờ người nuôi ký${due == null ? '' : ' trước ${dateTimeText(due)}'}.';
     return [
