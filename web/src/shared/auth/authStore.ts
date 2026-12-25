@@ -117,6 +117,17 @@ function markPeerSyncReady(): void {
 /** Tách cờ chờ đồng bộ đa tab khỏi persist để hết giờ chờ không bao giờ ghi đè sessionStorage. */
 export const usePeerSyncReady = () => usePeerSyncStore((s) => s.ready)
 
+const useExpiredStore = create<{ expired: boolean }>(() => ({ expired: false }))
+
+/** Phiên vừa bị máy chủ từ chối (401): trang đăng nhập nói rõ lý do thay vì hiện ra không lời giải thích. */
+export const useSessionExpired = () => useExpiredStore((s) => s.expired)
+
+/** Đăng xuất vì máy chủ không nhận phiên nữa. */
+export function expireSession(): void {
+  useExpiredStore.setState({ expired: true })
+  useAuthStore.getState().logout()
+}
+
 /** Phiên chỉ sống trong sessionStorage và đồng bộ giữa các tab đang mở; đóng hết tab hoặc trình duyệt là tự đăng xuất. */
 export const useAuthStore = create<AuthState>()(
   persist(
@@ -131,6 +142,7 @@ export const useAuthStore = create<AuthState>()(
           set({ token: null, expiresAt: null, user: null, updatedAt: null })
           return
         }
+        useExpiredStore.setState({ expired: false })
         const updatedAt = Math.max(Date.now(), readLogoutAt() + 1)
         set({ token, expiresAt, user, updatedAt })
       },

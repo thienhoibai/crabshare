@@ -21,6 +21,7 @@ import {
   OpHeading, OpPanel, OpMore, OpAside, OpBack, OpNote, OpBtn, OpBadge, OpStat, OpSplit, OpFacts, OpRow, OpTodo, OpIcon, OpSteps, OpModal,
   // bổ sung v1.5
   Field, Input, Select, TextArea, NumberInput, MoneyInput, DecimalInput, RadioCards, Checkbox, OpPhoto,
+  FormErrors, ErrorNote, LocalError,
   OpTabs, OpTable, OpLoading, OpError, OpEmpty, QueryView, StatusBadge, Money, OpKv, OpDl, OpMeter, OpFlow, OpCard, AuthImage, OpConfirm,
   // danh sách phân trang
   useUrlFilters, SearchBox, Pager,
@@ -50,11 +51,30 @@ const upload = useSend<void, { Photo: File; Reason: string }>('post', url, { for
 <OpBtn onClick={() => submit.mutate()} disabled={submit.isPending}>Gửi duyệt</OpBtn>
 ```
 
-- Sau mỗi lần ghi thành công mọi truy vấn tự tải lại. Lỗi tự hiện thành thông báo ở góc (tắt bằng `quietError: true`).
+- Sau mỗi lần ghi thành công mọi truy vấn tự tải lại. Lỗi tự hiện thành thông báo ở góc. Trang đã hiện lỗi tại chỗ
+  thì đặt `quietError: true` để không báo hai lần; đã đặt `quietError` thì phải có chỗ hiện lỗi.
 - Thao tác có hậu quả (duyệt, từ chối, huỷ, xác nhận nghiệm thu, biểu quyết) mở `OpConfirm`, có ô lý do khi API yêu cầu.
 - Tên trường của form multipart phải đúng tên thuộc tính của DTO bên backend (thường viết hoa chữ đầu). Xem `[form]` trong bảng endpoint.
 - Ảnh từ endpoint cần đăng nhập: `<AuthImage path="/api/device-images/12/file" alt="…" />`. Tệp PDF, CSV: `openFile(path)`.
 - Ảnh chụp tại chỗ theo BR (ảnh hộp, ảnh cua chết, ảnh kiểm phẩm): `<OpPhoto value={file} onChange={setFile} />`.
+
+## Báo lỗi trên form
+
+```tsx
+<form className="op-form" onSubmit={submit}><FormErrors error={save.error}>
+  <Field name="legalName" label="Tên pháp lý" required><Input … /></Field>
+  <Field name={`lines[${i}].quantity`} label="Số lượng"><NumberInput … /></Field>
+  <ErrorNote error={save.error} />
+  <div className="op-formfoot">…</div>
+</FormErrors></form>
+```
+
+- `name` là tên thuộc tính DTO, không phân biệt hoa thường. Trường trong đối tượng con (`Terms.Title`) chỉ cần `title`; trường trong danh sách ghi đủ đường dẫn.
+- Máy chủ báo sai ô nào thì câu báo hiện dưới ô đó, con trỏ về ô sai đầu tiên, `OpMore` đang gập thì tự mở. Người dùng sửa ô thì câu báo mất.
+- `ErrorNote` hiện lỗi chung và lỗi của ô không có trên form. Nút đi kèm câu báo (Thử lại) đặt làm con của nó. Không viết `<OpNote tone="danger">{errorMessage(…)}</OpNote>` trong form.
+- `OpConfirm` đã bọc sẵn cả hai: chỉ cần truyền `error` và đặt `name` cho ô.
+- Lỗi do trang tự kiểm tra lúc gửi: `throw new LocalError('…')`, câu trong đó hiện nguyên văn.
+- `toast(errorMessage(e), 'danger')` chỉ dùng cho thao tác không có form.
 
 ## Danh sách tìm kiếm và phân trang
 

@@ -1,21 +1,33 @@
 /* Thành phần bổ sung cho BR v1.5: form, tab, bảng, trạng thái tải, ảnh chụp, ảnh cần đăng nhập, hộp xác nhận.
    Cùng lớp op-* với ui.tsx. Ví dụ dùng ở cuối README.md cùng thư mục. */
-import { createContext, useContext, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { createContext, useContext, useEffect, useId, useRef, useState, type AriaAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import type { UseQueryResult } from '@tanstack/react-query'
 import { Camera, Check, ImageOff, Inbox, RefreshCw, Warning } from '../icons'
 import { errorMessage } from '../../api/http'
 import { useBlobUrl } from '../../api/hooks'
 import { formatVnd } from '../../lib/format'
 import { Bar } from '../kit/kit'
+import { ErrorNote, FormErrors, useFieldError } from './formErrors'
 import { label as statusLabel, tone as statusTone, type StatusKind } from './status'
-import { OpBadge, OpBtn, OpModal, OpNote } from './ui'
+import { OpBadge, OpBtn, OpModal } from './ui'
 
 /* ---------- form ---------- */
 
-/** Nhãn + ô nhập + gợi ý hoặc lỗi. Bọc quanh Input, Select, TextArea, MoneyInput, OpPhoto. */
-export function Field({ label, hint, error, required, children, htmlFor, descriptionId, className = '' }: {
+/** Ô nhập trong Field đang có lỗi thì tự gắn aria-invalid và trỏ tới câu báo, để trình đọc màn hình đọc được. */
+const InvalidField = createContext<string | undefined>(undefined)
+
+function useAria(own: { 'aria-invalid'?: AriaAttributes['aria-invalid']; 'aria-describedby'?: string }): AriaAttributes {
+  const errorId = useContext(InvalidField)
+  return { 'aria-invalid': own['aria-invalid'] || (errorId ? true : undefined), 'aria-describedby': own['aria-describedby'] ?? errorId }
+}
+
+/** Nhãn + ô nhập + gợi ý hoặc lỗi. Bọc quanh Input, Select, TextArea, MoneyInput, OpPhoto.
+    Có name (tên thuộc tính của DTO) thì lỗi máy chủ trả cho ô đó hiện ngay ở đây, khi form nằm trong FormErrors hoặc OpConfirm. */
+export function Field({ label, hint, name, error: ownError, required, children, htmlFor, descriptionId, className = '' }: {
   label: ReactNode
   hint?: ReactNode
+  name?: string
+  /** Lỗi do trang tự kiểm tra; được ưu tiên hơn lỗi máy chủ. */
   error?: ReactNode
   required?: boolean
   children: ReactNode
@@ -23,27 +35,32 @@ export function Field({ label, hint, error, required, children, htmlFor, descrip
   descriptionId?: string
   className?: string
 }) {
+  const box = useRef<HTMLDivElement & HTMLLabelElement>(null)
+  const autoId = useId()
+  const server = useFieldError(name, box)
+  const error = ownError || server.message
+  const noteId = descriptionId ?? (error ? autoId : undefined)
   const Wrapper = htmlFor ? 'div' : 'label'
   const title = <>{label}{required && <b className="op-danger" aria-hidden="true">*</b>}</>
   return (
-    <Wrapper className={`op-field ${error ? 'is-error' : ''} ${className}`}>
+    <Wrapper ref={box} className={`op-field ${error ? 'is-error' : ''} ${className}`} onChange={server.dismiss}>
       {htmlFor ? <label className="op-label" htmlFor={htmlFor}>{title}</label> : <span className="op-label">{title}</span>}
-      {children}
-      {error ? <span id={descriptionId} className="op-field__error">{error}</span> : hint ? <span id={descriptionId} className="op-field__hint">{hint}</span> : null}
+      <InvalidField.Provider value={error ? noteId : undefined}>{children}</InvalidField.Provider>
+      {error ? <span id={noteId} className="op-field__error">{error}</span> : hint ? <span id={noteId} className="op-field__hint">{hint}</span> : null}
     </Wrapper>
   )
 }
 
 export function Input({ className = '', sm, ...props }: InputHTMLAttributes<HTMLInputElement> & { sm?: boolean }) {
-  return <input className={`op-input ${sm ? 'op-input--sm' : ''} ${className}`} {...props} />
+  return <input className={`op-input ${sm ? 'op-input--sm' : ''} ${className}`} {...props} {...useAria(props)} />
 }
 
 export function Select({ className = '', sm, children, ...props }: SelectHTMLAttributes<HTMLSelectElement> & { sm?: boolean }) {
-  return <select className={`op-select ${sm ? 'op-select--sm' : ''} ${className}`} {...props}>{children}</select>
+  return <select className={`op-select ${sm ? 'op-select--sm' : ''} ${className}`} {...props} {...useAria(props)}>{children}</select>
 }
 
 export function TextArea({ className = '', rows = 3, ...props }: TextareaHTMLAttributes<HTMLTextAreaElement>) {
-  return <textarea className={`op-textarea ${className}`} rows={rows} {...props} />
+  return <textarea className={`op-textarea ${className}`} rows={rows} {...props} {...useAria(props)} />
 }
 
 const digits = (text: string) => text.replace(/\D/g, '')
@@ -57,6 +74,7 @@ export function NumberInput({ value, onChange, unit, min, max, className = '', s
   max?: number
   sm?: boolean
 }) {
+  const aria = useAria(props)
   const shown = value === null || Number.isNaN(value) ? '' : new Intl.NumberFormat('vi-VN').format(value)
   const input = (
     <input
@@ -71,6 +89,7 @@ export function NumberInput({ value, onChange, unit, min, max, className = '', s
         onChange(max !== undefined ? Math.min(n, max) : n)
       }}
       {...props}
+      {...aria}
     />
   )
   return unit ? <span className="op-affix">{input}<span>{unit}</span></span> : input
@@ -88,6 +107,7 @@ export function DecimalInput({ value, onChange, unit, className = '', sm, ...pro
   unit?: string
   sm?: boolean
 }) {
+  const aria = useAria(props)
   const [text, setText] = useState(value === null ? '' : String(value).replace('.', ','))
   useEffect(() => {
     const parsed = text === '' ? null : Number(text.replace(',', '.'))
@@ -107,6 +127,7 @@ export function DecimalInput({ value, onChange, unit, className = '', sm, ...pro
         onChange(n === null || Number.isNaN(n) ? null : n)
       }}
       {...props}
+      {...aria}
     />
   )
   return unit ? <span className="op-affix">{input}<span>{unit}</span></span> : input
@@ -552,7 +573,8 @@ export function ZoomImage({ src, alt, className }: { src: string; alt: string; c
 /* ---------- hộp xác nhận ---------- */
 
 /**
- * Hộp thoại xác nhận một thao tác ghi. children là phần form (lý do, số liệu). Lỗi của mutation hiện ngay trong hộp.
+ * Hộp thoại xác nhận một thao tác ghi. children là phần form (lý do, số liệu). Lỗi của mutation hiện ngay trong hộp:
+ * ô có <Field name="…"> thì hiện dưới ô đó, còn lại hiện ở khung báo.
  * <OpConfirm title="Từ chối Lô" confirmLabel="Từ chối" variant="danger" pending={m.isPending} error={m.error}
  *   disabled={!reason.trim()} onConfirm={() => m.mutate({ reason })} onClose={close}>…</OpConfirm>
  */
@@ -589,8 +611,10 @@ export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', 
           onConfirm()
         }}
       >
-        {children}
-        {error ? <OpNote tone="danger">{errorMessage(error)}</OpNote> : null}
+        <FormErrors error={error}>
+          {children}
+          <ErrorNote error={error} />
+        </FormErrors>
         <div className="op-modal__foot">
           <OpBtn type="button" variant="ghost" disabled={pending} onClick={handleClose}>{cancelLabel}</OpBtn>
           <OpBtn type="submit" variant={variant} disabled={pending || disabled}>
