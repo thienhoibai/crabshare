@@ -621,7 +621,7 @@ public sealed class ContractService(
         var cost = await db.StandardCostVersions.AsNoTracking()
             .Where(v => v.BatchId == batch.BatchId && (preview || v.Status == "Locked"))
             .OrderByDescending(v => v.VersionNo)
-            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
+            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, v.SeedWeightTolerancePct, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
                 .Select(i => new { i.Category, i.Description, i.Quantity, i.Unit, i.UnitPrice, i.TrancheNo, i.CostBearer }).ToList() })
             .FirstOrDefaultAsync(ct);
         var batchItems = cost?.Items.Where(i => i.CostBearer is null or "Batch").ToList() ?? [];
@@ -777,7 +777,8 @@ public sealed class ContractService(
             // Phụ lục: dòng bảng Markdown
             ["annex.cost_rows"] = batchItems.Count == 0 ? "| | Chưa có kế hoạch chi phí đã khoá | | | | |"
                 : string.Join("\n", batchItems.Select((it, k) =>
-                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |")),
+                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |"
+                    + (it.Category == "Seed" ? SeedToleranceRow(it.Quantity, it.Unit, cost?.SeedWeightTolerancePct) : ""))),
             ["annex.milestone_rows"] = milestoneRows.Count == 0 ? "| | Chưa có mốc giải ngân | | | | |" : string.Join("\n", milestoneRows),
             ["annex.tier_rows"] = tiers.Count == 0 ? "| Chưa có bậc thù lao | — |"
                 : string.Join("\n", tiers.Select(t => $"| {TierRange(t.SurvivalFromPct, t.SurvivalToPct)} | {t.RatePct.ToString("0.##", Vi)}% |")),
@@ -787,6 +788,12 @@ public sealed class ContractService(
 
         static string SurvivalMarks(string? first, string? second, string? third)
             => $"{first}%, {second}% và {third}% tỷ lệ sống lũy kế";
+
+        // V116: sai số do Bên A tự khai, nằm ngay dưới dòng cua đầu vào để Bên B đọc trước khi ký. Lô cũ chưa khai thì không in.
+        static string SeedToleranceRow(decimal kg, string unit, decimal? tolerancePct)
+            => tolerancePct is { } pct && CostNormEvaluator.IsKg(unit)
+                ? $"\n| | Sai số khối lượng cua do Bên A khai: cân thật khi nhận có thể từ {(kg * (100 - pct) / 100).ToString("#,0.##", Vi)} đến {(kg * (100 + pct) / 100).ToString("#,0.##", Vi)} kg. Vốn góp của Bên B không đổi; cua nặng hơn kế hoạch thì Bên A tự trả phần tiền thêm. | ±{pct.ToString("0.#", Vi)}% | | | |"
+                : "";
 
         static string TierRange(decimal from, decimal to)
             => to >= 100 ? $"Từ {from.ToString("0.##", Vi)}% đến 100%" : $"Từ {from.ToString("0.##", Vi)}% đến dưới {to.ToString("0.##", Vi)}%";

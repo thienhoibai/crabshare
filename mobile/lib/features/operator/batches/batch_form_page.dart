@@ -81,6 +81,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   final _supplierPhone = TextEditingController();
   final _agreementNote = TextEditingController();
   final _seedPrice = TextEditingController();
+  final _seedTolerance = TextEditingController();
   final _feedPrice = TextEditingController();
   final _utilities = TextEditingController();
   final _utilitiesBasis = TextEditingController();
@@ -100,7 +101,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   @override
   void dispose() {
     for (final c in [
-      _title, _qty, _days, _supplierName, _supplierPhone, _agreementNote, _seedPrice, _feedPrice,
+      _title, _qty, _days, _supplierName, _supplierPhone, _agreementNote, _seedPrice, _seedTolerance, _feedPrice,
       _utilities, _utilitiesBasis, _radius, _survival, _remuneration, ..._priceCtrls.values,
     ]) {
       c.dispose();
@@ -198,6 +199,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
       _cost.bracketId = stBracketId;
     }
     _setMoney(_seedPrice, _cost.seedPricePerKg);
+    _seedTolerance.text = _cost.seedTolerancePct == null ? '' : formatPct(_cost.seedTolerancePct!);
     _setMoney(_feedPrice, _cost.feedPricePerKg);
     _setMoney(_utilities, _cost.utilitiesAmount);
     _utilitiesBasis.text = _cost.utilitiesBasis;
@@ -649,6 +651,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     final remunBad = _pctInvalid(_remuneration, minRemunerationPct, maxRemunerationPct);
     final crabTypes = [...crabArchetypes, if (_crabType == 'OilRoeCrab') crabArchetype('OilRoeCrab')];
     final muted = TextStyle(fontSize: 12.5, color: palette.inkMuted);
+    final tolerance = m.seedToleranceError == null ? _cost.seedTolerancePct : null;
 
     return [
       // 1. Kế hoạch nuôi
@@ -889,16 +892,34 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                 _cost.seedPricePerKg = _digits(v);
               }),
             ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('seed-tolerance'),
+              controller: _seedTolerance,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Sai số khối lượng cua (±%)',
+                suffixText: '%',
+                helperText: 'Ghi vào hợp đồng để nhà đầu tư xem trước khi ký',
+                helperMaxLines: 2,
+                errorText: _show('tolerance') ? m.seedToleranceError : null,
+                errorMaxLines: 2,
+              ),
+              onChanged: (_) => setState(() {
+                _touched.add('tolerance');
+                _cost.seedTolerancePct = _pct(_seedTolerance);
+              }),
+            ),
             const SizedBox(height: 6),
             _ComputedRow(
-              label: 'Tiền mua cua${m.totalSeedKg > 0 ? ' · ước tính ${formatCount(m.totalSeedKg)} kg (±${m.bracket.tolerancePct}%)' : ''}',
+              label: 'Tiền mua cua${m.totalSeedKg > 0 ? ' · ước tính ${formatCount(m.totalSeedKg)} kg${tolerance == null ? '' : ' (±${formatPct(tolerance)}%)'}' : ''}',
               value: m.seedAmount > 0 && m.seedError == null ? formatVnd(m.seedAmount) : '—',
             ),
-            if (m.seedAmount > 0 && m.seedError == null) ...[
+            if (tolerance != null && m.seedAmount > 0 && m.seedError == null) ...[
               const SizedBox(height: 4),
               Text(
-                'Cân thật có thể từ ${formatCount((_plannedQty ?? 0) * m.bracket.minG / 1000)} '
-                'đến ${formatCount((_plannedQty ?? 0) * m.bracket.maxG / 1000)} kg.',
+                'Cân thật có thể từ ${formatPct(m.totalSeedKg * (100 - tolerance) / 100)} '
+                'đến ${formatPct(m.totalSeedKg * (100 + tolerance) / 100)} kg.',
                 style: muted,
               ),
             ],

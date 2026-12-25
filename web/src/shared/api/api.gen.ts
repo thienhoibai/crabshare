@@ -852,6 +852,7 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummaryResponse | null
+  seedPlan?: SeedPlanSummaryResponse | null
 }
 
 export interface CapitalPlanWarningResponse {
@@ -1122,6 +1123,7 @@ export interface CostPlanRequest {
   items: CostItemRequest[]
   milestones?: MilestoneRequest[] | null
   inputWeightBracketId?: string | null
+  seedWeightTolerancePct?: number | null
   contingencyAmountVnd?: number | null
   seedPayoutMode?: string | null
   sourcingPlans?: SourcingPlanRequest[] | null
@@ -1137,6 +1139,7 @@ export interface CostPlanResponse {
   milestones: MilestoneResponse[]
   lockedAt: string | null
   assessment?: CostPlanAssessmentResponse | null
+  seedWeightTolerancePct?: number | null
 }
 
 export interface CrabEventRequest {
@@ -4186,6 +4189,12 @@ export interface ScheduleSlotsResponse {
 
 export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
 
+export interface SeedPlanSummaryResponse {
+  quantityKg: number
+  unitPriceVnd: number
+  tolerancePct: number
+}
+
 export interface SellableCrab {
   crabCode: string
   specCode: string | null
@@ -4605,6 +4614,7 @@ export interface SourcingConfirmPreviewResponse {
   allowedActions?: string[] | null
   blockedReasons?: string[] | null
   caseVersion?: number
+  seedWeightTolerancePct?: number | null
 }
 
 export interface SourcingPlanRequest {

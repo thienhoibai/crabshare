@@ -375,6 +375,7 @@ export default function BatchContractPreview({ batch, onPageRead }: BatchContrac
       offersSig,
       plan?.versionNo ?? null,
       plan?.total ?? null,
+      plan?.seedWeightTolerancePct ?? null,
       plan?.items.length ?? 0,
       plan?.milestones.length ?? 0,
     ],

@@ -166,10 +166,6 @@ export function inputWeightBracketById(
   )
 }
 
-/** Số kg lấy mức giữa của khoảng cỡ, nên có thể lệch nửa khoảng: cỡ 200 – 250g là ±11%. */
-export const seedWeightTolerancePct = ({ minG, maxG, midpointG }: Pick<InputWeightBracket, 'minG' | 'maxG' | 'midpointG'>): number =>
-  Math.round(((maxG - minG) * 50) / midpointG)
-
 export function nearestInputWeightBracket(
   weightG: number | null | undefined,
   crabType?: string | null,

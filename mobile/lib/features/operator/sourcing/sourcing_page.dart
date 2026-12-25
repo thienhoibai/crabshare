@@ -12,7 +12,7 @@ import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../../account/data/sites_repository.dart';
-import '../batches/ras_batch_model.dart' show InputWeightBracket;
+import '../batches/ras_batch_model.dart' show formatPct;
 import '../data/holding_repository.dart';
 import '../data/operator_extended_models.dart';
 import '../data/operator_extended_repository.dart';
@@ -20,12 +20,11 @@ import '../data/operator_repository.dart';
 import '../evidence/evidence_repository.dart';
 import '../measure/work_common.dart';
 
-/// Số kg ước tính kèm sai số theo khoảng cỡ đã chốt.
+/// Số kg ước tính kèm sai số người nuôi đã khai trong hợp đồng; lô cũ chưa khai thì chỉ có số kg.
 String _estimatedKg(SourcingConfirmPreviewModel p) {
   final kg = formatNumber(p.estimatedWeightKg, 'kg');
-  final (min, max, mid) = (p.minWeightG, p.maxWeightG, p.representativeWeightG);
-  if (min == null || max == null || mid == null || mid <= 0) return kg;
-  return '$kg (±${InputWeightBracket('', min, max, mid).tolerancePct}%)';
+  final tolerance = p.seedWeightTolerancePct;
+  return tolerance == null ? kg : '$kg (±${formatPct(tolerance)}%)';
 }
 
 /// Màn Nguồn cua của một Lô (`/o/batches/:code/sourcing`):

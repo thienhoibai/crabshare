@@ -4,7 +4,6 @@ import {
   inputWeightBracketById,
   minViableCrabsFor,
   nearestInputWeightBracket,
-  seedWeightTolerancePct,
   type CostNormConfig,
   type InputWeightBracketId,
 } from './rasBatchModel.ts'
@@ -12,6 +11,8 @@ import {
 export interface RasCostPlanDraft {
   seedBracketId: InputWeightBracketId
   seedPricePerKg: number | null
+  /** Sai số khối lượng cua (±%) do người nuôi tự nhập, ghi vào hợp đồng. Máy không gợi ý. */
+  seedTolerancePct: number | null
   /** Giá dự kiến của 1 kg thức ăn tươi. Số kg máy gợi ý sẵn và người nuôi được phép sửa theo thực tế trại. */
   feedPricePerKg: number | null
   /** null: dùng số kg máy gợi ý; có số: dùng số kg người nuôi tự chỉnh. */
@@ -32,12 +33,16 @@ export interface SavedBatchCostSnapshot {
       unitPrice: number
       basis: string | null
     }[]
+    seedWeightTolerancePct?: number | null
   } | null
 }
 
 export const MIN_SEED_PER_CRAB = 10_000
 export const MAX_SEED_PER_CRAB = 1_000_000
 export const MIN_EXPENSE_AMOUNT = 1_000
+/** Khớp CostPlanRequest.SeedWeightTolerancePct: chỉ để chặn gõ nhầm, không phải mức gợi ý. */
+export const MIN_SEED_TOLERANCE_PCT = 0.1
+export const MAX_SEED_TOLERANCE_PCT = 50
 export const MIN_COST_BASIS_LENGTH = 8
 
 /** Nhân số lượng (tối đa 3 chữ số thập phân) × đơn giá nguyên đồng, làm tròn AwayFromZero khớp C# BatchService.Amount. */
@@ -91,6 +96,7 @@ export function initialCostPlanDraft(batch: SavedBatchCostSnapshot | null): RasC
   return {
     seedBracketId,
     seedPricePerKg,
+    seedTolerancePct: batch?.costPlan?.seedWeightTolerancePct ?? null,
     feedPricePerKg: feed && feed.unitPrice > 0 ? Math.round(feed.unitPrice) : null,
     feedKgOverride: feed && feed.quantity > 0 && feed.basis && !feed.basis.trim().startsWith('Tự tính:') ? feed.quantity : null,
     utilitiesAmount: sum(utilities),
@@ -109,6 +115,7 @@ export function restoreCostDraft(
   return {
     seedBracketId: inputWeightBracketById(saved.seedBracketId, crabType).id,
     seedPricePerKg: saved.seedPricePerKg ?? null,
+    seedTolerancePct: saved.seedTolerancePct ?? null,
     feedPricePerKg: saved.feedPricePerKg ?? (saved.feedManual ? saved.feedUnitPrice ?? null : null),
     feedKgOverride: saved.feedKgOverride != null && saved.feedKgOverride > 0 ? saved.feedKgOverride : null,
     utilitiesAmount: saved.utilitiesManual === false ? null : saved.utilitiesAmount ?? null,
@@ -117,6 +124,14 @@ export function restoreCostDraft(
 }
 
 const fmt = (amount: number) => amount.toLocaleString('vi-VN')
+
+function seedToleranceError(pct: number | null): string | undefined {
+  if (pct == null) return 'Nhập sai số khối lượng cua.'
+  if (pct < MIN_SEED_TOLERANCE_PCT || pct > MAX_SEED_TOLERANCE_PCT || Math.abs(pct * 10 - Math.round(pct * 10)) > 1e-9) {
+    return `Nhập từ ${fmt(MIN_SEED_TOLERANCE_PCT)}% đến ${MAX_SEED_TOLERANCE_PCT}%, tối đa một chữ số lẻ.`
+  }
+  return undefined
+}
 
 /** Giá tối đa lấy từ cấu hình của Quản trị, không ghi cứng ở đây. */
 function feedPriceError(price: number | null, amount: number, norms: CostNormConfig | null): string | undefined {
@@ -170,15 +185,15 @@ export function computeCostPlanMetrics(
   const grams = qty * bracket.midpointG
   const totalSeedKg = grams / 1000
   const seedAmount = roundAmount(totalSeedKg, price)
-  // Cân thật của đàn có thể nằm bất cứ đâu trong khoảng cỡ đã chọn.
-  const minSeedKg = (qty * bracket.minG) / 1000
-  const maxSeedKg = (qty * bracket.maxG) / 1000
-  const seedRange = {
-    tolerancePct: seedWeightTolerancePct(bracket),
-    minKg: minSeedKg,
-    maxKg: maxSeedKg,
-    minAmount: roundAmount(minSeedKg, price),
-    maxAmount: roundAmount(maxSeedKg, price),
+  // Khoảng cân thật tính từ % người nuôi tự nhập; chưa nhập thì không hiện khoảng nào.
+  const tolerancePct = draft.seedTolerancePct
+  const toleranceError = seedToleranceError(tolerancePct)
+  const seedRange = tolerancePct == null || toleranceError ? null : {
+    tolerancePct,
+    minKg: Math.round(totalSeedKg * (100 - tolerancePct)) / 100,
+    maxKg: Math.round(totalSeedKg * (100 + tolerancePct)) / 100,
+    minAmount: Math.round((seedAmount * (100 - tolerancePct)) / 100),
+    maxAmount: Math.round((seedAmount * (100 + tolerancePct)) / 100),
   }
   const perCrab = qty ? Math.floor(seedAmount / qty) : roundAmount(bracket.midpointG / 1000, price)
   const seedError = !price ? 'Nhập giá mua cua đầu vào.'
@@ -221,7 +236,7 @@ export function computeCostPlanMetrics(
   const utilitiesAmount = draft.utilitiesAmount ?? 0
   const utilities = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
     boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms)
-  const errors = [seedError, feed.error, feed.kgError, utilities.error, utilities.basisError].filter(Boolean)
+  const errors = [seedError, toleranceError, feed.error, feed.kgError, utilities.error, utilities.basisError].filter(Boolean)
   // Vẫn hiển thị vốn tối thiểu/tối đa ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
   const amountErrors = [seedError, feed.error, feed.kgError, utilities.error].filter(Boolean)
   // Từ sau các ngày bán đầu tới hết hạn bán, người nuôi tự trả. Tính theo cả đàn vì chưa biết bán được bao nhiêu.
@@ -249,6 +264,7 @@ export function computeCostPlanMetrics(
     seedAmount,
     seedRange,
     seedError,
+    seedToleranceError: toleranceError,
     feed,
     utilities,
     operatorOwnCost,
@@ -299,5 +315,6 @@ export function costPlanDraftToRequest(draft: RasCostPlanDraft, plannedQuantity:
     ],
     milestones: null,
     inputWeightBracketId: bracket.id,
+    seedWeightTolerancePct: draft.seedTolerancePct,
   }
 }

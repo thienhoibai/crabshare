@@ -55,10 +55,11 @@ export default function CostPlanEditor({
   investorSaleDays: number
   showMissing: boolean
 }) {
-  const [touched, setTouched] = useState({ seed: false, feed: false, utilities: false })
+  const [touched, setTouched] = useState({ seed: false, tolerance: false, feed: false, utilities: false })
   const [editingFeedKg, setEditingFeedKg] = useState(value.feedKgOverride != null)
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
   const seedError = showMissing || touched.seed ? metrics.seedError : undefined
+  const toleranceError = showMissing || touched.tolerance ? metrics.seedToleranceError : undefined
   const brackets = inputWeightBracketsForCrabType(crabType)
   const { feed, seedRange, operatorOwnCost: own } = metrics
   const feedError = showMissing || touched.feed ? feed.error : undefined
@@ -94,16 +95,23 @@ export default function CostPlanEditor({
             aria-invalid={!!seedError} aria-describedby={seedError ? 'bf-seed-error' : undefined}
             onBlur={() => setTouched({ ...touched, seed: true })} />
         </Field>
-        <div className="bf-seed-computed">
-          <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ước tính ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg (±${seedRange.tolerancePct}%)`}</span>
-          <strong>{metrics.seedAmount > 0 && !metrics.seedError ? formatVnd(metrics.seedAmount) : '—'}</strong>
-          {metrics.seedAmount > 0 && !metrics.seedError && (
-            <small>
-              Cân thật có thể từ {seedRange.minKg.toLocaleString('vi-VN')} đến {seedRange.maxKg.toLocaleString('vi-VN')} kg,
-              tức {formatVnd(seedRange.minAmount)} đến {formatVnd(seedRange.maxAmount)}.
-            </small>
-          )}
-        </div>
+        <Field label="Sai số khối lượng cua (±%)" required error={toleranceError} descriptionId="bf-tolerance-note"
+          hint="Ghi vào hợp đồng để nhà đầu tư xem trước khi ký">
+          <DecimalInput unit="%" aria-label="Sai số khối lượng cua" placeholder="Nhập sai số"
+            value={value.seedTolerancePct} onChange={(seedTolerancePct) => patch({ seedTolerancePct })}
+            aria-invalid={!!toleranceError} aria-describedby="bf-tolerance-note"
+            onBlur={() => setTouched({ ...touched, tolerance: true })} />
+        </Field>
+      </div>
+      <div className="bf-seed-computed">
+        <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ước tính ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg${seedRange ? ` (±${seedRange.tolerancePct.toLocaleString('vi-VN')}%)` : ''}`}</span>
+        <strong>{metrics.seedAmount > 0 && !metrics.seedError ? formatVnd(metrics.seedAmount) : '—'}</strong>
+        {seedRange && metrics.seedAmount > 0 && !metrics.seedError && (
+          <small>
+            Cân thật có thể từ {seedRange.minKg.toLocaleString('vi-VN')} đến {seedRange.maxKg.toLocaleString('vi-VN')} kg,
+            tức {formatVnd(seedRange.minAmount)} đến {formatVnd(seedRange.maxAmount)}.
+          </small>
+        )}
       </div>
 
       <div className="bf-running">

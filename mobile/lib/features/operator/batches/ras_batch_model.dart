@@ -16,9 +16,6 @@ class InputWeightBracket {
   final int midpointG;
 
   String get label => '$minG – ${maxG}g';
-
-  /// Số kg lấy mức giữa của khoảng cỡ, nên có thể lệch nửa khoảng: cỡ 200 – 250g là ±11%.
-  int get tolerancePct => ((maxG - minG) * 50 / midpointG).round();
 }
 
 const _adultBrackets = [
@@ -141,6 +138,10 @@ const maxSeedPerCrab = 1000000;
 const minExpenseAmount = 1000;
 const minCostBasisLength = 8;
 
+/// Khớp CostPlanRequest.SeedWeightTolerancePct: chỉ để chặn gõ nhầm, không phải mức gợi ý.
+const minSeedTolerancePct = 0.1;
+const maxSeedTolerancePct = 50;
+
 /// Số ngày của đợt giảm giá sau hạn bán, do nhà đầu tư biểu quyết.
 const discountRoundDays = 7;
 
@@ -148,6 +149,7 @@ class CostDraft {
   CostDraft({
     required this.bracketId,
     this.seedPricePerKg,
+    this.seedTolerancePct,
     this.feedPricePerKg,
     this.utilitiesAmount,
     this.utilitiesBasis = '',
@@ -155,6 +157,9 @@ class CostDraft {
 
   String bracketId;
   int? seedPricePerKg;
+
+  /// Sai số khối lượng cua (±%) do người nuôi tự nhập, ghi vào hợp đồng. Máy không gợi ý.
+  double? seedTolerancePct;
 
   /// Giá dự kiến của 1 kg thức ăn tươi. Số kg và tiền do máy tính.
   int? feedPricePerKg;
@@ -210,6 +215,7 @@ CostDraft initialCostDraft(BatchDetailModel? b, String crabType) {
   return CostDraft(
     bracketId: bracketId,
     seedPricePerKg: seedPricePerKg,
+    seedTolerancePct: b?.costPlan?.seedWeightTolerancePct,
     feedPricePerKg: feed != null && feed.unitPrice > 0 ? feed.unitPrice : null,
     utilitiesAmount: sum('Utilities'),
     utilitiesBasis: basisOf('Utilities'),
@@ -292,6 +298,14 @@ class OperatorOwnCost {
   final int withDiscountRound;
 }
 
+String? _seedToleranceError(double? pct) {
+  if (pct == null) return 'Nhập sai số khối lượng cua.';
+  if (pct < minSeedTolerancePct || pct > maxSeedTolerancePct || (pct * 10 - (pct * 10).round()).abs() > 1e-9) {
+    return 'Nhập từ ${formatPct(minSeedTolerancePct)}% đến $maxSeedTolerancePct%, tối đa một chữ số lẻ.';
+  }
+  return null;
+}
+
 /// Giá tối đa lấy từ cấu hình của Quản trị, không ghi cứng ở đây.
 String? _feedPriceError(int price, int amount, CostNormConfig? norms) {
   if (norms == null) return 'Chưa tải được mức giá thức ăn cho phép. Đóng trang này rồi mở lại.';
@@ -314,6 +328,7 @@ class CostMetrics {
     required this.totalSeedKg,
     required this.seedAmount,
     required this.seedError,
+    required this.seedToleranceError,
     required this.feed,
     required this.utilities,
     required this.operatorOwnCost,
@@ -329,6 +344,7 @@ class CostMetrics {
   final double totalSeedKg;
   final int seedAmount;
   final String? seedError;
+  final String? seedToleranceError;
   final FeedPlan feed;
   final ExpenseCheck utilities;
   final OperatorOwnCost? operatorOwnCost;
@@ -382,7 +398,8 @@ CostMetrics computeCostMetrics(
   final utilitiesAmount = draft.utilitiesAmount ?? 0;
   final utilities = _assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
       boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms);
-  final errors = [seedError, feed.error, utilities.error, utilities.basisError].whereType<String>().toList();
+  final toleranceError = _seedToleranceError(draft.seedTolerancePct);
+  final errors = [seedError, toleranceError, feed.error, utilities.error, utilities.basisError].whereType<String>().toList();
   final ownDays = norms == null ? 0 : norms.saleDays - investorSaleDays;
   OperatorOwnCost? own;
   if (fundedDays > 0 && effectiveFeedDays > 0 && ownDays > 0 && feed.error == null && utilities.error == null) {
@@ -406,6 +423,7 @@ CostMetrics computeCostMetrics(
     totalSeedKg: totalSeedKg,
     seedAmount: seedAmount,
     seedError: seedError,
+    seedToleranceError: toleranceError,
     feed: feed,
     utilities: utilities,
     operatorOwnCost: own,
@@ -454,6 +472,7 @@ Map<String, dynamic> costDraftToRequest(CostDraft draft, String crabType, int pl
       },
     ],
     'milestones': null,
+    'seedWeightTolerancePct': draft.seedTolerancePct,
   };
 }
 

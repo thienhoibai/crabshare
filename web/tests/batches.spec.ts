@@ -129,7 +129,19 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(supplierPhone).toHaveValue('0987 654 321')
 
   await page.getByLabel('Giá mua cua đầu vào').fill('320000')
-  await expect(page.locator('.bf-seed-computed').first()).toContainText('9 kg')
+  const seedTotal = page.locator('.bf-seed-computed').first()
+  await expect(seedTotal).toContainText('ước tính 9 kg')
+  // Người nuôi tự nhập sai số khối lượng cua; máy không điền sẵn con số nào.
+  const tolerance = page.getByLabel('Sai số khối lượng cua', { exact: true })
+  await expect(tolerance).toHaveValue('')
+  await expect(seedTotal).not.toContainText('±')
+  await tolerance.focus()
+  await tolerance.blur()
+  await expect(page.getByText('Nhập sai số khối lượng cua.')).toBeVisible()
+  await tolerance.fill('60')
+  await expect(page.getByText('Nhập từ 0,1% đến 50%, tối đa một chữ số lẻ.')).toBeVisible()
+  await tolerance.fill('7,5')
+  await expect(page.getByText('Ghi vào hợp đồng để nhà đầu tư xem trước khi ký')).toBeVisible()
   const feed = page.getByLabel('Giá dự kiến 1 kg thức ăn tươi')
   const utilities = page.getByLabel('Điện, nước RAS cả vụ')
   await expect(feed).toHaveValue('')
@@ -172,10 +184,9 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(crab.getByRole('row', { name: /^Cua đầu vào/ })).toContainText(new RegExp(vndPattern(72_000)))
   await expect(crab.getByRole('row', { name: /^Thức ăn/ })).toContainText(new RegExp(vndPattern(8_625)))
   await expect(crab.getByRole('row', { name: /^Điện, nước RAS/ })).toContainText(new RegExp(vndPattern(11_200)))
-  // Số kg là ước tính nên luôn kèm sai số: cỡ 200 – 250g lệch ±11%, thức ăn ±20%.
-  const seedTotal = page.locator('.bf-seed-computed').first()
-  await expect(seedTotal).toContainText('Tiền mua cua · ước tính 9 kg (±11%)')
-  await expect(seedTotal).toContainText('Cân thật có thể từ 8 đến 10 kg')
+  // Sai số của số kg cua lấy đúng số người nuôi nhập; số kg thức ăn kèm ±20%.
+  await expect(seedTotal).toContainText('Tiền mua cua · ước tính 9 kg (±7,5%)')
+  await expect(seedTotal).toContainText('Cân thật có thể từ 8,33 đến 9,68 kg')
   await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText('ước tính 11,5 kg (±20%)')
   // Hạn góp vốn: chặn trước 7 ngày và quá 14 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
   const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
@@ -309,6 +320,7 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
     ],
     milestones: null,
     inputWeightBracketId: '200-250',
+    seedWeightTolerancePct: 7.5,
   }
   expect(api.sent('PUT', `/api/batches/${created.batchCode}/cost-plan`).map((c) => c.body)).toEqual([expectedCostBody])
 
@@ -373,12 +385,17 @@ test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so s
     offtakeDepositRule: '',
     operatorSkinInGameNote: '',
     feedPlan,
+    seedPlan: { quantityKg: 135, unitPriceVnd: 320_000, tolerancePct: 7.5 },
   }
   api.get(`/api/operators/me/batches/${DRAFT}`, { ...batchDraft, capitalPlanSummary })
   await page.goto(`${EDIT_URL}?step=disbursement`)
   await expect(page.getByRole('navigation', { name: 'Các bước soạn Lô' }).getByRole('button', { name: '2. Xem lại & Gửi duyệt' })).toHaveAttribute('aria-current', 'step', { timeout: 15_000 })
   await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối thiểu 80%/)
   await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối đa 100%/)
+  const seed = page.locator('.cps-seed')
+  await expect(seed).toContainText(/ước tính 135 kg \(±7,5%\) × 320\.000\sđ\/kg/)
+  await expect(seed).toContainText('Cân thật có thể từ 124,88 đến 145,13 kg.')
+  await expect(seed).toContainText('Sai số này do người nuôi khai và ghi trong hợp đồng')
   const feed = page.locator('.cps-feed')
   await expect(feed).toContainText(/ước tính 58,3 kg \(±20%\) × 30\.000\sđ\/kg/)
   await expect(feed).toContainText(/Mỗi ngày 7% khối lượng cua, khoảng 473\sđ\/con, trong 30 ngày nuôi, 7 ngày bán đầu ăn một nửa\./)
@@ -530,6 +547,8 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
   await expect(modal).toBeVisible()
   await expect(modal.getByRole('complementary', { name: 'Mục lục hợp đồng' })).toBeVisible()
   await expect(modal.locator('.cp-sheet').first()).toContainText(batchDraft.title)
+  // Sai số người nuôi khai nằm ngay trong bảng chi phí của hợp đồng để nhà đầu tư đọc trước khi ký.
+  await expect(modal.getByRole('row', { name: /Sai số khối lượng cua do Bên A khai/ })).toContainText('±5%')
   await page.keyboard.press('Escape')
   await expect(modal).toBeHidden()
 
@@ -614,6 +633,7 @@ test('bản nháp localStorage chứa site đã ngừng hoạt động hoặc cr
   await expect(page.getByRole('heading', { name: 'Tạo lô nuôi', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.locator('.bf-size-row')).toHaveCount(4)
   await expect(page.getByLabel('Giá dự kiến 1 kg thức ăn tươi')).toHaveValue('')
+  await page.getByLabel('Sai số khối lượng cua', { exact: true }).fill('5')
   await page.getByLabel('Tên nơi cung cấp cua').fill('Vựa cua Năm Căn')
   await page.getByLabel('Số điện thoại nhà cung cấp').fill('0912345678')
   await page.getByLabel('Giá dự kiến 1 kg thức ăn tươi').fill('30000')

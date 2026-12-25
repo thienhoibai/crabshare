@@ -37,6 +37,9 @@ export function BatchCapitalPlanSummary({
   const minPctLabel = `${minPct.toLocaleString('vi-VN')}%`
   const feed = summary.feedPlan
   const feedKg = feed ? Math.round((feed.quantityKg * active.crabs * 10) / Math.max(1, summary.targetScenario.crabs)) / 10 : 0
+  const seed = summary.seedPlan
+  const seedKg = seed ? (seed.quantityKg * active.crabs) / Math.max(1, summary.targetScenario.crabs) : 0
+  const kgText = (kg: number) => kg.toLocaleString('vi-VN', { maximumFractionDigits: 2 })
   const total = Math.max(1, active.seedAmount + active.feedAmount + active.utilitiesAmount + active.contingencyAmount)
 
   const segments = [
@@ -101,6 +104,13 @@ export function BatchCapitalPlanSummary({
             </li>
           ))}
         </ul>
+        {seed && (
+          <p className="cps-seed">
+            <b>Cua đầu vào:</b> ước tính {kgText(seedKg)} kg (±{kgText(seed.tolerancePct)}%) × {formatVnd(seed.unitPriceVnd)}/kg.
+            Cân thật có thể từ {kgText((seedKg * (100 - seed.tolerancePct)) / 100)} đến {kgText((seedKg * (100 + seed.tolerancePct)) / 100)} kg.
+            Sai số này do người nuôi khai và ghi trong hợp đồng; cua nặng hơn thì người nuôi trả phần thêm.
+          </p>
+        )}
         {feed && (
           <p className="cps-feed">
             <b>Thức ăn:</b> ước tính {feedKg.toLocaleString('vi-VN')} kg (±{feed.estimateTolerancePct.toLocaleString('vi-VN')}%) ×{' '}

@@ -21,7 +21,8 @@ public static class CapitalDisbursementRuleBuilder
         CapitalPolicyResponse policy,
         bool maskSupplierContact,
         CostNormConfigResponse? norms = null,
-        FeedPricePeers? feedPeers = null)
+        FeedPricePeers? feedPeers = null,
+        decimal? seedWeightTolerancePct = null)
     {
         var plannedQty = Math.Max(1, batch.SeedQuantity);
         var minCrabs = batch.MinPlannedQuantity is { } mq
@@ -191,8 +192,15 @@ public static class CapitalDisbursementRuleBuilder
             Warnings: warnings,
             OfftakeDepositRule: OfftakeDepositRuleText,
             OperatorSkinInGameNote: OperatorSkinInGameText,
-            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers));
+            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers),
+            SeedPlan: BuildSeedPlan(batchItems, seedWeightTolerancePct));
     }
+
+    /// <summary>Chỉ có với Lô mà người nuôi đã khai sai số khối lượng cua (V116).</summary>
+    private static SeedPlanSummaryResponse? BuildSeedPlan(IReadOnlyList<StandardCostItem> items, decimal? tolerancePct)
+        => tolerancePct is { } pct && items.FirstOrDefault(i => i.Category == "Seed" && CostNormEvaluator.IsKg(i.Unit)) is { } seed
+            ? new(seed.Quantity, (long)seed.UnitPrice, pct)
+            : null;
 
     /// <summary>Chỉ có với Lô nhập giá theo kg; Lô cũ nhập tổng tiền không đủ dữ liệu để tách.</summary>
     private static FeedPlanSummaryResponse? BuildFeedPlan(

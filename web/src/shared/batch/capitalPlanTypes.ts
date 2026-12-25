@@ -78,6 +78,13 @@ export interface FeedPlanSummary {
   estimateTolerancePct: number
 }
 
+/** Chỉ có ở lô mà người nuôi đã khai sai số khối lượng cua. */
+export interface SeedPlanSummary {
+  quantityKg: number
+  unitPriceVnd: number
+  tolerancePct: number
+}
+
 export interface CapitalPlanSummaryResponse {
   policyId: number
   minPlannedQuantity: number
@@ -93,6 +100,7 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummary | null
+  seedPlan?: SeedPlanSummary | null
 }
 
 /** Dưới số lô này thì giá giữa chưa đáng tin nên không hiện (khớp CostNormEvaluator.MinFeedPricePeers). */

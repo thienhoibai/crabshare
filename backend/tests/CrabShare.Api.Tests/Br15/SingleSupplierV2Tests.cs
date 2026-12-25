@@ -156,7 +156,7 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         },
     };
 
-    private static object CostPlanBody(int planned = 40, string bracketId = "350-450", long pricePerKg = 250_000L, long feedVnd = 500_000L, long utilitiesVnd = 500_000L, object[]? milestones = null)
+    private static object CostPlanBody(int planned = 40, string bracketId = "350-450", long pricePerKg = 250_000L, long feedVnd = 500_000L, long utilitiesVnd = 500_000L, object[]? milestones = null, decimal? tolerancePct = 5m)
     {
         var repG = bracketId switch
         {
@@ -169,7 +169,7 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         var seedKg = decimal.Round(planned * repG / 1000m, 3);
         return new
         {
-            inputWeightBracketId = bracketId,
+            inputWeightBracketId = bracketId, seedWeightTolerancePct = tolerancePct,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },
@@ -490,6 +490,50 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         await using var db = f.OpenDb();
         var grId = await db.GoodsReceipts.Where(g => g.ReceiptNo == receiptNo).Select(g => g.SupplyRecordId).SingleAsync();
         return await CreatePhotoAsync(batchId, "INTAKE", operatorId, "Retake", grId);
+    }
+
+    /// <summary>V116: người nuôi tự khai sai số khối lượng cua, bắt buộc trước khi gửi duyệt; số này hiện cho nhà đầu tư và nằm trong hợp đồng.</summary>
+    [Fact]
+    public async Task Seed_weight_tolerance_is_entered_by_the_farmer_and_printed_in_the_contract()
+    {
+        // Mẫu hợp đồng CT-2026-07 có hiệu lực từ 23/12/2026.
+        f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 24, 2, 0, 0, TimeSpan.Zero));
+        var farmer = await f.CreateFarmerAsync(slots: 50);
+        var supplier = await CreateSupplierAsync($"Vựa sai số {f.Next()}", verified: true);
+        using var client = farmer.Client(f);
+        var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches",
+            BatchDraftBody(supplier, planned: 40, bracketId: "350-450")));
+        var code = created.GetProperty("batchCode").GetString()!;
+        Task<HttpResponseMessage> SaveCostAsync(decimal? pct) => client.PutAsJsonAsync($"/api/batches/{code}/cost-plan",
+            CostPlanBody(40, "350-450", 250_000L, tolerancePct: pct), Br15Fixture.Json);
+        async Task<string> CostRowsAsync() => (await Br15Fixture.Body(await client.GetAsync($"/api/batches/{code}/contract-preview/content")))
+            .GetProperty("values").GetProperty("annex.cost_rows").GetString()!;
+
+        // Chưa khai thì máy không tự điền, hợp đồng không có dòng sai số và chưa gửi duyệt được.
+        var blank = await Br15Fixture.Body(await SaveCostAsync(null));
+        Assert.Equal(JsonValueKind.Null, blank.GetProperty("costPlan").GetProperty("seedWeightTolerancePct").ValueKind);
+        Assert.DoesNotContain("±", await CostRowsAsync());
+        var version = blank.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
+        var blocked = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = version, supplierTermsConfirmed = true });
+        Assert.Equal("batch.seed_tolerance_required", await Br15Fixture.ErrorCode(blocked));
+        Assert.False((await SaveCostAsync(0m)).IsSuccessStatusCode);
+        Assert.False((await SaveCostAsync(50.1m)).IsSuccessStatusCode);
+
+        // 40 con × 400 g = 16 kg; người nuôi khai ±7,5% thì cân thật từ 14,8 đến 17,2 kg.
+        var saved = await Br15Fixture.Body(await SaveCostAsync(7.5m));
+        Assert.Equal(7.5m, saved.GetProperty("costPlan").GetProperty("seedWeightTolerancePct").GetDecimal());
+        var seedPlan = saved.GetProperty("capitalPlanSummary").GetProperty("seedPlan");
+        Assert.Equal((16m, 250_000L, 7.5m), (seedPlan.GetProperty("quantityKg").GetDecimal(), seedPlan.GetProperty("unitPriceVnd").GetInt64(), seedPlan.GetProperty("tolerancePct").GetDecimal()));
+        var rows = await CostRowsAsync();
+        Assert.Contains("từ 14,8 đến 17,2 kg", rows);
+        Assert.Contains("| ±7,5% |", rows);
+        Assert.All(rows.Split('\n'), row => Assert.Equal(7, row.Count(c => c == '|')));
+
+        // Bản ứng dụng cũ lưu lại mà không gửi ô này thì giữ số đã khai.
+        var kept = await Br15Fixture.Body(await SaveCostAsync(null));
+        Assert.Equal(7.5m, kept.GetProperty("costPlan").GetProperty("seedWeightTolerancePct").GetDecimal());
+        version = kept.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = version, supplierTermsConfirmed = true }));
     }
 
     [Fact]

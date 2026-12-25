@@ -284,6 +284,11 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
                   : null,
               },
               { label: 'Đơn giá đầu vào', value: st.pricePerKgVnd != null ? `${formatVnd(st.pricePerKgVnd)} / kg` : null },
+              {
+                label: 'Sai số khối lượng cua',
+                value: detail.batch.costPlan?.seedWeightTolerancePct != null
+                  ? `±${detail.batch.costPlan.seedWeightTolerancePct.toLocaleString('vi-VN')}% (người nuôi khai, ghi trong hợp đồng)` : null,
+              },
               { label: 'Ngân sách mua cua dự kiến', value: st.plannedSeedBudgetVnd != null ? formatVnd(st.plannedSeedBudgetVnd) : null },
               { label: 'Thời hạn giao bù', value: st.replacementWindowHours != null ? `${st.replacementWindowHours} giờ` : null },
               { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },

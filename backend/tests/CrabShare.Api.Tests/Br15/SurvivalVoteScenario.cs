@@ -44,7 +44,7 @@ public static class SurvivalVoteScenario
         var code = created.GetProperty("batchCode").GetString()!;
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = decimal.Round(planned * 0.4m, 3), unit = "kg", unitPrice = 250_000L },

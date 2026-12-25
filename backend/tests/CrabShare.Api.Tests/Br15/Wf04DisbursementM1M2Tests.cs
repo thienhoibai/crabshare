@@ -115,7 +115,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var seedKg = decimal.Round(planned * 400m / 1000m, 3);
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = $"Cua giống {planned} con", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },
@@ -520,7 +520,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var code = created.GetProperty("batchCode").GetString()!;
         var withOther = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua", quantity = 4m, unit = "kg", unitPrice = 250_000L },
@@ -556,7 +556,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
 
         var r5050 = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450", items,
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m, items,
             milestones = new object[]
             {
                 new { no = 1, kind = "Receipt", name = "M1", pct = 50m },
@@ -567,7 +567,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
 
         var rNoMid = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450", items,
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m, items,
             milestones = new object[]
             {
                 new { no = 1, kind = "Receipt", name = "M1", pct = 90m },
@@ -578,7 +578,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
 
         var rCustom = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450", items,
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m, items,
             milestones = new object[]
             {
                 new { no = 1, kind = "Custom", name = "Trước", pct = 20m },

@@ -123,7 +123,7 @@
   color: var(--muted);
 }
 
-.cps-feed {
+.cps-seed, .cps-feed {
   margin: 0;
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -132,7 +132,7 @@
   color: var(--muted);
 }
 
-.cps-feed b {
+.cps-seed b, .cps-feed b {
   color: var(--fg);
 }
 
