@@ -109,7 +109,7 @@ export function candidatesOf({ crabs, stock, decisions, done, open, excluded }: 
   done: ReadonlySet<string>
   /** Mọi lượt chưa xong của Lô: Open và Received. */
   open: SessionResponse[]
-  /** Con đang chờ xác minh hộp trống: không gợi ý cân. */
+  /** Con đang chờ kết luận hộp trống hoặc cua chết: không gợi ý cân. */
   excluded?: ReadonlySet<string>
 }): Candidates {
   const received = new Set(open.filter((s) => s.status === 'Received').map((s) => s.crabCode))

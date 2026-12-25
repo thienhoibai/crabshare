@@ -29,6 +29,25 @@ export interface ReceiptMilestoneSummary {
   isProvisional?: boolean
 }
 
+/** Mốc giữa vụ đang vướng và chờ Admin kết luận theo hồ sơ. */
+export interface TrancheConclusionCase {
+  /** Chỗ vướng của hồ sơ mà kết luận đủ căn cứ sẽ xét. */
+  issues: string[]
+  /** Điều kiện ngoài hồ sơ chưa đạt: chỉ kết luận dừng hẳn được. */
+  cannotAccept: string | null
+  evidenceRequired: boolean
+}
+
+export interface TrancheHistoryStep {
+  action: string
+  at: string
+  reason: string | null
+  accepted: boolean | null
+  byName: string | null
+  /** Tệp chứng cứ của lần kết luận, chỉ Admin mở được. */
+  fileUrl: string | null
+}
+
 export interface DisbursementTranche {
   trancheId: number
   batchCode: string
@@ -39,7 +58,7 @@ export interface DisbursementTranche {
   /** Ngày dự kiến tới mốc, dạng yyyy-MM-dd. */
   plannedDate: string | null
   unlockCondition: string
-  /** Planned, Requested, NeedsExplanation, Released, Blocked. */
+  /** Planned, Requested, NeedsExplanation, Released, Blocked, Stopped. */
   status: string
   requestedAt: string | null
   explanationDeadline: string | null
@@ -67,6 +86,8 @@ export interface DisbursementTranche {
   m1InstructionStatus?: string | null
   /** Hồ sơ mốc giữa vụ chốt lúc gửi: giờ gửi đầu tiên, khoảng nhật ký và số hộp có ảnh. */
   dossier?: { version: number; submittedAt: string; journalFrom: string; journalTo: string; boxCount: number; source: string } | null
+  conclusion?: TrancheConclusionCase | null
+  history?: TrancheHistoryStep[]
 }
 export type DisbursementTranchePage = Omit<TranchePage, 'items'> & { items: DisbursementTranche[] }
 

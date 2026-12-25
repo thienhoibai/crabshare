@@ -167,11 +167,11 @@ export const thresholds: ProductionThresholdResponse = {
 /** Ngày nghiệp vụ mà máy chủ trả về; nhật ký "hôm nay" là bản ghi tay có logDate bằng ngày này. */
 export const BUSINESS_DATE = dateFromNow(0)
 
-export const thresholdState: ProductionThresholdState = { businessDate: BUSINESS_DATE, canConfigure: true, canRecord: true, current: thresholds }
+export const thresholdState: ProductionThresholdState = { businessDate: BUSINESS_DATE, canConfigure: true, canRecord: true, current: thresholds, backfillDays: [] }
 
 export const careLog = (extra: Partial<ProductionLogResponse> = {}): ProductionLogResponse => ({
   id: 51, batchCode: CODE, logDate: dateFromNow(-1), ph: 8.1, waterTempC: 28.5, salinityPpt: 20, feedKg: 3.5, note: 'Thay 30% nước dàn 1',
-  source: 'Manual', plausibilityFlag: 'Ok', recordedBy: 102, createdAt: daysFromNow(-1), thresholdVersion: 2, thresholdsApplied: thresholds, ...extra,
+  source: 'Manual', plausibilityFlag: 'Ok', recordedBy: 102, createdAt: daysFromNow(-1), thresholdVersion: 2, thresholdsApplied: thresholds, backfilled: false, ...extra,
 })
 
 /** Hôm qua ghi tay; hôm kia có một bản ngoài khoảng và một bản do thiết bị gửi. Hôm nay chưa ghi. */
@@ -208,12 +208,12 @@ export const timeline: TimelinePage = {
 export const productionBatches: ProductionBatchResponse[] = [
   {
     batchCode: CODE, title: batch.title, crabType: batch.crabType, status: 'Harvesting', cycleDays: 30, seedQuantity: 560, aliveCount: 540, dayOfCycle: 30,
-    latestLog: careLogs[0], loggedToday: false, canRecord: true, businessDate: BUSINESS_DATE,
+    latestLog: careLogs[0], loggedToday: false, canRecord: true, businessDate: BUSINESS_DATE, backfillDays: [],
   },
   {
     batchCode: batchRaising.batchCode, title: batchRaising.title, crabType: batchRaising.crabType, status: 'InProduction', cycleDays: 21, seedQuantity: 400, aliveCount: 372, dayOfCycle: 9,
     latestLog: careLog({ id: 61, batchCode: batchRaising.batchCode, logDate: BUSINESS_DATE, feedKg: 2.4, note: null, createdAt: daysFromNow(0) }),
-    loggedToday: true, canRecord: true, businessDate: BUSINESS_DATE,
+    loggedToday: true, canRecord: true, businessDate: BUSINESS_DATE, backfillDays: [],
   },
 ]
 

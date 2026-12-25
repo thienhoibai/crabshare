@@ -1,13 +1,16 @@
-/* Thẻ "Buổi thu hoạch" của người kiểm: nhận lịch, điểm danh có xác minh vị trí, tạm dừng/tiếp tục/bàn giao và báo sự cố.
+/* Thẻ "Buổi thu hoạch" của người kiểm: nhận lịch, điểm danh có xác minh vị trí, tạm dừng/tiếp tục/bàn giao, báo sự cố và kết luận
+   báo cáo cua chết của người nuôi.
    Nhận lịch và điểm danh mở ngay từ khi lô còn nuôi, không phụ thuộc điều kiện cân. */
 import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import type { GradingCheckInResult, HarvestCheckInRequest, HarvestPauseRequest, HarvestVisitView, QcTaskLocationResponse } from '../../shared/api/api.gen'
+import type {
+  DeathVerdictRequest, GradingCheckInResult, HarvestCheckInRequest, HarvestIncidentView, HarvestPauseRequest, HarvestVisitView, QcTaskLocationResponse,
+} from '../../shared/api/api.gen'
 import {
   Field, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, Select, TextArea, errorMessage, formatDateTime, http, toast, useSend,
 } from '../../shared/ui/console'
 import { MapPin } from '../../shared/ui/icons'
-import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
+import { IncidentList, isDeathReport, isOpenIncident } from '../../shared/harvest/IncidentList'
 import { atTime, currentLocation, inspectorState, visitWhen } from '../../shared/harvest/visit'
 import { MissingCrabDialog } from './MissingCrabDialog'
 import { QcLocationCard } from './parts'
@@ -148,7 +151,9 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           </div>
         </OpMore>
       )}
-      {openIncidents.length > 0 && <IncidentList incidents={openIncidents} />}
+      {openIncidents.length > 0 && (
+        <IncidentList incidents={openIncidents} actions={(i) => (isDeathReport(i) && v.canDecide ? <DeathVerdict incident={i} /> : null)} />
+      )}
 
       {(dialog === 'decline' || dialog === 'return') && (
         <OpConfirm
@@ -226,5 +231,39 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       )}
       {dialog === 'missing' && <MissingCrabDialog batchCode={v.batchCode} onClose={close} />}
     </OpPanel>
+  )
+}
+
+/** Người nuôi báo cua chết: người kiểm xem con cua rồi xác nhận, hoặc bác kèm điều đã thấy. */
+function DeathVerdict({ incident: i }: { incident: HarvestIncidentView }) {
+  const [verdict, setVerdict] = useState<'confirm' | 'refuse' | null>(null)
+  const [note, setNote] = useState('')
+  const send = useSend<HarvestIncidentView, DeathVerdictRequest>('post', `/api/qc/harvest-incidents/${i.id}/death`, {
+    quietError: true, success: (_, b) => (b.confirmed ? 'Đã ghi nhận cua chết.' : 'Đã báo người nuôi giữ cua để kiểm tiếp.'), onSuccess: () => setVerdict(null),
+  })
+  const sub = [i.crabCode, i.slotCode && `Hộp ${i.slotCode}`].filter(Boolean).join(' · ')
+  const close = () => { send.reset(); setVerdict(null) }
+  return (
+    <>
+      <div className="qc-acts">
+        <OpBtn variant="danger" onClick={() => setVerdict('confirm')}>Xác nhận cua chết</OpBtn>
+        <OpBtn variant="ghost" onClick={() => { setNote(''); setVerdict('refuse') }}>Không xác nhận</OpBtn>
+      </div>
+      {verdict === 'confirm' && (
+        <OpConfirm title="Xác nhận cua chết" sub={sub} confirmLabel="Xác nhận cua chết" variant="danger" pending={send.isPending} error={send.error}
+          onConfirm={() => send.mutate({ confirmed: true, note: null })} onClose={close}>
+          <p>Con này ra khỏi tồn và hộp được trống. Không hoàn tác được.</p>
+        </OpConfirm>
+      )}
+      {verdict === 'refuse' && (
+        <OpConfirm title="Không xác nhận cua chết" sub={sub} confirmLabel="Không xác nhận" pending={send.isPending} error={send.error} disabled={!note.trim()}
+          onConfirm={() => send.mutate({ confirmed: false, note: note.trim() })} onClose={close}>
+          <OpNote tone="info">Con cua trở lại bước kiểm trước đó. Hộp trống thì ghi rõ ở đây rồi dùng Báo không tìm thấy cua.</OpNote>
+          <Field label="Điều bạn thấy ở hộp" required>
+            <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
+          </Field>
+        </OpConfirm>
+      )}
+    </>
   )
 }

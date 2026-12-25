@@ -94,6 +94,62 @@ test('cân bằng trạm của trại: giữ trạm cho lô, mở lượt, bấm
   expect(api.sent('PUT', `${STATION}/work`).at(-1)!.body).toEqual({ expectedId: 'work-1', mode: null, reference: null })
 })
 
+test('lô chưa có mã trạm: mở lượt không gửi mã lô, máy chủ cấp mã ngắn và trang dùng tiếp mã đó', async ({ page, api }) => {
+  const crabs = [crabOf('C-000103', '0103'), crabOf('C-000104', '0104')]
+  let open: ReturnType<typeof sessionOf> | null = null
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  api.get(`/api/batches/${CODE}/crab-units`, () => crabs)
+  api.get(LIST, (call) => paged(call.query.status === 'Open' && open ? [open] : []))
+  api.post(SESSIONS, () => {
+    crabs[0] = crabOf('C-000103', '0103', { gradeAiPrefix: 'L57', gradeAiTag: 'L57-001' })
+    crabs[1] = crabOf('C-000104', '0104', { gradeAiPrefix: 'L57' })
+    return (open = s({ gradeAiTag: 'L57-001' }))
+  })
+  api.get(`${STATION}/measurement-sessions/MS-1/start`, null)
+  api.post(`${SESSIONS}/MS-1/cancel`, () => { open = null; return s({ status: 'Cancelled' }) })
+  api.get(`${SESSIONS}/MS-1/measurements`, () => measurementsOf(s({ gradeAiTag: 'L57-001' })))
+  await page.goto(PAGE)
+
+  await page.getByRole('button', { name: 'Mở lượt #001', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Bắt đầu cân L57-001' })).toBeVisible()
+  expect(api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([
+    { crabCode: 'C-000103', batchCode: CODE, crabNumber: 1, stationCode: 'ST-01', procedure: 'Station' },
+  ])
+
+  // Tải lại trang: vẫn mã đã cấp, không xin mã khác.
+  open = null
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Mở lượt L57-001', exact: true })).toBeVisible()
+  expect(api.sent('POST', SESSIONS)).toHaveLength(1)
+})
+
+test('lô chưa có mã trạm, bật Tự nối lượt: gắn mã cho cả lô mà không gửi mã lô', async ({ page, api }) => {
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  api.get(`/api/batches/${CODE}/crab-units`, [crabOf('C-000103', '0103'), crabOf('C-000104', '0104')])
+  api.post(`/api/batches/${CODE}/gradeai-labels`, { prefix: 'L57', assigned: 2 })
+  await page.goto(PAGE)
+  await page.getByRole('checkbox', { name: 'Tự nối lượt' }).check()
+  await expect.poll(() => api.sent('POST', `/api/batches/${CODE}/gradeai-labels`).map((c) => c.body)).toEqual([
+    { labels: [{ crabCode: 'C-000103', crabNumber: 1 }, { crabCode: 'C-000104', crabNumber: 2 }] },
+  ])
+})
+
+test('con đã duyệt vẫn giữ số của nó: con kế tiếp nhận số chưa dùng', async ({ page, api }) => {
+  // Con 001 đã phân hạng nên rời danh sách cua còn trong hộp; máy chủ từ chối nếu gắn lại số 001 cho con khác.
+  const all = [
+    crabOf('C-000101', null, { inventoryStatus: 'Graded', gradeAiPrefix: 'L57', gradeAiTag: 'L57-001' }),
+    crabOf('C-000103', '0103', { gradeAiPrefix: 'L57' }),
+  ]
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  api.get(`/api/batches/${CODE}/crab-units`, (call) => all.filter((c) => !call.query.status || c.inventoryStatus === call.query.status))
+  api.post(SESSIONS, () => s({ gradeAiTag: 'L57-002' }))
+  await page.goto(PAGE)
+  await page.getByRole('button', { name: /^Mở lượt/ }).click()
+  await expect.poll(() => api.sent('POST', SESSIONS).map((c) => c.body)).toEqual([
+    { crabCode: 'C-000103', batchCode: CODE, gradeAiPrefix: 'L57', crabNumber: 2, stationCode: 'ST-01', procedure: 'Station' },
+  ])
+})
+
 for (const [name, work, text] of [
   ['hộ khác đang dùng', { busy: true }, 'Trạm ST-01 đang phục vụ hộ khác.'],
   ['đang cân nhập cua', { id: 'work-9', mode: 'Intake', reference: 'GR-01' }, 'Trạm ST-01 đang cân nhập cua.'],

@@ -2,11 +2,12 @@
    (Br15/HarvestQc*); ở đây chỉ kiểm chữ trên màn hình, nút nào hiện theo quyền máy chủ trả và đúng lời gọi đã gửi.
    Người nuôi: /operator/batches/:code/harvest. Người kiểm: /qc/grading/:code. Admin: /admin/qc. */
 import type { AdminHarvestIncident, HarvestIncidentView, HarvestVisitView } from '../src/shared/api/api.gen'
-import { dateFromNow, expect, photo, reply, signIn, test, type Api } from './support/app'
+import { PNG, dateFromNow, expect, file, paged, photo, reply, signIn, test, type Api } from './support/app'
 import { mockAdmin } from './support/admin'
 import { incidentListReply } from './support/lists'
 import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
-import { batchGrading, draft, hoursAgo, mockQc, summary, taskGrading } from './support/qc'
+import { GradingServer } from './support/manualGrading'
+import { batchGrading, draft, hoursAgo, mockDecision, mockQc, summary, taskGrading } from './support/qc'
 
 const view = (over: Partial<HarvestVisitView> = {}): HarvestVisitView => ({
   batchCode: CODE, batchStatus: 'InProduction', applies: true, scheduledDate: dateFromNow(0), slotCode: 'S08_10', slotLabel: '08:00–10:00',
@@ -26,6 +27,12 @@ const incident = (over: Partial<HarvestIncidentView> = {}): HarvestIncidentView 
   explanationNote: null, hasExplanationPhoto: false, explainedAt: null, explanationDueAt: null, resolution: null, resolutionNote: null, cause: null,
   resolvedAt: null, requestedDate: null, requestedSlotCode: null, assignmentId: 502, scheduleVersion: 3, location: null, ...over,
 })
+
+/** Người nuôi báo cua chết trong buổi kiểm: chờ người kiểm kết luận. */
+const deathReport = (over: Partial<HarvestIncidentView> = {}): HarvestIncidentView =>
+  incident({ id: 73, kind: 'DeathReport', kindLabel: 'Người nuôi báo cua chết', reporterRole: 'Farmer', hasPhoto: true, note: 'Nằm im, không phản ứng', ...over })
+const PHOTO = /^\/api\/harvest-incidents\/\d+\/photo$/
+const ACTS = /xác nhận|Giải trình/i
 
 /* ---------- người nuôi ---------- */
 
@@ -92,6 +99,24 @@ test.describe('người nuôi', () => {
     await expect(dialog).toHaveCount(0)
     expect(api.sent('POST', '/api/harvest-incidents/71/explanation').map((c) => c.body)).toEqual([{ choice: 'Found', photo: 'file:thay-cua.png' }])
   })
+
+  test('báo cua chết: thấy đang chờ QC xác nhận, bị bác thì vẫn còn lịch sử và lý do của người kiểm', async ({ page, api }) => {
+    let current = deathReport()
+    api.get(VISIT, () => view({ batchStatus: 'Harvesting', harvestStartedAt: hoursAgo(1), incidents: [current] }))
+    api.get(PHOTO, file(PNG, 'image/png'))
+    await page.goto(PAGE)
+    const row = page.getByTestId('incident-73')
+    await expect(row.getByText('Người nuôi báo cua chết · C-000101 · hộp A-01')).toBeVisible()
+    await expect(row.getByText('Chờ QC xác nhận', { exact: true })).toBeVisible()
+    await expect(row.getByAltText('Ảnh cua chết C-000101')).toBeVisible()
+    // Hộ nuôi không giải trình và không tự kết luận báo cáo của mình.
+    await expect(row.getByRole('button', { name: ACTS })).toHaveCount(0)
+
+    current = deathReport({ status: 'Resolved', resolution: 'Refused', resolutionNote: 'Cua còn phản ứng', resolvedAt: hoursAgo(0) })
+    await page.reload()
+    await expect(row.getByText('Không xác nhận cua chết')).toBeVisible()
+    await expect(row.getByText('Người kiểm: Cua còn phản ứng')).toBeVisible()
+  })
 })
 
 /* ---------- người kiểm ---------- */
@@ -116,6 +141,7 @@ test.describe('người kiểm', () => {
     await signIn(page, 'QcInspector')
     mockQc(api)
     api.get('/api/qc/tasks', [{ ...taskGrading, arrivedAt: null }])
+    api.get(PHOTO, file(PNG, 'image/png'))
   })
 
   test('nhận lịch rồi điểm danh kèm vị trí đọc một lần', async ({ page, api }) => {
@@ -223,6 +249,101 @@ test.describe('người kiểm', () => {
 
     await expect(dialog).toHaveCount(0)
     expect(api.sent('POST', missing).map((c) => [c.multipart, c.body])).toEqual([[true, { crabCode: 'C-000101', slotCode: 'A-01', photo: 'file:hop-trong.png' }]])
+  })
+
+  const running = { arrivedAt: hoursAgo(1), arrivedToday: true, harvestStartedAt: hoursAgo(1), canMeasure: true, canDecide: true, canPause: true }
+  const VERDICT = '/api/qc/harvest-incidents/73/death'
+
+  test('người nuôi báo cua chết: người kiểm xác nhận ngay trên thẻ, gửi đúng một kết luận', async ({ page, api }) => {
+    const visit = serve(api, qcView({ ...running, incidents: [deathReport({ batchCode })] }))
+    api.post(VERDICT, () => {
+      const closed = deathReport({ batchCode, status: 'Resolved', resolution: 'Dead' })
+      visit.current = qcView({ ...running, incidents: [closed] })
+      return closed
+    })
+    await page.goto(PAGE)
+
+    const row = page.getByTestId('incident-73')
+    await expect(row.getByText('Chờ QC xác nhận', { exact: true })).toBeVisible()
+    await expect(row.getByAltText('Ảnh cua chết C-000101')).toBeVisible()
+    await row.getByRole('button', { name: 'Xác nhận cua chết' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Xác nhận cua chết' })
+    await expect(dialog.getByText('Con này ra khỏi tồn và hộp được trống. Không hoàn tác được.')).toBeVisible()
+    await dialog.getByRole('button', { name: 'Xác nhận cua chết' }).click()
+
+    await expect(dialog).toHaveCount(0)
+    await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhận cua chết.' })).toBeVisible()
+    await expect(row).toHaveCount(0)
+    expect(api.sent('POST', VERDICT).map((c) => c.body)).toEqual([{ confirmed: true, note: null }])
+  })
+
+  test('không xác nhận thì phải ghi điều đã thấy; máy chủ từ chối thì lý do hiện trong hộp', async ({ page, api }) => {
+    serve(api, qcView({ ...running, incidents: [deathReport({ batchCode })] }))
+    api.post(VERDICT, reply(409, { status: 409, code: 'harvest.incident_closed', detail: 'Báo cáo này đã được kết luận. Tải lại trang.' }))
+    await page.goto(PAGE)
+
+    await page.getByTestId('incident-73').getByRole('button', { name: 'Không xác nhận' }).click()
+    const dialog = page.getByRole('dialog', { name: 'Không xác nhận cua chết' })
+    const send = dialog.getByRole('button', { name: 'Không xác nhận' })
+    await expect(send).toBeDisabled()
+    await dialog.getByLabel('Điều bạn thấy ở hộp').fill('Cua còn phản ứng')
+    await send.click()
+    await expect(dialog.getByText('Báo cáo này đã được kết luận. Tải lại trang.')).toBeVisible()
+    expect(api.sent('POST', VERDICT).map((c) => c.body)).toEqual([{ confirmed: false, note: 'Cua còn phản ứng' }])
+  })
+
+  test('đang tạm dừng thì thấy báo cáo cua chết nhưng chưa kết luận được', async ({ page, api }) => {
+    serve(api, qcView({ ...running, canMeasure: false, canDecide: false, canPause: false, canResume: true, paused: true, pauseReason: 'Break', incidents: [deathReport({ batchCode })] }))
+    await page.goto(PAGE)
+    const row = page.getByTestId('incident-73')
+    await expect(row.getByText('Chờ QC xác nhận', { exact: true })).toBeVisible()
+    await expect(row.getByRole('button', { name: ACTS })).toHaveCount(0)
+  })
+
+  test('con đang chờ xác nhận cua chết: khoá thẻ chờ duyệt và không gợi ý cân, các con khác vẫn làm được', async ({ page, api }) => {
+    const other = { ...draft, decisionNo: 'GD-KHAC', crabCode: 'C-000202' }
+    serve(api, qcView({ ...running, incidents: [deathReport({ batchCode, crabCode: draft.crabCode }), deathReport({ id: 74, batchCode, crabCode: 'C-000301', slotCode: 'A-03' })] }))
+    api.get(`/api/batches/${batchCode}/grade-decisions`, [draft, other])
+    api.get(`/api/batches/${batchCode}/crab-units`, [
+      { crabCode: 'C-000301', currentSlotCode: 'A-03', inventoryStatus: 'Holding' }, { crabCode: 'C-000302', currentSlotCode: 'A-04', inventoryStatus: 'Holding' },
+    ])
+    api.get(`/api/qc/batches/${batchCode}/devices`, [])
+    api.get(`/api/batches/${batchCode}/measurement-sessions`, paged([], 100))
+    mockDecision(api, other)
+    await page.goto(PAGE)
+
+    await page.getByRole('tab', { name: /^Chờ duyệt/ }).click()
+    await expect(page.getByText('Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên nên chưa chốt được.')).toBeVisible()
+    await expect(page.getByRole('button', { name: /^(Duyệt|Loại bỏ|Giữ lại|Nhập thước kẹp)$/ })).toHaveCount(0)
+    await page.getByRole('button', { name: 'Con sau' }).click()
+    await expect(page.getByRole('button', { name: 'Loại bỏ' })).toBeVisible()
+
+    await page.getByRole('tab', { name: /^Cân cua/ }).click()
+    await expect(page.getByRole('heading', { name: 'Hộp A-04 · C-000302' })).toBeVisible()
+    await expect(page.getByText('C-000301', { exact: true })).toHaveCount(0)
+  })
+
+  test('báo chết đúng con đang cân: nhắc chờ kết luận và giữ số đang gõ, bác báo cáo thì cân tiếp', async ({ page, api }) => {
+    await page.clock.install()
+    new GradingServer(api)
+    const visit = serve(api, qcView(running))
+    const report = deathReport({ batchCode, crabCode: 'CUB001', slotCode: '0041' })
+    await page.goto(PAGE)
+    await page.clock.runFor(1000)
+    await page.getByRole('button', { name: 'Cân con này' }).click()
+    const weight = page.getByRole('textbox', { name: /^Khối lượng/ })
+    await weight.fill('420')
+
+    visit.current = qcView({ ...running, incidents: [report] })
+    await page.clock.fastForward(20_000)
+    const waiting = page.getByText('Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên. Chưa lưu số hay duyệt được.')
+    await expect(waiting).toBeVisible()
+    await expect(weight).toHaveValue('420')
+
+    visit.current = qcView({ ...running, incidents: [{ ...report, status: 'Resolved', resolution: 'Refused' }] })
+    await page.clock.fastForward(20_000)
+    await expect(waiting).toHaveCount(0)
+    await expect(weight).toHaveValue('420')
   })
 
   test('quá khung giờ hẹn thì bảo liên hệ Quản trị viên, không hứa giờ mở điểm danh', async ({ page, api }) => {

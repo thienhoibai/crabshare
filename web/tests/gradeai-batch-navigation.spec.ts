@@ -61,8 +61,8 @@ test('tự nối lượt chỉ mở khi được chọn và dùng tiếp mã cua
   await signIn(page, 'OperatorMember')
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'GradingTest', hasHolding: false }))
   const prefix = 'LA'
-  const crabs = [crabOf('C-000103', '0103', { gradeAiPrefix: prefix, gradeAiTag: 'LA-001' }),
-    crabOf('C-000104', '0104', { gradeAiPrefix: prefix, gradeAiTag: 'LA-002' })]
+  const crabs = [crabOf('C-000103', null, { inventoryStatus: 'Received', gradeAiPrefix: prefix, gradeAiTag: 'LA-001' }),
+    crabOf('C-000104', null, { inventoryStatus: 'Received', gradeAiPrefix: prefix, gradeAiTag: 'LA-002' })]
   let current: ReturnType<typeof sessionOf> | null = null
   let completed: ReturnType<typeof sessionOf> | null = null
   api.get('/api/operators/me/devices/ST-01/work', { id: 'work-1', mode: 'Grading', reference: CODE })
@@ -105,7 +105,7 @@ test('lô đã cân đủ không quay về mã001 và có thể chọn lô khác
   api.get('/api/operators/me/devices', [deviceOf({ source: "Real" })])
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, receivedAt: new Date().toISOString(), state: { workId: 'work-1', hardwareOnline: true, busy: false, completed: [] } })
   api.get('/api/operators/me/devices/ST-01/wifi', null)
-  api.get(`/api/batches/${CODE}/crab-units`, [crabOf('C-000103', '0103', { gradeAiPrefix: 'LA', gradeAiTag: 'LA-001' })])
+  api.get(`/api/batches/${CODE}/crab-units`, [crabOf('C-000103', null, { inventoryStatus: 'Received', gradeAiPrefix: 'LA', gradeAiTag: 'LA-001' })])
   api.get(`/api/batches/${CODE}/measurement-sessions`, call => paged(call.query.status === 'Open' ? [] : [session]))
   api.get('/api/measurement-sessions/LAST/measurements', { session, values: [], inferences: [], decision: null })
   await page.goto(`/operator/devices?batch=${CODE}`)

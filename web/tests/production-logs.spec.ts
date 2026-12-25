@@ -136,6 +136,36 @@ test('số đo ngoài khoảng vẫn ghi được và được đánh dấu tron
   await expect(row.getByRole('link', { name: CODE })).toHaveAttribute('href', `/operator/batches/${CODE}/logs`)
 })
 
+test('Lô đã ghi hôm nay mà còn thiếu ngày trước: bấm dòng để ghi bù, chỉ chọn được ngày còn thiếu', async ({ page, api }) => {
+  const missed = [dateFromNow(-6), dateFromNow(-5)]
+  const code = batchRaising.batchCode
+  let rows: ProductionBatchResponse[] = productionBatches.map((b) => (b.batchCode === code ? { ...b, backfillDays: missed } : b))
+  api.get(BATCHES, () => paged(rows, 100))
+  api.post(`/api/batches/${code}/production-logs`, (call) => {
+    const body = call.body as ProductionLogRequest
+    rows = rows.map((b) => (b.batchCode === code ? { ...b, backfillDays: b.backfillDays.filter((d) => d !== body.logDate) } : b))
+    return reply(201, careLog({ id: 70, batchCode: code, ...body, logDate: body.logDate!, note: null, backfilled: true }))
+  })
+  await page.goto(URL)
+  const row = dueRow(page, batchRaising.title)
+  await expect(row).toContainText('Thiếu 2 ngày')
+  await row.click()
+
+  const dialog = page.getByRole('dialog', { name: `Ghi bù nhật ký ${vnDay(missed[0])}` })
+  await expect(dialog.getByLabel('Ngày chăm sóc').getByRole('option')).toHaveText(missed.map((d) => vnDay(d)))
+  await dialog.getByLabel('Ngày chăm sóc').selectOption(vnDay(missed[1]))
+  const second = page.getByRole('dialog', { name: `Ghi bù nhật ký ${vnDay(missed[1])}` })
+  await second.getByLabel('Thức ăn đã cho').fill('2')
+  await second.getByLabel('pH').fill('8')
+  await second.getByLabel('Nhiệt độ').fill('28')
+  await second.getByLabel('Độ mặn').fill('20')
+  await second.getByRole('button', { name: 'Ghi nhật ký' }).click()
+
+  await expect(row).toContainText('Thiếu 1 ngày')
+  const body: ProductionLogRequest = { feedKg: 2, ph: 8, waterTempC: 28, salinityPpt: 20, note: null, logDate: missed[1] }
+  expect(api.sent('POST', `/api/batches/${code}/production-logs`).map((c) => c.body)).toEqual([body])
+})
+
 test('Lô mới thả chưa ghi được nhật ký: không có nút ghi, bấm dòng thì mở nhật ký của Lô', async ({ page, api }) => {
   const stocked: ProductionBatchResponse = { ...productionBatches[0], status: 'Stocked', dayOfCycle: null, latestLog: null, canRecord: false }
   api.get(BATCHES, paged([stocked, { ...productionBatches[1], loggedToday: false }], 100))

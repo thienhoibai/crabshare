@@ -1,15 +1,28 @@
-/* Ghi nhật ký chăm sóc hôm nay cho một Lô (POST /api/batches/{code}/production-logs). Mỗi Lô một bản ghi tay mỗi ngày.
-   Có logDate (yyyy-MM-dd) là ghi bù cho ngày đã bị cảnh báo thiếu nhật ký; ghi xong cảnh báo đó tự đóng.
+/* Ghi nhật ký chăm sóc cho một Lô (POST /api/batches/{code}/production-logs). Mỗi Lô một bản ghi tay mỗi ngày.
+   Mặc định là hôm nay; ghi bù thì chỉ chọn được trong backfillDays, là các ngày còn thiếu mà máy chủ còn cho ghi (yyyy-MM-dd).
    API bắt buộc đủ bốn số: thức ăn, pH, nhiệt độ, độ mặn. Ba chỉ số nước được điền sẵn từ số đo cảm biến gần nhất của Lô
    (GET /api/batches/{code}/water-readings) để người nuôi chỉ cần nhập lượng thức ăn; vẫn sửa tay được. */
 import { useState } from 'react'
 import type { ProductionLogRequest, ProductionLogResponse, WaterReadingResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpConfirm, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { DecimalInput, Field, OpConfirm, Select, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 
 type Typed = number | null | undefined
 const one = (value: number | null | undefined) => (value === null || value === undefined ? null : Math.round(value * 10) / 10)
 
-export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose }: { batchCode: string; batchTitle?: string; logDate?: string; onClose: () => void }) {
+export default function CareLogDialog({ batchCode, batchTitle, logDate: initialDay, backfillDays = [], loggedToday = false, onClose }: {
+  batchCode: string
+  batchTitle?: string
+  /** Ngày mở sẵn; bỏ trống là hôm nay. */
+  logDate?: string
+  backfillDays?: readonly string[]
+  /** Hôm nay đã ghi thì form chỉ còn để ghi bù. */
+  loggedToday?: boolean
+  onClose: () => void
+}) {
+  // Chuỗi rỗng là hôm nay.
+  const [day, setDay] = useState(initialDay ?? '')
+  const logDate = day || undefined
+  const days = [...(loggedToday ? [] : ['']), ...backfillDays]
   const [feedKg, setFeedKg] = useState<number | null>(null)
   // undefined: người dùng chưa gõ, lấy số của cảm biến.
   const [phTyped, setPh] = useState<Typed>(undefined)
@@ -20,7 +33,9 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
   const readings = useGet<WaterReadingResponse[]>(`${api}/water-readings`, undefined, { retry: false })
   // Ghi bù: số cảm biến mới nhất không phải số của ngày đó nên không điền sẵn.
   const latest = !logDate && readings.data?.length ? readings.data[readings.data.length - 1] : null
-  const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, { success: `Đã ghi nhật ký Lô ${batchCode}.`, onSuccess: onClose, quietError: true })
+  const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, {
+    success: logDate ? `Đã ghi bù nhật ký ${formatDate(logDate)} của Lô ${batchCode}.` : `Đã ghi nhật ký Lô ${batchCode}.`, onSuccess: onClose, quietError: true,
+  })
   const ph = phTyped === undefined ? one(latest?.ph) : phTyped
   const waterTempC = tempTyped === undefined ? one(latest?.temperatureC) : tempTyped
   const salinityPpt = salinityTyped === undefined ? one(latest?.salinityPpt) : salinityTyped
@@ -37,6 +52,13 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
       onClose={onClose}
       onConfirm={() => record.mutate({ feedKg, ph, waterTempC, salinityPpt, note: note.trim() || null, logDate })}
     >
+      {days.length > 1 && (
+        <Field label="Ngày chăm sóc" required>
+          <Select value={day} onChange={(e) => setDay(e.target.value)}>
+            {days.map((d) => <option key={d} value={d}>{d ? formatDate(d) : 'Hôm nay'}</option>)}
+          </Select>
+        </Field>
+      )}
       <Field label="Thức ăn đã cho" required>
         <DecimalInput unit="kg" value={feedKg} onChange={setFeedKg} autoFocus />
       </Field>

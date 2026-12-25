@@ -194,7 +194,7 @@ function StationWeighing({ batch, stations, devicesPath, summary, measured, unde
   const open = useGet<WeighingHistoryPage>(sessionsPath,
     { page: 1, pageSize: 1, status: 'Open', stationCode: station.deviceCode }, { refetchInterval: 3000 })
   const activeOpen = open.data?.items[0]
-  // Trạm vừa gửi số cân thì con đó đã đo, dù đề xuất hạng còn đang tính. Con đang xác minh hộp trống không được mở lượt.
+  // Trạm vừa gửi số cân thì con đó đã đo, dù đề xuất hạng còn đang tính. Con đang chờ kết luận hộp trống hoặc cua chết không được mở lượt.
   const done = new Set([...measured, ...(recent.data?.items ?? []).filter((s) => s.weightG != null).map((s) => s.crabCode), ...underCheck ?? []])
   const refresh = () => { void recent.refetch(); void open.refetch(); onWeighed() }
   const busy = !!activeOpen || !!runtime?.state?.busy

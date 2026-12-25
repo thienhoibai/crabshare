@@ -343,9 +343,11 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
-| GET | `/api/admin/tranches` | Status, Q, Page, PageSize |  | TranchePage | Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ (Requested, NeedsExplanation) |
+| GET | `/api/admin/tranches/{id}/conclusions/{auditId}/file` |  |  |  | Tệp chứng cứ của một lần kết luận mốc giữa vụ |
+| GET | `/api/admin/tranches` | Status, Q, Page, PageSize |  | TranchePage | Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ duyệt, chờ giải trình và mốc giữa vụ chờ kết luận |
 | GET | `/api/operator/tranches` | batchCode |  | TrancheResponse[] | Các đợt giải ngân của lô thuộc hộ nuôi tôi, kèm lý do chưa xin được; batchCode để chỉ lấy một lô |
 | POST | `/api/admin/tranches/{id}/block` |  | TrancheDecisionRequest | TrancheResponse | Dừng chi đợt này |
+| POST | `/api/admin/tranches/{id}/conclude` |  | { Accepted?: boolean Reason?: string File?: IFormFile } [form] | TrancheResponse | Kết luận mốc giữa vụ bị vướng: đủ căn cứ thì về hàng chờ duyệt, không đạt thì dừng hẳn |
 | POST | `/api/admin/tranches/{id}/need-explanation` |  | TrancheDecisionRequest | TrancheResponse | Yêu cầu người nuôi giải trình trong 72 giờ (TL-03 §6.4) |
 | POST | `/api/admin/tranches/{id}/release` |  |  | TrancheResponse | Duyệt giải ngân → lệnh chi Disbursement (Created) tới tài khoản nhận tiền của hộ nuôi |
 | POST | `/api/batches/{code}/tranches/{no}/request` |  | TrancheRequestPayload | null | TrancheResponse | UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible |
@@ -447,6 +449,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/qc/batches/{batchCode}/grading/resume` |  |  | HarvestVisitView | Người kiểm đang được phân tiếp tục buổi kiểm đang tạm dừng |
 | POST | `/api/qc/batches/{batchCode}/harvest-incidents/missing-crab` |  | { CrabCode?: string SlotCode?: string Note?: string Photo?: IFormFile } [form] | HarvestIncidentView | Người kiểm báo không tìm thấy cua trong hộp, kèm ảnh |
 | POST | `/api/qc/harvest-assignments/{id}/respond` |  | HarvestRespondRequest | HarvestVisitView | Nhân viên kiểm phẩm nhận, từ chối hoặc trả lại lịch kiểm thu hoạch |
+| POST | `/api/qc/harvest-incidents/{id}/death` |  | DeathVerdictRequest | HarvestIncidentView | Người kiểm xác nhận hoặc bác báo cáo cua chết của người nuôi trong buổi thu hoạch |
 
 ## HarvestSchedule
 

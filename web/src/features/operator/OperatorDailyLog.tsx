@@ -1,5 +1,5 @@
-/* /operator/log — Ghi nhật ký chăm sóc hôm nay cho từng Lô đang lưu nuôi.
-   GET /api/operators/me/production-batches (Lô đang nuôi, đã ghi hôm nay chưa), ghi bằng POST /api/batches/{code}/production-logs (CareLogDialog).
+/* /operator/log — Ghi nhật ký chăm sóc hôm nay cho từng Lô đang lưu nuôi, ghi bù ngày còn thiếu.
+   GET /api/operators/me/production-batches (Lô đang nuôi, đã ghi hôm nay chưa, còn thiếu ngày nào), ghi bằng POST /api/batches/{code}/production-logs (CareLogDialog).
    Các bản đã ghi (GET /api/operators/me/production-logs?from=&to=) nằm trong khối gấp. */
 import { useState } from 'react'
 import { CheckCircle2, NotebookPen } from '../../shared/ui/icons'
@@ -13,6 +13,7 @@ import { logSourceLabel, num, plausibilityLabel } from './opA'
 const PAGE_SIZE = 20
 /** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch (và đã đủ điều kiện ghi). */
 const recordable = (b: ProductionBatchResponse) => b.canRecord && (b.status === 'InProduction' || b.status === 'Harvesting')
+const dueToday = (b: ProductionBatchResponse) => recordable(b) && !b.loggedToday
 
 export default function OperatorDailyLog() {
   const [from, setFrom] = useState('')
@@ -21,7 +22,7 @@ export default function OperatorDailyLog() {
   const [recording, setRecording] = useState<ProductionBatchResponse | null>(null)
   const batches = useGet<PagedResultOfProductionBatchResponse>('/api/operators/me/production-batches', { pageSize: 100 })
   const logs = useGet<PagedResultOfProductionLogResponse>('/api/operators/me/production-logs', { from, to, page, pageSize: PAGE_SIZE })
-  const dueBatches = (batches.data?.items ?? []).filter((b) => recordable(b) && !b.loggedToday)
+  const dueBatches = (batches.data?.items ?? []).filter(dueToday)
   const due = dueBatches.length
   // Chỉ Lô đầu tiên chưa ghi có nút chính.
   const firstDue = dueBatches[0]?.batchCode
@@ -41,24 +42,34 @@ export default function OperatorDailyLog() {
             {data.items.map((b) => (
               <OpRow
                 key={b.batchCode}
-                // Lô cần ghi thì bấm để mở form; Lô đã ghi thì mở nhật ký của Lô.
-                href={recordable(b) && !b.loggedToday ? undefined : `/operator/batches/${encodeURIComponent(b.batchCode)}/logs`}
-                onClick={recordable(b) && !b.loggedToday ? () => setRecording(b) : undefined}
+                // Lô cần ghi hôm nay hoặc còn thiếu ngày thì bấm để mở form; Lô đã đủ thì mở nhật ký của Lô.
+                href={dueToday(b) || b.backfillDays.length > 0 ? undefined : `/operator/batches/${encodeURIComponent(b.batchCode)}/logs`}
+                onClick={dueToday(b) || b.backfillDays.length > 0 ? () => setRecording(b) : undefined}
                 media={crabImg(b.crabType)}
                 title={b.title}
                 sub={`${b.batchCode}${b.dayOfCycle ? ` · ngày nuôi ${b.dayOfCycle}/${b.cycleDays}` : ''}`}
-                mid={b.latestLog && (
+                mid={(b.latestLog || b.backfillDays.length > 0) && (
                   <>
-                    <small>
-                      {formatDate(b.latestLog.logDate)}: {num(b.latestLog.feedKg, ' kg')} thức ăn · pH {num(b.latestLog.ph)} · {num(b.latestLog.waterTempC, ' °C')} · {num(b.latestLog.salinityPpt, ' ‰')}
-                    </small>
-                    {b.latestLog.plausibilityFlag !== 'Ok' && (
-                      <span className="op-inline"><OpBadge tone="warn">{plausibilityLabel(b.latestLog.plausibilityFlag)}</OpBadge></span>
+                    {b.latestLog && (
+                      <small>
+                        {formatDate(b.latestLog.logDate)}: {num(b.latestLog.feedKg, ' kg')} thức ăn · pH {num(b.latestLog.ph)} · {num(b.latestLog.waterTempC, ' °C')} · {num(b.latestLog.salinityPpt, ' ‰')}
+                      </small>
+                    )}
+                    {(b.backfillDays.length > 0 || (b.latestLog && b.latestLog.plausibilityFlag !== 'Ok')) && (
+                      <span className="op-inline">
+                        {b.backfillDays.length > 0 && <OpBadge tone="warn">Thiếu {b.backfillDays.length} ngày</OpBadge>}
+                        {b.latestLog && b.latestLog.plausibilityFlag !== 'Ok' && <OpBadge tone="warn">{plausibilityLabel(b.latestLog.plausibilityFlag)}</OpBadge>}
+                      </span>
                     )}
                   </>
                 )}
                 end={
-                  b.loggedToday ? <span className="op-inline op-ok"><CheckCircle2 size={16} /> Đã ghi</span>
+                  b.loggedToday ? (
+                    <span className="op-inline">
+                      <span className="op-inline op-ok"><CheckCircle2 size={16} /> Đã ghi</span>
+                      {b.backfillDays.length > 0 && <span className="rd-btn rd-btn--sm rd-btn--ghost">Ghi bù</span>}
+                    </span>
+                  )
                     : recordable(b) ? <span className={`rd-btn rd-btn--sm ${b.batchCode === firstDue ? 'rd-btn--primary' : 'rd-btn--ghost'}`}><NotebookPen size={15} /> Ghi hôm nay</span>
                       : null
                 }
@@ -91,6 +102,7 @@ export default function OperatorDailyLog() {
                       key: 'date', header: 'Ngày', cell: (l) => (
                         <>
                           <b>{formatDate(l.logDate)}</b> · <a className="op-link" href={`/operator/batches/${encodeURIComponent(l.batchCode)}/logs`}>{l.batchCode}</a>
+                          {l.backfilled && <> <OpBadge tone="warn">Ghi bù</OpBadge></>}
                           {l.plausibilityFlag !== 'Ok' && <> <OpBadge tone="warn">{plausibilityLabel(l.plausibilityFlag)}</OpBadge></>}
                           {l.source !== 'Manual' && <> <OpBadge>{logSourceLabel(l.source)}</OpBadge></>}
                           {l.note && <><br /><small className="rd-muted">{l.note}</small></>}
@@ -110,7 +122,16 @@ export default function OperatorDailyLog() {
         </OpMore>
       </OpPanel>
 
-      {recording && <CareLogDialog batchCode={recording.batchCode} batchTitle={recording.title} onClose={() => setRecording(null)} />}
+      {recording && (
+        <CareLogDialog
+          batchCode={recording.batchCode}
+          batchTitle={recording.title}
+          logDate={dueToday(recording) ? undefined : recording.backfillDays[0]}
+          backfillDays={recording.backfillDays}
+          loggedToday={!dueToday(recording)}
+          onClose={() => setRecording(null)}
+        />
+      )}
     </>
   )
 }

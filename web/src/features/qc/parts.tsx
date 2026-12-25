@@ -83,7 +83,7 @@ export function BatchOutcome({ summary: s }: { summary: BatchGradingSummary }) {
   return (
     <>
       {verifying > 0
-        ? <OpNote tone="warn">Còn {verifying} con chờ xác minh hộp trống nên lô chưa hoàn tất. Đã chốt {s.approved + s.rejected} con.</OpNote>
+        ? <OpNote tone="warn">Còn {verifying} con chờ kết luận hộp trống hoặc cua chết nên lô chưa hoàn tất. Đã chốt {s.approved + s.rejected} con.</OpNote>
         : <OpEmpty title="Đã phân hạng hết cua hiện có" icon={<Check size={26} />} />}
       <OpFacts items={[
         { label: 'Đã duyệt', value: s.approved, tone: 'ok' },

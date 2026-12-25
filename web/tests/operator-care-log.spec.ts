@@ -1,6 +1,7 @@
 /* Mục "Nhật ký" của trang làm việc một Lô (/operator/batches/:code/logs): các bản đã ghi, ghi nhật ký hôm nay,
    lọc theo ngày, nhật trình gộp và khoảng chỉ số nước để đối chiếu. Trang /operator/log nằm ở production-logs.spec.ts. */
 import type { ProductionLogRequest, ProductionLogResponse, ProductionThresholdRequest, ProductionThresholdState } from '../src/shared/api/api.gen'
+import { formatDateTime } from '../src/shared/lib/format'
 import { dateFromNow, daysFromNow, expect, paged, reply, signIn, test, type Page } from './support/app'
 import { BUSINESS_DATE, CODE, batch, careLog, careLogs, mockOperator, noDevReload, more, panel, thresholdState, thresholds, vnDay, waterReadings } from './support/operator'
 
@@ -135,6 +136,57 @@ test('đã có bản ghi tay hôm nay hoặc Lô chưa được ghi thì không 
   await expect(page.getByText('Thay 30% nước dàn 1')).toBeVisible()
   await expect(page.getByText('Hôm nay đã ghi')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Ghi nhật ký hôm nay' })).toHaveCount(0)
+})
+
+test('thiếu nhật ký hai ngày liền: hiện đúng ngày, ghi bù từng ngày còn thiếu và để lại dấu ghi bù', async ({ page, api }) => {
+  const [first, second] = [dateFromNow(-4), dateFromNow(-3)]
+  let state: ProductionThresholdState = { ...thresholdState, backfillDays: [first, second] }
+  let logs = careLogs
+  api.get(THRESHOLDS, () => state)
+  api.get(LOGS, () => paged(logs, 20))
+  const enteredAt = daysFromNow(0)
+  api.post(LOGS, (call) => {
+    const body = call.body as ProductionLogRequest
+    const saved = careLog({ id: 60, ...body, logDate: body.logDate!, note: null, createdAt: enteredAt, backfilled: true })
+    state = { ...state, backfillDays: state.backfillDays.filter((d) => d !== body.logDate) }
+    logs = [...careLogs, saved]
+    return reply(201, saved)
+  })
+  await page.goto(URL)
+  await expect(page.getByText(`Còn thiếu nhật ký 2 ngày: ${vnDay(first)}, ${vnDay(second)}.`)).toBeVisible()
+  await page.getByRole('button', { name: 'Ghi bù', exact: true }).click()
+
+  const dialog = page.getByRole('dialog', { name: `Ghi bù nhật ký ${vnDay(first)}` })
+  const day = dialog.getByLabel('Ngày chăm sóc')
+  await expect(day.getByRole('option')).toHaveText(['Hôm nay', vnDay(first), vnDay(second)])
+  // Số cảm biến mới nhất là của hôm nay nên không điền cho ngày đã qua.
+  await expect(dialog.getByLabel('pH')).toHaveValue('')
+  await dialog.getByLabel('Thức ăn đã cho').fill('3')
+  await dialog.getByLabel('pH').fill('8')
+  await dialog.getByLabel('Nhiệt độ').fill('28')
+  await dialog.getByLabel('Độ mặn').fill('20')
+  await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: `Đã ghi bù nhật ký ${vnDay(first)} của Lô ${CODE}.` })).toBeVisible()
+  const body: ProductionLogRequest = { feedKg: 3, ph: 8, waterTempC: 28, salinityPpt: 20, note: null, logDate: first }
+  expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([body])
+  await expect(page.getByText(`Còn thiếu nhật ký 1 ngày: ${vnDay(second)}.`)).toBeVisible()
+  // Hôm nay chưa ghi: việc của hôm nay vẫn còn nguyên.
+  await expect(page.getByRole('button', { name: 'Ghi nhật ký hôm nay' })).toBeVisible()
+  const row = page.getByRole('row').filter({ hasText: vnDay(first) })
+  await expect(row).toContainText('Ghi bù')
+  await expect(row).toContainText(`Nhập lúc ${formatDateTime(enteredAt)}`)
+})
+
+test('ghi hôm nay vẫn chọn được ngày thiếu; đổi sang ngày đã qua thì bỏ số cảm biến', async ({ page, api }) => {
+  api.get(THRESHOLDS, { ...thresholdState, backfillDays: [dateFromNow(-3)] })
+  await page.goto(URL)
+  await page.getByRole('button', { name: 'Ghi nhật ký hôm nay' }).click()
+  await expect(careDialog(page).getByLabel('pH')).toHaveValue('8')
+  await careDialog(page).getByLabel('Ngày chăm sóc').selectOption(vnDay(dateFromNow(-3)))
+  const dialog = page.getByRole('dialog', { name: `Ghi bù nhật ký ${vnDay(dateFromNow(-3))}` })
+  await expect(dialog.getByLabel('pH')).toHaveValue('')
+  await expect(dialog.getByText(/lấy từ cảm biến/)).toHaveCount(0)
 })
 
 test('Lô chưa có nhật ký thì hiện một dòng trống, vẫn ghi được', async ({ page, api }) => {

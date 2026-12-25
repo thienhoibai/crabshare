@@ -8,7 +8,7 @@ import type {
 import { PNG, TOKEN, expect, file, photo, reply, signIn, test, type Api } from './support/app'
 import {
   ME, OTHER_QC, approved, approvedBelow, batchGrading, batchSecond, caliperHold, decision, decisions, draft, heldA, heldB, hoursAgo, measuredPoor,
-  mockDecision, mockQc, nearHold, noDevReload, pick, rejected, revised, taskGrading, taskSecondA, valueOf,
+  mockDecision, mockQc, nearHold, noDevReload, pick, rejected, revised, taskGrading, taskSecondA, tasks, valueOf,
 } from './support/qc'
 
 const PAGE = `/qc/grading/${batchGrading.batchCode}`
@@ -814,6 +814,51 @@ test('hộp sửa hạng không có ô chọn khoảng cân; loại bỏ con đ�
   expect(sent.body).toEqual({ LiveStatus: 'Weak', FoodSafety: 'Pass', Reason: 'Yếu hẳn sau một đêm', Photo: 'file:cua-yeu.png' })
   expect(api.writes()).toEqual([`POST ${act(revised, 'reject')}`])
 })
+
+test('con đã duyệt: người không giữ buổi kiểm chỉ xem, không có nút đổi hạng hay loại bỏ', async ({ page, api }) => {
+  // Buổi kiểm đã giao cho người khác hoặc đã xong: việc cân không còn trong danh sách của tôi.
+  api.get('/api/qc/tasks', tasks.filter((t) => t.kind !== 'GradingSession'))
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await main.getByRole('tab', { name: /Đã xử lý/ }).click()
+  await main.getByRole('button', { name: new RegExp(approved.crabCode) }).click()
+
+  await expect(main.getByRole('heading', { name: approved.crabCode, level: 2 })).toBeVisible()
+  await expect(main.getByRole('article').first()).toContainText('Phiên bản 1')
+  await expect(main.getByRole('button', { name: /Đổi size, hạng|^Loại bỏ$/ })).toHaveCount(0)
+})
+
+for (const [name, button, dialogName, action] of [
+  ['đổi hạng', 'Đổi size, hạng', `Đổi hạng ${approved.crabCode}`, 'revise'],
+  ['loại bỏ', 'Loại bỏ', `Loại bỏ ${approved.crabCode}`, 'reject'],
+] as const) {
+  test(`tab cũ ${name} con đã duyệt sau khi buổi kiểm sang người khác: báo tải lại trang, không gửi thêm`, async ({ page, api }) => {
+    api.post(act(approved, action), reply(403, { status: 403, code: 'qc.not_assigned', detail: 'Bạn không được phân công kiểm việc này (BR-017).' }))
+    await page.goto(PAGE)
+    const main = page.getByRole('main')
+    await main.getByRole('tab', { name: /Đã xử lý/ }).click()
+    await main.getByRole('button', { name: new RegExp(approved.crabCode) }).click()
+    await main.getByRole('button', { name: button, exact: true }).click()
+    const dialog = page.getByRole('dialog', { name: dialogName })
+    if (action === 'revise') await dialog.getByLabel('Hạng').selectOption({ label: 'Chưa đạt' })
+    else {
+      await pick(dialog, 'Tình trạng', 'Yếu nặng')
+      await pick(dialog, 'An toàn thực phẩm', 'Không an toàn')
+    }
+    await dialog.getByLabel('Lý do').fill('Yếm mềm khi bóp')
+    await dialog.getByLabel('Chụp ảnh').setInputFiles(photo('can-cu.png'))
+    const send = dialog.getByRole('button', { name: action === 'revise' ? 'Lưu' : 'Loại bỏ', exact: true })
+    await send.click()
+
+    await expect(dialog.getByRole('alert')).toContainText('Việc kiểm lô này không còn phân cho bạn. Tải lại trang để xem kết quả mới nhất.')
+    await expect(send).toBeDisabled()
+    expect(api.writes()).toEqual([`POST ${act(approved, action)}`])
+    api.get('/api/qc/tasks', tasks.filter((t) => t.kind !== 'GradingSession'))
+    await dialog.getByRole('button', { name: 'Tải lại trang' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await expect(main.getByRole('tab', { name: /Đã xử lý/ })).toBeVisible()
+  })
+}
 
 /* ---------- hàng chờ trống và tự làm mới ---------- */
 

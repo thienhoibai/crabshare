@@ -175,7 +175,7 @@ const MAPS = {
     NeedsExplanation: ['Cần giải trình', 'danger'],
     Released: ['Đã giải ngân', 'ok'],
     Blocked: ['Bị dừng chi', 'danger'],
-    Stopped: ['Dừng do thanh lý', 'mute'],
+    Stopped: ['Đã dừng hẳn', 'mute'],
   },
   settlement: {
     Draft: ['Bảng nháp', 'mute'],

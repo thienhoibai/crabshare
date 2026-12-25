@@ -6,10 +6,10 @@ import type {
 } from '../../../shared/api/api.gen'
 import { http, errorMessage } from '../../../shared/api/http'
 import { Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
-import { stockQuery, waitingStock } from '../../qc/manualGrading'
+import { waitingStock } from '../../qc/manualGrading'
 
-function tagNumber(tag: string | null | undefined, prefix: string): number | null {
-  if (!tag?.toUpperCase().startsWith(`${prefix}-`)) return null
+function tagNumber(tag: string | null | undefined, prefix: string | null): number | null {
+  if (!prefix || !tag?.toUpperCase().startsWith(`${prefix}-`)) return null
   const suffix = tag.slice(prefix.length + 1)
   return /^\d{1,6}$/.test(suffix) && Number(suffix) > 0 ? Number(suffix) : null
 }
@@ -35,7 +35,8 @@ export function GradeAiOpenSessionForm({
 }) {
   const batchPath = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const stock = waitingStock(batch.status, batch.hasHolding)
-  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`, stockQuery(stock))
+  // Đọc mọi cua của lô, không chỉ con còn chờ cân: số đã gắn cho con đã phân hạng không cấp lại cho con khác.
+  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`)
 
   const [startFromNumber, setStartFromNumber] = useState<number | null>(null)
   const [customDraft, setCustomDraft] = useState('')
@@ -56,13 +57,14 @@ export function GradeAiOpenSessionForm({
     },
   })
 
-  // Một loại thì API đã lọc theo trạng thái; hai loại thì đọc mọi cua nên lọc ở đây.
-  const units = (crabs.data ?? []).filter((c) => stock.length === 1 || (stock as string[]).includes(c.inventoryStatus))
+  const all = crabs.data ?? []
+  const units = all.filter((c) => (stock as string[]).includes(c.inventoryStatus))
     .sort((a, b) => a.crabCode.localeCompare(b.crabCode))
-  const prefix = (units.find(unit => unit.gradeAiPrefix)?.gradeAiPrefix ?? batch.batchCode).trim().toUpperCase()
-  const codeFor = (n: number) => `${prefix}-${String(n).padStart(3, '0')}`
+  // Mã đầu do máy chủ giữ theo lô. Lô chưa có thì bỏ trống để máy chủ cấp; mã lô có thể dài quá mức trạm nhận nên không gửi thay.
+  const prefix = all.find(unit => unit.gradeAiPrefix)?.gradeAiPrefix?.trim().toUpperCase() ?? null
+  const codeFor = (n: number) => `${prefix ? `${prefix}-` : '#'}${String(n).padStart(3, '0')}`
 
-  const takenNumbers = new Set(units.map(unit => tagNumber(unit.gradeAiTag, prefix)).filter((n): n is number => n !== null))
+  const takenNumbers = new Set(all.map(unit => tagNumber(unit.gradeAiTag, prefix)).filter((n): n is number => n !== null))
   let nextNumber = 1
   const entries = units.map((unit) => {
     const parsed = tagNumber(unit.gradeAiTag, prefix)
@@ -77,13 +79,13 @@ export function GradeAiOpenSessionForm({
 
   useEffect(() => {
     if (!autoAdvance || busy || !crabs.isSuccess || entries.length === 0 || allTagged || activeOpen) return
-    if (assign.isPending || autoLabeledBatchRef.current === prefix) return
-    autoLabeledBatchRef.current = prefix
+    if (assign.isPending || autoLabeledBatchRef.current === batch.batchCode) return
+    autoLabeledBatchRef.current = batch.batchCode
     assign.mutate({
-      prefix,
+      ...(prefix && { prefix }),
       labels: entries.filter(e => !e.isMeasured && !e.unit.gradeAiTag).map((e) => ({ crabCode: e.unit.crabCode, crabNumber: e.num })),
     })
-  }, [autoAdvance, busy, crabs.isSuccess, entries, allTagged, activeOpen, assign, prefix])
+  }, [autoAdvance, busy, crabs.isSuccess, entries, allTagged, activeOpen, assign, batch.batchCode, prefix])
 
   const completedNums = entries.filter((e) => e.isMeasured).map((e) => e.num)
   const lastCompletedNum = completedNums.length > 0 ? Math.max(...completedNums) : 0
@@ -106,7 +108,7 @@ export function GradeAiOpenSessionForm({
     lastAutoOpenedTagRef.current = target.tag
     open.mutate({
       batchCode: batch.batchCode,
-      gradeAiPrefix: prefix,
+      ...(prefix && { gradeAiPrefix: prefix }),
       crabNumber: target.num,
       stationCode,
       procedure: 'Station',
@@ -136,7 +138,7 @@ export function GradeAiOpenSessionForm({
       open.mutate({
         crabCode: allTagged ? null : chosen.unit.crabCode,
         batchCode: batch.batchCode,
-        gradeAiPrefix: prefix,
+        ...(prefix && { gradeAiPrefix: prefix }),
         crabNumber: chosen.num,
         stationCode,
         procedure: 'Station',
@@ -148,7 +150,7 @@ export function GradeAiOpenSessionForm({
     }
   }
 
-  if (crabs.isPending) return <OpNote>Đang đồng bộ danh sách cua của lô {prefix}…</OpNote>
+  if (crabs.isPending) return <OpNote>Đang đồng bộ danh sách cua của lô {batch.batchCode}…</OpNote>
   if (crabs.isError) {
     return (
       <OpNote tone="danger">
@@ -257,7 +259,7 @@ export function GradeAiOpenSessionForm({
               open.mutate({
                 crabCode: allTagged ? null : target.unit.crabCode,
                 batchCode: batch.batchCode,
-                gradeAiPrefix: prefix,
+                ...(prefix && { gradeAiPrefix: prefix }),
                 crabNumber: target.num,
                 stationCode,
                 procedure: 'Station',

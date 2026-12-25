@@ -970,6 +970,40 @@ test('cua đã duyệt hạng không còn liên kết hộp: nhận lại vào h
   expect(api.sent('POST', '/api/crab-units/C-000101/move')[0]!.body).toEqual({ slotCode: '0101', reason: 'Khách trả lại, đã kiểm còn sống' })
 })
 
+test('báo cua chết trong buổi thu hoạch: nói đã gửi QC, con đang chờ không còn nút ghi sự kiện hay chuyển hộp', async ({ page, api, context }) => {
+  let crab = crabOf('C-000101', '0101', {
+    boxes: [{ slotCode: '0101', reason: 'Stock', assignedAt: daysFromNow(-12), leftAt: null, leaveReason: null, evidenceId: null }],
+  })
+  api.get(`/api/batches/${CODE}/crab-units`, () => [crab])
+  api.get('/api/crab-units/C-000101', () => crab)
+  api.get(`/api/batches/${CODE}/device-images/paged`, { items: [], page: 1, pageSize: 6, total: 0 })
+  api.post('/api/evidence', reply(201, {
+    id: 612, batchCode: CODE, slotCode: '0101', capturedAt: daysFromNow(0), receivedAt: daysFromNow(0), latitude: 8.76, longitude: 105.05, sha256: 'e'.repeat(64), perceptualHash: 'e'.repeat(16),
+    riskScore: 0, reviewStatus: 'Accepted', duplicateMatch: 'None', detection: null, captureRequestId: null, captureRequestStatus: null,
+  }))
+  // Đang có buổi kiểm: máy chủ chỉ mở báo cáo chờ người kiểm, con cua vẫn ở hộp.
+  api.post('/api/crab-units/C-000101/events', () => (crab = { ...crab, pendingCheck: 'DeathReport' }))
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: 8.76, longitude: 105.05 })
+  await page.goto(`/operator/batches/${CODE}/holding`)
+  await page.getByText('Từng con cua').click()
+  await page.getByRole('cell', { name: 'C-000101' }).click()
+  const modal = page.getByRole('dialog', { name: 'Con cua C-000101' })
+  await modal.getByRole('button', { name: 'Ghi sự kiện' }).click()
+
+  const form = page.getByRole('dialog', { name: 'Ghi sự kiện' })
+  await form.getByRole('radio', { name: /^Chết/ }).check({ force: true })
+  await form.getByLabel('Chụp hộp 0101').setInputFiles(photo('cua-chet.png'))
+  await form.getByRole('button', { name: 'Ghi cua chết' }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Đã gửi báo cáo. Chờ QC xác nhận.' })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ghi sự kiện.' })).toHaveCount(0)
+  await expect(modal.getByText('Chờ QC xác nhận', { exact: true })).toBeVisible()
+  await expect(modal.getByRole('button', { name: 'Ghi sự kiện' })).toHaveCount(0)
+  await expect(modal.getByRole('button', { name: 'Chuyển hộp' })).toHaveCount(0)
+  expect(api.sent('POST', '/api/crab-units/C-000101/events').map((c) => c.body)).toEqual([{ eventType: 'Died', evidenceId: 612, note: null }])
+})
+
 test('lô đang thanh lý sớm không nhắc xếp hộp cho cua chưa xếp, mà báo chờ cân thẳng', async ({ page, api }) => {
   api.get(`/api/batches/${CODE}/procurement-orders`, [{
     poNo: 'PO-01', batchCode: CODE, supplierPartyId: 10, supplierName: 'Vựa Long Bình',

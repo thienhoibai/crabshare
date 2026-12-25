@@ -1,54 +1,62 @@
-/* /admin/tranches — Duyệt giải ngân theo mốc (GET /api/admin/tranches?q=&status=&page=): duyệt, yêu cầu giải trình trong 72 giờ, hoặc dừng chi.
+/* /admin/tranches — Duyệt giải ngân theo mốc (GET /api/admin/tranches?q=&status=&page=): duyệt, yêu cầu giải trình trong 72 giờ, dừng chi,
+   hoặc kết luận mốc giữa vụ bị vướng (máy chủ trả `conclusion` khi không còn ai khác gỡ được).
    Duyệt thì máy chủ kiểm tra lại điều kiện mốc và lập lệnh chi; tiền chỉ đi khi lệnh chi được gửi ở /admin/finance. */
 import { useState } from 'react'
-import { Ban, CheckCircle2, MessageCircleQuestion } from '../../../shared/ui/icons'
+import { Ban, CheckCircle2, Gavel, MessageCircleQuestion } from '../../../shared/ui/icons'
 import type { TrancheDecisionRequest } from '../../../shared/api/api.gen'
 import {
-  Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge,
-  TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, useUrlFilters,
+  Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpFlow, OpHeading, OpModal, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, RadioCards,
+  SearchBox, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, openFile, plainText, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { Cell, isPast } from '../quality/shared'
-import { BANK_POLL_MS, awaitingBank, canSend, type DisbursementTranche, type DisbursementTranchePage } from './financeModel'
+import { BANK_POLL_MS, awaitingBank, canSend, type DisbursementTranche, type DisbursementTranchePage, type TrancheHistoryStep } from './financeModel'
 
 type Tab = 'pending' | 'Released' | 'Blocked' | 'Planned' | 'Stopped'
-type Action = 'release' | 'need-explanation' | 'block'
+type Decision = 'release' | 'need-explanation' | 'block'
+type Action = Decision | 'conclude' | 'history'
 
 const EMPTY: Record<Tab, string> = {
   pending: 'Không có mốc giải ngân nào chờ duyệt',
   Released: 'Chưa có mốc nào được giải ngân',
   Blocked: 'Không có mốc nào bị dừng chi',
   Planned: 'Không có mốc nào đang chờ người nuôi xin',
-  Stopped: 'Không có mốc nào dừng do thanh lý sớm',
+  Stopped: 'Không có mốc nào đã dừng hẳn',
 }
 
-const ACTIONS: Record<Action, { title: string; confirm: string; variant: 'primary' | 'danger'; done: string; field?: string; effect: string }> = {
+const ACTIONS: Record<Decision, { title: string; confirm: string; variant: 'primary' | 'danger'; done: string; field?: string; effect: string }> = {
   release: { title: 'Duyệt giải ngân', confirm: 'Duyệt giải ngân', variant: 'primary', done: 'Đã duyệt giải ngân và lập lệnh chi.', effect: 'Lệnh chi được lập. Tiền chỉ đi khi bạn gửi lệnh chi.' },
   'need-explanation': { title: 'Yêu cầu giải trình', confirm: 'Gửi yêu cầu', variant: 'primary', done: 'Đã yêu cầu người nuôi giải trình.', field: 'Cần giải trình điều gì', effect: 'Người nuôi có 72 giờ để bổ sung rồi xin lại.' },
   block: { title: 'Dừng chi', confirm: 'Dừng chi', variant: 'danger', done: 'Đã dừng chi mốc giải ngân.', field: 'Lý do dừng chi', effect: 'Người nuôi không xin lại được mốc này.' },
 }
 
-function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTranche; action: Action; onClose: () => void }) {
-  const [reason, setReason] = useState('')
-  const spec = ACTIONS[action]
-  const base = `/api/admin/tranches/${tranche.trancheId}`
-  const options = { quietError: true, success: spec.done, onSuccess: onClose }
-  const release = useSend<DisbursementTranche, void>('post', `${base}/release`, options)
-  const decide = useSend<DisbursementTranche, TrancheDecisionRequest>('post', `${base}/${action}`, options)
-  const text = reason.trim()
+const STEPS: Record<string, string> = {
+  request: 'Hộ nuôi gửi yêu cầu', need_explanation: 'Yêu cầu giải trình', resubmit_explanation: 'Hộ nuôi giải trình',
+  explanation_expired: 'Quá hạn giải trình', block: 'Dừng chi', release: 'Duyệt giải ngân',
+}
 
+const stepName = (s: TrancheHistoryStep) =>
+  s.action === 'conclude' ? (s.accepted ? 'Kết luận đủ căn cứ' : 'Kết luận dừng hẳn') : STEPS[s.action] ?? s.action
+
+function HistorySteps({ steps }: { steps: TrancheHistoryStep[] }) {
   return (
-    <OpConfirm
-      wide
-      title={`${spec.title} · mốc ${tranche.trancheNo}`}
-      sub={`${tranche.batchCode} · ${tranche.operatorName}`}
-      confirmLabel={spec.confirm}
-      variant={spec.variant}
-      pending={release.isPending || decide.isPending}
-      error={release.error ?? decide.error}
-      disabled={!!spec.field && (text.length < 5 || text.length > 300)}
-      onClose={onClose}
-      onConfirm={() => (spec.field ? decide.mutate({ reason: text }) : release.mutate())}
-    >
+    <OpFlow steps={steps.map((s) => ({
+      title: stepName(s),
+      sub: (
+        <>
+          {[formatDateTime(s.at), s.byName].filter(Boolean).join(' · ')}
+          {s.reason && <><br />{s.reason}</>}
+          {s.fileUrl && <><br /><OpBtn sm type="button" variant="ghost" onClick={() => void openFile(s.fileUrl!)}>Xem tệp chứng cứ</OpBtn></>}
+        </>
+      ),
+      state: s.action === 'block' || s.action === 'explanation_expired' || (s.action === 'conclude' && !s.accepted) ? 'bad' : 'done',
+    }))} />
+  )
+}
+
+/** Thông tin của mốc mà người quyết định cần đọc, dùng chung cho hộp duyệt và hộp kết luận. */
+function TrancheFacts({ tranche }: { tranche: DisbursementTranche }) {
+  return (
+    <>
       <OpDl items={[
         { label: 'Điều kiện mở mốc', value: tranche.unlockCondition },
         ...(tranche.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(tranche.stockedAt) }] : []),
@@ -83,14 +91,104 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
           {tranche.receiptSummary.supplierPayables.map((sp) => `${sp.supplierName}: còn nợ ${formatVnd(sp.remainingVnd)}`).join(' · ')}.
         </OpNote>
       )}
+    </>
+  )
+}
+
+function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTranche; action: Decision; onClose: () => void }) {
+  const [reason, setReason] = useState('')
+  const spec = ACTIONS[action]
+  const base = `/api/admin/tranches/${tranche.trancheId}`
+  const options = { quietError: true, success: spec.done, onSuccess: onClose }
+  const release = useSend<DisbursementTranche, void>('post', `${base}/release`, options)
+  const decide = useSend<DisbursementTranche, TrancheDecisionRequest>('post', `${base}/${action}`, options)
+  const text = reason.trim()
+  // Mốc từng bị vướng rồi được kết luận đủ căn cứ: người duyệt đọc lại căn cứ và tệp trước khi chi.
+  const accepted = tranche.history?.filter((s) => s.action === 'conclude' && s.accepted).slice(-1)
+
+  return (
+    <OpConfirm
+      wide
+      title={`${spec.title} · mốc ${tranche.trancheNo}`}
+      sub={`${tranche.batchCode} · ${tranche.operatorName}`}
+      confirmLabel={spec.confirm}
+      variant={spec.variant}
+      pending={release.isPending || decide.isPending}
+      error={release.error ?? decide.error}
+      disabled={!!spec.field && (text.length < 5 || text.length > 300)}
+      onClose={onClose}
+      onConfirm={() => (spec.field ? decide.mutate({ reason: text }) : release.mutate())}
+    >
+      <TrancheFacts tranche={tranche} />
+      {!!accepted?.length && <HistorySteps steps={accepted} />}
       {spec.field && (
         <Field label={spec.field} required hint="Từ 5 ký tự.">
           <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       )}
-      <OpNote tone={action === 'block' ? 'danger' : 'info'}>{spec.effect}</OpNote>
+      <OpNote tone={action === 'block' ? 'danger' : 'info'}>
+        {spec.effect}{action === 'block' && tranche.milestoneKind === 'MidCycle' && ' Đối soát xong thì kết luận ở mục Bị dừng chi, Lô mới quyết toán được.'}
+      </OpNote>
     </OpConfirm>
   )
+}
+
+/** Kết luận một mốc giữa vụ bị vướng. Đủ căn cứ thì mốc về hàng chờ duyệt, không tự chi; dừng hẳn thì không mở lại. */
+function ConcludeDialog({ tranche, onClose }: { tranche: DisbursementTranche; onClose: () => void }) {
+  const { issues, cannotAccept, evidenceRequired } = tranche.conclusion!
+  const [verdict, setVerdict] = useState<'accept' | 'stop' | null>(null)
+  const [reason, setReason] = useState('')
+  const [file, setFile] = useState<File | null>(null)
+  const conclude = useSend<DisbursementTranche, { accepted: boolean; reason: string; file: File | null }>('post', `/api/admin/tranches/${tranche.trancheId}/conclude`, {
+    form: true, quietError: true, onSuccess: onClose,
+    success: (t) => (t.status === 'Stopped' ? 'Đã kết luận dừng hẳn mốc giải ngân.'
+      : t.status === 'Released' ? 'Đã kết luận đủ căn cứ. Gửi lại được lệnh chi của mốc này.'
+        : 'Đã kết luận đủ căn cứ. Mốc trở lại hàng chờ duyệt.'),
+  })
+  const text = reason.trim()
+  const needFile = verdict === 'accept' && evidenceRequired
+
+  return (
+    <OpConfirm
+      wide
+      title={`Kết luận · mốc ${tranche.trancheNo}`}
+      sub={`${tranche.batchCode} · ${tranche.operatorName}`}
+      confirmLabel="Kết luận"
+      variant={verdict === 'stop' ? 'danger' : 'primary'}
+      pending={conclude.isPending}
+      error={conclude.error}
+      disabled={!verdict || text.length < 5 || text.length > 300 || (needFile && !file)}
+      onClose={onClose}
+      onConfirm={() => conclude.mutate({ accepted: verdict === 'accept', reason: text, file })}
+    >
+      {issues.length > 0 && (
+        <OpNote tone="warn"><b>Hồ sơ còn vướng</b>{issues.map((issue) => <div key={issue}>{plainText(issue)}</div>)}</OpNote>
+      )}
+      <TrancheFacts tranche={tranche} />
+      {!!tranche.history?.length && <HistorySteps steps={tranche.history} />}
+      <RadioCards value={verdict} onChange={setVerdict} options={[
+        {
+          value: 'accept', label: 'Đủ căn cứ, xét chi theo hồ sơ', disabled: !!cannotAccept,
+          hint: cannotAccept ? plainText(cannotAccept)
+            : tranche.status === 'Released' ? 'Giữ lệnh chi đã lập, gửi được ngay sau khi kết luận.' : 'Mốc về hàng chờ duyệt. Chưa có lệnh chi cho tới khi bấm Duyệt.',
+        },
+        { value: 'stop', label: 'Không đạt, dừng hẳn mốc này', hint: 'Không mở lại được. Tiền của mốc ở lại Lô, không chuyển cho hộ nuôi.' },
+      ]} />
+      <Field label="Căn cứ kết luận" required hint="Từ 5 ký tự. Hộ nuôi đọc được nội dung này.">
+        <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+      </Field>
+      <Field label="Tệp chứng cứ (ảnh hoặc PDF)" required={needFile} hint={needFile ? 'Hồ sơ còn chỗ vướng nên cần tệp đối soát.' : undefined}>
+        <input type="file" accept="image/*,application/pdf" aria-label="Tệp chứng cứ" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+      </Field>
+    </OpConfirm>
+  )
+}
+
+/** Dòng phụ ở cột tiến trình: hạn giải trình, chỗ đang vướng, hoặc vì sao mốc chưa mở hay bị dừng. */
+const progressNote = (t: DisbursementTranche) => {
+  if (t.status === 'NeedsExplanation') return t.explanationDeadline ? `Hạn giải trình ${formatDateTime(t.explanationDeadline)}` : undefined
+  const why = t.status === 'Requested' || t.status === 'Released' ? t.conclusion?.issues[0] ?? t.conclusion?.cannotAccept : t.blockedReason
+  return why ? plainText(why) : undefined
 }
 
 export default function TranchesPage() {
@@ -104,6 +202,7 @@ export default function TranchesPage() {
   })
 
   const summary = tranches.data?.summary
+  const waiting = summary && summary.requestedCount + summary.explanationCount + summary.concludeCount
 
   return (
     <>
@@ -112,18 +211,19 @@ export default function TranchesPage() {
         value={tab}
         onChange={(key) => filters.set({ tab: key === 'pending' ? null : key })}
         items={[
-          { key: 'pending', label: 'Chờ xử lý', count: summary && summary.requestedCount + summary.explanationCount },
+          { key: 'pending', label: 'Chờ xử lý', count: waiting },
           { key: 'Released', label: 'Đã giải ngân' },
           { key: 'Blocked', label: 'Bị dừng chi' },
           { key: 'Planned', label: 'Chưa tới mốc' },
-          { key: 'Stopped', label: 'Dừng do thanh lý' },
+          { key: 'Stopped', label: 'Đã dừng hẳn' },
         ]}
       />
-      {tab === 'pending' && summary && summary.requestedCount + summary.explanationCount > 0 && (
+      {tab === 'pending' && summary && !!waiting && (
         <OpFacts items={[
           { label: 'Chờ duyệt', value: summary.requestedCount, tone: summary.requestedCount ? 'warn' : undefined },
           { label: 'Tiền chờ duyệt', value: formatVnd(summary.requestedAmount) },
           { label: 'Chờ giải trình', value: summary.explanationCount },
+          { label: 'Chờ kết luận', value: summary.concludeCount, tone: summary.concludeCount ? 'warn' : undefined },
         ]} />
       )}
       <div className="op-toolbar">
@@ -158,7 +258,7 @@ export default function TranchesPage() {
                   cell: (t) => (
                     <Cell
                       main={t.releasedAt ? `Giải ngân ${formatDateTime(t.releasedAt)}` : t.requestedAt ? `Xin ${formatDateTime(t.requestedAt)}` : `Dự kiến ${formatDate(t.plannedDate) || 'chưa có'}`}
-                      sub={t.status === 'NeedsExplanation' && t.explanationDeadline ? `Hạn giải trình ${formatDateTime(t.explanationDeadline)}` : t.status === 'Planned' ? t.blockedReason : undefined}
+                      sub={progressNote(t)}
                     />
                   ),
                 },
@@ -168,7 +268,7 @@ export default function TranchesPage() {
                     <Cell
                       main={
                         <span className="op-inline">
-                          <StatusBadge kind="tranche" value={t.status} />
+                          {t.status === 'Planned' && t.conclusion ? <OpBadge tone="warn">Hộ nuôi chưa gửi</OpBadge> : <StatusBadge kind="tranche" value={t.status} />}
                           {t.status === 'NeedsExplanation' && isPast(t.explanationDeadline) && <OpBadge tone="danger">Quá hạn</OpBadge>}
                         </span>
                       }
@@ -180,17 +280,21 @@ export default function TranchesPage() {
                   key: 'actions', header: '',
                   cell: (t) => (
                     <span className="op-inline">
+                      {t.conclusion && <OpBtn sm onClick={() => setTarget({ tranche: t, action: 'conclude' })}><Gavel size={15} /> Kết luận</OpBtn>}
                       {t.status === 'Requested' && (
                         <>
-                          <OpBtn sm onClick={() => setTarget({ tranche: t, action: 'release' })}><CheckCircle2 size={15} /> Duyệt</OpBtn>
+                          {!t.conclusion && <OpBtn sm onClick={() => setTarget({ tranche: t, action: 'release' })}><CheckCircle2 size={15} /> Duyệt</OpBtn>}
                           <OpBtn sm variant="ghost" onClick={() => setTarget({ tranche: t, action: 'need-explanation' })}><MessageCircleQuestion size={15} /> Giải trình</OpBtn>
                         </>
                       )}
-                      {(t.status === 'Requested' || t.status === 'NeedsExplanation') && (
+                      {!t.conclusion && (t.status === 'Requested' || t.status === 'NeedsExplanation') && (
                         <OpBtn sm variant="danger" onClick={() => setTarget({ tranche: t, action: 'block' })}><Ban size={15} /> Dừng chi</OpBtn>
                       )}
-                      {t.status === 'Released' && t.instructionStatus && canSend(t.instructionStatus) && (
+                      {!t.conclusion && t.status === 'Released' && t.instructionStatus && canSend(t.instructionStatus) && (
                         <a className="rd-btn rd-btn--primary rd-btn--sm" href={`/admin/finance?type=Disbursement&batch=${encodeURIComponent(t.batchCode)}`}>Gửi lệnh chi</a>
+                      )}
+                      {!t.conclusion && ['Released', 'Blocked', 'Stopped'].includes(t.status) && !!t.history?.length && (
+                        <OpBtn sm variant="ghost" onClick={() => setTarget({ tranche: t, action: 'history' })}>Lịch sử</OpBtn>
                       )}
                     </span>
                   ),
@@ -201,7 +305,13 @@ export default function TranchesPage() {
           </OpPanel>
         )}
       </QueryView>
-      {target && <DecisionDialog tranche={target.tranche} action={target.action} onClose={() => setTarget(null)} />}
+      {target && (target.action === 'conclude' ? <ConcludeDialog tranche={target.tranche} onClose={() => setTarget(null)} />
+        : target.action === 'history' ? (
+          <OpModal wide title={`Lịch sử · mốc ${target.tranche.trancheNo}`} sub={`${target.tranche.batchCode} · ${target.tranche.operatorName}`} onClose={() => setTarget(null)}>
+            <HistorySteps steps={target.tranche.history ?? []} />
+          </OpModal>
+        )
+          : <DecisionDialog tranche={target.tranche} action={target.action} onClose={() => setTarget(null)} />)}
     </>
   )
 }

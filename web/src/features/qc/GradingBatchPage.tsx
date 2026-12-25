@@ -17,6 +17,7 @@ import {
 } from '../../shared/ui/console'
 import { BatchWeighingHistory } from '../operator/devices/BatchWeighingHistory'
 import { SessionView } from '../operator/sales/SessionPanel'
+import { isOpenIncident } from '../../shared/harvest/IncidentList'
 import { useHarvestVisit } from '../../shared/harvest/visit'
 import { DecisionCard } from './DecisionCard'
 import { CaliperDialog, DecisionDialog, type DialogKind } from './DecisionDialogs'
@@ -33,7 +34,7 @@ type Tab = 'weigh' | 'waiting' | 'handled'
 const ROLE_ORDER: Record<ManualRole, number> = { session: 0, second: 0, holder: 1, none: 2 }
 
 /** Thẻ một con đang chờ kèm nút thao tác theo vai của tôi. checking: chưa biết tôi có được phân hay không. */
-function WaitingCard({ decision: d, crabType, role, ruleSet, checking, blocked, weigher, onCaliper, onManual, onCommitted, onRefused }: {
+function WaitingCard({ decision: d, crabType, role, ruleSet, checking, blocked, underCheck, weigher, onCaliper, onManual, onCommitted, onRefused }: {
   decision: GradeDecisionResponse
   crabType?: string
   role: ManualRole
@@ -41,6 +42,8 @@ function WaitingCard({ decision: d, crabType, role, ruleSet, checking, blocked, 
   checking: boolean
   /** Buổi kiểm đang tạm dừng hoặc chưa điểm danh hôm nay: chỉ xem, chưa chốt được. */
   blocked?: boolean
+  /** Con này đang chờ kết luận báo cáo cua chết hoặc hộp trống: không ai chốt được. */
+  underCheck?: boolean
   /** Việc cân lô này của tôi: chưa được phân, được phân mà chưa điểm danh, hoặc đã có mặt. */
   weigher: 'none' | 'assigned' | 'arrived'
   onCaliper: () => void
@@ -60,8 +63,10 @@ function WaitingCard({ decision: d, crabType, role, ruleSet, checking, blocked, 
 
   return (
     <>
-      <DecisionCard decision={d} ruleSet={ruleSet} extra={role === 'session' && !needCaliper && !blocked ? caliper : undefined}>
-        {checking ? <OpLoading /> : stuck ? (
+      <DecisionCard decision={d} ruleSet={ruleSet} extra={role === 'session' && !needCaliper && !blocked && !underCheck ? caliper : undefined}>
+        {checking ? <OpLoading /> : underCheck ? (
+          <OpNote tone="warn">Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên nên chưa chốt được.</OpNote>
+        ) : stuck ? (
           <>
             <OpNote tone="warn">
               Thiếu chiều dài mai · Cần QC buổi cân bổ sung.{' '}
@@ -183,7 +188,8 @@ function BatchPage({ batchCode }: { batchCode: string }) {
   const visit = useHarvestVisit(batchCode, hasSession)
   const v = visit.data?.applies ? visit.data : undefined
   const arrived = v ? v.arrivedToday : !!session?.arrivedAt
-  const underCheck = new Set((v?.incidents ?? []).filter((i) => i.kind === 'MissingCrab' && (i.status === 'Open' || i.status === 'AwaitingDeathRecord'))
+  // Hộp trống chờ Quản trị viên, cua chết do người nuôi báo chờ chính người kiểm: chỉ riêng các con này bị khoá.
+  const underCheck = new Set((v?.incidents ?? []).filter((i) => (i.kind === 'MissingCrab' || i.kind === 'DeathReport') && isOpenIncident(i))
     .flatMap((i) => (i.crabCode ? [i.crabCode] : [])))
   const locked = !!v && !v.canMeasure
   useEffect(() => { if (locked) setDirty(false) }, [locked])
@@ -257,7 +263,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
           : <NoneLeft summary={s} synced={synced && !tasks.isPending} reload={reload} onQueue={openQueue} />)}
         {shown === 'handled' && (
           <>
-            <HandledDecisions decisions={handled} bySpec={s?.bySpec ?? []} crabType={s?.crabType} />
+            <HandledDecisions decisions={handled} bySpec={s?.bySpec ?? []} crabType={s?.crabType} canEdit={!!session && (v ? v.canDecide : arrived)} />
             {s && <WeighingLog batchCode={batchCode} crabType={s.crabType} />}
           </>
         )}
@@ -281,6 +287,7 @@ function BatchPage({ batchCode }: { batchCode: string }) {
               ruleSet={ruleSetOf(standards.data, s?.crabType, current.ruleSetVersion)}
               checking={tasks.isPending}
               blocked={!!v && !v.canDecide}
+              underCheck={underCheck.has(current.crabCode)}
               weigher={!session ? 'none' : arrived ? 'arrived' : 'assigned'}
               onCaliper={() => setMeasuring(current)}
               onRefused={reload}

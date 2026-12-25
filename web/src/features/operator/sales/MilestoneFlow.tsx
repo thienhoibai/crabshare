@@ -2,8 +2,8 @@
    Dùng ở trang /operator/disbursements và ở mục "Giải ngân và quyết toán" của trang làm việc Lô. */
 import { useState } from 'react'
 import { HandCoins } from '../../../shared/ui/icons'
-import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, useSend, type FlowStep } from '../../../shared/ui/console'
-import { dueText, enc, type MilestoneTranche } from './common'
+import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, plainText, useSend, type FlowStep } from '../../../shared/ui/console'
+import { batchHref, dueText, enc, type MilestoneTranche } from './common'
 
 const DONE = ['Released']
 const DEAD = ['Blocked', 'Stopped']
@@ -25,9 +25,6 @@ function instructionLabel(status: string | null | undefined): string {
   }
 }
 
-/** Lý do từ máy chủ có kèm mã quy tắc nội bộ; người nuôi chỉ cần đọc phần chữ. */
-const plainReason = (reason: string | null) => reason?.replace(/\s*\((BR|BL|UC|TL)-[^)]*\)/g, '') ?? null
-
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
   const resolvedName = name ?? t.milestoneName ?? undefined
   const heading = resolvedName?.startsWith('Đợt ') ? resolvedName : `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''}`
@@ -35,14 +32,14 @@ function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
   if (t.status === 'Released') {
     return { title, sub: `Đã duyệt ${formatDate(t.releasedAt)} · ${instructionLabel(t.instructionStatus)}`, state: 'done' }
   }
-  if (DEAD.includes(t.status)) return { title, sub: label('tranche', t.status), state: 'bad' }
+  if (DEAD.includes(t.status)) return { title, sub: t.blockedReason ? plainText(t.blockedReason) : label('tranche', t.status), state: 'bad' }
   if (t.status === 'Requested') return { title, sub: 'Chờ Admin duyệt', state: 'now' }
   if (t.status === 'NeedsExplanation') {
     if (t.explanationExpired) {
       return { title, sub: `Đã quá hạn giải trình 72 giờ (${formatDateTime(t.explanationDeadline)}) · Chờ Admin xử lý`, state: 'bad' }
     }
     const due = dueText(t.explanationDeadline)
-    return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${plainReason(t.blockedReason)}` : ''}`, state: 'bad' }
+    return { title, sub: `Cần giải trình trước ${formatDateTime(t.explanationDeadline)}${due ? ` (${due.text})` : ''}${t.blockedReason ? `. ${plainText(t.blockedReason)}` : ''}`, state: 'bad' }
   }
   if (!isNext) {
     return {
@@ -51,14 +48,17 @@ function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
       state: 'todo',
     }
   }
-  const midCycleNote = t.milestoneKind === 'MidCycle' && t.midCycleEligibleAt ? ` · Mở từ ${formatDateTime(t.midCycleEligibleAt)}` : ''
-  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${plainReason(t.blockedReason) ?? t.unlockCondition}${midCycleNote}`, state: 'now' }
+  // Đã thu hoạch mà hồ sơ còn vướng thì mốc không tự trôi qua: Admin kết luận theo những gì đã có.
+  const note = t.conclusion ? ' Không bổ sung được thì Admin kết luận theo hồ sơ.'
+    : t.milestoneKind === 'MidCycle' && t.midCycleEligibleAt ? ` · Mở từ ${formatDateTime(t.midCycleEligibleAt)}` : ''
+  return { title, sub: t.canRequest ? 'Đủ điều kiện xin giải ngân' : `Còn thiếu: ${t.blockedReason ? plainText(t.blockedReason) : t.unlockCondition}${note}`, state: 'now' }
 }
 
 /** Nơi người nuôi tự gỡ được điều đang chặn mốc; các lý do khác chờ Admin hoặc kiểm phẩm. */
 function fixLink(t: MilestoneTranche | undefined): { href: string; text: string } | null {
   if (t?.blockerCode === 'tranche.evidence_flagged') return { href: '/operator/evidence', text: 'Xử lý bằng chứng bị gắn cờ' }
-  if (t?.blockerCode === 'tranche.missing_box_photos') return { href: `/operator/batches/${enc(t.batchCode)}/holding`, text: 'Thêm ảnh hộp ở tab Lưu nuôi' }
+  if (t?.blockerCode === 'tranche.missing_box_photos') return { href: batchHref(t.batchCode, 'holding'), text: 'Thêm ảnh hộp ở tab Lưu nuôi' }
+  if (t?.blockerCode === 'tranche.missing_logs') return { href: batchHref(t.batchCode, 'logs'), text: 'Xem ngày thiếu ở tab Nhật ký' }
   return null
 }
 

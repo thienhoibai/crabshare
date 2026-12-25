@@ -61,6 +61,8 @@ export interface MilestoneTranche {
   explanationEvidenceId?: number | null
   explanationExpired?: boolean | null
   m1InstructionStatus?: string | null
+  /** Có giá trị khi mốc giữa vụ đang chờ Admin kết luận theo hồ sơ. */
+  conclusion?: { issues: string[]; cannotAccept: string | null; evidenceRequired: boolean } | null
 }
 
 const NOT_OPENED = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled']

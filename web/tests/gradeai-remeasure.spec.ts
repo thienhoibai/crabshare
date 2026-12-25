@@ -11,7 +11,7 @@ for (const busy of [false, true]) test(`cân lại giữ mã và lịch sử, tr
   api.get('/api/operators/me/devices', [deviceOf()])
   api.get('/api/operators/me/devices/ST-01/station-state', { fresh: true, receivedAt: new Date().toISOString(), state: { hardwareOnline: true, workId: 'work-1', busy, completed: [] } })
   api.get('/api/operators/me/devices/ST-01/wifi', null)
-  api.get(`/api/batches/${CODE}/crab-units`, [crabOf('C-000103', '0103', { gradeAiPrefix: 'LA', gradeAiTag: 'LA-001' })])
+  api.get(`/api/batches/${CODE}/crab-units`, [crabOf('C-000103', null, { inventoryStatus: 'Received', gradeAiPrefix: 'LA', gradeAiTag: 'LA-001' })])
   api.get(`/api/batches/${CODE}/measurement-sessions`, call => paged(call.query.status === 'Open' ? active ? [active] : [] : [...(active ? [active] : []), old]))
   api.get('/api/measurement-sessions/OLD/measurements', measurementsOf(old))
   api.get('/api/operators/me/devices/ST-01/measurement-sessions/REPEAT/start', null)

@@ -10,7 +10,7 @@ import {
 } from '../../shared/ui/console'
 import { manualErrors } from '../operator/sales/SessionPanel'
 import { ApproveFields, useApproveForm } from './ApproveForm'
-import { SendNote, closeOrRecheck, isConflict, useDecisionSend } from './decisionSend'
+import { RevokedNote, SendNote, closeOrRecheck, isConflict, isRevoked, useDecisionSend } from './decisionSend'
 import { MEASUREMENT_CONFLICT, versionKeys } from './manualGrading'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
@@ -187,6 +187,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
     success: (res) => `Đã đổi ${res.crabCode} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
     onSuccess: onClose,
   })
+  const revoked = isRevoked(send.error)
   return (
     <OpConfirm
       title={`Đổi hạng ${d.crabCode}`}
@@ -194,9 +195,9 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       confirmLabel="Lưu"
       variant="primary"
       pending={send.isPending}
-      error={send.error}
+      error={revoked ? null : send.error}
       disabled={!picked || (roeRequired && !roe) || same || !!errors.weightG || !!errors.lengthCm
-        || reason.trim().length < 3 || !photo}
+        || reason.trim().length < 3 || !photo || revoked}
       onConfirm={() => {
         if (!photo) return
         const payload: Record<string, string | File> = {
@@ -241,6 +242,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       <Field label="Ảnh căn cứ" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
+      {revoked && <RevokedNote />}
     </OpConfirm>
   )
 }

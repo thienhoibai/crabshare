@@ -4,11 +4,11 @@ import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  AuthImage, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
+  LocalError, RECORDABLE_EVENTS, actionError, pendingCheckLabel, recordedText, useAction, usePhotoUpload, type RecordableEvent,
 } from '../opA'
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
 import { acceptsBoxPhoto } from '../BoxPhotoForm'
@@ -154,7 +154,7 @@ export default function BoxDetailPanel({
     const body: CrabEventRequest = { eventType, evidenceId, note: eventNote.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(box.crabCode)}/events`, body)).data
   }, {
-    success: 'Đã ghi sự kiện cho cua.',
+    success: (res) => recordedText(res, 'Đã ghi sự kiện cho cua.'),
     onSuccess: () => {
       setCrabAction('none')
       setEventNote('')
@@ -541,13 +541,18 @@ export default function BoxDetailPanel({
       {/* Hộp đang nuôi cua */}
       {box.crabCode && box.batchCode && (
         <div className="op-form__group">
+          {box.pendingCheck && <OpBadge tone="warn">{pendingCheckLabel(box.pendingCheck)}</OpBadge>}
           <div className="op-inline" style={{ gap: 6, flexWrap: 'wrap' }}>
-            <OpBtn type="button" sm variant={crabAction === 'event' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'event' ? 'none' : 'event')}>
-              <NotebookPen size={14} /> Ghi sự kiện
-            </OpBtn>
-            <OpBtn type="button" sm variant={crabAction === 'move' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'move' ? 'none' : 'move')}>
-              <ArrowRightLeft size={14} /> Chuyển hộp
-            </OpBtn>
+            {!box.pendingCheck && (
+              <>
+                <OpBtn type="button" sm variant={crabAction === 'event' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'event' ? 'none' : 'event')}>
+                  <NotebookPen size={14} /> Ghi sự kiện
+                </OpBtn>
+                <OpBtn type="button" sm variant={crabAction === 'move' ? 'primary' : 'ghost'} onClick={() => setCrabAction(crabAction === 'move' ? 'none' : 'move')}>
+                  <ArrowRightLeft size={14} /> Chuyển hộp
+                </OpBtn>
+              </>
+            )}
             <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/harvest`}>
               <ExternalLink size={14} /> Thu hoạch / đo
             </a>
@@ -556,7 +561,7 @@ export default function BoxDetailPanel({
             </OpBtn>
           </div>
 
-          {crabAction === 'event' && (
+          {crabAction === 'event' && !box.pendingCheck && (
             <form className="op-form" onSubmit={(e) => { e.preventDefault(); recordEvent.mutate() }}>
               <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={[...RECORDABLE_EVENTS]} />
               {eventType === 'Died' && <OpPhoto value={eventPhoto} onChange={setEventPhoto} label={`Chụp hộp ${box.slotCode ?? ''}`} />}
@@ -570,7 +575,7 @@ export default function BoxDetailPanel({
             </form>
           )}
 
-          {crabAction === 'move' && (
+          {crabAction === 'move' && !box.pendingCheck && (
             <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}>
               <Field label="Chuyển sang hộp trống" required>
                 <Select value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>

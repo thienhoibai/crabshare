@@ -5,7 +5,7 @@ import type { HarvestIncidentView, HarvestReportRequest, HarvestVisitView } from
 import {
   DateInput, Field, OpBtn, OpConfirm, OpKv, OpNote, OpPhoto, Select, TextArea, useSend,
 } from '../../../../shared/ui/console'
-import { EXPLANATION, IncidentList, isOpenIncident } from '../../../../shared/harvest/IncidentList'
+import { EXPLANATION, IncidentList, isDeathReport, isOpenIncident } from '../../../../shared/harvest/IncidentList'
 import { atTime, inspectorState, visitWhen } from '../../../../shared/harvest/visit'
 import { enc } from '../../sales/common'
 
@@ -18,7 +18,7 @@ export function HarvestVisitPanel({ view: v }: { view: HarvestVisitView }) {
   const noShow = useSend<unknown, HarvestReportRequest>('post', path, { success: 'Đã báo Quản trị viên.' })
   const [state, tone] = inspectorState(v)
   const open = v.incidents.filter(isOpenIncident)
-  const past = v.incidents.filter((i) => !isOpenIncident(i) && i.kind === 'MissingCrab')
+  const past = v.incidents.filter((i) => !isOpenIncident(i) && (i.kind === 'MissingCrab' || isDeathReport(i)))
 
   return (
     <div className="op-stack" style={{ gap: 12 }}>

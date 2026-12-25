@@ -13,8 +13,8 @@ import {
 } from '../../../../shared/ui/console'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import {
-  RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
-  usePhotoUpload, type RecordableEvent,
+  RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, pendingCheckLabel, recordedText,
+  useAction, usePhotoUpload, type RecordableEvent,
 } from '../../opA'
 import BoxPhotoForm from '../../BoxPhotoForm'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
@@ -44,7 +44,7 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
     }
     const body: CrabEventRequest = { eventType, evidenceId, note: note.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(crab.crabCode)}/events`, body)).data
-  }, { success: 'Đã ghi sự kiện.', onSuccess: onBack })
+  }, { success: (res) => recordedText(res, 'Đã ghi sự kiện.'), onSuccess: onBack })
 
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); record.mutate() }}>
@@ -225,13 +225,14 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
               {c.currentSlotCode && <OpBadge tone="info">Hộp {c.currentSlotCode}</OpBadge>}
               <OpBadge>{label('sex', c.sex)} · {c.receivedWeightG} g lúc nhận</OpBadge>
               {c.replacesCrabCode && <OpBadge tone="gold">Thả bù thay {c.replacesCrabCode}</OpBadge>}
+              {c.pendingCheck && <OpBadge tone="warn">{pendingCheckLabel(c.pendingCheck)}</OpBadge>}
             </span>
             <div className="op-actions">
-              {!CLOSED.includes(c.inventoryStatus) && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
+              {!CLOSED.includes(c.inventoryStatus) && !c.pendingCheck && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
               {canAddPhoto && (c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && c.currentSlotCode && (
                 <OpBtn variant="outline" sm onClick={() => setMode('daily-photo')}><Camera size={14} /> Thêm ảnh hộp hôm nay</OpBtn>
               )}
-              {(c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && (c.currentSlotCode || c.boxes.length > 0) && (
+              {(c.inventoryStatus === 'Holding' || AWAITING_DISPATCH.includes(c.inventoryStatus)) && (c.currentSlotCode || c.boxes.length > 0) && !c.pendingCheck && (
                 <OpBtn variant="ghost" sm onClick={() => setMode('move')}><ArrowRightLeft size={14} /> {c.currentSlotCode ? 'Chuyển hộp' : 'Nhận lại vào hộp'}</OpBtn>
               )}
               {c.inventoryStatus === 'Holding' && c.currentSlotCode && c.boxes.some((b) => !b.leftAt && !b.evidenceId) && (

@@ -32,6 +32,8 @@ export interface BoxLayoutItem {
   deadCrabCode: string | null
   latestEvidence: BoxEvidenceResponse | null
   rackName?: string | null
+  /** Con cua đang chờ kết luận: DeathReport (người kiểm) hoặc MissingCrab (Quản trị viên). */
+  pendingCheck?: string | null
 }
 
 export interface BoxLayoutStats {

@@ -129,11 +129,11 @@ test('từ mục trống sang mục khác thì báo đang tải, không báo tr�
   await page.goto('/admin/tranches')
   await page.getByRole('tab', { name: 'Bị dừng chi' }).click()
   await expect(page.getByText('Không có mốc nào bị dừng chi')).toBeVisible()
-  await page.getByRole('tab', { name: 'Dừng do thanh lý' }).click()
+  await page.getByRole('tab', { name: 'Đã dừng hẳn' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Đang tải…' })).toBeVisible()
   await expect(page.getByText('Không có mốc nào', { exact: false })).toHaveCount(0)
   release()
-  await expect(page.getByText('Không có mốc nào dừng do thanh lý sớm')).toBeVisible()
+  await expect(page.getByText('Không có mốc nào đã dừng hẳn')).toBeVisible()
 })
 
 test('tìm lỗi thì báo lỗi và thử lại được, ô tìm giữ nguyên chữ đã gõ', async ({ page, api }) => {

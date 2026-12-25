@@ -5,7 +5,7 @@ import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import type { BatchResponse, EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
-import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
+import { errorMessage, formatDate, http, toFormData, toast, type Tone } from '../../shared/ui/console'
 
 /** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. Lô CreditA1 trả 0 (không thả bù). */
 export function plannedMaxRestock(
@@ -61,6 +61,11 @@ export type RecordableEvent = (typeof RECORDABLE_EVENTS)[number]['value']
 export const boxReasonLabel = text({ Stock: 'Thả ban đầu', Restock: 'Thả bù', Move: 'Chuyển hộp' })
 export const leaveReasonLabel = text({ Moved: 'Chuyển hộp', Died: 'Cua chết', Harvested: 'Thu hoạch', Lost: 'Thất thoát' })
 export const holdingStatusLabel = text({ Active: 'Đang lưu nuôi', Harvesting: 'Đang thu hoạch', Ended: 'Đã kết thúc', Closed: 'Đã kết thúc' })
+/** Con cua đang bị khoá để chờ kết luận: người kiểm xem báo cáo cua chết, Quản trị viên xem hộp trống. */
+export const pendingCheckLabel = text({ DeathReport: 'Chờ QC xác nhận', MissingCrab: 'Chờ xác minh hộp trống' })
+/** Đang có buổi kiểm thu hoạch thì báo chết chỉ gửi người kiểm, chưa ghi vào tồn. */
+export const recordedText = (crab: { pendingCheck?: string | null }, done: string) =>
+  crab.pendingCheck === 'DeathReport' ? 'Đã gửi báo cáo. Chờ QC xác nhận.' : done
 export const eventSourceLabel = text({ App: 'Người nuôi ghi', Qc: 'Nhân viên kiểm phẩm', Device: 'Thiết bị', System: 'Hệ thống' })
 
 export const milestoneKindLabel = text({ Receipt: 'Nhận cua xong', MidCycle: 'Giữa vụ', Settlement: 'Quyết toán', Custom: 'Mốc riêng' })
@@ -160,6 +165,10 @@ export const dayMonth = (iso: string | null | undefined) => part(iso, { day: '2-
 export const hourMinute = (iso: string | null | undefined) => part(iso, { hour: '2-digit', minute: '2-digit', hour12: false })
 
 export const num = (value: number | null | undefined, unit = '') => (value === null || value === undefined ? '—' : `${new Intl.NumberFormat('vi-VN').format(value)}${unit}`)
+
+/** Vài ngày đầu của một danh sách ngày: "21/12/2026, 22/12/2026 và 5 ngày khác". */
+export const dayList = (days: readonly string[], max = 7) =>
+  days.slice(0, max).map((d) => formatDate(d)).join(', ') + (days.length > max ? ` và ${days.length - max} ngày khác` : '')
 
 /** Vị trí hộp trên dàn: "Dàn 2 · tầng 1 · cột 3". */
 export const boxPlace = (b: { rackNo: number | null; tierNo: number | null; columnNo: number | null }) =>
@@ -294,14 +303,14 @@ export function usePhotoUpload() {
 }
 
 /** Một thao tác ghi gồm nhiều lần gọi nối tiếp (gửi ảnh rồi ghi sự kiện). Thành công thì tải lại mọi truy vấn. */
-export function useAction<TRes, TBody = void>(run: (body: TBody) => Promise<TRes>, options: { success?: string; onSuccess?: (res: TRes) => void } = {}) {
+export function useAction<TRes, TBody = void>(run: (body: TBody) => Promise<TRes>, options: { success?: string | ((res: TRes) => string); onSuccess?: (res: TRes) => void } = {}) {
   const queryClient = useQueryClient()
   return useMutation<TRes, unknown, TBody>({
     retry: false,
     mutationFn: run,
     onSuccess: (res) => {
       void queryClient.invalidateQueries()
-      if (options.success) toast(options.success)
+      if (options.success) toast(typeof options.success === 'function' ? options.success(res) : options.success)
       options.onSuccess?.(res)
     },
   })

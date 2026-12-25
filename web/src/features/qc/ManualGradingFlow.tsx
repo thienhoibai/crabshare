@@ -44,7 +44,7 @@ export interface ManualContext {
   onSending: (sending: boolean) => void
   /** Mở tab Chờ duyệt, bám theo quyết định nếu có. */
   onQueue: (decisionNo?: string) => void
-  /** Con đang chờ xác minh hộp trống. */
+  /** Con đang chờ kết luận hộp trống hoặc cua chết. */
   underCheck?: ReadonlySet<string>
   /** Được báo không tìm thấy cua (người kiểm đang phân, đã điểm danh, lô lưu nuôi). */
   canReportMissing?: boolean
@@ -332,7 +332,7 @@ export function NoneLeft({ summary: s, atStation = 0, processing = 0, onStation,
 
 /* ---------- con đang thao tác ---------- */
 
-function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, roleOf, onLock, onDone, onDirty, onSending, onQueue }: ManualContext & {
+function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, roleOf, underCheck, onLock, onDone, onDirty, onSending, onQueue }: ManualContext & {
   lock: ManualLock
   slotCode: string | null
   hasNext: boolean
@@ -372,6 +372,8 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
   const shell = (children: ReactNode) => (
     <OpPanel accent>
       <CrabHead crabCode={lock.crabCode} slotCode={slotCode} titleRef={titleRef} />
+      {/* Báo cáo tới lúc đang cầm con này: giữ số đang gõ, máy chủ chưa nhận cho tới khi có kết luận. */}
+      {underCheck?.has(lock.crabCode) && <OpNote tone="warn">Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên. Chưa lưu số hay duyệt được.</OpNote>}
       {children}
     </OpPanel>
   )

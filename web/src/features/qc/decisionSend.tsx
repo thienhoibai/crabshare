@@ -5,6 +5,7 @@ import { useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import type { ApproveDecisionRequest, GradeDecisionResponse } from '../../shared/api/api.gen'
+import type { ApiProblem } from '../../shared/api/http'
 import { OpBtn, OpNote, http, label, toFormData, toast } from '../../shared/ui/console'
 import { RefreshCw } from '../../shared/ui/icons'
 import { useMyId } from './qc'
@@ -16,6 +17,9 @@ export const isUncertain = (error: unknown) => axios.isAxiosError(error) && (!er
 
 /** Máy chủ từ chối vì trạng thái đã khác bản người gửi đang xem. */
 export const isConflict = (error: unknown) => axios.isAxiosError(error) && error.response?.status === 409
+
+/** Buổi kiểm đã giao cho người khác hoặc đã kết thúc: trang đang mở là bản cũ, gửi lại cũng bị từ chối. */
+export const isRevoked = (error: unknown) => axios.isAxiosError<ApiProblem>(error) && error.response?.data?.code === 'qc.not_assigned'
 
 /** Phản hồi có đúng là kết quả của thao tác này không. */
 const EXPECTED: Record<DecisionAction, (d: GradeDecisionResponse) => boolean> = {
@@ -35,7 +39,7 @@ function recorded(action: DecisionAction, d: GradeDecisionResponse, body: unknow
 const untouched = (real: GradeDecisionResponse, d: GradeDecisionResponse) =>
   real.decisionNo === d.decisionNo && real.isCurrent && real.status === d.status && real.holdReasons.includes('QcHold') === d.holdReasons.includes('QcHold')
 
-type Phase = 'idle' | 'sending' | 'checking' | 'unknown' | 'closed'
+type Phase = 'idle' | 'sending' | 'checking' | 'unknown' | 'closed' | 'revoked'
 
 export interface DecisionSend<TBody> {
   run: (body: TBody) => void
@@ -123,6 +127,7 @@ export function useDecisionSend<TBody>(d: GradeDecisionResponse, action: Decisio
       else differs(res)
     } catch (failure) {
       if (isUncertain(failure)) return void recheck()
+      if (isRevoked(failure)) return setPhase('revoked')
       gate.current = false
       setPhase('idle')
       setError(failure)
@@ -140,8 +145,19 @@ export function useDecisionSend<TBody>(d: GradeDecisionResponse, action: Decisio
 export const closeOrRecheck = (send: Pick<DecisionSend<never>, 'phase' | 'recheck'>, onClose: () => void) =>
   () => (send.phase === 'unknown' ? send.recheck() : onClose())
 
+/** Tab cũ bị từ chối: chỉ còn việc tải lại trang, không cho gửi tiếp. */
+export function RevokedNote() {
+  return (
+    <div role="alert" className="op-stack" style={{ gap: 10 }}>
+      <OpNote tone="warn">Việc kiểm lô này không còn phân cho bạn. Tải lại trang để xem kết quả mới nhất.</OpNote>
+      <OpBtn type="button" variant="ghost" onClick={() => window.location.reload()}><RefreshCw size={16} /> Tải lại trang</OpBtn>
+    </div>
+  )
+}
+
 /** Dòng báo khi kết quả chưa rõ; đặt trong thẻ hoặc hộp thoại đang gửi. */
 export function SendNote({ send }: { send: Pick<DecisionSend<never>, 'phase' | 'note' | 'recheck'> }) {
+  if (send.phase === 'revoked') return <RevokedNote />
   if (send.phase === 'checking') return <OpNote tone="info">Mất phản hồi, đang đọc lại từ máy chủ…</OpNote>
   if (!send.note) return null
   return (

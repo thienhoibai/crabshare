@@ -1,6 +1,6 @@
 /* Tab "Đã xử lý" của hàng chờ phân hạng: các quyết định đã chốt của Lô; bấm một con để xem quyết định hiện hành,
    đổi size, hạng hoặc loại bỏ (BR-157). Phiên bản cũ và chi tiết số đo nằm trong phần gấp lại.
-   GET /api/crab-units/{crabCode}/grade-decisions. Người không đủ quyền bấm thì lỗi của máy chủ hiện trong hộp xác nhận. */
+   GET /api/crab-units/{crabCode}/grade-decisions. Chỉ người đang giữ buổi kiểm mới thấy nút đổi hạng và loại bỏ; máy chủ kiểm lại lúc ghi. */
 import { useState } from 'react'
 import { ArrowLeft, Pencil, Trash2 } from '../../shared/ui/icons'
 import type { GradeDecisionResponse, SpecCount } from '../../shared/api/api.gen'
@@ -56,7 +56,7 @@ function Version({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: stri
   )
 }
 
-function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabType?: string; onBack: () => void }) {
+function CrabHistory({ crabCode, crabType, canEdit, onBack }: { crabCode: string; crabType?: string; canEdit: boolean; onBack: () => void }) {
   const history = useGet<GradeDecisionResponse[]>(`/api/crab-units/${encodeURIComponent(crabCode)}/grade-decisions`)
   const [dialog, setDialog] = useState<'revise' | 'reject' | null>(null)
   const sizeName = useSizeName(crabType)
@@ -69,7 +69,7 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
           return (
             <>
               <Version d={current} sizeName={sizeName} />
-              {current.isCurrent && current.status === 'Approved' && (
+              {canEdit && current.isCurrent && current.status === 'Approved' && (
                 <div className="qc-acts">
                   <OpBtn onClick={() => setDialog('revise')}><Pencil size={17} /> Đổi size, hạng</OpBtn>
                   <OpBtn variant="danger" onClick={() => setDialog('reject')}><Trash2 size={17} /> Loại bỏ</OpBtn>
@@ -89,10 +89,16 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
   )
 }
 
-export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: GradeDecisionResponse[]; bySpec: SpecCount[]; crabType?: string }) {
+export function HandledDecisions({ decisions, bySpec, crabType, canEdit }: {
+  decisions: GradeDecisionResponse[]
+  bySpec: SpecCount[]
+  crabType?: string
+  /** Người xem đang giữ buổi kiểm của lô, đã điểm danh và buổi không tạm dừng. */
+  canEdit: boolean
+}) {
   const [crab, setCrab] = useState<string | null>(null)
   const sizeName = useSizeName(crabType)
-  if (crab) return <CrabHistory crabCode={crab} crabType={crabType} onBack={() => setCrab(null)} />
+  if (crab) return <CrabHistory crabCode={crab} crabType={crabType} canEdit={canEdit} onBack={() => setCrab(null)} />
   if (decisions.length === 0) return <OpEmpty title="Chưa có con nào được duyệt hoặc loại" />
   return (
     <OpPanel>

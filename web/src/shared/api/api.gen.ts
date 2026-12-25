@@ -780,6 +780,7 @@ export interface BoxLayoutItemResponse {
   deadCrabCode: string | null
   latestEvidence: BoxEvidenceResponse | null
   rackName?: string | null
+  pendingCheck?: string | null
 }
 
 export interface BoxLayoutResponse {
@@ -829,6 +830,7 @@ export interface BoxStateResponse {
   rowCode?: string | null
   evidenceId?: number | null
   crabStatus?: string | null
+  pendingCheck?: string | null
 }
 
 export interface BulkBoxItemPatch {
@@ -1221,6 +1223,7 @@ export interface CrabUnitResponse {
   gradeAiPrefix?: string | null
   supplierName?: string | null
   originNeedsReview?: boolean
+  pendingCheck?: string | null
 }
 
 export interface CreateBoxRequest {
@@ -1280,6 +1283,11 @@ export interface DashboardLog {
   waterTempC: number | null
   salinityPpt: number | null
   feedKg: number | null
+}
+
+export interface DeathVerdictRequest {
+  confirmed: boolean | null
+  note?: string | null
 }
 
 export interface DecisionBatchFacts {
@@ -1818,7 +1826,7 @@ export interface GradeAiLabel {
 }
 
 export interface GradeAiLabelsRequest {
-  prefix: string
+  prefix?: string | null
   labels: GradeAiLabel[]
 }
 
@@ -3597,6 +3605,7 @@ export interface ProductionBatchResponse {
   loggedToday: boolean
   canRecord: boolean
   businessDate: string
+  backfillDays: string[]
 }
 
 export interface ProductionLogRequest {
@@ -3623,6 +3632,7 @@ export interface ProductionLogResponse {
   createdAt: string
   thresholdVersion: number | null
   thresholdsApplied: ProductionThresholdResponse | null
+  backfilled: boolean
 }
 
 export interface ProductionThresholdRequest {
@@ -3653,6 +3663,7 @@ export interface ProductionThresholdState {
   canConfigure: boolean
   canRecord: boolean
   current: ProductionThresholdResponse | null
+  backfillDays: string[]
 }
 
 export interface ProposeDecisionRequest {
@@ -5356,6 +5367,7 @@ export interface TrancheSummary {
   requestedCount: number
   requestedAmount: number
   explanationCount: number
+  concludeCount: number
 }
 
 export interface UnmatchedTransactionResponse {

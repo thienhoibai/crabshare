@@ -1,7 +1,7 @@
-/* Quản trị duyệt giải ngân theo mốc (/admin/tranches): duyệt, yêu cầu giải trình, dừng chi.
+/* Quản trị duyệt giải ngân theo mốc (/admin/tranches): duyệt, yêu cầu giải trình, dừng chi, kết luận mốc giữa vụ bị vướng.
    Kiểm tra một dòng mốc hiện gì (điều kiện mở mốc, số tiền, tiến trình), hộp xác nhận và đúng lời gọi đã gửi. */
 import type { TrancheDecisionRequest } from '../src/shared/api/api.gen'
-import { daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
+import { PNG, daysFromNow, expect, file, photo, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
   fact, mockAdmin, overdueTranche, plannedTranche, releasedTranche, requestedTranche, requestedTranche2, shownDate, shownDateTime,
   tranches, type DisbursementTranche,
@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, api }) => {
 test('hàng chờ xử lý: mỗi mốc hiện Lô, điều kiện mở mốc, số tiền, tiến trình và trạng thái', async ({ page, api }) => {
   await page.goto('/admin/tranches')
   await expect(page.getByRole('heading', { name: 'Duyệt giải ngân', level: 1 })).toBeVisible()
-  await expect(page.getByRole('tab')).toHaveText(['Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
+  await expect(page.getByRole('tab')).toHaveText(['Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Đã dừng hẳn'])
   await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveAttribute('aria-selected', 'true')
   // Mục chờ xử lý không gửi status: máy chủ tự trả các mốc đã xin và các mốc cần giải trình.
   expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])
@@ -195,8 +195,8 @@ test('các mục khác gửi đúng status lên máy chủ và có câu trống 
 
   await page.getByRole('tab', { name: 'Bị dừng chi' }).click()
   await expect(page.getByText('Không có mốc nào bị dừng chi')).toBeVisible()
-  await page.getByRole('tab', { name: 'Dừng do thanh lý' }).click()
-  await expect(page.getByText('Không có mốc nào dừng do thanh lý sớm')).toBeVisible()
+  await page.getByRole('tab', { name: 'Đã dừng hẳn' }).click()
+  await expect(page.getByText('Không có mốc nào đã dừng hẳn')).toBeVisible()
 
   expect(api.sent('GET', LIST).map((c) => c.query.status)).toEqual([undefined, 'Released', 'Planned', 'Blocked', 'Stopped'])
   expect(api.writes()).toEqual([])
@@ -266,3 +266,130 @@ test('V2 mốc 1 tách biệt ngân sách đầu vào, hộ nuôi tự bù vư�
   const dlg = page.getByRole('dialog', { name: 'Duyệt giải ngân · mốc 1' })
   await expect(dlg.getByText(/Ngân sách 4\.000\.000\s.*Tự bù vượt 200\.000\s.*Vận hành bảo toàn 1\.000\.000/)).toBeVisible()
 })
+
+/* ---------- Kết luận mốc giữa vụ bị vướng ---------- */
+
+const PHOTO_LOST = 'Ảnh đã chốt lúc gửi của 1 hộp không còn hợp lệ: 0001.'
+const PROOF_URL = `${LIST}/${requestedTranche.trancheId}/conclusions/905/file`
+const asked = { action: 'request', at: daysFromNow(-3), reason: null, accepted: null, byName: 'Nguyễn Văn Năm', fileUrl: null }
+const blockedTranche: DisbursementTranche = {
+  ...requestedTranche, milestoneKind: 'MidCycle', status: 'Blocked', blockedReason: 'Đợt này đã bị dừng chi. Lý do: Ảnh hộp 0001 bị bác',
+  conclusion: { issues: [PHOTO_LOST], cannotAccept: null, evidenceRequired: true },
+  history: [asked, { action: 'block', at: daysFromNow(-2), reason: 'Ảnh hộp 0001 bị bác', accepted: null, byName: 'Đỗ Quang Huy', fileUrl: null }],
+}
+const conclude = (page: Page) => page.getByRole('dialog', { name: 'Kết luận · mốc 2' })
+
+test('kết luận đủ căn cứ: thấy chỗ vướng và lịch sử, phải kèm tệp chứng cứ, mốc trở về hàng chờ duyệt', async ({ page, api }) => {
+  const list = serveTranches(api, [blockedTranche])
+  const grounds = 'Đã đối chiếu ảnh gốc trên máy chụp'
+  api.post(`${LIST}/${blockedTranche.trancheId}/conclude`, () => list.change(blockedTranche.trancheId, {
+    status: 'Requested', conclusion: null, blockedReason: null,
+    history: [...blockedTranche.history!, { action: 'conclude', at: daysFromNow(0), reason: grounds, accepted: true, byName: 'Đỗ Quang Huy', fileUrl: PROOF_URL }],
+  }))
+
+  await page.goto('/admin/tranches')
+  await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveText('Chờ xử lý1')
+  await expect(fact(page, 'Chờ kết luận')).toContainText('1')
+  const waiting = row(page, blockedTranche)
+  await expect(waiting.getByText('Bị dừng chi', { exact: true })).toBeVisible()
+  await expect(waiting).toContainText('Lý do: Ảnh hộp 0001 bị bác')
+  await expect(waiting.getByRole('button')).toHaveText(['Kết luận'])
+
+  await waiting.getByRole('button', { name: 'Kết luận' }).click()
+  const dialog = conclude(page)
+  await expect(dialog).toContainText(PHOTO_LOST)
+  await expect(fact(dialog, 'Số tiền của mốc')).toContainText(vnd(54_000_000))
+  const steps = dialog.getByRole('listitem').filter({ hasText: 'Dừng chi' })
+  await expect(steps).toContainText('Ảnh hộp 0001 bị bác')
+  await expect(steps).toContainText('Đỗ Quang Huy')
+  await expect(steps).toContainText(await shownDateTime(page, blockedTranche.history![1].at))
+
+  const submit = dialog.getByRole('button', { name: 'Kết luận' })
+  await dialog.getByLabel('Căn cứ kết luận').fill(`  ${grounds}  `)
+  await expect(submit).toBeDisabled()
+  await dialog.getByText(/^Đủ căn cứ/).click()
+  // Hồ sơ còn chỗ vướng: chưa có tệp thì chưa gửi được.
+  await expect(submit).toBeDisabled()
+  await dialog.getByLabel(/^Tệp chứng cứ/).setInputFiles(photo('doi-soat.png'))
+  await submit.click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Đã kết luận đủ căn cứ. Mốc trở lại hàng chờ duyệt.' })).toBeVisible()
+  await expect(dialog).toHaveCount(0)
+  expect(api.sent('POST', `${LIST}/${blockedTranche.trancheId}/conclude`).map((c) => c.body)).toEqual([
+    { accepted: 'true', reason: grounds, file: 'file:doi-soat.png' },
+  ])
+  // Kết luận không phải là duyệt chi: vẫn còn bước Duyệt.
+  await expect(row(page, blockedTranche).getByText('Đã xin giải ngân')).toBeVisible()
+  await expect(row(page, blockedTranche).getByRole('button')).toHaveText(['Duyệt', 'Giải trình', 'Dừng chi'])
+  // Người duyệt đọc được căn cứ đã kết luận trước khi bấm Duyệt.
+  await row(page, blockedTranche).getByRole('button', { name: 'Duyệt' }).click()
+  const accepted = page.getByRole('dialog', { name: 'Duyệt giải ngân · mốc 2' }).getByRole('listitem')
+  await expect(accepted).toContainText('Kết luận đủ căn cứ')
+  await expect(accepted).toContainText(grounds)
+  await expect(accepted.getByRole('button', { name: 'Xem tệp chứng cứ' })).toBeVisible()
+})
+
+test('kết luận dừng hẳn: không bắt buộc tệp, mục Đã dừng hẳn xem lại được lý do, người kết luận và tệp', async ({ page, api }) => {
+  const list = serveTranches(api, [blockedTranche])
+  const reason = 'Không có ảnh gốc để đối chiếu'
+  api.post(`${LIST}/${blockedTranche.trancheId}/conclude`, () => list.change(blockedTranche.trancheId, {
+    status: 'Stopped', conclusion: null, blockedReason: `Quản trị viên đã kết luận dừng hẳn đợt này. Lý do: ${reason}`,
+    history: [...blockedTranche.history!, { action: 'conclude', at: daysFromNow(0), reason, accepted: false, byName: 'Đỗ Quang Huy', fileUrl: PROOF_URL }],
+  }))
+  api.get(PROOF_URL, () => file(PNG, 'image/png'))
+
+  await page.goto('/admin/tranches')
+  await row(page, blockedTranche).getByRole('button', { name: 'Kết luận' }).click()
+  const dialog = conclude(page)
+  await dialog.getByText(/^Không đạt, dừng hẳn/).click()
+  await expect(dialog).toContainText('Không mở lại được')
+  await dialog.getByLabel('Căn cứ kết luận').fill(reason)
+  await dialog.getByRole('button', { name: 'Kết luận' }).click()
+
+  await expect(page.getByRole('status').filter({ hasText: 'Đã kết luận dừng hẳn mốc giải ngân.' })).toBeVisible()
+  expect(api.sent('POST', `${LIST}/${blockedTranche.trancheId}/conclude`).map((c) => c.body)).toEqual([{ accepted: 'false', reason }])
+  await expect(row(page, blockedTranche)).toHaveCount(0)
+
+  await page.getByRole('tab', { name: 'Đã dừng hẳn' }).click()
+  const stopped = row(page, blockedTranche)
+  await expect(stopped).toContainText(`Lý do: ${reason}`)
+  await expect(stopped.getByRole('button')).toHaveText(['Lịch sử'])
+  await stopped.getByRole('button', { name: 'Lịch sử' }).click()
+  const history = page.getByRole('dialog', { name: 'Lịch sử · mốc 2' })
+  const last = history.getByRole('listitem').last()
+  await expect(last).toContainText('Kết luận dừng hẳn')
+  await expect(last).toContainText(reason)
+  await expect(last).toContainText('Đỗ Quang Huy')
+  await last.getByRole('button', { name: 'Xem tệp chứng cứ' }).click()
+  await expect.poll(() => api.sent('GET', PROOF_URL).length).toBe(1)
+})
+
+test('điều kiện khác chưa đạt thì nêu rõ và chỉ kết luận dừng hẳn được', async ({ page, api }) => {
+  const cannotAccept = 'Còn công nợ vựa quá hạn 3.500.000 đ chưa trả.'
+  serveTranches(api, [{ ...blockedTranche, conclusion: { issues: [], cannotAccept, evidenceRequired: false } }])
+  await page.goto('/admin/tranches')
+  await row(page, blockedTranche).getByRole('button', { name: 'Kết luận' }).click()
+  const dialog = conclude(page)
+  await expect(dialog.getByRole('radio', { name: /^Đủ căn cứ/ })).toBeDisabled()
+  await expect(dialog).toContainText(cannotAccept)
+  await expect(dialog.getByRole('radio', { name: /^Không đạt, dừng hẳn/ })).toBeEnabled()
+})
+
+const STUCK: { name: string; tranche: Partial<DisbursementTranche>; status: string; why: string; buttons: string[] }[] = [
+  { name: 'ảnh bị bác khi đang chờ duyệt', tranche: { status: 'Requested', conclusion: { issues: [PHOTO_LOST], cannotAccept: null, evidenceRequired: true } }, status: 'Đã xin giải ngân', why: PHOTO_LOST, buttons: ['Kết luận', 'Giải trình'] },
+  { name: 'quá hạn giải trình', tranche: { status: 'NeedsExplanation', explanationDeadline: daysFromNow(-1), conclusion: { issues: [], cannotAccept: null, evidenceRequired: false } }, status: 'Quá hạn', why: 'Hạn giải trình', buttons: ['Kết luận'] },
+  { name: 'thu hoạch mà chưa gửi', tranche: { status: 'Planned', requestedAt: null, blockedReason: 'Thiếu 1 ngày nhật ký chăm sóc tới mốc (BR-145): 14/12.', conclusion: { issues: ['Thiếu 1 ngày nhật ký'], cannotAccept: null, evidenceRequired: true } }, status: 'Hộ nuôi chưa gửi', why: 'Thiếu 1 ngày nhật ký chăm sóc tới mốc: 14/12.', buttons: ['Kết luận'] },
+  { name: 'lệnh chi thất bại sau khi Lô dừng', tranche: { status: 'Released', releasedAt: daysFromNow(-1), instructionId: 90, instructionStatus: 'Failed', conclusion: { issues: [], cannotAccept: 'Lô đã dừng nuôi nên không gửi lại lệnh chi thất bại.', evidenceRequired: false } }, status: 'Đã giải ngân', why: 'Lô đã dừng nuôi nên không gửi lại lệnh chi thất bại.', buttons: ['Kết luận'] },
+]
+for (const c of STUCK) {
+  test(`mốc giữa vụ vướng vì ${c.name}: nằm trong hàng chờ, nêu lý do, có nút Kết luận`, async ({ page, api }) => {
+    serveTranches(api, [{ ...blockedTranche, blockedReason: null, ...c.tranche }])
+    await page.goto('/admin/tranches')
+    const waiting = row(page, blockedTranche)
+    await expect(waiting.getByText(c.status, { exact: true })).toBeVisible()
+    await expect(waiting).toContainText(c.why)
+    await expect(waiting.getByRole('button')).toHaveText(c.buttons)
+    // Lệnh thất bại sau khi Lô dừng thì máy chủ không cho gửi lại nên không mời gửi.
+    await expect(waiting.getByRole('link', { name: 'Gửi lệnh chi' })).toHaveCount(0)
+  })
+}

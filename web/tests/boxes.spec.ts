@@ -466,6 +466,27 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
   await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()
 })
 
+test('hộp có cua đang chờ kết luận nói rõ đang chờ gì, không cho ghi sự kiện hay chuyển hộp', async ({ page, api }) => {
+  const items: BoxLayoutItem[] = [
+    slotItem(1, 'A', 1, 1, 1, '0001', 'Occupied', { crabCode: 'CU-A1', pendingCheck: 'DeathReport' }),
+    slotItem(2, 'A', 1, 1, 2, '0002', 'Occupied', { crabCode: 'CU-A2', pendingCheck: 'MissingCrab' }),
+    slotItem(3, 'A', 1, 1, 3, '0003', 'Occupied', { crabCode: 'CU-A3' }),
+  ]
+  api.get(LAYOUT_API, { approvedSlotCapacity: 1_000_000, layoutVersion: '4:pending', stats: buildStats(items), items })
+  await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
+
+  for (const [slot, text] of [['0001', 'Chờ QC xác nhận'], ['0002', 'Chờ xác minh hộp trống']] as const) {
+    await page.getByRole('button', { name: new RegExp(`^Hộp ${slot} ·`) }).click()
+    await expect(page.getByText(text, { exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ghi sự kiện' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Chuyển hộp' })).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: /^Hộp 0003 ·/ }).click()
+  await expect(page.getByRole('button', { name: 'Ghi sự kiện' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Chuyển hộp' })).toBeVisible()
+})
+
 test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, tìm hộp tự nhảy trang, lọc trạng thái và gọn trên 2D/mobile', async ({ page, api }) => {
   const items: BoxLayoutItem[] = []
   let id = 1

@@ -36,13 +36,14 @@ const any = (value: string | undefined, actual: string | null) => !value || actu
 
 /** GET /api/admin/tranches: không gửi status thì trả các mốc đang chờ xử lý, có status thì lọc đúng trạng thái đó. */
 export const trancheListReply = (rows: Rows<DisbursementTranche>) => listReply(rows, {
-  where: (t, { status }) => (status ? t.status === status : t.status === 'Requested' || t.status === 'NeedsExplanation'),
+  where: (t, { status }) => (status ? t.status === status : t.status === 'Requested' || t.status === 'NeedsExplanation' || !!t.conclusion),
   extra: (all) => {
     const requested = all.filter((t) => t.status === 'Requested')
     return {
       summary: {
         requestedCount: requested.length, requestedAmount: sum(requested.map((t) => t.plannedAmount)),
         explanationCount: all.filter((t) => t.status === 'NeedsExplanation').length,
+        concludeCount: all.filter((t) => t.conclusion && t.status !== 'Requested' && t.status !== 'NeedsExplanation').length,
       },
     }
   },
