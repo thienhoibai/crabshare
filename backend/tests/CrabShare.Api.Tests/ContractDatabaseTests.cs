@@ -114,7 +114,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V113: mẫu có địa chỉ, điện thoại hai Bên
+        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V118: mẫu có địa chỉ, điện thoại hai Bên
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
