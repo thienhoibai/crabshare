@@ -32,6 +32,9 @@ public sealed record EmailMessage(string To, string Subject, string HtmlBody, st
 public interface IEmailSender
 {
     Task SendAsync(EmailMessage message, CancellationToken ct);
+
+    /// <summary>Gửi và chờ kết quả, dành cho nơi tự lưu thư và tự gửi lại; lỗi máy chủ thư ném ra cho nơi gọi.</summary>
+    Task SendNowAsync(EmailMessage message, CancellationToken ct) => SendAsync(message, ct);
 }
 
 /// <summary>

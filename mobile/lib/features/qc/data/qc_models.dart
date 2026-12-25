@@ -48,6 +48,15 @@ class QcTask {
     this.scheduleExpiresAt,
     this.requiredBoxCodes = const [],
     this.recheckBoxCodes = const [],
+    this.siteName,
+    this.siteAddress,
+    this.slotStartsAt,
+    this.slotEndsAt,
+    this.canRespond = false,
+    this.canWithdraw = false,
+    this.canSubmitReport = true,
+    this.lateReasonRequired = false,
+    this.blockedReason,
   });
   final int assignmentId;
   final String kind;
@@ -83,10 +92,40 @@ class QcTask {
   /// Phần của [requiredBoxCodes] phải kiểm lại vì lần trước không thấy cua.
   final List<String> recheckBoxCodes;
 
+  /// Nơi đến của việc; máy chủ chỉ gửi khi việc gắn với một trại hay trạm.
+  final String? siteName;
+  final String? siteAddress;
+
+  /// Khung giờ hẹn thăm trại. Trống với lần thăm giao tay trước khi có lịch hẹn.
+  final DateTime? slotStartsAt;
+  final DateTime? slotEndsAt;
+
+  /// Việc máy chủ đang cho làm với lần thăm trại: trả lời lời mời, báo bận, lập biên bản.
+  final bool canRespond;
+  final bool canWithdraw;
+  final bool canSubmitReport;
+
+  /// Đã qua khung hẹn nên biên bản phải kèm lý do nộp muộn.
+  final bool lateReasonRequired;
+
+  /// Vì sao chưa lập được biên bản hoặc không trả lời được nữa.
+  final String? blockedReason;
+
+  /// Lần thăm trại đã có ngày và khung; việc cũ giao tay không có.
+  bool get isScheduledVisit => kind == QcKinds.visit && (scheduledDate ?? '').isNotEmpty && slotStartsAt != null;
   bool get isRescheduleProposal => targetType == 'ProcurementOrderReschedule';
   bool get isPoSchedule => targetType == 'ProcurementOrder' || targetType == 'ProcurementOrderReschedule';
 
   factory QcTask.fromJson(Json j) => QcTask(
+    siteName: strOrNull(asJsonOrNull(j['location']) ?? const {}, 'siteName'),
+    siteAddress: strOrNull(asJsonOrNull(j['location']) ?? const {}, 'address'),
+    slotStartsAt: dateOrNull(j, 'slotStartsAt'),
+    slotEndsAt: dateOrNull(j, 'slotEndsAt'),
+    canRespond: boolOf(j, 'canRespond'),
+    canWithdraw: boolOf(j, 'canWithdraw'),
+    canSubmitReport: boolOf(j, 'canSubmit', true),
+    lateReasonRequired: boolOf(j, 'lateReasonRequired'),
+    blockedReason: strOrNull(j, 'blockedReason'),
     assignmentId: intOf(j, 'assignmentId'),
     kind: str(j, 'kind'),
     batchCode: str(j, 'batchCode'),

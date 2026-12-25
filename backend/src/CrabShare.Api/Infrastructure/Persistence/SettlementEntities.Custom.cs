@@ -86,6 +86,8 @@ public sealed class SiteVisitReport : QcRecord
     [Column("missing_box_codes"), MaxLength(4000), Unicode(false)] public string? MissingBoxCodes { get; set; }
     [Column("crabs_seen")] public int CrabsSeen { get; set; }
     [Column("findings"), MaxLength(1000)] public string Findings { get; set; } = "";
+    /// <summary>Lý do nộp sau khi khung giờ thăm đã kết thúc.</summary>
+    [Column("late_reason"), MaxLength(300)] public string? LateReason { get; set; }
     [Column("photo_uri"), MaxLength(500)] public string PhotoUri { get; set; } = "";
     [Column("photo_sha256"), MaxLength(64), Unicode(false)] public string PhotoSha256 { get; set; } = "";
     /// <summary>MidCycle, RemoteVerify, Dispute, General.</summary>

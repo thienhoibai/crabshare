@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>CSDL riêng và đồng hồ điều khiển được cho bộ test biểu quyết theo tỷ lệ sống.</summary>
-public sealed class SurvivalVoteFixture : Br15Fixture
+public class SurvivalVoteFixture : Br15Fixture
 {
     public SurvivalVoteFixture() => Clock.SetUtcNow(DateTimeOffset.UtcNow);
 

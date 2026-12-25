@@ -23,6 +23,8 @@ public sealed class EmailQueue(SmtpEmailSender smtp, ILogger<EmailQueue> log) : 
         return Task.CompletedTask;
     }
 
+    public Task SendNowAsync(EmailMessage message, CancellationToken ct) => smtp.SendAsync(message, ct);
+
     protected override Task ExecuteAsync(CancellationToken stoppingToken) => Task.WhenAll(Enumerable.Range(0, Workers).Select(_ => DrainAsync()));
 
     /// <summary>Ngừng nhận thư mới rồi gửi nốt phần còn trong hàng, tối đa bằng thời gian tắt của máy chủ.</summary>
