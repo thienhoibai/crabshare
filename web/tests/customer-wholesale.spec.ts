@@ -2,7 +2,7 @@
    nơi nhận, giờ nhận và đặt cọc nằm ở bước chốt đơn (/customer/direct-sales/wholesale/:batchCode). */
 import type { PreorderResponse, WholesaleLot } from '../src/shared/api/api.gen'
 import { expect, signIn, test } from './support/app'
-import { mockCustomer, noDeliveries, orderPending } from './support/customer'
+import { buyer, mockCustomer, noDeliveries, orderPending } from './support/customer'
 import { noDevReload } from './support/operator'
 
 const wholesaleLot: WholesaleLot = {
@@ -125,6 +125,24 @@ test('chốt đơn: xem lại số con, chọn nơi và giờ nhận rồi đặ
     },
   ])
   await expect(page).toHaveURL(/\/customer\/orders\/WS26120001#deposit$/)
+})
+
+test('hồ sơ chờ duyệt hoặc bị từ chối thì xem được Lô nhưng chưa đặt mua được, duyệt xong thì đặt được', async ({ page, api }) => {
+  const order = page.getByRole('button', { name: /^Đặt mua · cọc/ })
+  api.get('/api/me/party', { ...buyer, verificationStatus: 'Pending', canBuyWholesale: false })
+  await page.goto(CHECKOUT)
+  await expect(page.getByText('Hồ sơ mua sỉ đang chờ Admin duyệt.')).toBeVisible()
+  await expect(order).toBeDisabled()
+
+  api.get('/api/me/party', { ...buyer, verificationStatus: 'Rejected', rejectReason: 'Ảnh giấy chứng nhận bị mờ', canBuyWholesale: false })
+  await page.goto('/customer/direct-sales')
+  await expect(page.getByText('Hồ sơ mua sỉ bị từ chối: Ảnh giấy chứng nhận bị mờ.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sửa và gửi lại hồ sơ' })).toHaveAttribute('href', '/profile-setup')
+
+  api.get('/api/me/party', buyer)
+  await page.goto(CHECKOUT)
+  await expect(order).toBeEnabled()
+  await expect(page.getByText(/^Hồ sơ mua sỉ/)).toHaveCount(0)
 })
 
 test('chốt đơn: chia 2 đợt giao, mỗi đợt một giờ nhận và đủ số con tối thiểu', async ({ page, api }) => {

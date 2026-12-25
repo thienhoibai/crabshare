@@ -1,4 +1,4 @@
-import { ArrowRight, Check, ClipboardList, ContactRound, HandCoins, Sprout, Store } from '../../shared/ui/icons'
+import { ArrowRight, ClipboardList, ContactRound, HandCoins, Sprout, Store } from '../../shared/ui/icons'
 import type { SignupRole } from './authApi'
 
 export interface RoleOptionMeta {
@@ -20,13 +20,13 @@ export const ROLE_OPTIONS: RoleOptionMeta[] = [
     value: 'Customer',
     slug: 'customer',
     label: 'Khách hàng mua sỉ',
-    tagline: 'Quán ăn, nhà hàng, vựa hải sản đặt mua cua theo lô',
+    tagline: 'Hộ kinh doanh hoặc doanh nghiệp đặt mua cua theo lô',
     formHeading: 'Đăng ký mua sỉ B2B',
-    requirement: 'Không cần CCCD hay giấy phép kinh doanh',
+    requirement: 'Cần mã số thuế và giấy đăng ký kinh doanh',
     stepsTitle: 'Các bước dành cho Khách hàng mua sỉ',
-    steps: ['Tạo tài khoản', 'Điền tên quán và điểm giao hàng', 'Đặt mua cua theo lô'],
+    steps: ['Tạo tài khoản', 'Gửi giấy đăng ký kinh doanh và điểm giao hàng', 'Đặt mua cua sau khi hồ sơ được duyệt'],
     Icon: Store,
-    RequirementIcon: Check,
+    RequirementIcon: ClipboardList,
   },
   {
     value: 'Investor',
