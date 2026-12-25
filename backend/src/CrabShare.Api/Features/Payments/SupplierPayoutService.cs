@@ -49,10 +49,10 @@ public sealed class SupplierPayoutService(AppDbContext db, ICurrentUser me, IAud
         var waiting = await orders.CountAsync(x => !x.Paid && x.Owed, ct);
         var paid = filter.Status == "Paid";
         var rows = paid ? orders.Where(x => x.Paid) : orders.Where(x => !x.Paid && x.Owed);
-        if (filter.Term() is { } term)
-            rows = rows.Where(x => x.Batch.BatchCode.Contains(term) || EF.Functions.Collate(x.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(x.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term)
-                || db.Parties.Any(s => s.PartyId == x.Order.SupplierPartyId && EF.Functions.Collate(s.LegalName, PagingExtensions.NoAccent).Contains(term)));
+        foreach (var (word, code) in filter.Words())
+            rows = rows.Where(x => x.Batch.BatchCode.Contains(code) || EF.Functions.Collate(x.Batch.Title, PagingExtensions.NoAccent).Contains(word)
+                || EF.Functions.Collate(x.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(word)
+                || db.Parties.Any(s => s.PartyId == x.Order.SupplierPartyId && EF.Functions.Collate(s.LegalName, PagingExtensions.NoAccent).Contains(word)));
         var sorted = paid ? rows.OrderByDescending(x => x.Order.IntakeFinalizedAt) : rows.OrderBy(x => x.Order.IntakeFinalizedAt);
         var page = await sorted.ThenBy(x => x.Order.SupplyRecordId).Select(x => x.Batch.BatchId).ToPagedAsync(paging, ct);
         var items = new List<SupplierPayoutResponse>();
