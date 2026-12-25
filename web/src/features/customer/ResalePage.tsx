@@ -8,6 +8,7 @@ import { orderHref } from './customerData'
 import { useDeliveryAddress } from './DeliveryAddress'
 import { WholesaleOffer } from './WholesaleOffer'
 import './resale.css'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Pack = { code: string; trancheId: number; seq: number; batchCode: string; title: string; count: number; kg: number; original: number; total: number; earliestDispatchDate: string | null }
 type Receipt = { orderNo: string; sourceCode: string; status: string; total: number; address: string; pendingRefund: number; paidRefund: number; payment: PayStart; hasTranches: boolean }
@@ -27,7 +28,7 @@ function Offer({ packages, sites, blocked }: { packages: Pack[]; sites: PartySit
   const { siteId, risk, allowed } = address
   const checkout = useSend<unknown, { siteId: number; expectedTotal: number; acceptFreshnessRisk: boolean; packages: Selection[] }>('post', '/api/customer/resales/' + encodeURIComponent(first.code), { onSuccess: () => setChosen({}) })
   return <section className="resale-pack" id={'package-' + first.code}>
-    <h3>{first.title}</h3><small>Lô {first.batchCode}</small>
+    <h3>{first.title}</h3>
     <p><strong>Dự kiến xuất lô:</strong> {first.earliestDispatchDate ? 'từ ngày ' + formatDate(first.earliestDispatchDate) + ' · Chưa chốt giờ xe rời trại' : 'Trại chưa có lịch dự kiến'}</p>
     {packages.map(p => <div key={p.trancheId} className="resale-row">
       <div><label><input type="checkbox" checked={chosen[p.trancheId] !== undefined} onChange={e => {
@@ -57,7 +58,7 @@ function Offer({ packages, sites, blocked }: { packages: Pack[]; sites: PartySit
 }
 
 function Purchase({ receipt: r, available }: { receipt: Receipt; available: boolean }) {
-  return <section className="resale-pack" id={'order-' + r.orderNo}><strong>Đơn {r.orderNo} · <Money value={r.total} /></strong><p>{r.address}</p>
+  return <section className="resale-pack" id={'order-' + r.orderNo}><strong>Đơn {shortCode(r.orderNo)} · <Money value={r.total} /></strong><p>{r.address}</p>
     {r.pendingRefund > 0 && <p>Đang hoàn tiền · <Money value={r.pendingRefund} /></p>}
     {r.paidRefund > 0 && <p>Đã hoàn tiền · <Money value={r.paidRefund} /></p>}
     {r.status === 'PendingPayment' && r.payment.status === 'Pending' && <><PayBox start={r.payment} /><p>Nếu đã chuyển tiền, hãy chờ ngân hàng xác nhận trước khi thao tác tiếp.</p></>}

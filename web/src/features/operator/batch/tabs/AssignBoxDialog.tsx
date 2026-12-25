@@ -22,6 +22,7 @@ import { crabReceiptOrder } from '../../../../shared/lib/crabOrder'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import { actionError, hourMinute, useAction, usePhotoUpload } from '../../opA'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 type Mode = 'stock' | 'restock'
 type CaptureSource = 'rack-scan' | 'manual'
@@ -140,16 +141,16 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
           <Field
             label="Con cua"
             required
-            hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất (đối chiếu số #1, #2… với màn hình QC)` : undefined}
+            hint={waiting.length > 1 ? `Còn ${waiting.length} con chờ xếp · ưu tiên con QC vừa kiểm mới nhất (đối chiếu số 1, 2… với màn hình QC)` : undefined}
           >
             <Select value={crabCode} onChange={(e) => setCrabCode(e.target.value)}>
               {waiting.map((c) => {
                 const seq = orderByCode.get(c.crabCode)
-                const seqTag = seq ? (multipleLots && c.lotCode ? `#${seq} (${c.lotCode}) · ` : `#${seq} · `) : ''
+                const seqTag = seq ? (multipleLots && c.lotCode ? `Con ${seq} (lô nguồn ${shortCode(c.lotCode)}) · ` : `Con ${seq} · `) : 'Con '
                 const pendingTag = c.inventoryStatus === 'PendingVerification' ? ' · Chờ duyệt từ xa' : ''
                 return (
                   <option key={c.crabCode} value={c.crabCode}>
-                    {seqTag}{c.crabCode} · {c.receivedWeightG ?? 0} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}{pendingTag}
+                    {seqTag}{shortCode(c.crabCode)} · {c.receivedWeightG ?? 0} g{c.receivedAt ? ` · ${hourMinute(c.receivedAt)}` : ''}{pendingTag}
                   </option>
                 )
               })}
@@ -162,7 +163,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
           ) : (
             <Field label="Thay cho con đã chết" required>
               <Select value={replaces} onChange={(e) => setReplaces(e.target.value)}>
-                {unreplaced.map((c) => <option key={c.crabCode} value={c.crabCode}>{c.crabCode} · hộp {c.boxes[c.boxes.length - 1]?.slotCode}</option>)}
+                {unreplaced.map((c) => <option key={c.crabCode} value={c.crabCode}>Con {shortCode(c.crabCode)} · hộp {c.boxes[c.boxes.length - 1]?.slotCode}</option>)}
               </Select>
             </Field>
           )}

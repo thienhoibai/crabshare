@@ -59,7 +59,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   await expect(todo).toHaveText([
     /Xác minh danh tính.*Cần có trước khi góp vốn/,
     new RegExp(`Chuyển khoản cho Lô ${NEW}`),
-    /Biểu quyết QD-2610-04-02: Thanh lý sớm/,
+    /Biểu quyết: Thanh lý sớm/,
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
   ])
@@ -99,7 +99,7 @@ test('chưa góp Lô nào thì số tiền là 0 và có lối sang Lô đang g�
   await expect(page.getByText('0 Lô đã chốt vốn', { exact: true })).toBeVisible()
   await expect(page.getByText('0đ', { exact: true })).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Lô tôi đã góp' })).toHaveCount(0)
-  expect(api.sent('GET', /^\/api\/batches\//)).toEqual([])
+  expect(api.sent('GET', /^\/api\/batches\/(?!names$)/)).toEqual([])
 
   await page.getByRole('main').getByRole('link', { name: 'Lô đang gọi vốn' }).click()
   await expect(page).toHaveURL(/\/investor\/batches$/)

@@ -28,7 +28,7 @@ function BatchCard({ b }: { b: ExploreBatchResponse }) {
       image={crabImg(label('crabType', b.crabType), 640)}
       badge={<StatusBadge kind="batch" value={b.status} />}
       title={b.title}
-      sub={`${b.batchCode} · ${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
+      sub={`${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
       foot={
         <>
           <span className="op-inline"><OpBadge tone={b.batchMode === 'P' ? 'gold' : 'info'}>Lô {b.batchMode}</OpBadge></span>

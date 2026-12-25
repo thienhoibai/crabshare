@@ -58,6 +58,7 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
     {
         var s = await ArrangeAsync(f);
         f.Clock.SetUtcNow(E.AddDays(-1));
+        string title;
         await using (var db = f.OpenDb())
         {
             QcAssignment Trip(string type, long target, string status) => new()
@@ -79,11 +80,14 @@ public sealed class QcScheduleApiTests(MidCycleVisitFixture f) : IClassFixture<M
                 QcUserId = s.Qcs[1], AssignedAt = f.Clock.GetUtcNow(), Status = "Assigned",
             });
             await db.SaveChangesAsync();
+            title = (await db.Batches.SingleAsync(b => b.BatchId == s.Lot.BatchId)).Title;
         }
 
         var schedule = await ScheduleAsync($"from={VisitDay}&to={VisitDay}&batch={s.Lot.Code}");
 
         var row = Assert.Single(schedule.GetProperty("items").EnumerateArray());
+        var byName = await ScheduleAsync($"from={VisitDay}&to={VisitDay}&batch={Uri.EscapeDataString(title)}");
+        Assert.Contains(byName.GetProperty("items").EnumerateArray(), r => r.GetProperty("batchCode").GetString() == s.Lot.Code);
         Assert.Equal("GoodsReceipt", row.GetProperty("targetType").GetString());
         Assert.Equal(1, schedule.GetProperty("totals").GetProperty("total").GetInt32());
         Assert.Contains(schedule.GetProperty("attention").EnumerateArray(),

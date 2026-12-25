@@ -26,7 +26,7 @@ test('chuông dẫn tới trang thông báo; mỗi thông báo có nội dung, s
   await expect(items).toHaveText([/^Cảnh báo vận hành/, /^Đã nhận tiền/, /^Đã chi trả/])
   const paid = items.nth(1)
   await expect(paid).toContainText(`Đã nhận tiền: ${vnd(10_000_000)}`)
-  await expect(paid).toContainText(`Khoản góp 10.000.000 đ cho lô ${OPEN} đã được xác nhận.`)
+  await expect(paid).toContainText(`Khoản góp 10.000.000 đ cho Lô ${open.batch.title} đã được xác nhận.`)
   await expect(paid).toContainText(viDateTime(notifications.items[1].at))
   await expect(items.nth(0).getByRole('link', { name: `Mở Lô ${RUN}` })).toHaveAttribute('href', `/investor/portfolio/${RUN}?tab=timeline`)
   await expect(items.nth(2)).toContainText(`Đã chi trả: ${vnd(21_757_500)}`)

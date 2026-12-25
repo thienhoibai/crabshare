@@ -14,6 +14,8 @@ import { IncidentList, isDeathReport, isOpenIncident } from '../../shared/harves
 import { atTime, currentLocation, inspectorState, visitWhen } from '../../shared/harvest/visit'
 import { MissingCrabDialog } from './MissingCrabDialog'
 import { QcLocationCard } from './parts'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const PAUSE_REASONS = [
   ['Break', 'Nghỉ ngắn'], ['Station', 'Sự cố trạm'], ['PowerCut', 'Mất điện'], ['Handover', 'Cần bàn giao'], ['Other', 'Khác'],
@@ -158,7 +160,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {(dialog === 'decline' || dialog === 'return') && (
         <OpConfirm
           title={dialog === 'decline' ? 'Từ chối lịch kiểm' : 'Xin trả lịch đã nhận'}
-          sub={`Lô ${v.batchCode} · ${visitWhen(v)}`}
+          sub={<><LotName code={v.batchCode} /> · {visitWhen(v)}</>}
           confirmLabel={dialog === 'decline' ? 'Từ chối lịch' : 'Gửi yêu cầu'}
           variant="danger"
           pending={respond.isPending}
@@ -176,7 +178,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'verify' && (
         <OpConfirm
           title="Yêu cầu Admin xác minh"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Gửi yêu cầu"
           pending={checkIn.isPending}
           onConfirm={() => checkIn.mutate({ verify: true, note: reason.trim() })}
@@ -189,7 +191,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'pause' && (
         <OpConfirm
           title="Tạm dừng buổi kiểm"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Tạm dừng"
           pending={pause.isPending}
           error={pause.error}
@@ -212,7 +214,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
       {dialog === 'site' && (
         <OpConfirm
           title="Báo sự cố tại trại"
-          sub={`Lô ${v.batchCode}`}
+          sub={<LotName code={v.batchCode} />}
           confirmLabel="Gửi báo cáo"
           pending={report.isPending}
           error={report.error}
@@ -241,7 +243,7 @@ function DeathVerdict({ incident: i }: { incident: HarvestIncidentView }) {
   const send = useSend<HarvestIncidentView, DeathVerdictRequest>('post', `/api/qc/harvest-incidents/${i.id}/death`, {
     quietError: true, success: (_, b) => (b.confirmed ? 'Đã ghi nhận cua chết.' : 'Đã báo người nuôi giữ cua để kiểm tiếp.'), onSuccess: () => setVerdict(null),
   })
-  const sub = [i.crabCode, i.slotCode && `Hộp ${i.slotCode}`].filter(Boolean).join(' · ')
+  const sub = [i.crabCode && `Con ${shortCode(i.crabCode)}`, i.slotCode && `Hộp ${i.slotCode}`].filter(Boolean).join(' · ')
   const close = () => { send.reset(); setVerdict(null) }
   return (
     <>

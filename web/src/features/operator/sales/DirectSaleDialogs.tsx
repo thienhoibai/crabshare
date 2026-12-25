@@ -12,6 +12,8 @@ import {
 } from '../../../shared/ui/console'
 import { enc, fmtKg } from './common'
 import './sales.css'
+import { shortCode } from '../../../shared/lib/shortCode'
+import { LotName } from '../../../shared/lots/lots'
 
 export type SaleReason = 'LowGrade' | 'ForfeitResale' | 'Surplus'
 
@@ -37,7 +39,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
   const [price, setPrice] = useState<number | null>(null)
   const [source, setSource] = useState(forfeitedOrders.length === 1 ? forfeitedOrders[0] : '')
   const create = useSend<DirectSaleResponse, InvoicedSaleRequest>('post', `/api/batches/${enc(code)}/invoiced-sales`, {
-    success: (o) => `Đã lập đơn ${o.orderNo}.`,
+    success: (o) => `Đã lập đơn ${shortCode(o.orderNo)}.`,
     quietError: true,
     onSuccess: onClose,
   })
@@ -59,7 +61,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
   return (
     <OpConfirm
       title="Lập đơn có hoá đơn"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Lập đơn"
       pending={create.isPending}
       error={create.error}
@@ -98,7 +100,7 @@ export function InvoicedSaleDialog({ code, crabs, forfeitedOrders, surplusBlocke
           <div className="os-pick">
             {pool.map((c) => (
               <Checkbox key={c.crabCode} checked={picked.includes(c.crabCode)} onChange={(on) => toggle(c.crabCode, on)}>
-                <span className="op-mono">{c.crabCode}</span>{' '}
+                Con <span className="op-mono">{shortCode(c.crabCode)}</span>{' '}
                 <small>{sizeName(c.finalSize)} · {c.finalGrade === 'BELOW' ? 'Loại 2' : label('gradeCode', c.finalGrade)}{c.weightG ? ` · ${c.weightG} g` : ''}{fixed && c.fixedPricePerKg != null ? ` · ${formatVnd(c.fixedPricePerKg)}/kg` : ''}</small>
               </Checkbox>
             ))}
@@ -134,7 +136,7 @@ export function FinalOrderDialog({ batch, crabs, onClose }: { batch: BatchRespon
   const unweighed = crabs.filter((c) => !c.weightG).length
   const [price, setPrice] = useState<number | null>(floor > 0 ? floor : null)
   const create = useSend<DirectSaleResponse, FinalOrderRequest>('post', `/api/batches/${enc(batch.batchCode)}/final-order`, {
-    success: (o) => `Đã lập đơn hàng cuối ${o.orderNo}.`,
+    success: (o) => `Đã lập đơn hàng cuối ${shortCode(o.orderNo)}.`,
     quietError: true,
     onSuccess: onClose,
   })
@@ -168,7 +170,7 @@ export function DirectSaleDetail({ orderNo, batchCode, onClose }: { orderNo: str
     refetchInterval: (q) => (q.state.data?.status === 'PendingPayment' ? 5000 : false),
   })
   return (
-    <OpModal title={`Đơn ${orderNo}`} onClose={onClose} wide>
+    <OpModal title={`Đơn ${shortCode(orderNo)}`} onClose={onClose} wide>
       <QueryView query={order}>
         {(o) => (
           <>
@@ -195,7 +197,7 @@ export function CancelSaleDialog({ order, onClose }: { order: DirectSaleResponse
   const [reason, setReason] = useState('')
   const final = order.orderType === 'FinalOrder'
   const cancel = useSend<DirectSaleResponse, CancelDirectSaleRequest>('post', `/api/direct-sales/${enc(order.orderNo)}/cancel`, {
-    success: final ? 'Đã ghi nhận bên cam kết không mua.' : `Đã huỷ đơn ${order.orderNo}.`,
+    success: final ? 'Đã ghi nhận bên cam kết không mua.' : `Đã huỷ đơn ${shortCode(order.orderNo)}.`,
     quietError: true,
     onSuccess: onClose,
   })

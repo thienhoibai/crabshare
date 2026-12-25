@@ -29,6 +29,7 @@ import { progressOf, readLock, stockToWeigh, writeLock, type ManualLock } from '
 import { QcLocationCard } from './parts'
 import { WeighTab } from './WeighTab'
 import { ruleSetOf, useBatchHead, useMyId, useQcTasks } from './qc'
+import { LotName } from '../../shared/lots/lots'
 
 type Tab = 'weigh' | 'waiting' | 'handled'
 const ROLE_ORDER: Record<ManualRole, number> = { session: 0, second: 0, holder: 1, none: 2 }
@@ -306,8 +307,8 @@ function BatchPage({ batchCode }: { batchCode: string }) {
     <>
       <OpHeading
         crumb={<OpBack href="/qc/grading"><ArrowLeft size={16} /> Cân và phân hạng</OpBack>}
-        eyebrow={`Lô ${batchCode}${s ? ` · ${label('crabType', s.crabType)}` : ''}`}
-        title={head.data?.title ?? batchCode}
+        eyebrow={s ? label('crabType', s.crabType) : undefined}
+        title={<LotName code={batchCode} title={head.data?.title} bare />}
         action={s ? <StatusBadge kind="batch" value={s.batchStatus} /> : undefined}
       />
       {p && (

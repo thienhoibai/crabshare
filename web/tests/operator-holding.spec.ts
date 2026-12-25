@@ -267,8 +267,8 @@ test('AssignBoxDialog ưu tiên con QC vừa kiểm mới nhất và SourcingTab
   const dialog = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })
   await expect(dialog.getByRole('combobox', { name: 'Con cua' })).toHaveValue('C-NEW')
   await expect(dialog.getByRole('combobox', { name: 'Con cua' }).locator('option')).toHaveText([
-    /^#2 · C-NEW · 390 g/,
-    /^#1 · C-OLD · 350 g/,
+    /^Con 2 · C-NEW · 390 g/,
+    /^Con 1 · C-OLD · 350 g/,
   ])
   await dialog.getByRole('button', { name: 'Đóng' }).first().click()
 

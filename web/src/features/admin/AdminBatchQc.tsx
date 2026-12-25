@@ -16,6 +16,8 @@ import { useSizeName } from '../../shared/api/useSizeName'
 import { HarvestVisitAdmin } from './HarvestVisitAdmin'
 import { stockToWeigh } from '../qc/manualGrading'
 import BatchVisitPanel from './quality/BatchVisitPanel'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const code = encodeURIComponent(batch.batchCode)
@@ -40,7 +42,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
     'post',
     poScheduleTarget ? `/api/admin/procurement-orders/${encodeURIComponent(poScheduleTarget.poNo)}/reassign-qc` : '',
     {
-      success: (updated) => `Đã bố trí lại QC ${qcName(updated.scheduledQcUserId) ?? 'mới'} cho ${updated.poNo}.`,
+      success: (updated) => `Đã bố trí lại QC ${qcName(updated.scheduledQcUserId) ?? 'mới'} cho ${shortCode(updated.poNo)}.`,
       quietError: true,
       onSuccess: () => {
         setPoScheduleTarget(null)
@@ -58,10 +60,10 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
   const runReceiptAction = useSend<GoodsReceiptResponse, AdminReceiptActionRequest>('post', receiptMutationPath, {
     success: (updated) => {
       if (receiptAction?.mode === 'reassign')
-        return `Đã phân công lại ${updated.receiptNo} cho ${qcName(updated.qcUserId) ?? 'QC mới'}.`
+        return `Đã phân công lại ${shortCode(updated.receiptNo)} cho ${qcName(updated.qcUserId) ?? 'QC mới'}.`
       return updated.status === 'Cancelled'
-        ? `Đã huỷ phiếu ${updated.receiptNo}.`
-        : `Đã chốt hoàn tất phiếu ${updated.receiptNo} theo số cua đã kiểm.`
+        ? `Đã huỷ phiếu ${shortCode(updated.receiptNo)}.`
+        : `Đã chốt hoàn tất phiếu ${shortCode(updated.receiptNo)} theo số cua đã kiểm.`
     },
     quietError: true,
     onSuccess: () => {
@@ -124,7 +126,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
       {dialog === 'grading' && (
         <OpConfirm
           title="Phân công người cân phân hạng"
-          sub={`${batch.batchCode} · ${toWeigh} con chờ cân, ${waiting} con chờ duyệt`}
+          sub={<><LotName code={batch.batchCode} /> · {toWeigh} con chờ cân, {waiting} con chờ duyệt</>}
           confirmLabel="Phân công ngẫu nhiên"
           pending={assignGrading.isPending}
           error={assignGrading.error}
@@ -147,7 +149,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                 header: 'Đơn mua',
                 cell: (o) => (
                   <>
-                    <b className="op-mono">{o.poNo}</b>
+                    Đơn mua <b className="op-mono">{shortCode(o.poNo)}</b>
                     <br />
                     <small className="rd-muted">{o.supplierName} · Đặt {o.quantity} · Đạt {o.receivedCount}</small>
                   </>
@@ -236,7 +238,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                 header: 'Phiếu',
                 cell: (r) => (
                   <>
-                    <b className="op-mono">{r.receiptNo}</b>{' '}
+                    Phiếu nhận <b className="op-mono">{shortCode(r.receiptNo)}</b>{' '}
                     {r.inspectionMode === 'Remote' && <OpBadge tone="info">Kiểm từ xa</OpBadge>}
                     <br />
                     <small className="rd-muted">{r.originRegion} · {formatDateTime(r.receivedAt)}</small>
@@ -297,7 +299,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
           title={receiptAction.mode === 'reassign'
             ? 'Phân công lại QC cho phiếu nhận'
             : (receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount === 0 ? 'Huỷ phiếu nhận hàng' : 'Đóng phiếu nhận sự cố')}
-          sub={`${receiptAction.receipt.receiptNo} · ${receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount}/${receiptAction.receipt.declaredCount} con`}
+          sub={`${shortCode(receiptAction.receipt.receiptNo)} · ${receiptAction.receipt.acceptedCount + receiptAction.receipt.rejectedCount}/${receiptAction.receipt.declaredCount} con`}
           confirmLabel={receiptAction.mode === 'reassign' ? 'Phân công lại ngẫu nhiên' : 'Xác nhận đóng / huỷ'}
           variant={receiptAction.mode === 'close' ? 'danger' : 'primary'}
           pending={runReceiptAction.isPending}
@@ -328,7 +330,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
       {poScheduleTarget && (
         <OpConfirm
           title="Bố trí / phân công lại QC cho lịch đơn mua"
-          sub={`${poScheduleTarget.poNo} · ${poScheduleTarget.scheduledDate ? formatDate(poScheduleTarget.scheduledDate) : 'Chưa đặt ngày'} ${poScheduleTarget.scheduledSlotLabel ?? ''}`}
+          sub={`${shortCode(poScheduleTarget.poNo)} · ${poScheduleTarget.scheduledDate ? formatDate(poScheduleTarget.scheduledDate) : 'Chưa đặt ngày'} ${poScheduleTarget.scheduledSlotLabel ?? ''}`}
           confirmLabel="Phân công QC phù hợp"
           pending={reassignPoQc.isPending}
           error={reassignPoQc.error}

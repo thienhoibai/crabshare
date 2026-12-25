@@ -8,6 +8,8 @@ import {
 import { EXPLANATION, IncidentList, isDeathReport, isOpenIncident } from '../../../../shared/harvest/IncidentList'
 import { atTime, inspectorState, visitWhen } from '../../../../shared/harvest/visit'
 import { enc } from '../../sales/common'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 const SLOTS = [['S06_08', '06:00–08:00'], ['S08_10', '08:00–10:00'], ['S10_12', '10:00–12:00'], ['S14_16', '14:00–16:00'], ['S16_18', '16:00–18:00']] as const
 
@@ -62,7 +64,7 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
   return (
     <OpConfirm
       title={reschedule ? 'Xin đổi lịch người kiểm' : 'Báo gián đoạn buổi kiểm'}
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Gửi"
       pending={send.isPending}
       error={send.error}
@@ -98,7 +100,7 @@ function ExplainDialog({ incident, onClose }: { incident: HarvestIncidentView; o
   return (
     <OpConfirm
       title="Giải trình hộp trống"
-      sub={`${incident.slotCode ? `Hộp ${incident.slotCode} · ` : ''}${incident.crabCode ?? ''}`}
+      sub={`${incident.slotCode ? `Hộp ${incident.slotCode} · ` : ''}${shortCode(incident.crabCode) ?? ''}`}
       confirmLabel="Gửi giải trình"
       pending={send.isPending}
       error={send.error}

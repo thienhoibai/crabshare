@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Common;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Errors;
@@ -202,7 +203,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
         }, ct);
 
         await NotifyAsync(notify, ct);
-        return response;
+        return response.Note is { } note ? response with { Note = (await LotNames.ForAsync(db, [note], ct))(note) } : response;
     }
 
     /// <summary>

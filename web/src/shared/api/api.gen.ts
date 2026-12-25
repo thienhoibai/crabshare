@@ -447,6 +447,7 @@ export interface AlertResponse {
   escalatedAt: string | null
   resolutionNote?: string | null
   resolutionDecision?: string | null
+  batchTitle?: string | null
 }
 
 export interface AllocationResponse {
@@ -2401,6 +2402,11 @@ export interface LoginRequest {
   password: string
 }
 
+export interface LotNameResponse {
+  code: string
+  title: string
+}
+
 export interface ManualCalibrationRequest {
   kind: string
   performedAt?: string | null
@@ -4347,13 +4353,13 @@ export interface ScheduleSlotsResponse {
   priceValidUntil?: string | null
 }
 
-export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
-
 export interface SeedPlanSummaryResponse {
   quantityKg: number
   unitPriceVnd: number
   tolerancePct: number
 }
+
+export type SelfRegisterRole = "Customer" | "Investor" | "Operator"
 
 export interface SellableCrab {
   crabCode: string

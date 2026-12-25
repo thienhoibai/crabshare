@@ -13,6 +13,7 @@ import { SendNote } from './decisionSend'
 import type { ValueKey, Values } from './manualGrading'
 import { useArmed } from './parts'
 import { nearHits, num } from './qc'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, values, recordedAt, hasNext, onRemeasure, onCommitted, onRefused, onBusy }: {
   decision: GradeDecisionResponse
@@ -35,7 +36,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
 
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode} · ${num(res.weightG, 1)} g · ${label('gradeCode', res.finalGrade)}${res.boxCode ? ` · Trả cua về hộp ${res.boxCode}` : ''}`,
+    success: (res) => `Đã duyệt ${shortCode(res.crabCode)} · ${num(res.weightG, 1)} g · ${label('gradeCode', res.finalGrade)}${res.boxCode ? ` · Trả cua về hộp ${res.boxCode}` : ''}`,
     onCommitted,
   })
   const { locked } = form.send
@@ -77,7 +78,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
           { label: 'Dải mép khi soi đỏ', value: values.edgeBandMm === null ? null : `${num(values.edgeBandMm, 1)} mm` },
           { label: 'Theo soi đỏ', value: d.proposedSensory ? label('gradeCode', d.proposedSensory) : null },
           { label: 'Bộ quy tắc', value: `Phiên bản ${d.ruleSetVersion} · đề xuất ${d.versionNo}` },
-          { label: 'Lượt đo', value: <span className="op-mono">{d.sessionNo}</span> },
+          { label: 'Lượt đo', value: <span className="op-mono">{shortCode(d.sessionNo)}</span> },
           { label: 'Ghi số lúc', value: formatDateTime(recordedAt) },
         ].filter((i) => i.value !== null && i.value !== '')} />
         <p className="qc-formula"><ConditionFormulaLink /> <GradingSource topic="grade" passMark={d.cPassMark} /></p>

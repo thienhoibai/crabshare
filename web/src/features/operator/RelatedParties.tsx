@@ -55,7 +55,7 @@ export default function RelatedParties() {
           rows={list.data}
           rowKey={(r) => r.relatedPartyId}
           columns={[
-            { key: 'name', header: 'Họ và tên', cell: (r) => <><b>{r.fullName}</b>{r.linkedPartyCode && <><br /><small className="op-mono rd-muted">{r.linkedPartyCode}</small></>}</> },
+            { key: 'name', header: 'Họ và tên', cell: (r) => <><b>{r.fullName}</b>{r.linkedPartyCode && <><br /><small className="rd-muted">Có tài khoản CrabShare</small></>}</> },
             { key: 'relation', header: 'Quan hệ', cell: (r) => r.relation },
             { key: 'id', header: 'Giấy tờ', cell: (r) => <span className="op-mono">•••• {r.idNumberLast4}</span> },
             { key: 'act', header: '', cell: (r) => <OpBtn variant="ghost" sm onClick={() => setRemoving(r)} aria-label={`Xoá ${r.fullName}`}><Trash2 size={14} /></OpBtn> },

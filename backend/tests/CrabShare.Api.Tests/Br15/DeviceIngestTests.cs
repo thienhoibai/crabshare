@@ -368,11 +368,21 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(prefix + "-002", open.GetProperty("crabTag").GetString());
     }
 
-    /// <summary>Lô do hệ thống tạo (mã 20 ký tự) đang thu hoạch, người kiểm đã giữ <paramref name="stations"/> trạm cho Lô.</summary>
-    private async Task<(Br15Scenario.CrabSet Set, HttpClient Weigher, (string Code, string Key)[] Stations)> StationLotAsync(int crabs, int stations = 1)
+    /// <summary>
+    /// Lô đang thu hoạch, người kiểm đã giữ <paramref name="stations"/> trạm cho Lô. <paramref name="longCode"/>: Lô tạo trước khi hệ thống
+    /// cấp mã ngắn, mã dài 20 ký tự.
+    /// </summary>
+    private async Task<(Br15Scenario.CrabSet Set, HttpClient Weigher, (string Code, string Key)[] Stations)> StationLotAsync(int crabs, int stations = 1, bool longCode = true)
     {
         var set = await Br15Scenario.CrabsAsync(f, crabs);
-        Assert.Equal(20, set.Batch.Code.Length);
+        if (longCode)
+        {
+            set = set with { Batch = set.Batch with { Code = "B-" + Guid.NewGuid().ToString("N")[..18] } };
+            await using var db = f.OpenDb();
+            await db.Batches.Where(b => b.BatchId == set.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.BatchCode, set.Batch.Code));
+            // Số tài khoản giả lập đặt theo mã Lô; Lô tạo sau nhận lại số thứ tự vừa bỏ trống nên phải đổi theo.
+            await db.BatchAccounts.Where(a => a.BatchId == set.Batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(a => a.ProviderAccountNo, "SBX" + set.Batch.Code));
+        }
         using var farmer = set.Batch.Farmer.Client(f);
         await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
@@ -451,6 +461,17 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             .ToDictionaryAsync(x => x.CrabCode, x => x.WeightG);
         Assert.Equal([412.3m, 388.1m, 401m], a.CrabCodes.Select(c => weights[c]!.Value));
         Assert.Equal(prefix, await db.Batches.Where(x => x.BatchCode == a.Batch.Code).Select(x => x.GradeAiPrefix).SingleAsync());
+    }
+
+    // Mã Lô ngắn (P-2612-01) vừa mức trạm nhận: nhãn trên trạm mang đúng mã Lô, không cấp thêm mã thứ hai.
+    [Fact]
+    public async Task A_lot_code_that_fits_the_station_is_used_as_it_is()
+    {
+        var (set, weigher, stations) = await StationLotAsync(1, longCode: false);
+
+        var session = await Br15Fixture.Body(await OpenAsync(weigher, set, stations[0].Code, 1, set.CrabCodes[0]));
+
+        Assert.Equal(set.Batch.Code, PrefixOf(session, 1));
     }
 
     [Fact]

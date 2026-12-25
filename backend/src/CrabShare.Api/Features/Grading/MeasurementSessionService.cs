@@ -1,5 +1,6 @@
 using System.ComponentModel.DataAnnotations;
 using System.Data;
+using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
@@ -20,7 +21,7 @@ public sealed class OpenSessionRequest
     [StringLength(12)] public string? CrabCode { get; set; }
     [StringLength(20)] public string? BatchCode { get; set; }
     /// <summary>Mã đầu của Lô trên trạm. Bỏ trống thì dùng mã Lô đang giữ, hoặc máy chủ cấp một mã ngắn. Không gửi mã lô vào đây: mã lô có thể dài hơn mức trạm nhận.</summary>
-    [RegularExpression("^[A-Za-z][A-Za-z0-9-]{0,15}$")] public string? GradeAiPrefix { get; set; }
+    [RegularExpression(MeasurementSessionService.StationPrefix)] public string? GradeAiPrefix { get; set; }
     [Range(1, 999999)] public int? CrabNumber { get; set; }
     /// <summary>Mã trạm đo. Bỏ trống khi đo bằng thước kẹp và cân tay (procedure = Manual).</summary>
     [StringLength(40)] public string? StationCode { get; set; }
@@ -40,7 +41,7 @@ public sealed record GradeAiLabel(string CrabCode, int CrabNumber);
 public sealed class GradeAiLabelsRequest
 {
     /// <summary>Mã đầu của Lô trên trạm; bỏ trống thì máy chủ dùng hoặc cấp mã của Lô.</summary>
-    [RegularExpression("^[A-Za-z][A-Za-z0-9-]{0,15}$")] public string? Prefix { get; set; }
+    [RegularExpression(MeasurementSessionService.StationPrefix)] public string? Prefix { get; set; }
     [Required, MinLength(1), MaxLength(2000)] public List<GradeAiLabel> Labels { get; set; } = [];
 }
 public sealed record GradeAiLabelsResponse(string Prefix, int Assigned);
@@ -54,6 +55,9 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     PartyDirectory parties, GradingWeigherAccess weigher, QcAssignmentService qc,
     CrabShare.Api.Features.Holding.HarvestScheduleService? schedule = null, IWorkflowEmailNotifier? emailNotifier = null)
 {
+    /// <summary>Khuôn mã đầu mà trạm nhận.</summary>
+    internal const string StationPrefix = "^[A-Za-z][A-Za-z0-9-]{0,15}$";
+
     /// <summary>Con cua đang chờ kết luận hộp trống hoặc báo cáo chết: không cân, không duyệt, không sửa.</summary>
     internal const string UnderVerification = "grading.crab_under_verification";
 
@@ -71,7 +75,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     select new { session, crab, stationCode = station == null ? null : station.DeviceCode };
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim();
+            var term = search.Trim().TrimStart('#'); // màn hình hiện mã rút gọn dạng #7K2M
             query = query.Where(x => x.crab.CrabCode.Contains(term) || x.session.SessionNo.Contains(term) ||
                 x.crab.GradeAiTag != null && x.crab.GradeAiTag.Contains(term));
         }
@@ -132,9 +136,9 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     private static string TagOf(string prefix, int crabNumber) => $"{prefix}-{crabNumber:D3}";
 
     /// <summary>
-    /// Mã đầu của Lô trên trạm, đứng trước số thứ tự của từng con. Lô giữ một mã suốt đời; chưa có thì cấp một mã ngắn theo số của Lô,
-    /// không lấy hay cắt mã lô (mã lô dài hơn mức trạm nhận, cắt ra có thể trùng). Người gọi đang giữ khoá ghi nên hai lượt gửi cùng lúc
-    /// nhận cùng một mã; <c>ux_batch_gradeai_prefix</c> chặn trùng giữa các Lô.
+    /// Mã đầu của Lô trên trạm, đứng trước số thứ tự của từng con. Lô giữ một mã suốt đời; chưa có thì dùng chính mã Lô (P-2612-01).
+    /// Lô cũ có mã dài hơn mức trạm nhận thì cấp một mã ngắn theo số của Lô, không cắt mã Lô vì cắt ra có thể trùng. Người gọi đang giữ
+    /// khoá ghi nên hai lượt gửi cùng lúc nhận cùng một mã; <c>ux_batch_gradeai_prefix</c> chặn trùng giữa các Lô.
     /// </summary>
     private async Task<string> StationPrefixAsync(Batch batch, string? requested, CancellationToken ct)
     {
@@ -142,7 +146,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
         if (requested is null)
         {
             if (batch.GradeAiPrefix is not null) return batch.GradeAiPrefix;
-            var own = $"L{batch.BatchId}";
+            var own = Regex.IsMatch(batch.BatchCode, StationPrefix) ? batch.BatchCode.ToUpperInvariant() : $"L{batch.BatchId}";
             return await UsedElsewhereAsync(own) ? Codes.New("L", 10) : own;
         }
         var prefix = requested.ToUpperInvariant();

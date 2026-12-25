@@ -53,7 +53,7 @@ test('ghi nhật ký hôm nay: chỉ số nước lấy sẵn từ cảm biến,
   await dialog.getByLabel('Thức ăn đã cho').fill('3,5')
   await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
 
-  await expect(page.getByRole('status').filter({ hasText: `Đã ghi nhật ký Lô ${CODE}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhật ký của Lô.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   const body: ProductionLogRequest = { feedKg: 3.5, ph: 8, waterTempC: 28.6, salinityPpt: 20.3, note: null }
   expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([body])
@@ -167,7 +167,7 @@ test('thiếu nhật ký hai ngày liền: hiện đúng ngày, ghi bù từng n
   await dialog.getByLabel('Độ mặn').fill('20')
   await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
 
-  await expect(page.getByRole('status').filter({ hasText: `Đã ghi bù nhật ký ${vnDay(first)} của Lô ${CODE}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã ghi bù nhật ký ngày ${vnDay(first)}.` })).toBeVisible()
   const body: ProductionLogRequest = { feedKg: 3, ph: 8, waterTempC: 28, salinityPpt: 20, note: null, logDate: first }
   expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([body])
   await expect(page.getByText(`Còn thiếu nhật ký 1 ngày: ${vnDay(second)}.`)).toBeVisible()

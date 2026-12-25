@@ -16,6 +16,7 @@ import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
 import { ShipmentReviewPanel } from './ShipmentReviewPanel'
 import { WeightReport } from './WeightReport'
 import { PayBox } from './PayBox'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const pair = (crabs: number | null, kg: number | null) => (crabs === null ? '—' : `${crabs} con · ${fmtKg(kg)}`)
 
@@ -92,7 +93,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
   return (
     <div id={`shipment-${s.shipmentNo}`} style={{ scrollMarginTop: 90 }}>
       <OpPanel accent={stage === 'weigh' || stage === 'reweigh' || stage === 'accept' || stage === 'pay'}
-        title={stage === 'weigh' || stage === 'reweigh' ? `Nhận hàng chuyến ${s.shipmentNo}` : stage === 'accept' ? `Nghiệm thu chuyến ${s.shipmentNo}` : stage === 'pay' ? `${held ? 'Trả tiền để nhận cua' : late ? 'Trả nợ' : 'Trả phần còn lại'} · ${s.shipmentNo}` : `Chuyến ${s.shipmentNo}`}
+        title={stage === 'weigh' || stage === 'reweigh' ? `Nhận hàng chuyến ${shortCode(s.shipmentNo)}` : stage === 'accept' ? `Nghiệm thu chuyến ${shortCode(s.shipmentNo)}` : stage === 'pay' ? `${held ? 'Trả tiền để nhận cua' : late ? 'Trả nợ' : 'Trả phần còn lại'} · ${shortCode(s.shipmentNo)}` : `Chuyến ${shortCode(s.shipmentNo)}`}
         action={<span className="op-inline"><OpBadge>Đợt {s.trancheSeq}</OpBadge><StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, held)} /></span>}>
         {facts.length > 0 && <OpFacts items={facts} />}
 
@@ -173,7 +174,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
       </OpPanel>
 
       {dialog === 'confirm' && a && (
-        <OpConfirm title={`Xác nhận nghiệm thu chuyến ${s.shipmentNo}`} confirmLabel="Xác nhận nghiệm thu" pending={confirm.isPending} error={confirm.error}
+        <OpConfirm title={`Xác nhận nghiệm thu chuyến ${shortCode(s.shipmentNo)}`} confirmLabel="Xác nhận nghiệm thu" pending={confirm.isPending} error={confirm.error}
           onConfirm={() => confirm.mutate()} onClose={() => setDialog(null)}>
           <OpDl items={[
             { label: 'Nghiệm thu', value: pair(a.acceptedCrabs, a.acceptedKg) },
@@ -188,7 +189,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
       {dialog === 'fault' && <FarmFaultDialog s={s} onClose={() => setDialog(null)} />}
 
       {dialog === 'refuse' && (
-        <OpConfirm title={`Từ chối nhận chuyến ${s.shipmentNo}`} confirmLabel="Từ chối và chịu mất cọc" variant="danger" pending={refuse.isPending} error={refuse.error}
+        <OpConfirm title={`Từ chối nhận chuyến ${shortCode(s.shipmentNo)}`} confirmLabel="Từ chối và chịu mất cọc" variant="danger" pending={refuse.isPending} error={refuse.error}
           disabled={reason.trim().length < 3} onConfirm={() => refuse.mutate({ reason: reason.trim() })} onClose={() => setDialog(null)}>
           <OpNote tone="danger">Bạn mất tiền cọc chưa dùng ({formatVnd(credit)}). Các đợt chưa giao bị huỷ. Không rút lại được.</OpNote>
           {!returnDenied && <p className="rd-muted">Cua chết, thiếu hoặc sai loại thì đóng hộp này và chọn “Trả cả chuyến vì lỗi của trại” để được hoàn cọc.</p>}

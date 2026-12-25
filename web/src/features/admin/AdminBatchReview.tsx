@@ -282,7 +282,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'approve' && (
         <OpConfirm
           title="Duyệt Lô"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Duyệt"
           wide
           pending={approve.isPending}
@@ -366,7 +366,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {(dialog === 'reject' || dialog === 'revise') && (
         <OpConfirm
           title={dialog === 'reject' ? 'Từ chối Lô' : 'Yêu cầu sửa lại Lô'}
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel={dialog === 'reject' ? 'Từ chối' : 'Gửi yêu cầu sửa'}
           variant={dialog === 'reject' ? 'danger' : 'primary'}
           pending={dialog === 'reject' ? reject.isPending : revise.isPending}
@@ -385,7 +385,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'submit' && (
         <OpConfirm
           title="Gửi Lô đi duyệt"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Gửi duyệt"
           pending={submit.isPending}
           error={submit.error}
@@ -397,7 +397,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'openEarly' && (
         <OpConfirm
           title="Mở Lô sớm (đã đủ 100% vốn)"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Mở Lô ngay"
           pending={openEarly.isPending}
           error={openEarly.error}
@@ -414,7 +414,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'cancel' && (
         <OpConfirm
           title="Huỷ Lô"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Huỷ Lô"
           variant="danger"
           pending={cancel.isPending}

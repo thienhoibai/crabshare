@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { HandCoins } from '../../../shared/ui/icons'
 import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, plainText, useSend, type FlowStep } from '../../../shared/ui/console'
 import { batchHref, dueText, enc, operatorAmount, type MilestoneTranche } from './common'
+import { LotName } from '../../../shared/lots/lots'
 
 const DONE = ['Released']
 const DEAD = ['Blocked', 'Stopped']
@@ -97,7 +98,7 @@ export function MilestoneFlow({ rows, owner, names }: {
       {target && (
         <OpConfirm
           title={needsNote ? `Gửi giải trình & xin lại mốc ${target.trancheNo}` : `Xin giải ngân mốc ${target.trancheNo}`}
-          sub={`Lô ${target.batchCode}`}
+          sub={<LotName code={target.batchCode} />}
           confirmLabel="Gửi yêu cầu"
           pending={request.isPending}
           error={request.error}

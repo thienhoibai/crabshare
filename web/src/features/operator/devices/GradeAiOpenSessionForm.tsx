@@ -7,6 +7,7 @@ import type {
 import { http, errorMessage } from '../../../shared/api/http'
 import { Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
 import { waitingStock } from '../../qc/manualGrading'
+import { LotName } from '../../../shared/lots/lots'
 
 function tagNumber(tag: string | null | undefined, prefix: string | null): number | null {
   if (!prefix || !tag?.toUpperCase().startsWith(`${prefix}-`)) return null
@@ -150,7 +151,7 @@ export function GradeAiOpenSessionForm({
     }
   }
 
-  if (crabs.isPending) return <OpNote>Đang đồng bộ danh sách cua của lô {batch.batchCode}…</OpNote>
+  if (crabs.isPending) return <OpNote>Đang đồng bộ danh sách cua của Lô…</OpNote>
   if (crabs.isError) {
     return (
       <OpNote tone="danger">
@@ -165,7 +166,7 @@ export function GradeAiOpenSessionForm({
   if (unmeasured.length === 0 && !activeOpen) return (
     <div className="ga-batch-measured" role="status">
       <div>
-        <strong>Đã cân đủ {entries.length}/{entries.length} con trong lô {batch.batchCode}</strong>
+        <strong>Đã cân đủ {entries.length}/{entries.length} con trong <LotName code={batch.batchCode} /></strong>
         <p>Muốn đo lại cùng con cua, bấm “Cân lại” trong lịch sử bên dưới. Cân mã cua mới thì chọn lô khác.</p>
       </div>
       {onChangeBatch && <OpBtn type="button" variant="ghost" onClick={onChangeBatch}>Chọn lô khác để cân</OpBtn>}

@@ -7,6 +7,8 @@ import {
 } from '../../shared/ui/console'
 import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
 import { visitWhen } from '../../shared/harvest/visit'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Filter = 'open' | 'today' | 'unconfirmed' | 'late' | 'gps' | 'handover' | 'missing' | 'overdue' | 'lost'
 
@@ -61,7 +63,7 @@ export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {
       {/* Một Lô chỉ có vài sự cố nên không cần ô tìm. */}
       {!batchCode && (
         <div className="op-toolbar">
-          <SearchBox label="Tìm sự cố" placeholder="Mã hoặc tên Lô, mã cua, người kiểm" value={q} onSearch={(term) => setView((v) => ({ ...v, q: term, page: 1 }))} />
+          <SearchBox label="Tìm sự cố" placeholder="Tên Lô hoặc người kiểm" value={q} onSearch={(term) => setView((v) => ({ ...v, q: term, page: 1 }))} />
         </div>
       )}
       <QueryView query={list}>
@@ -75,7 +77,7 @@ export function HarvestIncidentsPanel({ batchCode }: { batchCode?: string }) {
                 return (
                   <div key={x.incident.id} className="op-panel op-stack" style={{ padding: 14, gap: 8 }}>
                     <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-                      <a className="op-link" href={`/admin/batches/${x.incident.batchCode}`}><b>{x.incident.batchCode}</b></a>
+                      <a className="op-link" href={`/admin/batches/${x.incident.batchCode}`}><b><LotName code={x.incident.batchCode} /></b></a>
                       <span>{x.batchTitle}</span>
                     </div>
                     <small className="rd-muted">
@@ -145,7 +147,7 @@ function ResolveDialog({ item, action, onClose }: { item: AdminHarvestIncident; 
   return (
     <OpConfirm
       title={ACTION[action]}
-      sub={`Lô ${item.incident.batchCode} · ${item.incident.kindLabel}${item.incident.crabCode ? ` · ${item.incident.crabCode}` : ''}`}
+      sub={<><LotName code={item.incident.batchCode} /> · {item.incident.kindLabel}{item.incident.crabCode ? ` · ${shortCode(item.incident.crabCode)}` : ''}</>}
       confirmLabel={ACTION[action]}
       variant={action === 'ConfirmLost' || action === 'Reject' ? 'danger' : 'primary'}
       pending={send.isPending}

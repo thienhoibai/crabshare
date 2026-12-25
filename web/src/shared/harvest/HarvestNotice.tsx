@@ -15,11 +15,11 @@ function noticeText(n: HarvestNotice, audience: 'customer' | 'investor') {
   const after = audience === 'customer' ? ' Lịch giao các đợt có thể đổi theo; trại sẽ báo lịch mới trước khi giao.' : ''
   switch (n.kind) {
     case 'EarlyHarvest':
-      return `Lô ${n.batchCode} thu hoạch sớm ${n.days} ngày so với dự kiến (${formatDate(n.originalDueDate)}), bắt đầu ngày ${formatDate(n.dueDate)}.${n.reason ? ` Lý do: ${n.reason}.` : ''}${after}`
+      return `Lô này thu hoạch sớm ${n.days} ngày so với dự kiến (${formatDate(n.originalDueDate)}), bắt đầu ngày ${formatDate(n.dueDate)}.${n.reason ? ` Lý do: ${n.reason}.` : ''}${after}`
     case 'Extended':
-      return `Lô ${n.batchCode} được gia hạn nuôi thêm ${n.days} ngày: thu hoạch dự kiến dời từ ${formatDate(n.originalDueDate)} sang ${formatDate(n.dueDate)}.${n.reason ? ` Lý do: ${n.reason}.` : ''}${after}`
+      return `Lô này được gia hạn nuôi thêm ${n.days} ngày: thu hoạch dự kiến dời từ ${formatDate(n.originalDueDate)} sang ${formatDate(n.dueDate)}.${n.reason ? ` Lý do: ${n.reason}.` : ''}${after}`
     case 'Overdue':
-      return `Lô ${n.batchCode} đã quá hạn thu hoạch ${n.days} ngày (dự kiến ${formatDate(n.originalDueDate)}). Admin đã nhắc trại thu hoạch.${after}`
+      return `Lô này đã quá hạn thu hoạch ${n.days} ngày (dự kiến ${formatDate(n.originalDueDate)}). Admin đã nhắc trại thu hoạch.${after}`
     default:
       return null
   }

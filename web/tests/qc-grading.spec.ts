@@ -2,6 +2,7 @@
    Hệ thống chỉ đề xuất size và hạng từ số đo của trạm; Nhân viên kiểm phẩm kiểm cảm quan rồi mới duyệt hạng cuối, giữ lại cho người kiểm
    thứ hai, loại bỏ (kèm ảnh) hoặc nhập số thước kẹp. Con đã duyệt đổi size, hạng ở tab Đã xử lý (kèm ảnh và lý do, tạo phiên bản mới).
    Mỗi thao tác được kiểm tra bằng đúng lời gọi API đã gửi. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import type {
   ApproveDecisionRequest, GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../src/shared/api/api.gen'
@@ -47,13 +48,13 @@ test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận l
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Cân và phân hạng', level: 1 })).toBeVisible()
 
-  const session = main.getByRole('link', { name: new RegExp(batchGrading.batchCode) })
+  const session = main.getByRole('link', { name: new RegExp(batchGrading.title) })
   await expect(session).toHaveAttribute('href', PAGE)
   await expect(session).toContainText(batchGrading.title)
   await expect(session).toContainText('Cua thịt vỗ béo · 5 chưa đo · 3 đã duyệt')
   await expect(session).toContainText('3 con chờ duyệt')
 
-  const second = main.getByRole('link', { name: new RegExp(batchSecond.batchCode) })
+  const second = main.getByRole('link', { name: new RegExp(batchSecond.title) })
   await expect(second).toHaveAttribute('href', SECOND_PAGE)
   await expect(second).toContainText('2 con chờ xác nhận')
   // Việc kiểm đầu vào, thăm trại không nằm ở trang này.
@@ -65,17 +66,18 @@ test('danh sách có buổi đo của tôi và các con chờ tôi xác nhận l
   await expect(page.getByRole('heading', { name: batchGrading.title, level: 1 })).toBeVisible()
 })
 
-test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có thì báo lỗi của máy chủ', async ({ page, api }) => {
-  // Chưa được phân buổi đo nào vẫn mở được một Lô theo mã để xem lại hoặc đổi hạng con đã duyệt.
+test('mở Lô khác: chọn theo tên rồi tới hàng chờ của Lô đó; Lô không còn thì báo lỗi của máy chủ', async ({ page, api }) => {
+  // Chưa được phân buổi đo nào vẫn chọn được một Lô để xem lại hoặc đổi hạng con đã duyệt.
   api.get('/api/qc/tasks', [])
+  api.get('/api/batches/names', [{ code: batchGrading.batchCode, title: batchGrading.title }, { code: 'CS-0000-X9', title: 'Cua gạch vụ cũ' }])
   await page.goto('/qc/grading')
   const main = page.getByRole('main')
   await expect(main.getByText('Chưa có buổi đo nào được phân cho bạn')).toBeVisible()
 
-  await main.getByText('Mở Lô khác theo mã').click()
+  await main.getByText('Mở Lô khác').click()
   const open = main.getByRole('button', { name: 'Mở', exact: true })
   await expect(open).toBeDisabled()
-  await main.getByLabel('Mã Lô').fill(`  ${batchGrading.batchCode} `)
+  await main.getByLabel('Chọn Lô').selectOption({ label: batchGrading.title })
   await open.click()
   await expect(page).toHaveURL(new RegExp(`${PAGE}$`))
   await expect(page.getByRole('heading', { name: batchGrading.title, level: 1 })).toBeVisible()
@@ -83,9 +85,9 @@ test('mở Lô khác theo mã: tới hàng chờ của Lô đó; mã không có 
   const missing = { status: 404, detail: 'Không tìm thấy Lô.' }
   for (const path of ['', '/grading', '/grade-decisions']) api.get(`/api/batches/CS-0000-X9${path}`, () => reply(404, missing))
   await page.goto('/qc/grading')
-  await main.getByText('Mở Lô khác theo mã').click()
-  await main.getByLabel('Mã Lô').fill('CS-0000-X9')
-  await main.getByLabel('Mã Lô').press('Enter')
+  await main.getByText('Mở Lô khác').click()
+  await main.getByLabel('Chọn Lô').selectOption({ label: 'Cua gạch vụ cũ' })
+  await open.click()
   await expect(page).toHaveURL(/\/qc\/grading\/CS-0000-X9$/)
   await expect(main.getByRole('alert')).toContainText('Không tìm thấy Lô.')
 })
@@ -96,7 +98,7 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: batchGrading.title, level: 1 })).toBeVisible()
-  await expect(main.getByText(`Lô ${batchGrading.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
+  await expect(main.getByText('Cua thịt vỗ béo', { exact: true })).toBeVisible()
   await expect(main.getByText('Đang thu hoạch')).toBeVisible()
   // Một dòng tiến độ: đã chốt gồm duyệt và loại, tổng không tính cua chết trong kỳ. Số chi tiết nằm trong Thông tin lô.
   await expect(main.getByLabel('Tiến độ phân hạng')).toHaveText('Đã chốt 4/12Chưa cân 5Chờ duyệt 3')
@@ -152,7 +154,7 @@ test('hàng chờ của Lô: số liệu buổi đo và thẻ con đầu tiên v
   await expect(valueOf(more, 'Cách đo')).toHaveText('Trạm TRAM-01')
   await expect(valueOf(more, 'Lúc nhận')).toHaveText('298 g · Đực')
   await expect(valueOf(more, 'Lô nguồn')).toHaveText('Rạch Gốc, Ngọc Hiển, Cà Mau')
-  await expect(valueOf(more, 'Lượt đo')).toHaveText(draft.sessionNo)
+  await expect(valueOf(more, 'Lượt đo')).toHaveText(shortCode(draft.sessionNo))
   await expect(valueOf(more, 'Bộ quy tắc')).toHaveText('Phiên bản 1 · đề xuất 1')
   // Lô cua thịt không xếp hạng theo soi đỏ nên không có dòng đó.
   await expect(more.getByRole('term').filter({ hasText: 'Theo soi đỏ' })).toHaveCount(0)
@@ -328,8 +330,8 @@ test('duyệt đúng hạng đề xuất sau kiểm cảm quan: gửi hạng cu�
   await expect(main.getByText('Con 1 / 2')).toBeVisible()
   await expect(main.getByText(nearHold.crabCode, { exact: true })).toBeVisible()
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
-  await expect(main.getByRole('button', { name: /^CU/ })).toHaveCount(5)
-  await expect(main.getByRole('button', { name: /^CU/ }).first()).toHaveText(new RegExp(`${draft.crabCode}.*372,4 g.*Size XL.*Đạt`))
+  await expect(main.getByRole('button', { name: /^Con CU/ })).toHaveCount(5)
+  await expect(main.getByRole('button', { name: /^Con CU/ }).first()).toHaveText(new RegExp(`${draft.crabCode}.*372,4 g.*Size XL.*Đạt`))
 })
 
 test('hạ hạng so với đề xuất phải ghi lý do; chọn Chưa đạt thì báo cua rời quy cách đặt trước', async ({ page, api }) => {
@@ -593,7 +595,7 @@ test('xác nhận lần hai: phải xác nhận giữ trước, sau đó mới d
 })
 
 test('con không phân cho tôi thì chỉ xem: Lô không có việc của tôi, hoặc con bị người khác giữ mà tôi không phải người kiểm thứ hai', async ({ page, api }) => {
-  // Mở Lô của người khác theo mã: tôi chỉ có buổi đo ở Lô cua thịt.
+  // Mở Lô của người khác: tôi chỉ có buổi đo ở Lô cua thịt.
   api.get('/api/qc/tasks', [taskGrading])
   await page.goto(SECOND_PAGE)
   const main = page.getByRole('main')
@@ -641,7 +643,7 @@ test('tab Đã xử lý liệt kê quyết định đã chốt, mới nhất tr�
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await main.getByRole('tab', { name: /Đã xử lý/ }).click()
-  const rows = main.getByRole('button', { name: /^CU/ })
+  const rows = main.getByRole('button', { name: /^Con CU/ })
   await expect(rows).toHaveText([
     new RegExp(`${approved.crabCode}.*388 g.*Size XL.*Đạt`),
     new RegExp(`${revised.crabCode}.*342 g · phiên bản 2.*Size L.*Chưa đạt`),

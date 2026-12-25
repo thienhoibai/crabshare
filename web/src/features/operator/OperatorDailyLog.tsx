@@ -9,6 +9,7 @@ import {
 } from '../../shared/ui/console'
 import CareLogDialog from './CareLogDialog'
 import { logSourceLabel, num, plausibilityLabel } from './opA'
+import { LotName } from '../../shared/lots/lots'
 
 const PAGE_SIZE = 20
 /** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch (và đã đủ điều kiện ghi). */
@@ -47,7 +48,7 @@ export default function OperatorDailyLog() {
                 onClick={dueToday(b) || b.backfillDays.length > 0 ? () => setRecording(b) : undefined}
                 media={crabImg(b.crabType)}
                 title={b.title}
-                sub={`${b.batchCode}${b.dayOfCycle ? ` · ngày nuôi ${b.dayOfCycle}/${b.cycleDays}` : ''}`}
+                sub={b.dayOfCycle ? `Ngày nuôi ${b.dayOfCycle}/${b.cycleDays}` : undefined}
                 mid={(b.latestLog || b.backfillDays.length > 0) && (
                   <>
                     {b.latestLog && (
@@ -101,7 +102,7 @@ export default function OperatorDailyLog() {
                     {
                       key: 'date', header: 'Ngày', cell: (l) => (
                         <>
-                          <b>{formatDate(l.logDate)}</b> · <a className="op-link" href={`/operator/batches/${encodeURIComponent(l.batchCode)}/logs`}>{l.batchCode}</a>
+                          <b>{formatDate(l.logDate)}</b> · <a className="op-link" href={`/operator/batches/${encodeURIComponent(l.batchCode)}/logs`}><LotName code={l.batchCode} /></a>
                           {l.backfilled && <> <OpBadge tone="warn">Ghi bù</OpBadge></>}
                           {l.plausibilityFlag !== 'Ok' && <> <OpBadge tone="warn">{plausibilityLabel(l.plausibilityFlag)}</OpBadge></>}
                           {l.source !== 'Manual' && <> <OpBadge>{logSourceLabel(l.source)}</OpBadge></>}

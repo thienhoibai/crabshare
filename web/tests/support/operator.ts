@@ -838,7 +838,7 @@ export function mockOperator(api: Api): void {
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */
 export const OPERATOR_PAGES: PageUnderTest[] = [
-  { role: 'OperatorMember', path: '/operator', ready: `${batchRaising.batchCode}: 1 phiếu nhận chờ kiểm đầu vào` },
+  { role: 'OperatorMember', path: '/operator', ready: `Lô ${batchRaising.title}: 1 phiếu nhận chờ kiểm đầu vào` },
   { role: 'OperatorMember', path: '/operator/batches', ready: batchFunding.title },
   { role: 'OperatorMember', path: '/operator/batches/new', ready: farm.legalName },
   { role: 'OperatorMember', path: `/operator/batches/${batchDraft.batchCode}/edit`, ready: batchDraft.title },

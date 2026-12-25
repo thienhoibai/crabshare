@@ -13,6 +13,7 @@ import { useDirectSale } from '../../sales/useDirectSale'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
 import { useSizeName, useSpecName } from '../../../../shared/api/useSizeName'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 function reconcileBadge(status: string | null | undefined) {
   if (!status) return null
@@ -71,7 +72,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                       key: 'no', header: 'Đơn', cell: (o) => (
                         <>
                           <StatusBadge kind={o.saleReason ? 'saleReason' : 'orderType'} value={o.saleReason ?? o.orderType} />
-                          <span className="os-sub"><span className="op-mono">{o.orderNo}</span> · {formatDate(o.placedAt)}</span>
+                          <span className="os-sub">Đơn <span className="op-mono">{shortCode(o.orderNo)}</span> · {formatDate(o.placedAt)}</span>
                         </>
                       ),
                     },
@@ -98,7 +99,7 @@ export default function SalesTab({ code, batch }: BatchTabProps) {
                   rows={crabs}
                   rowKey={(c) => c.crabCode}
                   columns={[
-                    { key: 'code', header: 'Mã cua', cell: (c) => <b className="op-mono">{c.crabCode}</b> },
+                    { key: 'code', header: 'Mã cua', cell: (c) => <b className="op-mono">{shortCode(c.crabCode)}</b> },
                     { key: 'grade', header: 'Khoảng cân và hạng', cell: (c) => <span className="op-inline">{c.finalSize && <OpBadge tone={c.finalSize === 'OUT' ? 'warn' : 'mute'}>{sizeName(c.finalSize)}</OpBadge>}{c.finalGrade === 'BELOW' ? <OpBadge tone="warn">Loại 2</OpBadge> : <StatusBadge kind="gradeCode" value={c.finalGrade} />}</span> },
                     { key: 'spec', header: 'Quy cách', cell: (c) => (!c.isSubstandard && specName(c.specCode)) || '—' },
                     { key: 'weight', header: 'Khối lượng', num: true, cell: (c) => (c.weightG === null ? '—' : `${c.weightG} g`) },

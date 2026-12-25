@@ -9,6 +9,7 @@ import { belowReason } from '../../shared/harvest/quality'
 import { useDecisionSend } from './decisionSend'
 import { Group } from './parts'
 import { ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment } from './qc'
+import { shortCode } from '../../shared/lib/shortCode'
 
 function RoeReferenceGuide() {
   return (
@@ -75,7 +76,7 @@ export function ApproveFields({ form: f, compact = false }: { form: ReturnType<t
   const roeField = (
     <Group title="Phán quyết gạch cua (QC)" required={f.roeRequired} source={<GradingSource topic="roe" />}>
       {f.hasRoeImage && <RoeSign value={f.roeSign} />}
-      {f.hasRoeImage && <AuthImage path={`${f.sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} zoom={false} />}
+      {f.hasRoeImage && <AuthImage path={`${f.sessionPath}/images/red`} alt={`Ảnh soi gạch của ${shortCode(d.crabCode)}`} zoom={false} />}
       <RadioCards<string>
         value={f.roe}
         onChange={f.changeRoe}
