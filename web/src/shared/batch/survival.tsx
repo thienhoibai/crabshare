@@ -8,7 +8,9 @@ export const NO_DATA = 'Chưa đủ dữ liệu'
 /** Phiếu thanh lý sớm hỏi "bán ngay hay nuôi tiếp", nên hai lựa chọn phải nói rõ điều đó chứ không chỉ Đồng ý / Không đồng ý. */
 export const choiceLabels = (kind: string): Record<string, string> => kind === 'EarlyLiquidation'
   ? { Yes: 'Đồng ý thanh lý sớm', No: 'Tiếp tục nuôi' }
-  : { Yes: 'Đồng ý', No: 'Không đồng ý' }
+  : kind === 'SurplusSale'
+    ? { Yes: 'Giảm giá, bán thêm trên web', No: 'Dừng bán, chia cua' }
+    : { Yes: 'Đồng ý', No: 'Không đồng ý' }
 
 export const percent = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 2 }).format(value)
 
@@ -25,6 +27,18 @@ export const CLOSE_NOTE: Record<string, string> = {
   NoVotes: 'Không có phiếu hợp lệ nên đề nghị thanh lý không được thông qua. Đây không phải là nhà đầu tư đã đồng ý nuôi tiếp.',
   NoLiveStock: 'Phiếu bị huỷ vì Lô không còn cua sống.',
 }
+
+/** Phiếu cua còn lại: không ai bỏ phiếu hay hoà thì giảm giá, nên câu giải thích khác phiếu thanh lý sớm. */
+const SURPLUS_CLOSE_NOTE: Record<string, string> = {
+  NoVotes: 'Không ai bỏ phiếu nên áp dụng mặc định: giảm giá và bán thêm trên web.',
+  NoResult: 'Lô qua hạn bán mà còn cua và chưa có kết quả biểu quyết nên áp dụng mặc định: giảm giá và bán thêm trên web.',
+  SoldOut: 'Phiếu được huỷ vì cua đã bán hết trước khi chốt.',
+  TooFew: 'Phiếu được huỷ vì cua còn lại ít hơn một đơn tối thiểu: hết hạn bán thì chia cho nhà đầu tư.',
+  Superseded: 'Phiếu cũ hỏi có cho bán ngoài web không. Hệ thống không còn bán ngoài web nên phiếu này được huỷ.',
+}
+
+export const closeNote = (kind: string, reason: string | null | undefined) =>
+  !reason ? undefined : kind === 'SurplusSale' ? SURPLUS_CLOSE_NOTE[reason] : CLOSE_NOTE[reason]
 
 export const NO_NEW_RISK = 'Chưa có cua chết thêm hay sự cố mới sau lần biểu quyết trước nên chưa đề nghị lại được.'
 

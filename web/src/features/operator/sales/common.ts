@@ -1,4 +1,4 @@
-/* Phần dùng chung của nhóm trang thu hoạch, giao hàng, bán có hoá đơn và tiền trong cổng người nuôi. */
+/* Phần dùng chung của nhóm trang thu hoạch, giao hàng và tiền trong cổng người nuôi. */
 import { useQueries } from '@tanstack/react-query'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../../shared/api/api.gen'
 import { http, useGet } from '../../../shared/ui/console'

@@ -1300,6 +1300,8 @@ export interface DecisionBatchFacts {
   salesCloseAt: string | null
   adminReviewHours: number
   lostCrabs?: number
+  discountPct?: number
+  discountDays?: number
 }
 
 export interface DecisionResponse {
@@ -1499,6 +1501,99 @@ export interface DispatchWeightRange {
   tolerancePct: number
 }
 
+export interface DistributionCrab {
+  crabCode: string
+  size: string | null
+  grade: string | null
+  weightG: number
+  pricePerKg: number
+  value: number
+}
+
+export interface DistributionMethodRequest {
+  method: string
+  siteId?: number | null
+  recipientName?: string | null
+  recipientPhone?: string | null
+}
+
+export interface DistributionMiss {
+  at: string
+  scheduledAt: string
+  photoUri: string
+  photoSha256: string
+}
+
+export interface DistributionNotReceivedRequest {
+  note: string
+}
+
+export interface DistributionPlan {
+  splitAt: string
+  proposeBy: string
+  handoverAt?: string | null
+  proposedAt?: string | null
+  rescheduleBy?: string | null
+  rescheduledAt?: string | null
+  values?: Record<string, number> | null
+  handedAt?: string | null
+  handoverPhotoUri?: string | null
+  handoverPhotoSha256?: string | null
+  receiveBy?: string | null
+  receivedAt?: string | null
+  autoReceived?: boolean
+  notReceivedAt?: string | null
+  notReceivedNote?: string | null
+  misses?: DistributionMiss[] | null
+  forfeitedAt?: string | null
+  method?: string
+  methodChosenAt?: string | null
+  upheldAt?: string | null
+  compensation?: number | null
+  topUpBy?: string | null
+  movedAt?: string | null
+}
+
+export interface DistributionResponse {
+  orderNo: string
+  batchCode: string
+  batchTitle: string
+  investorId: number
+  investorName: string
+  status: string
+  crabs: number
+  kg: number
+  value: number
+  targetValue: number
+  plan: DistributionPlan
+  canPropose: boolean
+  canReschedule: boolean
+  canHandOver: boolean
+  items: DistributionCrab[]
+  canReportMissed?: boolean
+  canConfirmReceived?: boolean
+  canReportNotReceived?: boolean
+  topUp?: DistributionTopUp | null
+  canChooseMethod?: boolean
+  recipientName?: string
+  recipientPhone?: string
+  address?: string
+  siteId?: number | null
+  distanceKm?: number | null
+  compensation?: DistributionTopUp | null
+}
+
+export interface DistributionTimeRequest {
+  handoverAt: string
+}
+
+export interface DistributionTopUp {
+  paymentRequestId: number
+  amount: number
+  status: string
+  referenceCode: string
+}
+
 export interface EnvironmentDay {
   date: string
   ph: number | null
@@ -1694,10 +1789,6 @@ export interface FeedPlanSummaryResponse {
   peerMedianPriceVnd: number | null
   peerBatchCount: number
   estimateTolerancePct: number
-}
-
-export interface FinalOrderRequest {
-  pricePerKg?: number
 }
 
 export interface ForgotPasswordRequest {
@@ -2327,20 +2418,6 @@ export interface InvestorNotification {
   batchCode: string
   canOpenPortfolio: boolean
   amount: number | null
-}
-
-export interface InvoicedSaleRequest {
-  saleReason: string
-  buyerName: string
-  buyerPhone?: string | null
-  buyerPartyId?: number | null
-  crabCodes: string[]
-  pricePerKg?: number | null
-  sourceOrderNo?: string | null
-  actualKg?: number | null
-  weighingEvidenceId?: number | null
-  deliveryEvidenceId?: number | null
-  priceVarianceNote?: string | null
 }
 
 export interface InvoiceResponse {
@@ -3945,12 +4022,6 @@ export interface ReconcileSeedRecoveryRequest {
   note?: string | null
 }
 
-export interface RecordDeliveryEvidenceRequest {
-  deliveryEvidenceId: number
-  weighingEvidenceId?: number | null
-  note?: string | null
-}
-
 export interface RefuseDeliveryRequest {
   reason: string
 }
@@ -4364,9 +4435,10 @@ export interface SellableCrab {
 export interface SellingPermissionSummary {
   canOfftake: boolean
   canWholesale: boolean
-  canDirectOffPlatformSale: boolean
   salesCloseAt: string | null
   blockedReason: string | null
+  discountEndsAt?: string | null
+  discountPct?: number | null
 }
 
 export interface SessionMeasurementsResponse {
@@ -4472,6 +4544,8 @@ export interface SettlementLineResponse {
   isMine: boolean
   payoutStatus: string | null
   debtOffset?: number
+  distributionOffset?: number
+  inKindKg?: number
 }
 
 export interface SettlementPlannedCost {
@@ -5602,6 +5676,9 @@ export interface WholesaleLot {
   salesCloseAt?: string | null
   maxReceiveAt?: string | null
   maxDeliveries?: number
+  discountEndsAt?: string | null
+  discountPct?: number | null
+  lastPackCrabs?: number
 }
 
 export interface WholesaleOrderLine {

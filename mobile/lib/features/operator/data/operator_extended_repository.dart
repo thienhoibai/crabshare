@@ -200,7 +200,7 @@ abstract interface class OperatorExtendedRepository {
   Future<StationCommandStatus?> wifiStatus(String deviceCode);
   Future<StationCommandStatus> saveStationWifi(String deviceCode, {required String ssid, required String password});
 
-  // Đơn đặt trước, Báo giá giao xa, Khiếu nại, Bán trực tiếp
+  // Đơn đặt trước, Báo giá giao xa, Khiếu nại
   Future<Paged<OperatorPreorderItem>> preorders({String batchCode = '', int page = 1, int pageSize = 50});
   Future<List<DeliveryQuoteRequestItem>> deliveryQuotes();
   Future<DeliveryQuoteRequestItem> decideDeliveryQuote(
@@ -212,22 +212,6 @@ abstract interface class OperatorExtendedRepository {
   Future<List<OperatorClaimItem>> claims();
   Future<OperatorClaimItem> claimDetail(String claimNo);
   Future<OperatorClaimItem> respondClaim(String claimNo, {required bool accept, required String response, double? refundKg});
-
-  Future<List<SellableCrabItem>> sellableCrabs(String batchCode);
-  Future<List<DirectSaleItem>> directSales(String batchCode);
-  Future<DirectSaleItem> directSaleDetail(String orderNo);
-  Future<DirectSaleItem> createInvoicedSale(
-    String batchCode, {
-    required String saleReason,
-    required String buyerName,
-    String? buyerPhone,
-    required List<String> crabCodes,
-    required double kg,
-    required int pricePerKg,
-    String? sourceOrderNo,
-  });
-  Future<DirectSaleItem> createFinalOrder(String batchCode, {required double kg, required int pricePerKg});
-  Future<DirectSaleItem> cancelDirectSale(String orderNo, {required String reason});
 
   // Giải ngân, Hợp đồng, Quyết toán, Chi phí, Biểu quyết, Thăm trại
   Future<List<MilestoneTrancheItem>> tranches();
@@ -973,55 +957,6 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
           data: {'accept': accept, 'response': response, 'refundKg': ?refundKg},
         ),
       );
-
-  @override
-  Future<List<SellableCrabItem>> sellableCrabs(String batchCode) async => [
-    for (final j in await dio.getList('${_b(batchCode)}/sellable-crabs')) SellableCrabItem.fromJson(j),
-  ];
-
-  @override
-  Future<List<DirectSaleItem>> directSales(String batchCode) async => [
-    for (final j in await dio.getList('${_b(batchCode)}/direct-sales')) DirectSaleItem.fromJson(j),
-  ];
-
-  @override
-  Future<DirectSaleItem> directSaleDetail(String orderNo) async =>
-      DirectSaleItem.fromJson(await dio.getJson('/api/direct-sales/${Uri.encodeComponent(orderNo)}'));
-
-  @override
-  Future<DirectSaleItem> createInvoicedSale(
-    String batchCode, {
-    required String saleReason,
-    required String buyerName,
-    String? buyerPhone,
-    required List<String> crabCodes,
-    required double kg,
-    required int pricePerKg,
-    String? sourceOrderNo,
-  }) async => DirectSaleItem.fromJson(
-    await dio.postJson(
-      '${_b(batchCode)}/invoiced-sales',
-      data: {
-        'saleReason': saleReason,
-        'buyerName': buyerName,
-        'buyerPhone': ?buyerPhone,
-        'crabCodes': crabCodes,
-        'kg': kg,
-        'pricePerKg': pricePerKg,
-        'sourceOrderNo': ?sourceOrderNo,
-      },
-    ),
-  );
-
-  @override
-  Future<DirectSaleItem> createFinalOrder(String batchCode, {required double kg, required int pricePerKg}) async => DirectSaleItem.fromJson(
-    await dio.postJson('${_b(batchCode)}/final-order', data: {'kg': kg, 'pricePerKg': pricePerKg}),
-  );
-
-  @override
-  Future<DirectSaleItem> cancelDirectSale(String orderNo, {required String reason}) async => DirectSaleItem.fromJson(
-    await dio.postJson('/api/direct-sales/${Uri.encodeComponent(orderNo)}/cancel', data: {'reason': reason}),
-  );
 
   @override
   Future<List<MilestoneTrancheItem>> tranches() async => [

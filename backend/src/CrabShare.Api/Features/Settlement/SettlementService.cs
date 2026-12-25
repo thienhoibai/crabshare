@@ -70,6 +70,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
             SettlementResult? result = null;
             var debts = batch.BatchMode == "P" ? await InvestorDebtsAsync(db, batch.BatchId, ct) : [];
+            var distributed = batch.BatchMode == "P" ? await Distribution.SharesAsync(db, batch.BatchId, ct) : [];
+            var adjust = new Dictionary<long, long>();
             var offsets = new Dictionary<long, long>();
             var revenue = figures.Revenue;
             long fee = 0, deductible, pool, remuneration = 0, commission = 0, supplier = 0;
@@ -79,12 +81,23 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 case "P":
                     deductible = figures.Deductible;
                     var capital = shares.Select(s => (s.InvestorId, (long)s.ConfirmedAmount)).ToList();
-                    SettlementResult Split(long total) => SettlementCalculator.Calculate(new SettlementInput(total, figures.Deductible, figures.RemunerationPct, 0m,
-                        capital, Money(total * figures.FeeRatePct / 100m)));
-                    offsets = OffsetDebts(figures.Revenue, debts, Split);
+                    SettlementResult Split(long total) => SplitP(figures, capital, total);
+                    // Cua chia cho nhà đầu tư không vào doanh thu; phần lệch so với tỷ lệ vốn bù bằng tiền, tổng bằng 0, không làm ai âm.
+                    // Bù trước rồi mới trừ nợ tiền cua, để tiền được cộng cũng trả được nợ.
+                    adjust = Distribution.Adjust(distributed, Split(figures.Revenue).Lines.ToDictionary(l => l.InvestorId, l => l.NetPayout),
+                        await Distribution.TopUpsPaidAsync(db, batch.BatchId, ct)).Adjustments;
+                    // Tiền trại đền phần cua không giao được đã nằm trong tài khoản Lô: cộng đúng cho người được đền.
+                    foreach (var (investorId, amount) in await Distribution.CompensationsPaidAsync(db, batch.BatchId, ct))
+                        adjust[investorId] = adjust.GetValueOrDefault(investorId) + amount;
+                    SettlementResult Adjusted(long total)
+                    {
+                        var r = Split(total);
+                        return r with { Lines = r.Lines.Select(l => l with { NetPayout = l.NetPayout + adjust.GetValueOrDefault(l.InvestorId) }).ToList() };
+                    }
+                    offsets = OffsetDebts(figures.Revenue, debts, Adjusted);
                     revenue += OffsetSources(debts, offsets).Sum(o => o.Goods);
                     fee = Money(revenue * figures.FeeRatePct / 100m);
-                    result = Split(revenue);
+                    result = Adjusted(revenue);
                     pool = result.RevenuePool;
                     remuneration = result.OperatorRemuneration;
                     break;
@@ -170,6 +183,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                     BatchId = batch.BatchId, InvestorId = line.InvestorId, CapitalReturn = line.Capital, ProfitShare = line.ProfitShare,
                     TaxWithheld = 0, NetPayout = line.NetPayout - offsets.GetValueOrDefault(line.InvestorId), CreatedAt = now,
                     DebtOffset = offsets.TryGetValue(line.InvestorId, out var offset) && offset > 0 ? offset : null,
+                    DistributionAdjustment = adjust.GetValueOrDefault(line.InvestorId) is not 0 and var bonus ? bonus : null,
+                    InKindQtyKg = distributed.FirstOrDefault(d => d.InvestorId == line.InvestorId)?.Kg ?? 0,
                 });
             if (existing is null) db.Settlements.Add(settlement);
 
@@ -185,7 +200,7 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             await audit.WriteAsync("settlement", settlement.SettlementRecordId, existing is null ? "calculate" : "recalculate", before, new
             {
                 Snapshot = Snapshot(settlement), batch.BatchCode, figures.RevenueByType,
-                lines = (result?.Lines ?? []).Select(l => new { l.InvestorId, l.Capital, l.ProfitShare, NetPayout = l.NetPayout - offsets.GetValueOrDefault(l.InvestorId), debtOffset = offsets.GetValueOrDefault(l.InvestorId) }),
+                lines = (result?.Lines ?? []).Select(l => new { l.InvestorId, l.Capital, l.ProfitShare, NetPayout = l.NetPayout - offsets.GetValueOrDefault(l.InvestorId), debtOffset = offsets.GetValueOrDefault(l.InvestorId), distributionOffset = adjust.GetValueOrDefault(l.InvestorId) }),
             }, now, ct);
             return (await DescribeAsync(settlement.SettlementRecordId, Viewer.Admin, ct), existing is null);
         }, ct);
@@ -325,6 +340,23 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .ExecuteUpdateAsync(u => u.SetProperty(r => r.Status, "Cancelled").SetProperty(r => r.UpdatedAt, now), ct);
 
     private static readonly CultureInfo Vi = CultureInfo.GetCultureInfo("vi-VN");
+
+    private static SettlementResult SplitP(Figures figures, IReadOnlyList<(long InvestorId, long Capital)> capital, long total)
+        => SettlementCalculator.Calculate(new SettlementInput(total, figures.Deductible, figures.RemunerationPct, 0m, capital.ToList(), Money(total * figures.FeeRatePct / 100m)));
+
+    /// <summary>
+    /// Tiền chia ước tính của từng nhà đầu tư Lô P theo doanh thu đã ghi tới giờ, trước khi bù chia cua và trừ nợ tiền cua.
+    /// Dùng lúc chia cua để biết người nhận vượt phần có đủ tiền chia để bù hay phải trả thêm.
+    /// </summary>
+    public async Task<Dictionary<long, long>> EstimatedPayoutsAsync(Batch batch, CancellationToken ct)
+    {
+        var capital = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId).OrderBy(s => s.InvestorId)
+            .Select(s => new { s.InvestorId, s.ConfirmedAmount }).ToListAsync(ct);
+        if (capital.Count == 0) return [];
+        var figures = await FiguresAsync(batch, ct);
+        return SplitP(figures, capital.Select(s => (s.InvestorId, (long)s.ConfirmedAmount)).ToList(), figures.Revenue).Lines
+            .ToDictionary(l => l.InvestorId, l => (long)l.NetPayout);
+    }
 
     /// <summary>Các số đầu vào của quyết toán, đều dẫn xuất từ dữ liệu đã ghi (BR-232: không nhập tay).</summary>
     internal async Task<Figures> FiguresAsync(Batch batch, CancellationToken ct)
@@ -603,7 +635,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             .Select(l => new SettlementLineResponse(
                 l.SettlementRecordId, l.InvestorId, InvestorName(l.Investor), (long)l.CapitalReturn, (long)l.ProfitShare, 0,
                 (long)l.NetPayout, l.InvestorId == userId,
-                payouts.Where(p => p.SettlementLineId == l.SettlementRecordId).MaxBy(p => p.InstructionId)?.Status, (long)(l.DebtOffset ?? 0)))
+                payouts.Where(p => p.SettlementLineId == l.SettlementRecordId).MaxBy(p => p.InstructionId)?.Status, (long)(l.DebtOffset ?? 0),
+                (long)(l.DistributionAdjustment ?? 0), l.InKindQtyKg))
             .ToList();
         var feedback = s.SettlementFeedbacks
             .Where(f => viewer != Viewer.Investor || f.UserId == userId)

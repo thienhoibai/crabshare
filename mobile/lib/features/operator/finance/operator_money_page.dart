@@ -348,7 +348,7 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
                                 style: Theme.of(context).textTheme.bodySmall,
                               ),
                             ],
-                            if (closeNotes[d.closeReason] != null) Text(closeNotes[d.closeReason]!, style: Theme.of(context).textTheme.bodySmall),
+                            if (closeNote(d.kind, d.closeReason) != null) Text(closeNote(d.kind, d.closeReason)!, style: Theme.of(context).textTheme.bodySmall),
                             const SizedBox(height: 8),
                             SoftProgressBar(value: d.yesPct / 100, color: d.kind == 'EarlyLiquidation' ? palette.danger : palette.success),
                             const SizedBox(height: 4),

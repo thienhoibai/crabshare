@@ -27,7 +27,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
 {
     public async Task OnApprovedAsync(GradeDecision decision, CancellationToken ct)
     {
-        if (decision.IsSubstandard || decision.SpecId is not { } specId) return; // BR-159: cua dưới chuẩn bán qua đơn có hoá đơn
+        if (decision.IsSubstandard || decision.SpecId is not { } specId) return; // BR-159: cua dưới chuẩn không tự giao cho đơn đặt trước; khách chọn mua loại 2 trên trang mua sỉ
         var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == decision.CrabUnitId, ct);
         await AllocateExactAsync(crab, decision, specId, ct);
     }
@@ -204,6 +204,13 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>Giữ cua cho đơn không có dòng hàng và đợt giao (cua chia cho nhà đầu tư).</summary>
+    internal async Task HoldForOrderAsync(IEnumerable<(CrabUnit Crab, GradeDecision Decision)> crabs, long orderId, CancellationToken ct)
+    {
+        foreach (var (crab, decision) in crabs) Stage(crab, decision, orderId, null, null, substitution: false);
+        await db.SaveChangesAsync(ct);
+    }
+
     /// <summary>Đơn đóng khi chưa giao: trả cua đang giữ về trang bán và đóng đợt giao. Đơn không giữ con nào thì không đổi gì.</summary>
     public async Task ReleaseOrderAsync(long orderId, string reason, CancellationToken ct)
     {
@@ -219,7 +226,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         await db.SaveChangesAsync(ct);
     }
 
-    private void Stage(CrabUnit crab, GradeDecision decision, long orderId, long lineId, long trancheId, bool substitution)
+    private void Stage(CrabUnit crab, GradeDecision decision, long orderId, long? lineId, long? trancheId, bool substitution)
     {
         var now = clock.GetUtcNow();
         long? actor = me.IsAuthenticated ? me.UserId : null;

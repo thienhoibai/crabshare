@@ -7,6 +7,7 @@ import { PreorderTable } from '../../sales/PreorderTable'
 import { TrancheTable, inTransit, needsShipment } from '../../sales/TrancheTable'
 import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
+import { BatchDistributions } from '../../../../shared/distribution/DistributionPanel'
 import type { BatchTabProps } from '../types'
 import { shortCode } from '../../../../shared/lib/shortCode'
 
@@ -28,6 +29,8 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
   const allocated = [...newest.filter((a) => !a.releasedAt), ...newest.filter((a) => a.releasedAt)].slice(0, MAX_ROWS)
 
   return (
+    <>
+    <BatchDistributions code={code} />
     <QueryView query={tranches}>
       {(list) => {
         const rows = list.map((t) => ({ ...t, batchCode: code, noStock }))
@@ -83,5 +86,6 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
         )
       }}
     </QueryView>
+    </>
   )
 }

@@ -9,7 +9,6 @@ import 'evidence/evidence_explanation_page.dart';
 import 'finance/operator_money_page.dart';
 import 'logs/daily_log_form_page.dart';
 import 'logs/daily_logs_page.dart';
-import 'sales/direct_sales_page.dart';
 import 'sourcing/sourcing_page.dart';
 
 /// Màn con của khu người nuôi, nhóm lõi: soạn Lô P, sơ đồ hộp, nguồn cua, thiết bị, bán trực tiếp, tiền, nhật ký, cảnh báo.
@@ -30,10 +29,6 @@ List<RouteBase> operatorCoreRoutes() => [
   GoRoute(
     path: '/o/batches/:code/devices',
     builder: (context, state) => BatchDevicesPage(batchCode: state.pathParameters['code'] ?? ''),
-  ),
-  GoRoute(
-    path: '/o/batches/:code/sales',
-    builder: (context, state) => DirectSalesPage(batchCode: state.pathParameters['code'] ?? ''),
   ),
   GoRoute(
     path: '/o/batches/:code/money',

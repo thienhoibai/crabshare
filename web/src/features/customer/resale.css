@@ -2,7 +2,7 @@
 .resale-row { display: flex; justify-content: space-between; align-items: center; gap: 1.25rem; padding: 1rem 0; }
 .resale-row h3 { margin: .5rem 0 .25rem; }
 .resale-row p, .resale-address p { margin: .25rem 0; }
-.resale-row small, .resale-price del { color: var(--cs-muted, var(--muted)); }
+.resale-row small { color: var(--cs-muted, var(--muted)); }
 .resale-row label:has(input[type="checkbox"]) {
   display: inline-flex;
   align-items: center;
@@ -31,7 +31,7 @@
 .resale-count .op-input { width: 6rem; }
 @media(max-width: 560px) { .resale-row { flex-wrap: wrap; } .resale-price { justify-items: start; } }
 
-/* Gói cua: tên gói nổi nhất, mỗi đợt một hàng, giá cũ và giá mới cùng một dòng */
+/* Gói cua: tên gói nổi nhất, mỗi đợt một hàng, giá nằm bên phải */
 .resale-pack { padding-block: 18px; }
 .resale-pack:first-child { padding-top: 0; }
 .resale-pack > h3 { font-size: 17px; font-weight: 700; }
@@ -40,7 +40,6 @@
 .resale-row { padding: 12px 0; }
 .resale-pack > p + .resale-row { margin-top: 12px; border-top: 1px solid var(--cs-line, var(--line)); }
 .resale-price { grid-auto-flow: column; align-items: baseline; gap: 14px; }
-.resale-price del { font-size: 14px; }
 .resale-price strong { min-width: 110px; text-align: right; font-size: 18px; }
 
 /* Mỗi Lô cua sỉ là một thẻ riêng. */
