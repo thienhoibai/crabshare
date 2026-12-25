@@ -15,6 +15,8 @@ public static class PaymentPurposes
     public const string PreOrderBalance = "PreOrderBalance";
     public const string OfftakeDeposit = "OfftakeDeposit";
     public const string OfftakePayment = "OfftakePayment";
+    /// <summary>Nhà đầu tư nhận cua chia vượt phần theo vốn mà tiền chia ước tính không đủ bù: trả phần thiếu trước khi nhận.</summary>
+    public const string DistributionTopUp = "DistributionTopUp";
 
     private static readonly Dictionary<string, string> Prefixes = new()
     {
@@ -24,6 +26,7 @@ public static class PaymentPurposes
         [PreOrderBalance] = "DT", // phần còn lại của đơn đặt trước
         [OfftakeDeposit] = "BT",  // cọc bao tiêu
         [OfftakePayment] = "BH",  // tiền hàng bao tiêu
+        [DistributionTopUp] = "BU", // trả thêm khi nhận cua chia vượt phần
     };
 
     public static string Prefix(string purpose) => Prefixes.TryGetValue(purpose, out var prefix)

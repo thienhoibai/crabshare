@@ -22,7 +22,7 @@ public sealed record WholesaleItem(string SpecCode, string SpecName, string Size
 public sealed record WholesaleLot(string BatchCode, string Title, string CrabType, int Available, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes,
     DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items, int ReceiveOpenHour, int ReceiveCloseHour, int ReceiveMinuteStep,
     DateTimeOffset? SalesCloseAt = null, DateTimeOffset? MaxReceiveAt = null, int MaxDeliveries = 1,
-    int LastPackCrabs = 1);
+    DateTimeOffset? DiscountEndsAt = null, decimal? DiscountPct = null, int LastPackCrabs = 1);
 
 public sealed record WholesaleOrderLine
 {
@@ -120,19 +120,21 @@ public sealed partial class DirectSaleService
     private sealed record WholesaleCrab(CrabUnit Crab, GradeDecision Decision);
     private sealed record WholesaleGroup(WholesaleItem Item, ProductSpecification Spec, Offer Offer, bool Below, List<WholesaleCrab> Crabs);
 
-    /// <summary>Lô nào có cua dư đang rao: đã phân hạng xong, không có bên cam kết thu mua.</summary>
-    private IQueryable<Batch> WholesaleBatches() => db.Batches.Where(b => b.Status == "Selling" && b.BatchMode != "X" && b.OfftakeBuyerPartyId == null
+    /// <summary>Lô nào có cua dư đang rao: đã phân hạng xong; mọi cua chỉ bán qua web, kể cả Lô có bên thu mua cuối Lô.</summary>
+    private IQueryable<Batch> WholesaleBatches() => db.Batches.Where(b => (b.Status == "Selling" || (b.Status == "Liquidating" && b.BatchMode == "P")) && b.BatchMode != "X"
         && db.CrabUnits.Any(c => c.BatchId == b.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")));
 
     /// <summary>Cua còn mua được, gom theo khoảng cân và loại, giá lấy từ giá đã khoá khi tạo Lô.</summary>
-    private async Task<List<WholesaleGroup>> WholesaleGroupsAsync(Batch batch, IReadOnlySet<string> packed, CancellationToken ct)
+    private async Task<List<WholesaleGroup>> WholesaleGroupsAsync(Batch batch, IReadOnlySet<string> packed, CancellationToken ct, DiscountRound? discount = null)
     {
+        var now = clock.GetUtcNow();
+        var cut = discount?.IsActive(now) == true ? discount.Pct : (decimal?)null;
         if (await SubstandardPricingAsync(batch, ct) is not { } pricing) return [];
         var offers = await db.Offers.AsNoTracking().Include(o => o.Spec).Where(o => o.BatchId == batch.BatchId).ToListAsync(ct);
         var rows = await (from c in db.CrabUnits
                           join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                           where c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")
-                                && d.IsCurrent && d.Status == "Approved" && d.WeightG > 0 && d.FinalSize != null && d.FinalGrade != null
+                                && d.IsCurrent && d.Status == "Approved" && d.FoodSafety == "Pass" && d.WeightG > 0 && d.FinalSize != null && d.FinalGrade != null
                                 && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
                           orderby d.DecidedAt, c.CrabUnitId
                           select new { Crab = c, Decision = d }).ToListAsync(ct);
@@ -144,7 +146,8 @@ public sealed partial class DirectSaleService
         {
             var grade = g.Key.Below ? GradeLabels.Below : GradeLabels.Grade1;
             var offer = Grade2Pricing.OfferFor(g.Key.Size, offers, o => o.Spec.SizeCode, o => o.PricePerKg);
-            if (offer is null || pricing(g.Key.Size, grade) is not { } price) continue; // Lô không chào giá cua ngoài quy cách thì không bán
+            if (offer is null || pricing(g.Key.Size, grade) is not { } listed) continue; // Lô không chào giá cua ngoài quy cách thì không bán
+            var price = cut is { } pct ? SurplusRound.DiscountedPrice(listed, pct) : listed;
             if (GradeLabels.SpecCode(batch.CrabType, g.Key.Size, GradeLabels.Grade1) is not { } code || !specs.TryGetValue(code, out var spec)) continue;
             var crabs = g.Select(r => new WholesaleCrab(r.Crab, r.Decision)).ToList();
             var average = (int)Math.Round(crabs.Average(c => (double)c.Decision.WeightG!.Value));
@@ -163,11 +166,14 @@ public sealed partial class DirectSaleService
             (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveCloseHour, Wholesale.FallbackReceiveCloseHour, now, ct),
             (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleReceiveMinuteStep, Wholesale.FallbackReceiveMinuteStep, now, ct));
 
-    private async Task<(int MinCrabs, decimal DepositRate, int HoldMinutes)> WholesaleTermsAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Đợt giảm giá: trả trước 100% và mỗi đơn từ số con của đợt; ngoài đợt theo tham số của Lô.</summary>
+    private async Task<(int MinCrabs, decimal DepositRate, int HoldMinutes)> WholesaleTermsAsync(Batch batch, DateTimeOffset now, CancellationToken ct,
+        DiscountRound? discount = null)
     {
         var moment = batch.FundingOpenAt ?? batch.ApprovedAt ?? now;
-        return (await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct),
-            (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleHoldMinutes, Wholesale.FallbackHoldMinutes, now, ct));
+        var hold = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleHoldMinutes, Wholesale.FallbackHoldMinutes, now, ct);
+        if (discount?.IsActive(now) == true) return (discount.MinCrabs, 100m, hold);
+        return (await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, moment, ct), await parameters.GetAsync(ParamKeys.DepositRatePct, moment, ct), hold);
     }
 
     private async Task<int> MaxDeliveriesAsync(DateTimeOffset now, CancellationToken ct)
@@ -194,12 +200,17 @@ public sealed partial class DirectSaleService
         var lots = new List<WholesaleLot>();
         foreach (var batch in batches)
         {
-            if (!SellingPolicy.IsWholesaleOpen(batch, now)) continue;
-            var items = (await WholesaleGroupsAsync(batch, packed, ct)).Select(g => g.Item).ToList();
+            var discount = await SurplusRound.DiscountAsync(db, parameters, batch, ct);
+            if (!SellingPolicy.IsWholesaleOpen(batch, now, discount)) continue;
+            var items = (await WholesaleGroupsAsync(batch, packed, ct, discount)).Select(g => g.Item).ToList();
             if (items.Count == 0) continue;
-            var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct);
+            var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct, discount);
+            var inDiscount = discount?.IsActive(now) == true;
+            // Trong đợt giảm giá trang Lô chỉ hiện ngày kết thúc bán (của đợt), không báo trước việc giảm giá ở hạn bán gốc.
             lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items,
-                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.SalesCloseAt(batch), SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours), maxDeliveries,
+                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.OrderDeadline(batch, now, discount),
+                SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours), maxDeliveries,
+                inDiscount ? discount!.EndsAt : null, inDiscount ? discount!.Pct : null,
                 Wholesale.LastPackUpTo(min, lastPack)));
         }
         return lots;
@@ -233,13 +244,21 @@ public sealed partial class DirectSaleService
             if (await directory.IsExecutorOrRelatedAsync(batch.BatchId, partyId, ct))
                 throw new ForbiddenException("preorder.related_party", "Người nuôi của Lô và bên liên quan không được mua cua của Lô mình.");
             var now = clock.GetUtcNow();
-            if (!SellingPolicy.IsWholesaleOpen(batch, now))
+            var discount = await SurplusRound.DiscountAsync(db, parameters, batch, ct);
+            if (!SellingPolicy.IsWholesaleOpen(batch, now, discount))
                 throw new BusinessRuleException("wholesale.sales_window_closed", "Lô đã hết thời hạn bán sỉ hoặc chưa hoàn tất kiểm phẩm cuối cùng.");
+            if (discount?.IsActive(now) == true)
+            {
+                if (await db.CapitalShares.AnyAsync(s => s.BatchId == batch.BatchId && s.InvestorId == userId, ct))
+                    throw new ForbiddenException("wholesale.discount_investor", "Nhà đầu tư của Lô không mua cua trong đợt giảm giá của chính Lô mình.");
+                if (await SurplusRound.OverdueDepositsAsync(db, batch.BatchId, userId, ct) >= 2)
+                    throw new ForbiddenException("wholesale.discount_overdue", "Bạn đã để quá hạn cọc 2 đơn ở Lô này nên không mua được trong đợt giảm giá.");
+            }
             if (await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.CustomerId == userId && o.OrderType == "PreOrder"
                     && o.SaleReason == Wholesale.SaleReason && o.Status == PreorderStatus.PendingDeposit && o.HoldExpiresAt > now, ct))
                 throw new ConflictException("wholesale.pending_exists", "Bạn đang có một đơn chờ cọc ở Lô này. Hãy chuyển cọc hoặc huỷ đơn đó trước.");
 
-            var groups = await WholesaleGroupsAsync(batch, await PackedCrabsAsync(ct), ct);
+            var groups = await WholesaleGroupsAsync(batch, await PackedCrabsAsync(ct), ct, discount);
             var picks = new List<(WholesaleGroup Group, List<WholesaleCrab> Crabs)>();
             foreach (var l in req.Lines)
             {
@@ -250,7 +269,7 @@ public sealed partial class DirectSaleService
                     throw new ConflictException("wholesale.exceeds_stock", $"{group.Item.SpecName} chỉ còn {group.Crabs.Count} con.");
                 picks.Add((group, group.Crabs.Take(l.Crabs).ToList()));
             }
-            var (minCrabs, rate, holdMinutes) = await WholesaleTermsAsync(batch, now, ct);
+            var (minCrabs, rate, holdMinutes) = await WholesaleTermsAsync(batch, now, ct, discount);
             var count = picks.Sum(p => p.Crabs.Count);
             if (Wholesale.QuantityProblem(count, groups.Sum(g => g.Crabs.Count), minCrabs, await LastPackAsync(now, ct)) is { } problem)
                 throw new BusinessRuleException("wholesale.quantity", problem);
@@ -286,7 +305,7 @@ public sealed partial class DirectSaleService
             var estimated = lines.Sum(l => l.EstimatedValue);
             var deposit = SalesLedger.Money(estimated * rate / 100m);
             var hold = now.AddMinutes(holdMinutes);
-            if (SellingPolicy.SalesCloseAt(batch) is { } closeAt && closeAt < hold) hold = closeAt;
+            if (SellingPolicy.OrderDeadline(batch, now, discount) is { } closeAt && closeAt < hold) hold = closeAt;
             if (hold <= now)
                 throw new BusinessRuleException("wholesale.sales_window_closed", "Lô đã sát hoặc quá hạn đóng bán nên không thể giữ cọc đơn mới.");
             var order = new SalesOrder

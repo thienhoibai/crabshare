@@ -89,7 +89,8 @@ public sealed partial class PortfolioService
             avgIn is { } g1 ? (int)Math.Round(g1) : null, gradedCrabs == 0 ? null : (int)Math.Round(graded.Sum(g => g.WeightG) / gradedCrabs),
             crabs.GetValueOrDefault("Lost"));
 
-        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.BatchId == id && !InactiveOrders.Contains(o.Status)).OrderBy(o => o.PlacedAt)
+        // Cua chia cho nhà đầu tư không phải đơn bán nên không hiện như tiền bán được.
+        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.BatchId == id && !InactiveOrders.Contains(o.Status) && o.OrderType != Distribution.OrderType).OrderBy(o => o.PlacedAt)
             .Select(o => new
             {
                 o.OrderId, o.OrderNo, o.OrderType, o.SaleReason, o.Status, o.CustomerId, o.PlacedAt, o.TotalAmount,

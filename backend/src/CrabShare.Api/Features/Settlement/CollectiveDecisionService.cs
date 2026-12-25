@@ -67,7 +67,7 @@ public sealed record UnsoldCrabGroup(string SizeCode, bool Below, int Crabs, dec
 /// <summary>Tình hình Lô lúc đang biểu quyết, để nhà đầu tư biết mình đang quyết định về cái gì.</summary>
 public sealed record DecisionBatchFacts(string Title, string Status, string CrabType, int InvestorCount, long TotalCapital, long? MyCapital,
     int TotalCrabs, int SoldCrabs, int DeadCrabs, IReadOnlyList<UnsoldCrabGroup> Unsold, DateTimeOffset? SellingStartedAt, DateTimeOffset? SalesCloseAt,
-    int AdminReviewHours, int LostCrabs = 0);
+    int AdminReviewHours, int LostCrabs = 0, decimal DiscountPct = 0, int DiscountDays = 0);
 
 public sealed record SurplusAdminCaseResponse(
     string BatchCode,
@@ -91,7 +91,7 @@ public sealed class ResolveSurplusCaseRequest
 /// (xung đột lợi ích). Quá nửa vốn đủ quyền chọn một bên thì chốt ngay; hết hạn thì bên nhiều vốn hơn thắng, bằng vốn thì xét số người, vẫn bằng thì không thông qua.
 /// Thanh lý sớm hết hạn mà ít vốn bỏ phiếu thì gia hạn một lần và nhắc người chưa bỏ phiếu, sau đó chốt theo phiếu đã có; không ai bỏ phiếu thì nuôi tiếp.
 /// Thanh lý sớm thông qua (BR-210): Lô chuyển Liquidating, các mốc chưa giải ngân dừng, cua còn lại bán qua đơn có hoá đơn.
-/// Bán phần dư thông qua (BR-182): mở bán Surplus khi bên cam kết không mua hoặc hết kỳ bán 14 ngày.
+/// Cua còn lại lúc hết hạn bán (SurplusSale): Passed = giảm giá bán thêm trên web, Rejected = chia cua cho nhà đầu tư.
 /// </summary>
 public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access, VoterEligibility voters, MortalityVoteService mortality,
     PlatformParameters parameters, IWorkflowEmailNotifier? emailNotifier = null, IAlertRaiser? alerts = null)
@@ -136,21 +136,10 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     return await db.CollectiveDecisions.Where(d => d.BatchId == batch.BatchId && d.Status == "Open").Select(d => d.DecisionNo).SingleAsync(ct);
                 }
             }
+            // Biểu quyết cua còn lại do hệ thống tự mở 2 ngày cuối hạn bán (AutoOpenSurplusVotesAsync), không mở tay.
             if (req.Kind == "SurplusSale")
-            {
-                if (batch.Status != "Selling")
-                    throw new BusinessRuleException("decision.surplus_not_needed", "Chỉ mở biểu quyết bán phần dư khi Lô đang ở giai đoạn bán hàng (Selling).");
-                if (await HasPendingQcAsync(batch.BatchId, ct))
-                    throw new BusinessRuleException("decision.qc_not_finalized", "Lô còn cua chưa hoàn tất kiểm phẩm cuối cùng nên chưa thể mở biểu quyết bán phần dư.");
-                if (!SellingPolicy.IsSalesWindowExpired(batch, now))
-                    throw new BusinessRuleException("decision.sales_window_open", "Chưa hết thời hạn bán sỉ (14 ngày) nên chưa mở biểu quyết bán phần dư.");
-                if (batch.OfftakeBuyerPartyId is not null &&
-                    !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
-                    throw new BusinessRuleException("decision.surplus_not_needed", "Chỉ biểu quyết bán phần dư khi bên cam kết không mua đơn hàng cuối (BR-182).");
-                if (await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == "SurplusSale" &&
-                        (d.Status == "Open" || d.Status == "Passed" || d.Status == "Rejected"), ct))
-                    throw new ConflictException("decision.surplus_already_exists", "Lô đã có quyết định biểu quyết bán phần dư (đang mở hoặc đã chốt); không thể mở lặp lại.");
-            }
+                throw new BusinessRuleException("decision.surplus_auto_only",
+                    "Hệ thống tự mở biểu quyết cua còn lại trước khi hết hạn bán; người nuôi không mở tay.");
             if (await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.Status == "Open", ct))
                 throw new ConflictException("decision.open_exists", "Lô đang có một cuộc biểu quyết mở; chờ kết thúc rồi mới mở tiếp.");
             int? dead = null;
@@ -182,12 +171,6 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sql && sql.Message.Contains("ux_collective_decision_open"))
             {
                 throw new ConflictException("decision.open_exists", "Lô đang có một cuộc biểu quyết mở.");
-            }
-            if (req.Kind == "SurplusSale")
-            {
-                var lockedCount = await LockEligibleScopeAsync(batch.BatchId, decision, now, ct);
-                if (lockedCount == 0)
-                    throw new BusinessRuleException("decision.no_eligible_surplus", "Không còn cua sống đạt chuẩn chưa phân bổ để đưa vào biểu quyết bán phần dư.");
             }
             await audit.WriteAsync("collective_decision", decision.BatchRecordId, "propose", null,
                 new
@@ -339,12 +322,16 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         return due.Count;
     }
 
-    /// <summary>Bên nhiều vốn hơn thắng; bằng vốn thì xét số người; vẫn bằng (kể cả không ai bỏ phiếu) thì không thông qua.</summary>
+    /// <summary>
+    /// Bên nhiều vốn hơn thắng; bằng vốn thì xét số người. Vẫn bằng (kể cả không ai bỏ phiếu): thanh lý sớm thì không thông qua,
+    /// cua còn lại thì giảm giá (Passed).
+    /// </summary>
     private async Task<string> OutcomeAsync(CollectiveDecision d, CancellationToken ct)
     {
         if (d.YesCapital != d.NoCapital) return d.YesCapital > d.NoCapital ? "Passed" : "Rejected";
         var yes = await db.Votes.CountAsync(v => v.DecisionId == d.BatchRecordId && v.Choice == "Yes", ct);
         var no = await db.Votes.CountAsync(v => v.DecisionId == d.BatchRecordId && v.Choice == "No", ct);
+        if (yes == no) return d.DecisionKind == SurplusRound.DecisionKind ? "Passed" : "Rejected";
         return yes > no ? "Passed" : "Rejected";
     }
 
@@ -377,6 +364,12 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         await ReadVoteNoticesAsync(batch.BatchCode, null, now, ct);
         // Lô đã qua giai đoạn bán (chờ quyết toán, đã đóng) trong lúc biểu quyết: không kéo Lô quay lại thanh lý.
         if (status == "Passed" && decision.DecisionKind == "EarlyLiquidation" && !Liquidatable.Contains(batch.Status)) status = "Cancelled";
+        // Cua còn lại đã bán hết trước khi chốt phiếu thì không còn gì để giảm giá hay chia.
+        if (decision.DecisionKind == SurplusRound.DecisionKind && !await SurplusRound.LeftoverCrabs(db, batch.BatchId).AnyAsync(ct))
+        {
+            status = "Cancelled";
+            reason = "SoldOut";
+        }
         decision.Status = status;
         decision.DecidedAt = now;
         decision.CloseReason = reason;
@@ -437,22 +430,6 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                     cancelledPendingDepositOrders = unpaidOrders.Select(o => o.OrderNo),
                 }, now, ct);
         }
-        else if (status == "Rejected" && decision.DecisionKind == "SurplusSale")
-        {
-            var reviewHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, now, ct);
-            batch.SurplusAdminCaseStatus = "PendingReview";
-            batch.SurplusAdminCaseAt = now;
-            batch.SurplusAdminDueAt = now.AddHours(reviewHours);
-            batch.SurplusAdminDecisionId = decision.BatchRecordId;
-            batch.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-            if (alerts is not null)
-                await alerts.RaiseAsync(batch.BatchId, AlertType.MilestoneDelay, AlertSeverity.High,
-                    $"Biểu quyết bán phần dư {decision.DecisionNo} của Lô {batch.BatchCode} không thông qua. Đã mở hồ sơ Admin xử lý (hạn {reviewHours} giờ).",
-                    TimeSpan.FromHours(12), ct);
-            await audit.WriteAsync("batch", batch.BatchId, "open_surplus_admin_case", null,
-                new { decision.DecisionNo, batch.SurplusAdminCaseStatus, batch.SurplusAdminDueAt }, now, ct);
-        }
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("collective_decision", decision.BatchRecordId, "close", new { status = "Open" },
             new
@@ -460,7 +437,16 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 decision.Status, decision.CloseReason, decision.DeadAtClose, yes = (long)decision.YesCapital, no = (long)decision.NoCapital,
                 eligible = (long)decision.EligibleCapital,
             }, now, ct);
-        if (decision.DecisionKind != "EarlyLiquidation" || decision.Status == "Cancelled") return (null, null);
+        if (decision.Status == "Cancelled") return (null, null);
+        if (decision.DecisionKind == SurplusRound.DecisionKind)
+        {
+            var discount = await SurplusRound.DiscountAsync(db, parameters, batch, ct);
+            var surplusText = decision.Status == "Passed"
+                ? $"Cua còn lại được giảm {discount?.Pct ?? 20:0.##}% và bán thêm trên web đến {discount?.EndsAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}."
+                  + (reason == "NoVotes" ? " Không có phiếu nên áp dụng mặc định." : "")
+                : "Dừng bán khi hết hạn; cua còn lại được chia cho nhà đầu tư theo tỷ lệ vốn.";
+            return (null, new ResultNotice(batch.BatchCode, surplusText, (Snapshot(decision) ?? await voters.SharesAsync(batch, ct)).Keys));
+        }
 
         var text = decision.Status == "Passed" ? "Đa số đồng ý thanh lý sớm số cua còn sống."
             : reason == "NoVotes" ? "Không có phiếu hợp lệ nên Lô tiếp tục nuôi theo mặc định."
@@ -475,47 +461,50 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
         return ((await mortality.EvaluateLockedAsync(batch, now, ct)).Notice, result);
     }
 
+    /// <summary>
+    /// Lô P còn cua chưa bán ở 2 ngày cuối hạn bán: mở biểu quyết, đóng đúng hạn bán; trong 2 ngày đó vẫn bán giá gốc.
+    /// Bán hết cua giữa lúc biểu quyết thì huỷ phiếu. Mỗi Lô một lần.
+    /// </summary>
     public async Task<int> AutoOpenSurplusVotesAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
+        await CancelSoldOutSurplusVotesAsync(now, ct);
+        await ApplyDefaultDiscountAsync(now, ct);
+        var voteHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusVoteHours, 48, now, ct);
         var candidates = await db.Batches.AsNoTracking()
             .Where(b => b.BatchMode == "P" && b.Status == "Selling" && b.SellingStartedAt != null)
             .ToListAsync(ct);
         var opened = 0;
         foreach (var candidate in candidates)
         {
-            if (!SellingPolicy.IsSalesWindowExpired(candidate, now)) continue;
+            if (SellingPolicy.SalesCloseAt(candidate) is not { } close || now < close.AddHours(-voteHours) || now >= close) continue;
             VoteNotice? notice = null;
             var didOpen = await db.InTransactionAsync(async () =>
             {
                 await audit.LockAsync(ct);
                 var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_id = {candidate.BatchId}")
                     .SingleAsync(ct);
-                if (batch.Status != "Selling" || !SellingPolicy.IsSalesWindowExpired(batch, now)) return false;
+                if (batch.Status != "Selling" || SellingPolicy.SalesCloseAt(batch) is not { } closeAt || now < closeAt.AddHours(-voteHours) || now >= closeAt)
+                    return false;
                 if (await HasPendingQcAsync(batch.BatchId, ct)) return false;
-                if (batch.OfftakeBuyerPartyId is not null &&
-                    !await db.SalesOrders.AnyAsync(o => o.BatchId == batch.BatchId && o.OrderType == "FinalOrder" && o.Status == "Cancelled", ct))
-                    return false;
                 if (await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId &&
-                        (d.Status == "Open" || (d.DecisionKind == "SurplusSale" && (d.Status == "Passed" || d.Status == "Rejected"))), ct))
+                        (d.Status == "Open" || (d.DecisionKind == SurplusRound.DecisionKind && d.Status != "Cancelled")), ct))
                     return false;
+                if (!await SurplusRound.LeftoverCrabs(db, batch.BatchId).AnyAsync(ct)) return false;
                 var eligible = await voters.SharesAsync(batch, ct);
                 if (eligible.Count == 0) return false;
-                var hasSurplusCrabs = await db.CrabUnits.AnyAsync(c =>
-                    c.BatchId == batch.BatchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")
-                    && db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent && d.Status == "Approved" && d.FoodSafety == "Pass")
-                    && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null), ct);
-                if (!hasSurplusCrabs) return false;
+                var local = closeAt.ToOffset(TimeSpan.FromHours(7));
                 var decision = new CollectiveDecision
                 {
                     DecisionNo = Codes.New("QD", 10),
                     BatchId = batch.BatchId,
-                    DecisionKind = "SurplusSale",
-                    Proposal = $"Lô {batch.BatchCode} đã hết hạn bán trên web mà còn cua chưa có người mua. Đề nghị cho người nuôi bán số cua này cho người mua ngoài web.",
+                    DecisionKind = SurplusRound.DecisionKind,
+                    Proposal = $"Lô {batch.BatchCode} hết hạn bán trên web lúc {local:HH:mm dd/MM/yyyy} mà có thể còn cua chưa bán. "
+                        + "Đồng ý: giảm giá, bán thêm một đợt trên web. Không đồng ý: dừng bán, chia cua còn lại cho nhà đầu tư theo tỷ lệ vốn.",
                     OpenedSource = SurvivalPolicy.AutoSurplus,
                     EligibleSnapshotJson = JsonSerializer.Serialize(eligible),
                     OpenedAt = now,
-                    ClosesAt = now.AddHours(72),
+                    ClosesAt = closeAt,
                     Status = "Open",
                     EligibleCapital = eligible.Values.Sum(),
                 };
@@ -540,6 +529,78 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             await NotifyAsync(notice, reminder: false, ct);
         }
         return opened;
+    }
+
+    /// <summary>Bán hết cua còn lại trong lúc biểu quyết thì huỷ phiếu đang mở.</summary>
+    private async Task CancelSoldOutSurplusVotesAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var open = await db.CollectiveDecisions.AsNoTracking()
+            .Where(d => d.DecisionKind == SurplusRound.DecisionKind && d.Status == "Open").Select(d => new { d.BatchRecordId, d.BatchId }).ToListAsync(ct);
+        foreach (var item in open)
+        {
+            if (await SurplusRound.LeftoverCrabs(db, item.BatchId).AnyAsync(ct)) continue;
+            await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var d = await db.CollectiveDecisions.SingleAsync(x => x.BatchRecordId == item.BatchRecordId, ct);
+                if (d.Status != "Open" || await SurplusRound.LeftoverCrabs(db, d.BatchId).AnyAsync(ct)) return;
+                var batch = await LockBatchAsync(d.BatchId, ct);
+                await CloseAsync(d, batch, "Cancelled", "SoldOut", now, ct);
+            }, ct);
+        }
+    }
+
+    /// <summary>
+    /// Lô P đã qua hạn bán, còn cua mà chưa có kết quả biểu quyết (job không chạy kịp 2 ngày cuối, phiếu bị huỷ vì bán hết rồi khách trả cua về,
+    /// không ai đủ quyền bỏ phiếu, ...): áp dụng mặc định như khi không ai bỏ phiếu, giảm giá và bán thêm đủ số ngày tính từ lúc áp dụng.
+    /// </summary>
+    private async Task ApplyDefaultDiscountAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        var candidates = await db.Batches.AsNoTracking()
+            .Where(b => b.BatchMode == "P" && b.Status == "Selling" && b.SellingStartedAt != null
+                && !db.CollectiveDecisions.Any(d => d.BatchId == b.BatchId && d.DecisionKind == SurplusRound.DecisionKind
+                    && (d.Status == "Open" || d.Status == "Passed" || d.Status == "Rejected")))
+            .ToListAsync(ct);
+        foreach (var candidate in candidates)
+        {
+            if (SellingPolicy.SalesCloseAt(candidate) is not { } close || now < close) continue;
+            if (!await SurplusRound.LeftoverCrabs(db, candidate.BatchId).AnyAsync(ct)) continue;
+            ResultNotice? notice = null;
+            await db.InTransactionAsync(async () =>
+            {
+                await audit.LockAsync(ct);
+                var batch = await LockBatchAsync(candidate.BatchId, ct);
+                if (batch.Status != "Selling" || await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == SurplusRound.DecisionKind
+                        && (d.Status == "Open" || d.Status == "Passed" || d.Status == "Rejected"), ct)) return;
+                if (!await SurplusRound.LeftoverCrabs(db, batch.BatchId).AnyAsync(ct)) return;
+                var eligible = await voters.SharesAsync(batch, ct);
+                // Phiếu lẽ ra mở ở 2 ngày cuối hạn bán; ghi đúng khung đó, kết quả có lúc áp dụng.
+                var shouldOpen = close.AddHours(-(double)await parameters.GetOrDefaultAsync(ParamKeys.SurplusVoteHours, 48, close, ct));
+                var decision = new CollectiveDecision
+                {
+                    DecisionNo = Codes.New("QD", 10), BatchId = batch.BatchId, DecisionKind = SurplusRound.DecisionKind,
+                    Proposal = $"Lô {batch.BatchCode} đã qua hạn bán trên web mà còn cua và chưa có kết quả biểu quyết. Áp dụng mặc định: giảm giá, bán thêm một đợt trên web.",
+                    OpenedSource = SurvivalPolicy.AutoSurplus, EligibleSnapshotJson = JsonSerializer.Serialize(eligible),
+                    OpenedAt = shouldOpen, ClosesAt = now > shouldOpen ? now : shouldOpen.AddSeconds(1), DecidedAt = now, Status = "Passed", CloseReason = "NoResult", EligibleCapital = eligible.Values.Sum(),
+                };
+                try
+                {
+                    db.CollectiveDecisions.Add(decision);
+                    await db.SaveChangesAsync(ct);
+                }
+                catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sql && sql.Message.Contains("ux_decision_surplus_final"))
+                {
+                    return;
+                }
+                var discount = await SurplusRound.DiscountAsync(db, parameters, batch, ct);
+                await audit.WriteAsync("collective_decision", decision.BatchRecordId, "default_surplus_discount", null,
+                    new { decision.DecisionNo, batch.BatchCode, endsAt = discount?.EndsAt }, now, ct);
+                notice = new ResultNotice(batch.BatchCode,
+                    $"Lô qua hạn bán mà chưa có kết quả biểu quyết nên áp dụng mặc định: cua còn lại được giảm {discount?.Pct ?? 20:0.##}% và bán thêm trên web đến "
+                    + $"{discount?.EndsAt.ToOffset(TimeSpan.FromHours(7)):HH:mm dd/MM/yyyy}.", eligible.Keys);
+            }, ct);
+            await NotifyResultAsync(notice, ct);
+        }
     }
 
     public async Task<int> EscalateOverdueSurplusCasesAsync(CancellationToken ct)
@@ -780,7 +841,10 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             (long)shares.Sum(s => s.ConfirmedAmount), me.IsAuthenticated && shares.Any(s => s.InvestorId == me.UserId) ? (long)shares.Where(s => s.InvestorId == me.UserId).Sum(s => s.ConfirmedAmount) : null,
             stock.Values.Sum(), Count("Allocated", "Shipped", "Delivered", "Sold"), Count("Dead", "Destroyed"), unsold,
             batch.SellingStartedAt, SellingPolicy.SalesCloseAt(batch),
-            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, clock.GetUtcNow(), ct), Count("Lost"));
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusAdminReviewHours, 24, clock.GetUtcNow(), ct), Count("Lost"),
+            // Mức giảm và số ngày bán thêm nếu nhà đầu tư chọn giảm giá, để phiếu nói đúng con số đang áp dụng.
+            await parameters.GetOrDefaultAsync(ParamKeys.SurplusDiscountPct, 20, SellingPolicy.SalesCloseAt(batch) ?? clock.GetUtcNow(), ct),
+            (int)await parameters.GetOrDefaultAsync(ParamKeys.SurplusDiscountDays, 7, SellingPolicy.SalesCloseAt(batch) ?? clock.GetUtcNow(), ct));
     }
 
     private async Task<DecisionResponse> ResponseAsync(CollectiveDecision d, Batch batch, DecisionBatchFacts? facts, CancellationToken ct)

@@ -33,9 +33,9 @@ public sealed class DashboardService(AppDbContext db, ICurrentUser me, TimeProvi
         var alertCount = await escalated.CountAsync(ct);
         var alerts = await escalated.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId).Take(5)
             .Select(a => new DashboardAlert(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName, a.Severity, a.Message, a.RaisedAt)).ToListAsync(ct);
-        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.PlacedAt >= range.Start && o.PlacedAt < range.End && o.PlacedAt <= now)
+        var orders = await db.SalesOrders.AsNoTracking().Where(o => o.OrderType != CrabShare.Api.Features.Delivery.Distribution.OrderType && o.PlacedAt >= range.Start && o.PlacedAt < range.End && o.PlacedAt <= now)
             .GroupBy(o => o.Status).OrderBy(g => g.Key).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
-        var revenue = await db.SalesOrders.AsNoTracking().Where(o => o.Status == "Completed" && o.CompletedAt >= range.Start && o.CompletedAt < range.End && o.CompletedAt <= now).SumAsync(o => (decimal?)o.TotalAmount, ct) ?? 0;
+        var revenue = await db.SalesOrders.AsNoTracking().Where(o => o.Status == "Completed" && o.OrderType != CrabShare.Api.Features.Delivery.Distribution.OrderType && o.CompletedAt >= range.Start && o.CompletedAt < range.End && o.CompletedAt <= now).SumAsync(o => (decimal?)o.TotalAmount, ct) ?? 0;
         var payouts = await db.PaymentInstructions.AsNoTracking().Where(p => p.InstructionType == "Payout" && p.CreatedAt >= range.Start && p.CreatedAt < range.End && p.CreatedAt <= now)
             .GroupBy(p => p.Status).OrderBy(g => g.Key).Select(g => new PayoutStatus(g.Key, g.Count(), (long)g.Sum(p => p.Amount))).ToListAsync(ct);
         var succeeded = await db.PaymentInstructions.AsNoTracking().Where(p => p.InstructionType == "Payout" && p.Status == "Succeeded" && p.CompletedAt >= range.Start && p.CompletedAt < range.End && p.CompletedAt <= now)

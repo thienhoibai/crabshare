@@ -175,6 +175,7 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Delivery.OrderTraceService>();
         services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.DirectSalePaymentHandler>();
         services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.PreorderBalanceHandler>();
+        services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.DistributionTopUpHandler>();
         // G7 mốc giải ngân có cổng bằng chứng, thăm trại, sáu điều kiện chờ quyết toán, quyết toán P/T/A, thanh lý sớm, biểu quyết, ba số tiền
         services.AddScoped<CrabShare.Api.Features.Quality.SiteVisitService>();
         services.AddScoped<CrabShare.Api.Features.Settlement.SettlementReadinessService>();

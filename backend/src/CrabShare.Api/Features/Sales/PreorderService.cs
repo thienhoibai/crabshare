@@ -720,7 +720,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             if (o.Status == PreorderStatus.Confirmed)
             {
                 cancellationClosesAt = await CancellationClosesAtAsync(o.OrderId, ct);
-                cancellationDepositLoss = (long)Math.Max(0m, await salesLedger.DepositCreditAsync(o, ct));
+                cancellationDepositLoss = (long)await salesLedger.ForfeitedPartAsync(o, await salesLedger.DepositCreditAsync(o, ct), ct);
             }
             else if (o.Status == PreorderStatus.Deposited)
                 cancellationClosesAt = await RatioCancellationClosesAtAsync(o, ct);
