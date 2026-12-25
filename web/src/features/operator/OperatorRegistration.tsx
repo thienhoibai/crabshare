@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Camera, Check, FileUp, Send, X } from '../../shared/ui/icons'
+import { Camera, Check, Send, X } from '../../shared/ui/icons'
 import type {
   OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, PayoutProfileResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
@@ -15,7 +15,7 @@ import type { ApiProblem } from '../../shared/api/http'
 import { compressImage } from '../../shared/lib/compressImage'
 import { sameLegalName } from '../../shared/lib/legalNames'
 import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
-import { householdRegNoError, normalizeHouseholdRegNo } from '../../shared/lib/vnBusinessReg'
+import { householdRegNoError, normalizeHouseholdRegNo, partyTypeOfTaxCode, taxCodeError } from '../../shared/lib/vnBusinessReg'
 import { formatVnPhone, normalizeVnPhone, validateVnPhone } from '../../shared/lib/vnPhone'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
@@ -35,16 +35,14 @@ import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
-import { formatFileSize, isPdf, LocalPreview, runUploads, UploadZone } from './RegistrationUploads'
+import { CertificateField, latestCertificate, LocalPreview, MAX_FILE_BYTES, prepareCertificate, runUploads, UploadZone } from './RegistrationUploads'
 import { httpStatus } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import './operatorRegistration.css'
 
 const MAX_FARM_PHOTOS = 5
-const MAX_FILE_BYTES = 5 * 1024 * 1024
-/** Cạnh dài tối đa sau khi thu nhỏ: giấy tờ cần nét hơn để đọc chữ. */
+/** Cạnh dài tối đa sau khi thu nhỏ. */
 const FARM_PHOTO_EDGE = 2000
-const CERT_EDGE = 2400
 const PARALLEL_UPLOADS = 3
 /**
  * Mạng ở trại yếu và máy chủ có lúc chậm: mọi bước gửi hồ sơ được chờ lâu hơn các lời gọi thường (20 giây).
@@ -126,30 +124,8 @@ const FIELD_OF_ERROR: Record<string, keyof FormErrors> = {
 
 const PARTY_TYPE_LABEL: Record<OperatorGuideType, string> = { Household: 'Hộ kinh doanh', Company: 'Doanh nghiệp' }
 
-/** 12 số là CCCD chủ hộ (hộ kinh doanh), 10 số là mã số doanh nghiệp (Luật 108/2025/QH15, Thông tư 90/2026/TT-BTC). */
-function partyTypeOfTaxCode(taxCode: string): OperatorGuideType | null {
-  const clean = taxCode.trim()
-  if (/^[0-9]{12}$/.test(clean)) return 'Household'
-  if (/^[0-9]{10}$/.test(clean)) return 'Company'
-  return null
-}
-
-function taxCodeError(taxCode: string, legalName: string): string | undefined {
-  const type = partyTypeOfTaxCode(taxCode)
-  if (!type) return 'Nhập 12 số CCCD của chủ hộ, hoặc 10 số mã số thuế của doanh nghiệp.'
-  // Hộ kinh doanh trước 2026 có mã số thuế 10 số; để lọt thì hồ sơ bị nhận nhầm thành doanh nghiệp.
-  if (type === 'Company' && /^\s*(hộ kinh doanh|hkd)(\s|$)/iu.test(legalName.normalize('NFC')))
-    return 'Hộ kinh doanh dùng 12 số CCCD của chủ hộ, không dùng mã số thuế 10 số cũ.'
-  return undefined
-}
-
 function normalizeOperatorPartyType(partyType: string | null | undefined): OperatorGuideType {
   return partyType === 'Company' ? 'Company' : 'Household'
-}
-
-/** API trả giấy tờ cũ trước; tờ đang dùng để xét duyệt là tờ tải lên sau cùng. */
-function latestCertificate(documents: PartyDocumentResponse[] | undefined) {
-  return documents?.filter((d) => d.docType === 'BusinessRegistration').at(-1) ?? null
 }
 
 function apiErrorCode(err: unknown): string | undefined {
@@ -618,25 +594,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     setProcessing((prev) => ({ ...prev, photos: false }))
   }
 
-  const pickBusinessCert = async ([selected]: File[]) => {
+  const pickBusinessCert = async (selected: File) => {
     setProcessing((prev) => ({ ...prev, cert: true }))
-    const ready = isPdf(selected)
-      ? selected.type === 'application/pdf' ? selected : new File([selected], selected.name, { type: 'application/pdf' })
-      : await compressImage(selected, CERT_EDGE, 0.88)
-    const tooBig = ready.size > MAX_FILE_BYTES
-    if (!tooBig) setBusinessCertFile(ready)
-    setErrors((prev) => ({ ...prev, businessCert: tooBig ? `Tệp "${ready.name}" vượt quá 5 MB.` : undefined }))
+    const { file, error } = await prepareCertificate(selected)
+    if (file) setBusinessCertFile(file)
+    setErrors((prev) => ({ ...prev, businessCert: error }))
     setProcessing((prev) => ({ ...prev, cert: false }))
-  }
-
-  const certUpload = {
-    id: FIELD_IDS.businessCert,
-    accept: 'image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf',
-    disabled: busy,
-    processing: processing.cert,
-    invalid: Boolean(errors.businessCert),
-    describedBy: 'op-reg-business-cert-description',
-    onFiles: (files: File[]) => void pickBusinessCert(files),
   }
 
   const mutationError = save.isError ? save.error : submitApplication.isError ? submitApplication.error : null
@@ -863,39 +826,17 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         <div className="op-reg__files">
           <PartyVerificationGuide type={partyType} />
 
-          <Field
-            label="Giấy chứng nhận đăng ký kinh doanh"
-            required
-            htmlFor={FIELD_IDS.businessCert}
-            error={errors.businessCert ? <span role="alert">{errors.businessCert}</span> : undefined}
-            hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
-            descriptionId="op-reg-business-cert-description"
-          >
-            {businessCertFile ? (
-              <div className="op-reg__doc">
-                <LocalPreview file={businessCertFile} alt="Giấy chứng nhận đã chọn" />
-                <div className="op-reg__doc-bar">
-                  <span className="op-reg__doc-name"><b>{businessCertFile.name}</b><small>{formatFileSize(businessCertFile.size)} · chưa tải lên</small></span>
-                  <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />
-                  <OpBtn type="button" sm variant="ghost" disabled={busy} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={() => setBusinessCertFile(null)}>
-                    <X size={16} aria-hidden="true" /> Bỏ
-                  </OpBtn>
-                </div>
-              </div>
-            ) : existingCert ? (
-              <div className="op-reg__doc">
-                <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
-                <div className="op-reg__doc-bar">
-                  <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existingCert.uploadedAt)}</small></span>
-                  {canEditDocuments && <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />}
-                </div>
-              </div>
-            ) : canEditDocuments ? (
-              <div>
-                <UploadZone {...certUpload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
-              </div>
-            ) : null}
-          </Field>
+          <CertificateField
+            id={FIELD_IDS.businessCert}
+            file={businessCertFile}
+            existing={existingCert}
+            error={errors.businessCert}
+            editable={canEditDocuments}
+            disabled={busy}
+            processing={processing.cert}
+            onPick={(file) => void pickBusinessCert(file)}
+            onRemove={() => setBusinessCertFile(null)}
+          />
 
           <Field
             label={`Ảnh dàn nuôi và hộp có số (${totalPhotoCount}/${MAX_FARM_PHOTOS})`}

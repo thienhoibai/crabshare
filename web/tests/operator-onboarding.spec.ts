@@ -64,7 +64,7 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   await expect(page.getByLabel('Tìm nhanh Phường / Xã')).toHaveCount(0)
 
   // Hướng dẫn giấy tờ pháp lý chỉ hiện một mẫu theo loại hình đã nhận + lưu ý Thông tư 25/2025/TT-NHNN
-  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý hộ nuôi' })
+  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý' })
   await expect(guide).toBeVisible()
   await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký hộ kinh doanh, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/household.jpg')
   await expect(guide.getByRole('img')).toHaveCount(1)

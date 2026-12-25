@@ -9,7 +9,8 @@ public sealed record PartySiteResponse(long SiteId, string SiteCode, string Site
 
 public sealed record PartyResponse(long PartyId, string PartyCode, string LegalName, string PartyType, string? RegistrationNo,
     string? Representative, string? Phone, string VerificationStatus, string? RejectReason, bool IsPlatform,
-    IReadOnlyList<PartnerRoleResponse> Roles, IReadOnlyList<PartySiteResponse> Sites, bool LegalDossierVerified = false);
+    IReadOnlyList<PartnerRoleResponse> Roles, IReadOnlyList<PartySiteResponse> Sites, bool LegalDossierVerified = false,
+    bool? CanBuyWholesale = null);
 
 public sealed class UpdatePartyRequest
 {

@@ -2929,6 +2929,7 @@ export interface PartyResponse {
   roles: PartnerRoleResponse[]
   sites: PartySiteResponse[]
   legalDossierVerified?: boolean
+  canBuyWholesale?: boolean | null
 }
 
 export interface PartySiteResponse {

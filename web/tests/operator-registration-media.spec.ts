@@ -126,7 +126,7 @@ test('hộ kinh doanh nhập nhầm mã số thuế 10 số cũ thì được nh
 
 test('ảnh mẫu giấy chứng nhận hiện trọn tờ, chỉ một mẫu và xem lớn được', async ({ page, api }) => {
   await openDraft(page, api)
-  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý hộ nuôi' })
+  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý' })
   await expect(guide.getByRole('img')).toHaveCount(1)
   await expectWholeImage(guide.getByRole('img'))
   await guide.getByRole('button', { name: /^Xem lớn/ }).click()
