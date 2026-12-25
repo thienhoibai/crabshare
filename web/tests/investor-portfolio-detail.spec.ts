@@ -3,9 +3,10 @@
 import type { DecisionResponse, PortfolioDetail, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, OPEN, RUN, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
+  DONE, OPEN, RUN, progressRunning, closed, decisionOpen, decisionPassed, decisionsRunning, detailOpen, detailRunning, fact, lot, mockInvestor, more, open, panel, running,
   settlementPaid, viDate, viDateTime, waterReadings,
 } from './support/investor'
+import { settlementSummaryListReply } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -78,6 +79,12 @@ test('Lô đã chốt vốn: ba số tiền của tôi, tiến độ, các kho�
   expect(api.calls.map((c) => `${c.method} ${c.path}`).sort()).toEqual([
     `GET /api/batches/${RUN}/harvest-notice`, `GET /api/batches/${RUN}/money-summary`, `GET /api/batches/${RUN}/progress`, `GET /api/investor/portfolio/${RUN}`,
   ])
+})
+
+test('cua thất thoát hiện riêng trong tiến độ', async ({ page, api }) => {
+  api.get(`/api/batches/${RUN}/progress`, { ...progressRunning, lostCrabs: 4 })
+  await page.goto(lot(RUN, 'contributions'))
+  await expect(fact(panel(page, 'Tiến độ'), 'Thất thoát')).toContainText('4')
 })
 
 test('Lô còn gọi vốn: chưa có ba số tiền, khoản chưa có hợp đồng dẫn về bước hợp đồng của luồng góp vốn', async ({ page, api }) => {
@@ -261,23 +268,23 @@ test('mục Biểu quyết: bỏ phiếu phải qua hộp xác nhận; lỗi hi�
   await expect(past.getByText('Bạn đã chọn: Đồng ý')).toBeVisible()
   await expect(past.getByRole('button')).toHaveCount(0)
 
-  await current.getByRole('button', { name: 'Không đồng ý' }).click()
-  const against = page.getByRole('dialog', { name: 'Biểu quyết: Không đồng ý' })
+  await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()
+  const against = page.getByRole('dialog', { name: 'Biểu quyết: Tiếp tục nuôi' })
   await expect(against).toContainText(`Thanh lý sớm, Lô ${RUN}, ${decisionOpen.decisionNo}`)
   expect(api.writes()).toEqual([])
-  await against.getByRole('button', { name: 'Gửi phiếu không đồng ý' }).click()
+  await against.getByRole('button', { name: 'Gửi phiếu tiếp tục nuôi' }).click()
   await expect(against.getByText('Chưa ghi được phiếu, thử lại.')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(against).toHaveCount(0)
 
-  await current.getByRole('button', { name: 'Đồng ý', exact: true }).click()
-  const inFavour = page.getByRole('dialog', { name: 'Biểu quyết: Đồng ý' })
+  await current.getByRole('button', { name: 'Đồng ý thanh lý sớm', exact: true }).click()
+  const inFavour = page.getByRole('dialog', { name: 'Biểu quyết: Đồng ý thanh lý sớm' })
   await expect(inFavour).toContainText('Nếu thông qua: Lô thanh lý sớm')
   await expect(inFavour).toContainText('Phiếu tính theo vốn đã chốt của bạn và không đổi lại được.')
-  await inFavour.getByRole('button', { name: 'Gửi phiếu đồng ý' }).click()
+  await inFavour.getByRole('button', { name: 'Gửi phiếu đồng ý thanh lý sớm' }).click()
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhận phiếu của bạn.' })).toBeVisible()
   await expect(inFavour).toHaveCount(0)
-  await expect(current.getByText('Bạn đã chọn: Đồng ý')).toBeVisible()
+  await expect(current.getByText('Bạn đã chọn: Đồng ý thanh lý sớm')).toBeVisible()
   await expect(current.getByText(`${vnd(110_000_000)}, 55%`)).toBeVisible()
   await expect(current.getByRole('button')).toHaveCount(0)
 
@@ -341,7 +348,7 @@ test('mục Quyết toán khi bảng mới công bố để lấy góp ý: số 
     ...settlementPaid, settlementId: 32, batchCode: RUN, batchTitle: running.batch.title, status: 'Proposed', myNetPayout: 31_200_000,
     feedbackDeadline: daysFromNow(5), feedbackOpen: true,
   }
-  api.get('/api/me/settlements', [settlementPaid, proposed])
+  api.get('/api/me/settlements/paged', settlementSummaryListReply([settlementPaid, proposed]))
   await page.goto(lot(RUN, 'settlement'))
   const statement = panel(page, 'Bảng quyết toán')
   await expect(statement.getByText('Đang lấy góp ý')).toBeVisible()

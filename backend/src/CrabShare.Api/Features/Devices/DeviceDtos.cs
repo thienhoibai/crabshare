@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Devices;
 
@@ -116,7 +117,19 @@ public sealed record DeviceResponse(string DeviceCode, string DeviceType, long? 
     string? FirmwareVersion, DateTimeOffset? LastSeenAt, DateTimeOffset? LastCalibratedAt, short CalibrationPeriodDays, bool CalibrationDue,
     int? QueueLength, string KeyPrefix, bool AutoScanEnabled = false, IReadOnlyList<string>? AutoScanTimes = null, DateTimeOffset? AutoScanLastTriggeredAt = null,
     bool Borrowed = false, bool UsesSharedSessions = false, short? HardwareTiers = null, short? HardwareColumns = null,
-    DateTimeOffset? PairingCodeExpiresAt = null, DateTimeOffset? PairedAt = null);
+    DateTimeOffset? PairingCodeExpiresAt = null, DateTimeOffset? PairedAt = null, string? OperatorName = null);
+
+/// <summary>Bộ lọc thiết bị của Admin. Q tìm theo mã thiết bị, tên trại.</summary>
+public sealed class DeviceListQuery : SearchQuery
+{
+    public long? OperatorId { get; set; }
+    [StringLength(20)] public string? Type { get; set; }
+    [StringLength(20)] public string? Status { get; set; }
+}
+
+/// <summary>Số thiết bị theo tình trạng, của mọi trại hoặc của trại đang chọn; không theo loại, trạng thái hay từ khoá.</summary>
+public sealed record DeviceSummary(int InUse, int Active, int PendingPairing, int Offline, int CalibrationDue);
+public sealed record DevicePage(IReadOnlyList<DeviceResponse> Items, int Page, int PageSize, int Total, DeviceSummary Summary);
 public sealed record DeviceRegisteredResponse(DeviceResponse Device, string DeviceKey, string? PairingCode = null, DateTimeOffset? PairingCodeExpiresAt = null);
 
 public sealed class PairRailCameraRequest

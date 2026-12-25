@@ -4,6 +4,28 @@ import type {
   BatchGradingSummary, CrabUnitResponse, GradeDecisionResponse, MeasurementValuesRequest, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
 
+/* ---------- cua còn chờ cân ---------- */
+
+export type WaitingStock = 'Holding' | 'Received'
+
+/** Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+    Lô lưu nuôi thanh lý sớm không xếp hộp được nữa nên cân thẳng cả cua chưa xếp (Received).
+    Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái. */
+export function stockToWeigh(batchStatus: string, hasHolding: boolean): WaitingStock[] | null {
+  if (hasHolding) {
+    if (batchStatus === 'Liquidating') return ['Holding', 'Received']
+    return batchStatus === 'Harvesting' ? ['Holding'] : null
+  }
+  return batchStatus === 'Liquidating' || batchStatus === 'Sourcing' || batchStatus === 'Selling' ? ['Received'] : null
+}
+
+/** Loại cua dùng để đọc danh sách. Lô không còn mở lượt mới (lượt dở, lô thử trạm) thì đọc theo loại của lô. */
+export const waitingStock = (batchStatus: string, hasHolding: boolean): WaitingStock[] =>
+  stockToWeigh(batchStatus, hasHolding) ?? [hasHolding ? 'Holding' : 'Received']
+
+/** API chỉ lọc được một trạng thái; cần cả hai loại thì đọc mọi cua của lô rồi lọc ở giao diện. */
+export const stockQuery = (stock: WaitingStock[]) => (stock.length === 1 ? { status: stock[0] } : undefined)
+
 /* ---------- khoá lượt đang thao tác ---------- */
 
 /** Con đang cân tay. Mọi thao tác ghi đối chiếu với khoá này, không dựa vào vị trí trong danh sách hay bản mới nhất. */
@@ -44,7 +66,9 @@ export const progressOf = (s: BatchGradingSummary) => ({
   decided: s.approved + s.rejected,
   waiting: s.draft + s.hold,
   notMeasured: s.notMeasured,
-  total: s.notMeasured + s.draft + s.hold + s.approved + s.rejected,
+  verifying: s.verifying ?? 0,
+  lost: s.lost ?? 0,
+  total: s.notMeasured + s.draft + s.hold + s.approved + s.rejected + (s.verifying ?? 0) + (s.lost ?? 0),
 })
 
 /* ---------- con tiếp theo ---------- */
@@ -75,16 +99,18 @@ export interface Candidates {
   processing: Candidate[]
 }
 
-export function candidatesOf({ crabs, stock, decisions, done, open }: {
+export function candidatesOf({ crabs, stock, decisions, done, open, excluded }: {
   crabs: CrabUnitResponse[]
-  /** Trạng thái tồn của con còn chờ cân: Holding (lô lưu nuôi) hoặc Received. */
-  stock: string
+  /** Trạng thái tồn của con còn chờ cân (stockToWeigh). */
+  stock: WaitingStock[]
   /** Quyết định hiện hành của Lô. */
   decisions: GradeDecisionResponse[]
   /** Con vừa xử lý trong lần làm việc này, để danh sách cũ chưa kịp tải lại không gợi ý lại. */
   done: ReadonlySet<string>
   /** Mọi lượt chưa xong của Lô: Open và Received. */
   open: SessionResponse[]
+  /** Con đang chờ xác minh hộp trống: không gợi ý cân. */
+  excluded?: ReadonlySet<string>
 }): Candidates {
   const received = new Set(open.filter((s) => s.status === 'Received').map((s) => s.crabCode))
   const openOf = new Map(open.filter((s) => s.status === 'Open').map((s) => [s.crabCode, s]))
@@ -94,12 +120,12 @@ export function candidatesOf({ crabs, stock, decisions, done, open }: {
     byBox({ crabCode: a.crabCode, currentSlotCode: a.slotCode }, { crabCode: b.crabCode, currentSlotCode: b.slotCode })
 
   const waiting = crabs
-    .filter((c) => c.inventoryStatus === stock && !done.has(c.crabCode) && !current.has(c.crabCode))
+    .filter((c) => stock.includes(c.inventoryStatus as WaitingStock) && !done.has(c.crabCode) && !current.has(c.crabCode) && !excluded?.has(c.crabCode))
     .map((c): Candidate => ({ crabCode: c.crabCode, slotCode: c.currentSlotCode, open: openOf.get(c.crabCode) ?? null }))
   return {
     // Lấy từ danh sách lượt mở chứ không từ danh sách cua, để lượt dở nào cũng quay lại được. Con đã có đề xuất (kể cả ở lượt khác)
     // thuộc tab Chờ duyệt, mời tiếp tục lượt cũ sẽ chồng số đo lên bản đang chờ.
-    resumable: [...openOf.values()].filter((s) => s.procedure === 'Manual' && !done.has(s.crabCode) && !current.has(s.crabCode))
+    resumable: [...openOf.values()].filter((s) => s.procedure === 'Manual' && !done.has(s.crabCode) && !current.has(s.crabCode) && !excluded?.has(s.crabCode))
       .map((s): Candidate => ({ crabCode: s.crabCode, slotCode: slotOf.get(s.crabCode) ?? null, open: s })).sort(order),
     fresh: waiting.filter((c) => !c.open && !received.has(c.crabCode)).sort(order),
     processing: waiting.filter((c) => !c.open && received.has(c.crabCode)).sort(order),
@@ -126,6 +152,14 @@ export function latestValues(res: Pick<SessionMeasurementsResponse, 'session' | 
   }
 }
 
+/* ---------- phiên bản đang xem ---------- */
+
+export const MEASUREMENT_CONFLICT = 'Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.'
+
+/** Khoá gửi kèm số đo khi con đã có đề xuất, để máy chủ không ghi chồng lên bản người gửi chưa xem. Lần ghi đầu không gửi gì. */
+export const versionKeys = (d: GradeDecisionResponse | null | undefined): Pick<MeasurementValuesRequest, 'expectedDecisionNo' | 'expectedVersionNo'> =>
+  d ? { expectedDecisionNo: d.decisionNo, expectedVersionNo: d.versionNo } : {}
+
 /* ---------- đối chiếu phản hồi ---------- */
 
 /** Lượt đo trong phản hồi có đúng là lượt đang thao tác không. */
@@ -148,10 +182,12 @@ export const newerOf = (shown: GradeDecisionResponse, listed: GradeDecisionRespo
   listed && listed.crabCode === shown.crabCode &&
   (listed.versionNo > shown.versionNo || (listed.decisionNo === shown.decisionNo && stage(listed) > stage(shown))) ? listed : null
 
-/** Sau khi mất phản hồi: máy chủ đã ghi đúng những số vừa gửi chưa? Phải có đề xuất mới so với trước khi gửi và mọi số khớp. */
+/** Sau khi mất phản hồi: máy chủ đã ghi đúng những số vừa gửi chưa? Phải có đúng một đề xuất mới so với bản đã gửi kèm và mọi số khớp. */
 export function valuesRecorded(res: SessionMeasurementsResponse, lock: ManualLock, sent: MeasurementValuesRequest, before: string | null) {
   const d = lockedDecision(res, lock)
   if (!d || d.decisionNo === before) return false
+  // Đi quá một phiên bản nghĩa là có người khác ghi xen vào, kể cả khi số mới nhất tình cờ trùng.
+  if (sent.expectedVersionNo != null && d.versionNo !== sent.expectedVersionNo + 1) return false
   const now = latestValues(res)
   return VALUE_KEYS.every((key) => sent[key] == null || sent[key] === now[key])
 }

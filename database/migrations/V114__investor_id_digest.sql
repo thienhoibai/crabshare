@@ -1,4 +1,4 @@
--- V110: một số CCCD chỉ dùng cho một tài khoản nhà đầu tư.
+-- V114: một số CCCD chỉ dùng cho một tài khoản nhà đầu tư.
 -- Chỉ lưu mã băm có khoá (HMAC-SHA256, khoá nằm ngoài CSDL) và 4 số cuối, không lưu số đầy đủ.
 -- Không sửa dữ liệu cũ: người đã xác minh trước đây để trống và phải xác minh lại trước khi góp vào Lô mới.
 ALTER TABLE dbo.investor ADD

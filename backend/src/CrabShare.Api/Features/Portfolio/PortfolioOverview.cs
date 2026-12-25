@@ -17,7 +17,7 @@ public sealed record OverviewFunding(DateTimeOffset? OpenedAt, DateTimeOffset? C
 public sealed record OverviewSourcing(DateOnly OrderedOn, DateTimeOffset? ReceivedAt, string? Origin, int OrderedCrabs, int AcceptedCrabs,
     int RejectedCrabs, decimal AcceptedKg);
 public sealed record OverviewRaising(DateTimeOffset? StockedAt, DateTimeOffset? HarvestedAt, int Crabs, int Alive, int Dead, int LogDays,
-    decimal FeedKg, int? AvgInG, int? AvgOutG);
+    decimal FeedKg, int? AvgInG, int? AvgOutG, int Lost = 0);
 public sealed record OverviewGrade(string Name, bool Below, int Crabs, decimal Kg);
 /// <summary>Kind: Offtake, Wholesale, Direct. OrderNo chỉ có ở đơn của người xem; đơn của người khác không kèm tên.</summary>
 public sealed record OverviewSale(string Kind, bool Mine, string? OrderNo, string Status, int Crabs, decimal Kg, long Amount, bool Delivered,
@@ -86,7 +86,8 @@ public sealed partial class PortfolioService
         var raising = new OverviewRaising(b.StockedAt, b.HarvestStartedAt, crabs.Values.Sum() - crabs.GetValueOrDefault("Returned"),
             atFarmUngraded + crabs.GetValueOrDefault("Graded") + crabs.GetValueOrDefault("Allocated"),
             crabs.GetValueOrDefault("Dead") + crabs.GetValueOrDefault("Destroyed"), logs?.Days ?? 0, logs?.Feed ?? 0,
-            avgIn is { } g1 ? (int)Math.Round(g1) : null, gradedCrabs == 0 ? null : (int)Math.Round(graded.Sum(g => g.WeightG) / gradedCrabs));
+            avgIn is { } g1 ? (int)Math.Round(g1) : null, gradedCrabs == 0 ? null : (int)Math.Round(graded.Sum(g => g.WeightG) / gradedCrabs),
+            crabs.GetValueOrDefault("Lost"));
 
         var orders = await db.SalesOrders.AsNoTracking().Where(o => o.BatchId == id && !InactiveOrders.Contains(o.Status)).OrderBy(o => o.PlacedAt)
             .Select(o => new
@@ -96,7 +97,7 @@ public sealed partial class PortfolioService
                 Kg = db.SalesOrderLines.Where(l => l.OrderId == o.OrderId).Sum(l => (decimal?)l.EstimatedKg) ?? 0,
             }).ToListAsync(ct);
         var orderIds = orders.Select(o => o.OrderId).ToList();
-        var accepted = (await db.DeliveryAcceptances.AsNoTracking().Where(a => orderIds.Contains(a.OrderId) && a.Status == "Confirmed")
+        var accepted = (await db.DeliveryAcceptances.AsNoTracking().Where(a => orderIds.Contains(a.OrderId) && a.Status == "Confirmed" && db.Shipments.Any(s => s.DeliveryRecordId == a.ShipmentId && s.Status == "Accepted"))
             .Select(a => new { a.OrderId, a.AcceptedCrabs, a.AcceptedKg, a.GoodsValue, a.CustomerConfirmedAt }).ToListAsync(ct)).ToLookup(a => a.OrderId);
         var sales = orders.Select(o =>
         {

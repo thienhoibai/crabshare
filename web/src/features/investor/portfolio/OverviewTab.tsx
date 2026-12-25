@@ -57,6 +57,7 @@ function stages(o: PortfolioOverview, code: string): Stage[] {
         <>
           <Facts items={[
             ['Thả nuôi', crabs(r.crabs)], ['Đã chết', crabs(r.dead)],
+            ...(r.lost ? [['Thất thoát', crabs(r.lost)] as [string, string]] : []),
             ['Cân bình quân', r.avgInG ? `${r.avgInG} g${r.avgOutG ? ` lên ${r.avgOutG} g` : ' lúc thả'}` : '—'],
             ['Thức ăn', r.logDays > 0 ? `${kg(r.feedKg)} trong ${r.logDays} ngày có ghi nhật ký` : 'Chưa có nhật ký'],
           ]} />

@@ -7,7 +7,7 @@ namespace CrabShare.Api.Features.Grading;
 /// <summary>Phân hạng từng con (BR-151 – BR-159): số đo, đề xuất, Nhân viên kiểm phẩm duyệt, giữ lại, loại, sửa.</summary>
 [ApiController]
 [Authorize]
-public sealed class GradingController(GradingService grading) : ControllerBase
+public sealed class GradingController(GradingService grading, CrabShare.Api.Features.Quality.HarvestVisitService visits) : ControllerBase
 {
     private const long PhotoLimit = 12 * 1024 * 1024;
 
@@ -39,8 +39,13 @@ public sealed class GradingController(GradingService grading) : ControllerBase
     public async Task<ActionResult<BatchGradingSummary>> Summary(string code, CancellationToken ct) => Ok(await grading.BatchSummaryAsync(code, ct));
 
     [HttpPost("api/admin/batches/{code}/grading-qc"), Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi lúc bắt đầu thu hoạch pool còn trống (BR-017)")]
-    public async Task<ActionResult<BatchGradingSummary>> AssignQc(string code, CancellationToken ct) => Ok(await grading.AssignGradingQcAsync(code, ct));
+    [EndpointSummary("Phân công ngẫu nhiên Nhân viên kiểm phẩm cân phân hạng Lô khi chưa có người (BR-017); đã có thì giữ nguyên")]
+    public async Task<ActionResult<BatchGradingSummary>> AssignQc(string code, CancellationToken ct)
+    {
+        // Lô thu hoạch đi qua lịch buổi kiểm: người được phân phải nhận lịch và điểm danh.
+        if (!await visits.AssignIfNoneAsync(code, ct)) return Ok(await grading.AssignGradingQcAsync(code, ct));
+        return Ok(await grading.BatchSummaryAsync(code, ct));
+    }
 
     [HttpGet("api/batches/{code}/grade-decisions")]
     [EndpointSummary("Quyết định phân hạng hiện hành của Lô, lọc theo trạng thái")]

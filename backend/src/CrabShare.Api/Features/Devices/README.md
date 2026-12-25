@@ -28,7 +28,7 @@ Trạm đo gửi xong thì máy chủ ghi khối lượng từ cân, chạy AI �
 Nhân viên kiểm phẩm (xem `Features/Grading`).
 
 ## Quản lý thiết bị
-- Admin: `POST /api/admin/devices` (đăng ký, trả khoá một lần), `/rotate-key`, `/remove`, `GET /api/admin/devices`, hiệu chuẩn tay.
+- Admin: `POST /api/admin/devices` (đăng ký, trả khoá một lần), `/rotate-key`, `/remove`, `GET /api/admin/devices` (theo trang, tìm bằng `q`), hiệu chuẩn tay.
 - Người nuôi: `GET /api/operators/me/devices`, `POST /api/devices/{code}/commands` (ra lệnh cho camera chạy dàn).
 - Dữ liệu: `GET /api/batches/{code}/water-readings`, `GET /api/batches/{code}/device-images`, `GET /api/device-images/{id}/file`.
 - Thiết bị không gửi quá `DeviceOfflineMinutes` thì có cảnh báo mất kết nối (job `Devices:OfflineJob:Enabled`).

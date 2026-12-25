@@ -5,9 +5,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { MapPin, Scale } from '../../shared/ui/icons'
-import type { BatchGradingSummary, DeviceResponse, GradingCheckInResponse, QcTaskResponse, SessionResponse } from '../../shared/api/api.gen'
+import type { BatchGradingSummary, DeviceResponse, GradingCheckInResult, HarvestVisitView, QcTaskResponse, SessionResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBtn, OpEmpty, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
+  Field, OpBtn, OpEmpty, OpLoading, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
 } from '../../shared/ui/console'
 import { BatchWeighingHistory, type WeighingHistoryPage } from '../operator/devices/BatchWeighingHistory'
 import { GradeAiOpenSessionForm } from '../operator/devices/GradeAiOpenSessionForm'
@@ -19,14 +19,15 @@ import type { StationWork } from '../operator/devices/StationWorkPicker'
 import { SessionView } from '../operator/sales/SessionPanel'
 import '../operator/devices/devices.css'
 import { ManualGradingFlow, type ManualContext } from './ManualGradingFlow'
+import { waitingStock } from './manualGrading'
 import { QcLocationCard } from './parts'
 
-type WeighBatch = { batchCode: string; hasHolding: boolean }
+type WeighBatch = { batchCode: string; hasHolding: boolean; status: string }
 
-/** Nút điểm danh; chưa điểm danh thì máy chủ từ chối mọi thao tác cân. */
+/** Nút điểm danh của lô không lưu nuôi (không có lịch thu hoạch); chưa điểm danh thì máy chủ từ chối mọi thao tác cân. */
 function CheckIn({ batchCode, task }: { batchCode: string; task: QcTaskResponse }) {
   const queryClient = useQueryClient()
-  const checkIn = useSend<GradingCheckInResponse, void>('post', `/api/qc/batches/${encodeURIComponent(batchCode)}/grading/check-in`, {
+  const checkIn = useSend<GradingCheckInResult, void>('post', `/api/qc/batches/${encodeURIComponent(batchCode)}/grading/check-in`, {
     success: 'Đã điểm danh tại trại.',
     quietError: true,
     onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] }) },
@@ -109,9 +110,13 @@ function StationWeigh({ batch, station, devicesPath, measured, activeOpen, onCha
   )
 }
 
-export function WeighTab({ batch, task, manual, measured, onWeighed, onOpen }: {
+export function WeighTab({ batch, task, visit, checking, manual, measured, onWeighed, onOpen }: {
   batch: WeighBatch
   task: QcTaskResponse
+  /** Buổi thu hoạch của lô lưu nuôi; điểm danh và tạm dừng nằm ở thẻ Buổi thu hoạch. */
+  visit?: HarvestVisitView
+  /** Chưa biết lô có lịch thu hoạch hay không. */
+  checking?: boolean
   /** Trạng thái và dữ liệu của luồng cân tay; trang giữ để đổi tab không mất con đang làm dở. */
   manual: ManualContext
   /** Mã các con đã có đề xuất phân hạng hiện hành. */
@@ -122,6 +127,16 @@ export function WeighTab({ batch, task, manual, measured, onWeighed, onOpen }: {
 }) {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => onOpen(), [])
+  if (checking) return <OpPanel accent><OpLoading /></OpPanel>
+  if (visit) {
+    if (visit.canMeasure) return <Weighing batch={batch} manual={manual} measured={measured} onWeighed={onWeighed} />
+    return (
+      <OpNote tone="info">
+        {!visit.arrivedToday ? 'Điểm danh ở thẻ Buổi thu hoạch phía trên rồi mới cân được.'
+          : visit.paused ? 'Buổi kiểm đang tạm dừng.' : 'Chờ người nuôi bắt đầu thu hoạch.'}
+      </OpNote>
+    )
+  }
   if (!task.arrivedAt) return <CheckIn batchCode={batch.batchCode} task={task} />
   return <Weighing batch={batch} manual={manual} measured={measured} onWeighed={onWeighed} />
 }
@@ -149,21 +164,22 @@ function Weighing({ batch, manual, measured, onWeighed }: {
 
   if (mode === 'manual' && way === null && !devices.data) return <QueryView query={devices}>{() => null}</QueryView>
   if (mode === 'manual' || (devices.data && stations.length === 0)) return (
-    <ManualGradingFlow {...manual} batchCode={batch.batchCode} stock={batch.hasHolding ? 'Holding' : 'Received'} switcher={switcher} />
+    <ManualGradingFlow {...manual} batchCode={batch.batchCode} stock={waitingStock(batch.status, batch.hasHolding)} switcher={switcher} />
   )
   return (
     <StationWeighing batch={batch} stations={stations} devicesPath={devicesPath} summary={manual.summary} measured={measured}
-      switcher={switcher} onWeighed={onWeighed} />
+      underCheck={manual.underCheck} switcher={switcher} onWeighed={onWeighed} />
   )
 }
 
 /** Cân bằng trạm: điều khiển trạm, kết quả vừa gửi, lịch sử lượt cân và cân lại. */
-function StationWeighing({ batch, stations, devicesPath, summary, measured, switcher, onWeighed }: {
+function StationWeighing({ batch, stations, devicesPath, summary, measured, underCheck, switcher, onWeighed }: {
   batch: WeighBatch
   stations: DeviceResponse[]
   devicesPath: string
   summary: BatchGradingSummary
   measured: Set<string>
+  underCheck?: ReadonlySet<string>
   switcher: ReactNode
   onWeighed: () => void
 }) {
@@ -178,8 +194,8 @@ function StationWeighing({ batch, stations, devicesPath, summary, measured, swit
   const open = useGet<WeighingHistoryPage>(sessionsPath,
     { page: 1, pageSize: 1, status: 'Open', stationCode: station.deviceCode }, { refetchInterval: 3000 })
   const activeOpen = open.data?.items[0]
-  // Trạm vừa gửi số cân thì con đó đã đo, dù đề xuất hạng còn đang tính.
-  const done = new Set([...measured, ...(recent.data?.items ?? []).filter((s) => s.weightG != null).map((s) => s.crabCode)])
+  // Trạm vừa gửi số cân thì con đó đã đo, dù đề xuất hạng còn đang tính. Con đang xác minh hộp trống không được mở lượt.
+  const done = new Set([...measured, ...(recent.data?.items ?? []).filter((s) => s.weightG != null).map((s) => s.crabCode), ...underCheck ?? []])
   const refresh = () => { void recent.refetch(); void open.refetch(); onWeighed() }
   const busy = !!activeOpen || !!runtime?.state?.busy
 

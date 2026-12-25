@@ -4,8 +4,8 @@
 import { useState } from 'react'
 import { ClipboardCheck, MapPin, PackageCheck } from '../../../shared/ui/icons'
 import type { DispatchRequest, ExcludedCrabOutcome, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse, TrancheLineStatus } from '../../../shared/api/api.gen'
-import { DecimalInput, Field, Input, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, useSend } from '../../../shared/ui/console'
-import { enc, fmtKg } from './common'
+import { DecimalInput, Field, Input, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
+import { dueText, enc, fmtKg } from './common'
 import './sales.css'
 
 type NameOf = (specCode: string) => string
@@ -95,6 +95,34 @@ export function ArrivePanel({ s }: { s: ShipmentResponse }) {
       <div className="op-formfoot">
         <OpBtn disabled={arrive.isPending} onClick={() => arrive.mutate()}><MapPin size={17} /> Đã tới điểm hẹn</OpBtn>
       </div>
+    </OpPanel>
+  )
+}
+
+/** Đã chốt số cân, trại còn giữ cua chờ khách trả tiền. Quá hạn thì người nuôi chọn chờ thêm hoặc mang cua về. */
+export function HandoverPanel({ s }: { s: ShipmentResponse }) {
+  const [confirm, setConfirm] = useState(false)
+  const url = `/api/shipments/${enc(s.shipmentNo)}/handover`
+  const wait = useSend<ShipmentResponse, void>('post', `${url}/wait`, { success: 'Đã báo khách bạn chờ thêm.' })
+  const takeBack = useSend<ShipmentResponse, void>('post', `${url}/take-back`, { success: 'Đã đóng chuyến, cua về lại kho bán.', quietError: true, onSuccess: () => setConfirm(false) })
+  const a = s.acceptance
+  const due = dueText(a?.balanceDueAt)
+  return (
+    <OpPanel accent className="os-noprint" title={due?.late ? 'Khách chưa trả tiền' : 'Chờ khách trả tiền, chưa giao cua'}>
+      <p>Khách còn phải trả <strong>{formatVnd(a?.balanceDue ?? 0)}</strong>. Hạn trả {formatDateTime(a?.balanceDueAt)}{due ? ` (${due.text})` : ''}.</p>
+      <p className="rd-muted">Khách quét mã trên máy của họ. Trang này báo đủ tiền thì bạn mới giao cua. Giao trước mà khách không trả thì bạn tự chịu.</p>
+      {due?.late && (
+        <div className="op-formfoot">
+          <OpBtn variant="danger" disabled={wait.isPending} onClick={() => { takeBack.reset(); setConfirm(true) }}>Mang cua về</OpBtn>
+          <OpBtn disabled={wait.isPending} onClick={() => wait.mutate()}>Chờ khách thêm</OpBtn>
+        </div>
+      )}
+      {confirm && (
+        <OpConfirm title="Mang cua về, không giao nữa" confirmLabel="Mang cua về" variant="danger" pending={takeBack.isPending} error={takeBack.error}
+          onConfirm={() => takeBack.mutate()} onClose={() => setConfirm(false)}>
+          <OpNote tone="danger">Khách mất cọc, các đợt chưa giao của đơn bị huỷ và cua được bán lại. Không rút lại được.</OpNote>
+        </OpConfirm>
+      )}
     </OpPanel>
   )
 }

@@ -56,7 +56,7 @@ class OrderActions extends ConsumerWidget {
         ),
       for (final (i, s) in toPay.indexed)
         PayCard(
-          title: 'Trả phần còn lại đợt ${s.trancheSeq}',
+          title: s.awaitingHandover ? 'Trả tiền để nhận cua đợt ${s.trancheSeq}' : 'Trả phần còn lại đợt ${s.trancheSeq}',
           amount: s.acceptance?.balanceDue ?? 0,
           orderNo: o.orderNo,
           batchCode: o.batchCode,

@@ -1,7 +1,8 @@
 /* Chuông thông báo của mọi cổng.
    useInboxPulse: hỏi máy chủ mỗi 10 giây (chỉ khi tab đang mở) xem có thông báo mới không; có thì hiện ở góc màn hình
-   và tải lại dữ liệu trang đang xem, nên người dùng không phải bấm F5. */
-import { useEffect, useState } from 'react'
+   và tải lại dữ liệu trang đang xem, nên người dùng không phải bấm F5.
+   Vừa đăng nhập mà có tin chưa đọc thì chuông tự mở khung tin ngay bên dưới (InboxSpotlight), không che giữa màn hình. */
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -10,7 +11,7 @@ import { errorMessage, http } from '../../api/http'
 import { cn } from '../../lib/cn'
 import { formatDateTime } from '../../lib/format'
 import { Bell } from '../icons'
-import { spotlightOrder } from './InboxSpotlight'
+import { InboxSpotlight, spotlightOrder, spotlightTitle } from './InboxSpotlight'
 import { toast } from './toast'
 
 const PULSE_MS = 10_000
@@ -116,22 +117,42 @@ function InboxList({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-export function InboxBell({ unread, allHref, onAllPage }: { unread: number; allHref?: string; onAllPage?: boolean }) {
+export function InboxBell({ unread, allHref, onAllPage, spotlight = [], onSpotlightClose }: {
+  unread: number; allHref?: string; onAllPage?: boolean
+  /** Tin cần xem khi vừa đăng nhập; có thì chuông tự mở khung tin. */
+  spotlight?: InboxItem[]; onSpotlightClose?: () => void
+}) {
   const [open, setOpen] = useState(false)
+  // Khung cổng có hai chuông (đầu trang máy tính và đầu trang điện thoại), chỉ một cái hiện; khung tin chỉ mở ở chuông đang hiện.
+  const trigger = useRef<HTMLButtonElement>(null)
+  const [visible, setVisible] = useState(false)
+  useLayoutEffect(() => setVisible(trigger.current?.offsetParent != null), [spotlight.length])
+  const spot = visible && spotlight.length > 0
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root
+      open={open || spot}
+      onOpenChange={(next) => {
+        if (!next && spot) onSpotlightClose?.()
+        setOpen(next && !spot)
+      }}>
       <Popover.Trigger asChild>
-        <button type="button" className="rd-iconbtn o2-bell" aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}>
-          <Bell size={18} weight={open ? 'fill' : 'regular'} aria-hidden="true" />
+        <button ref={trigger} type="button" className="rd-iconbtn o2-bell" aria-label={unread > 0 ? `Thông báo, ${unread} chưa đọc` : 'Thông báo'}>
+          <Bell size={18} weight={open || spot ? 'fill' : 'regular'} aria-hidden="true" />
           {unread > 0 && <span className="o2-bell__count" aria-hidden="true">{unread > 99 ? '99+' : unread}</span>}
         </button>
       </Popover.Trigger>
-      <Popover.Content className="o2-inbox" align="end" sideOffset={8} collisionPadding={10} aria-label="Thông báo">
-        <InboxList onOpen={() => setOpen(false)} />
-        {allHref && (
-          <a className="o2-inbox__all" href={allHref} aria-current={onAllPage ? 'page' : undefined} onClick={() => setOpen(false)}>Cảnh báo và thông báo</a>
-        )}
-      </Popover.Content>
+      {spot ? (
+        <Popover.Content className="o2-inbox o2-inbox--spot" align="end" sideOffset={8} collisionPadding={10} aria-label={spotlightTitle(spotlight.length)}>
+          <InboxSpotlight items={spotlight} onClose={() => onSpotlightClose?.()} />
+        </Popover.Content>
+      ) : (
+        <Popover.Content className="o2-inbox" align="end" sideOffset={8} collisionPadding={10} aria-label="Thông báo">
+          <InboxList onOpen={() => setOpen(false)} />
+          {allHref && (
+            <a className="o2-inbox__all" href={allHref} aria-current={onAllPage ? 'page' : undefined} onClick={() => setOpen(false)}>Cảnh báo và thông báo</a>
+          )}
+        </Popover.Content>
+      )}
     </Popover.Root>
   )
 }

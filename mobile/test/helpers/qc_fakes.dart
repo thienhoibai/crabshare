@@ -5,9 +5,11 @@ import 'package:crabshare_mobile/app/theme/app_theme.dart';
 import 'package:crabshare_mobile/core/api/api_client.dart';
 import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/core/capture/captured_photo.dart';
+import 'package:crabshare_mobile/core/capture/location_reader.dart';
 import 'package:crabshare_mobile/core/capture/photo_camera.dart';
 import 'package:crabshare_mobile/features/qc/data/grading_models.dart';
 import 'package:crabshare_mobile/features/qc/data/grading_repository.dart';
+import 'package:crabshare_mobile/features/qc/data/harvest_repository.dart';
 import 'package:crabshare_mobile/features/qc/data/incoming_repository.dart';
 import 'package:crabshare_mobile/features/qc/data/qc_models.dart';
 import 'package:crabshare_mobile/features/qc/data/qc_repository.dart';
@@ -160,6 +162,7 @@ Map<String, dynamic> summaryJson({int draft = 2, int hold = 0, int approved = 0,
     {'specCode': 'ROE-XL-G1', 'size': 'XL', 'grade': 'G1', 'count': approved},
   ],
   'assignedQcUserId': qcUserId,
+  'hasHolding': true,
 };
 
 Map<String, dynamic> measurementsJson({String crab = 'CU00000001', bool images = true, Map<String, dynamic>? decision}) => {
@@ -366,6 +369,8 @@ class FakeGradingRepository implements GradingRepository {
   String? approvedGrade;
   String? approvedRoe;
   String? approveReason;
+  /// Hộp còn giữ cua sau khi duyệt (4A); null là cua không có hộp.
+  String? boxAfterApprove;
 
   GradeDecision _find(String no) => list.firstWhere((d) => d.decisionNo == no);
   GradeDecision _store(GradeDecision d) {
@@ -399,9 +404,10 @@ class FakeGradingRepository implements GradingRepository {
     approveReason = reason;
     final d = _find(decisionNo);
     return _store(
-      GradeDecision.fromJson(
-        decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
-      ),
+      GradeDecision.fromJson({
+        ...decisionJson(no: decisionNo, crab: d.crabCode, status: 'Approved', finalSize: 'XL', finalGrade: finalGrade ?? d.proposedGrade, roeAssessment: roeAssessment),
+        'boxCode': boxAfterApprove,
+      }),
     );
   }
 
@@ -430,18 +436,25 @@ class FakeGradingRepository implements GradingRepository {
   }
 
   @override
-  Future<GradeDecision> revise(String decisionNo, {required String finalSize, required String finalGrade, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
-    calls.add('revise $decisionNo $finalSize $finalGrade');
+  Future<GradeDecision> revise(String decisionNo, {required String finalGrade, double? weightG, double? carapaceLengthCm, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
+    calls.add('revise $decisionNo $finalGrade${weightG == null ? '' : ' ${weightG}g'}');
     final d = _find(decisionNo);
     return _store(
       GradeDecision.fromJson(
-        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
+        decisionJson(no: 'GD-NEW', crab: d.crabCode, status: 'Approved', finalSize: d.finalSize, finalGrade: finalGrade, roeAssessment: roeAssessment ?? d.roeAssessment, version: 2),
       ),
     );
   }
 
   @override
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm}) async {
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  }) async {
     calls.add('caliper $sessionNo $lengthCm');
     final crab = sessionNo.substring(3);
     final next = decisionJson(no: 'GD-CAL', crab: crab, status: 'Draft', proposedGrade: 'G1', cIndex: 0.64, lengthCm: lengthCm, version: 2);
@@ -483,10 +496,73 @@ class _EmptyBytesAdapter implements HttpClientAdapter {
 /// Dio cho AuthImage trong test: mọi ảnh trả về rỗng, không gọi mạng thật.
 Dio emptyImageDio() => Dio(BaseOptions(baseUrl: 'http://localhost'))..httpClientAdapter = _EmptyBytesAdapter();
 
-/// Override dùng chung: phiên đăng nhập của Nhân viên kiểm phẩm, camera giả, không gọi mạng.
-List<Override> qcBaseOverrides() => [
+/// Vị trí giả: luôn đọc được một điểm cố định, trừ khi [sample] đặt null (mất GPS).
+class FakeLocation implements LocationReader {
+  FakeLocation() : sample = LocationSample(latitude: 8.602, longitude: 104.958, accuracyM: 12, sampledAt: DateTime.utc(2026, 11, 12, 1));
+  LocationSample? sample;
+  int reads = 0;
+
+  @override
+  Future<LocationSample?> read() async {
+    reads++;
+    return sample;
+  }
+}
+
+/// Buổi thu hoạch giả. Mặc định Lô không lưu nuôi (applies = false) để test cũ giữ luồng cũ. Sau mỗi lời gọi ghi,
+/// [next] (nếu có) thay buổi hiện tại, giống máy chủ trả trạng thái mới.
+class FakeHarvestRepository implements HarvestRepository {
+  FakeHarvestRepository([this.current = const HarvestVisit(batchCode: 'CS-2611-P1')]);
+  HarvestVisit current;
+  HarvestVisit? next;
+  Object? failCheckIn;
+  final calls = <String>[];
+
+  void _wrote(String call) {
+    calls.add(call);
+    current = next ?? current;
+  }
+
+  @override
+  Future<HarvestVisit> visit(String batchCode) async => current;
+  @override
+  Future<void> respond(HarvestVisit visit, {required String action, String? reason}) async =>
+      _wrote('respond:$action:v${visit.scheduleVersion}${reason == null ? '' : ':$reason'}');
+  @override
+  Future<bool> checkIn(HarvestVisit visit, {LocationSample? location, bool requestVerification = false, String? note}) async {
+    final at = location == null ? 'none' : '${location.latitude},${location.longitude}';
+    if (requestVerification) {
+      _wrote('verify:$at:${note ?? ''}');
+      return false;
+    }
+    if (failCheckIn != null) {
+      calls.add('checkin-refused:$at');
+      throw failCheckIn!;
+    }
+    _wrote('checkin:$at');
+    return true;
+  }
+
+  @override
+  Future<void> pause(String batchCode, String reason, String? note) async => _wrote('pause:$reason:${note ?? ''}');
+  @override
+  Future<void> resume(String batchCode) async => _wrote('resume');
+  @override
+  Future<void> report(String batchCode, String kind, {String? note}) async => _wrote('report:$kind:${note ?? ''}');
+  @override
+  Future<void> reportMissingCrab(String batchCode, {required String crabCode, required String slotCode, String? note, required CapturedPhoto photo}) async =>
+      _wrote('missing:$crabCode@$slotCode:${note ?? ''}');
+  @override
+  Future<void> explain(int incidentId, {required String choice, String? note, CapturedPhoto? photo}) async =>
+      _wrote('explain:$incidentId:$choice:${note ?? ''}${photo == null ? '' : ':photo'}');
+}
+
+/// Override dùng chung: phiên đăng nhập của Nhân viên kiểm phẩm, camera và vị trí giả, không gọi mạng.
+List<Override> qcBaseOverrides({HarvestRepository? harvest, LocationReader? location}) => [
   sessionProvider.overrideWith(() => SessionController(const SessionState(token: 't', user: qcUser))),
   photoCameraProvider.overrideWithValue(QcFakeCamera()),
+  harvestRepositoryProvider.overrideWithValue(harvest ?? FakeHarvestRepository()),
+  locationReaderProvider.overrideWithValue(location ?? FakeLocation()),
   dioProvider.overrideWithValue(emptyImageDio()),
 ];
 
@@ -494,14 +570,21 @@ List<Override> qcBaseOverrides() => [
 const smallPhone = Size(360, 640);
 
 /// Dựng một màn trong khung điện thoại [size] điểm (mặc định 432 × 960).
-Future<void> pumpQc(WidgetTester tester, Widget page, List<Override> overrides, {Size size = const Size(432, 960)}) async {
+Future<void> pumpQc(
+  WidgetTester tester,
+  Widget page,
+  List<Override> overrides, {
+  Size size = const Size(432, 960),
+  HarvestRepository? harvest,
+  LocationReader? location,
+}) async {
   tester.view.physicalSize = size * 2.5;
   tester.view.devicePixelRatio = 2.5;
   addTearDown(tester.view.reset);
   await tester.pumpWidget(
     ProviderScope(
       key: UniqueKey(),
-      overrides: [...qcBaseOverrides(), ...overrides],
+      overrides: [...qcBaseOverrides(harvest: harvest, location: location), ...overrides],
       child: MaterialApp(theme: buildAppTheme(), home: page),
     ),
   );

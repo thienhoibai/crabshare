@@ -81,7 +81,10 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(HttpStatusCode.NoContent, (await admin.PutAsJsonAsync(share, new { enabled = true })).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await guest.GetAsync($"/api/operators/me/devices/{code}/wifi")).StatusCode);
         foreach (var (client, lot) in new[] { (owner, a.Batch.Code), (guest, b.Batch.Code) })
+        {
+            await Br15Scenario.ArriveInspectorAsync(f, lot);
             await Br15Fixture.Body(await client.PostAsync($"/api/batches/{lot}/start-harvest", null));
+        }
         using var ownerQc = await Br15Scenario.WeigherAsync(f, a.Batch.Code);
         using var guestQc = await Br15Scenario.WeigherAsync(f, b.Batch.Code);
         string QcPath(string lot, string tail) => $"/api/qc/batches/{lot}/devices/{code}/{tail}";
@@ -190,6 +193,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(HttpStatusCode.NotFound, early.StatusCode);
 
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
@@ -254,6 +258,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             operatorId = set.Batch.Farmer.OperatorId, siteId = await QcStationSiteAsync(set.Batch.Farmer), cameraHeightMm = 370 });
         using var farmer = set.Batch.Farmer.Client(f);
         using var device = Device(key);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
@@ -294,6 +299,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             operatorId = set.Batch.Farmer.OperatorId, siteId = await QcStationSiteAsync(set.Batch.Farmer), cameraHeightMm = 370 });
         using var device = Device(key);
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
@@ -343,6 +349,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             operatorId = set.Batch.Farmer.OperatorId, siteId = await QcStationSiteAsync(set.Batch.Farmer) });
         using var device = Device(key);
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",
@@ -404,6 +411,7 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
             operatorId = set.Batch.Farmer.OperatorId, siteId = await QcStationSiteAsync(set.Batch.Farmer) });
         using var farmer = set.Batch.Farmer.Client(f);
         using var device = Device(key);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         using var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
         await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{code}/work",

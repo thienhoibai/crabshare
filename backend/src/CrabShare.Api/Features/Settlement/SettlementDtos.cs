@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Settlement;
 
@@ -48,7 +49,8 @@ public sealed record SettlementBreakdown(string Mode, string Basis, long PreOrde
     decimal? CommissionPct, long CommissionAmount, long SupplierPayout, bool IsLiquidation, long CollectedDeliveryFees = 0,
     long? SeedBudgetVnd = null, long? ActualSeedObligationVnd = null, long SeedSavingsVnd = 0, long SeedOverageVnd = 0,
     long? BaseStandardCostDeductible = null, long SeedRecoveryRequiredVnd = 0, long SeedRecoveryOffsetVnd = 0,
-    long SeedRecoveryPaidVnd = 0, long SeedRecoveryOutstandingVnd = 0, string? ReconciliationStatus = null);
+    long SeedRecoveryPaidVnd = 0, long SeedRecoveryOutstandingVnd = 0, string? ReconciliationStatus = null,
+    int LostCount = 0, int LostFoundCount = 0);
 
 /// <summary>Gắn giao dịch tiền hoàn thật (ProviderTransaction Direction='In') hoặc cấn trừ được phép để đối soát khoản tiết kiệm mua cua (4B).</summary>
 public sealed class ReconcileSeedRecoveryRequest
@@ -70,6 +72,22 @@ public sealed record AuditAnchorResponse(string Milestone, DateTimeOffset Occurr
 public sealed record AdminSettlementSummary(
     string BatchCode, string BatchTitle, string OperatorName, string BatchStatus, long? SettlementId, string? Status, short? RevisionNo,
     long? ActualRevenue, long? RevenuePool, DateTimeOffset? FeedbackDeadline, int OpenFeedback, DateTimeOffset? UpdatedAt);
+
+/// <summary>Bộ lọc: Settling = chờ và đang quyết toán, Selling = đang bán hoặc thanh lý, Closed = đã đóng. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class AdminSettlementQuery : SearchQuery
+{
+    [AllowedValues(null, "Settling", "Selling", "Closed")]
+    public string? Group { get; set; }
+}
+
+/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo mã Lô, tên Lô.</summary>
+public sealed class SettlementListQuery : SearchQuery
+{
+    [StringLength(20)] public string? BatchCode { get; set; }
+}
+
+/// <param name="Settling">Số Lô chờ và đang quyết toán, tính trên mọi Lô.</param>
+public sealed record AdminSettlementPage(IReadOnlyList<AdminSettlementSummary> Items, int Page, int PageSize, int Total, int Settling);
 
 /// <param name="DebtCollected">Khoản nợ người mua trả sau khi đơn đã mất cọc.</param>
 /// <param name="DebtOffset">Khoản nợ trừ vào tiền chia của người mua, không có tiền chuyển vào.</param>

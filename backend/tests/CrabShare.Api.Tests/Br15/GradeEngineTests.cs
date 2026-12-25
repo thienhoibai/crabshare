@@ -207,4 +207,22 @@ public sealed class GradeEngineTests
         Assert.DoesNotContain(HoldReasons.WeightSuspect, untrusted.HoldReasons);
         Assert.Contains(HoldReasons.CaliperRequired, untrusted.HoldReasons);
     }
+
+    [Theory]
+    [InlineData(199.9, "M")]
+    [InlineData(200, "L")]
+    [InlineData(250, "OUT")]
+    public void Adjacent_bands_never_share_a_weight(decimal weight, string size)
+    {
+        GradeRule[] bands = [R("Size", "WeightG", 150, 200, "M", sort: 1), R("Size", "WeightG", 200, 250, "L", sort: 2)];
+        Assert.Equal(size, GradeEngine.SizeOf(bands, weight));
+    }
+
+    [Fact]
+    public void Overlapping_bands_are_a_configuration_error_not_a_silent_pick()
+    {
+        GradeRule[] bands = [R("Size", "WeightG", 150, 250, "M", sort: 1), R("Size", "WeightG", 200, 300, "L", sort: 2)];
+        var error = Assert.Throws<Common.Errors.BusinessRuleException>(() => GradeEngine.SizeOf(bands, 220m));
+        Assert.Equal("grading.rules_overlap", error.Code);
+    }
 }

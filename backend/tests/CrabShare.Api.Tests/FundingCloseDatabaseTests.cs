@@ -240,13 +240,13 @@ public class FundingCloseDatabaseTests(FundingDatabaseFixture fixture) : IClassF
         var closed = await admin.PostAsync("/api/admin/funding/close-due", null);
         Assert.Equal(HttpStatusCode.OK, closed.StatusCode);
 
-        var batches = (await admin.GetFromJsonAsync<List<AdminFundingBatch>>("/api/admin/funding/batches"))!;
+        var batches = (await admin.GetFromJsonAsync<AdminFundingPage>($"/api/admin/funding/batches?q={code}"))!.Items;
         var row = Assert.Single(batches, b => b.BatchCode == code);
         Assert.Equal("Cancelled", row.Stage);
         Assert.Equal(1, row.RefundCount);
         Assert.Equal(0, row.RefundOpenCount); // BR-079: hệ thống tự gửi, Admin không phải phát lệnh
 
-        var refunds = (await admin.GetFromJsonAsync<List<PaymentInstructionResponse>>($"/api/admin/payment-instructions?type=Refund&batchCode={code}"))!;
+        var refunds = (await admin.GetFromJsonAsync<PaymentInstructionPage>($"/api/admin/payment-instructions?type=Refund&batchCode={code}"))!.Items;
         var refund = Assert.Single(refunds);
         Assert.Equal(1_000_000, refund.Amount);
         Assert.Equal("Succeeded", refund.Status);

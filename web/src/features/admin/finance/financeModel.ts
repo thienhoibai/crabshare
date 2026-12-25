@@ -1,7 +1,7 @@
 /* Kiểu dữ liệu phần tiền của cổng quản trị mà api.gen.ts không sinh đúng.
    Backend có ba record cùng tên TrancheResponse (mốc giải ngân, đợt giao của đơn, mốc trong hồ sơ duyệt Lô); OpenAPI chỉ giữ một,
    nên mốc giải ngân của GET /api/admin/tranches được khai lại ở đây theo Features/Payments/DisbursementDtos.cs. */
-import type { SettlementResponse } from '../../../shared/api/api.gen'
+import type { SettlementResponse, TranchePage } from '../../../shared/api/api.gen'
 
 export interface ReceiptSupplierPayableLine {
   supplierPartyId: number
@@ -65,10 +65,10 @@ export interface DisbursementTranche {
   explanationEvidenceId?: number | null
   explanationExpired?: boolean | null
   m1InstructionStatus?: string | null
+  /** Hồ sơ mốc giữa vụ chốt lúc gửi: giờ gửi đầu tiên, khoảng nhật ký và số hộp có ảnh. */
+  dossier?: { version: number; submittedAt: string; journalFrom: string; journalTo: string; boxCount: number; source: string } | null
 }
-
-/** Các loại lệnh chi do quyết toán lập ra (BR-207, BR-201). */
-export const SETTLEMENT_INSTRUCTION_TYPES = ['PlatformFee', 'Payout', 'Commission', 'SupplierPayout']
+export type DisbursementTranchePage = Omit<TranchePage, 'items'> & { items: DisbursementTranche[] }
 
 /** Lệnh chi còn gửi được: mới lập hoặc lần gửi trước bị cổng thanh toán từ chối. */
 export const canSend = (status: string) => status === 'Created' || status === 'Failed'

@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
-// V109 — giới hạn góp vốn và ký hợp đồng trước trả tiền sau.
+// V113 — giới hạn góp vốn và ký hợp đồng trước trả tiền sau.
 
 public partial class Batch
 {

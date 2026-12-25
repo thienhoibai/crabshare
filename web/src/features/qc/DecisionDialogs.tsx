@@ -1,23 +1,25 @@
 /* Hộp xác nhận cho từng thao tác trên một quyết định phân hạng (BR-155…157, BR-017, BR-226):
-   duyệt, giữ lại, xác nhận giữ, loại bỏ (multipart, kèm ảnh), đổi size hoặc hạng (multipart, kèm ảnh), nhập số thước kẹp.
+   duyệt, giữ lại, xác nhận giữ, loại bỏ (multipart, kèm ảnh), đổi size hoặc hạng (multipart, kèm ảnh), nhập số thước kẹp (CaliperDialog, gửi kèm phiên bản đề xuất đang xem).
    Mỗi hộp chỉ hiện ô bắt buộc; ô tuỳ chọn nằm trong phần gấp lại. Lỗi quy tắc từ API hiện ngay trong hộp. */
 import { useState, type ReactNode } from 'react'
 import type {
   GradeDecisionResponse, HoldDecisionRequest, MeasurementValuesRequest, SessionMeasurementsResponse,
 } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Field, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, label, useSend,
+  DecimalInput, Field, OpBtn, OpConfirm, OpMore, OpNote, OpPhoto, RadioCards, Select, TextArea, errorMessage, label, useSend,
 } from '../../shared/ui/console'
+import { manualErrors } from '../operator/sales/SessionPanel'
 import { ApproveFields, useApproveForm } from './ApproveForm'
-import { SendNote, closeOrRecheck, useDecisionSend } from './decisionSend'
+import { SendNote, closeOrRecheck, isConflict, useDecisionSend } from './decisionSend'
+import { MEASUREMENT_CONFLICT, versionKeys } from './manualGrading'
 import { Group } from './parts'
 import { GradingSource } from '../../shared/ui/GradingSource'
 import {
-  FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, requiresRoeAssessment, showsRoeAssessment, sizesUpTo,
+  FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, num, requiresRoeAssessment, showsRoeAssessment,
 } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
 
-export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise' | 'caliper'
+export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise'
 
 interface DialogProps {
   decision: GradeDecisionResponse
@@ -28,8 +30,6 @@ interface DialogProps {
   onCommitted?: (decision: GradeDecisionResponse) => void
   /** Máy chủ từ chối hoặc quyết định đã đổi: nơi gọi tải lại bản mới. */
   onRefused?: () => void
-  /** Sau khi nhập thước kẹp, hệ thống tạo phiên bản đề xuất mới; trả mã quyết định mới để trang bám theo. */
-  onRemeasured?: (decisionNo: string | null) => void
 }
 
 const url = (d: GradeDecisionResponse, action: string) => `/api/grade-decisions/${encodeURIComponent(d.decisionNo)}/${action}`
@@ -39,7 +39,7 @@ function ApproveDialog({ decision: d, crabType, onClose, onCommitted, onRefused 
   const sizeName = useSizeName(crabType)
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.`,
+    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
   })
   return (
@@ -151,27 +151,35 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
   )
 }
 
-/** Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới, không nâng quá số đo (các ô chọn chỉ có giá trị được phép). */
+/** Sửa con đã duyệt: tạo phiên bản mới. Khoảng cân đi theo số gram (máy chủ tính theo bộ quy tắc của lô), muốn đổi thì cân lại. */
 function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const sizeName = useSizeName(crabType)
   const gradeText = (size?: string | null, grade?: string | null) => [sizeName(size), grade && label('gradeCode', grade)].filter(Boolean).join(' · ')
   const roeRequired = requiresRoeAssessment(crabType)
   const initialRoe = d.roeAssessment ?? null
   const roeProminent = showsRoeAssessment(crabType) || initialRoe !== null
-  const [size, setSize] = useState(d.finalSize ?? d.proposedSize ?? '')
   const [roe, setRoe] = useState<string | null>(initialRoe)
   const [grade, setGrade] = useState(d.finalGrade ?? '')
+  const [weight, setWeight] = useState<number | null>(null)
+  const [length, setLength] = useState<number | null>(null)
   const [reason, setReason] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
-  const allowed = gradesAllowed(d.proposedGrade, crabType, roe)
-  const same = size === d.finalSize && grade === d.finalGrade && roe === initialRoe
+  const errors = manualErrors({ weightG: weight, lengthCm: length, widthCm: null, bandMm: null })
+  const reweighed = (weight !== null && weight !== d.weightG) || (length !== null && length !== d.carapaceLengthCm)
 
-  const onRoeChange = (next: string) => {
-    const value = next || null
-    setRoe(value)
-    const nextAllowed = gradesAllowed(d.proposedGrade, crabType, value)
-    if (!nextAllowed.includes(grade)) setGrade(nextAllowed[0] ?? '')
+  /** Hạng được chọn: chưa cân lại thì theo đề xuất cũ; cân lại thì theo chỉ số C của số mới, máy chủ kiểm lại. */
+  const gradesFor = (nextRoe: string | null, nextWeight: number | null, nextLength: number | null) => {
+    const changed = (nextWeight !== null && nextWeight !== d.weightG) || (nextLength !== null && nextLength !== d.carapaceLengthCm)
+    if (!changed) return gradesAllowed(d.proposedGrade, crabType, nextRoe)
+    const w = nextWeight ?? d.weightG
+    const l = nextLength ?? d.carapaceLengthCm
+    const below = !!d.cPassMark && !!w && !!l && w / l ** 3 < d.cPassMark
+    return gradesAllowed(below ? 'BELOW' : 'G1', crabType, nextRoe)
   }
+  const allowed = gradesFor(roe, weight, length)
+  // Giữ nguyên lựa chọn của người kiểm; chỉ khi số mới không cho phép thì tạm hiện hạng cao nhất còn chọn được (đang gõ dở không làm mất).
+  const picked = allowed.includes(grade) ? grade : allowed[0] ?? ''
+  const same = !reweighed && picked === d.finalGrade && roe === initialRoe
 
   const send = useSend<GradeDecisionResponse, Record<string, string | File>>('post', url(d, 'revise'), {
     form: true,
@@ -187,10 +195,15 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       variant="primary"
       pending={send.isPending}
       error={send.error}
-      disabled={!size || !grade || !allowed.includes(grade) || (roeRequired && !roe) || same || reason.trim().length < 3 || !photo}
+      disabled={!picked || (roeRequired && !roe) || same || !!errors.weightG || !!errors.lengthCm
+        || reason.trim().length < 3 || !photo}
       onConfirm={() => {
         if (!photo) return
-        const payload: Record<string, string | File> = { FinalSize: size, FinalGrade: grade, Reason: reason.trim(), Photo: photo }
+        const payload: Record<string, string | File> = {
+          ...(weight !== null && { WeightG: String(weight) }),
+          ...(length !== null && { CarapaceLengthCm: String(length) }),
+          FinalGrade: picked, Reason: reason.trim(), Photo: photo,
+        }
         if (roe) payload.RoeAssessment = roe
         send.mutate(payload)
       }}
@@ -198,26 +211,30 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
     >
       {roeProminent && (
         <Group title="Phán quyết gạch (QC)" required={roeRequired} source={<GradingSource topic="roe" />}>
-          <Select aria-label="Phán quyết gạch (QC)" value={roe ?? ''} onChange={(e) => onRoeChange(e.target.value)}>
+          <Select aria-label="Phán quyết gạch (QC)" value={roe ?? ''} onChange={(e) => setRoe(e.target.value || null)}>
             {!roeRequired && !initialRoe && <option value="">Không ghi nhận</option>}
             {roeRequired && !roe && <option value="">Chọn mức gạch…</option>}
             {ROE_ASSESSMENTS.map((o) => <option key={o.value} value={o.value}>{o.label} ({o.hint})</option>)}
           </Select>
         </Group>
       )}
-      <div className="op-form__row">
-        <Field label="Size">
-          <Select value={size} onChange={(e) => setSize(e.target.value)}>
-            {sizesUpTo(d.proposedSize).map((s) => <option key={s} value={s}>{sizeName(s)}</option>)}
-          </Select>
-        </Field>
-        <Field label="Hạng">
-          <Select value={grade} onChange={(e) => setGrade(e.target.value)}>
-            {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
-          </Select>
-        </Field>
-      </div>
-      {!same && isSubstandard(size, grade) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
+      <Field label="Hạng">
+        <Select value={picked} onChange={(e) => setGrade(e.target.value)}>
+          {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
+        </Select>
+      </Field>
+      <OpNote>Khoảng cân tính từ số gram ({num(weight ?? d.weightG, 1)} g). Muốn đổi khoảng thì cân lại con cua.</OpNote>
+      <OpMore label="Cân lại">
+        <div className="op-form__row">
+          <Field label="Khối lượng cân lại" error={errors.weightG}>
+            <DecimalInput value={weight} onChange={setWeight} unit="g" />
+          </Field>
+          <Field label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
+            <DecimalInput value={length} onChange={setLength} unit="cm" />
+          </Field>
+        </div>
+      </OpMore>
+      {!same && isSubstandard(reweighed ? null : d.finalSize, picked) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
@@ -228,47 +245,73 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   )
 }
 
-function CaliperDialog({ decision: d, onClose, onRemeasured }: DialogProps) {
+/** Nhập số thước kẹp cho một đề xuất đang chờ. `decision` là bản QC đang xem lúc mở hộp; bản hiện hành đổi trong lúc nhập thì khoá lưu.
+    Đề xuất đã chuyển người thứ hai mà còn thiếu chiều dài mai thì chỉ bổ sung đúng số đó. */
+export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRemeasured }: {
+  decision: GradeDecisionResponse
+  /** Quyết định hiện hành của con này theo lần tải mới nhất. */
+  latest: GradeDecisionResponse | undefined
+  onClose: () => void
+  onViewLatest: () => void
+  /** Hệ thống tạo phiên bản đề xuất mới; trả mã quyết định mới để trang bám theo. */
+  onRemeasured: (decisionNo: string | null) => void
+}) {
+  const supplement = d.holdReasons.includes('QcHold')
   const [length, setLength] = useState<number | null>(null)
   const [width, setWidth] = useState<number | null>(null)
   const [band, setBand] = useState<number | null>(null)
-  const inRange = (v: number | null, min: number, max: number) => v === null || (v >= min && v <= max)
-  const valid = (length !== null || width !== null || band !== null) && inRange(length, 1, 30) && inRange(width, 1, 40) && inRange(band, 0, 50)
+  const errors = manualErrors({ weightG: null, lengthCm: length, widthCm: width, bandMm: band })
+  const valid = (supplement ? length !== null : length !== null || width !== null || band !== null) && !Object.values(errors).some(Boolean)
   const send = useSend<SessionMeasurementsResponse, MeasurementValuesRequest>('post', `/api/measurement-sessions/${encodeURIComponent(d.sessionNo)}/values`, {
     quietError: true,
     success: 'Đã ghi số đo. Đề xuất được tính lại.',
-    onSuccess: (res) => { onRemeasured?.(res.decision?.decisionNo ?? null); onClose() },
+    onSuccess: (res) => { onRemeasured(res.decision?.decisionNo ?? null); onClose() },
   })
+  const changed = !latest || latest.decisionNo !== d.decisionNo || latest.status === 'Approved' || latest.status === 'Rejected'
+    || latest.holdReasons.includes('QcHold') !== supplement
+  const refused = isConflict(send.error)
+  // Đang gửi hoặc vừa ghi xong thì bản mới chính là số của mình.
+  const conflicted = refused || (changed && !send.isPending && !send.isSuccess)
   return (
     <OpConfirm
-      title={`Thước kẹp ${d.crabCode}`}
+      title={supplement ? `Bổ sung chiều dài mai · ${d.crabCode}` : `Thước kẹp ${d.crabCode}`}
       confirmLabel="Ghi số đo"
       variant="primary"
       pending={send.isPending}
-      error={send.error}
-      disabled={!valid}
-      onConfirm={() => send.mutate({ carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band })}
+      error={conflicted ? null : send.error}
+      disabled={!valid || conflicted}
+      onConfirm={() => send.mutate(supplement
+        ? { carapaceLengthCm: length, ...versionKeys(d) }
+        : { carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band, ...versionKeys(d) })}
       onClose={onClose}
     >
-      <Field label="Dài mai (CL)" hint="1 đến 30 cm">
+      <Field label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
         <DecimalInput value={length} onChange={setLength} unit="cm" autoFocus />
       </Field>
-      <OpMore label="Tuỳ chọn thêm">
-        <div className="op-form__row">
-          <Field label="Rộng mai (CW)" hint="1 đến 40 cm">
-            <DecimalInput value={width} onChange={setWidth} unit="cm" />
-          </Field>
-          <Field label="Dải mép soi đỏ" hint="0 đến 50 mm">
-            <DecimalInput value={band} onChange={setBand} unit="mm" />
-          </Field>
+      {supplement ? <OpNote>Khối lượng và lý do giữ lại được giữ nguyên.</OpNote> : (
+        <OpMore label="Tuỳ chọn thêm">
+          <div className="op-form__row">
+            <Field label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
+              <DecimalInput value={width} onChange={setWidth} unit="cm" />
+            </Field>
+            <Field label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
+              <DecimalInput value={band} onChange={setBand} unit="mm" />
+            </Field>
+          </div>
+        </OpMore>
+      )}
+      {conflicted && (
+        <div role="alert" className="op-stack" style={{ gap: 10 }}>
+          <OpNote tone="warn">{refused ? errorMessage(send.error) : MEASUREMENT_CONFLICT}</OpNote>
+          <OpBtn type="button" variant="ghost" onClick={onViewLatest}>Xem bản mới</OpBtn>
         </div>
-      </OpMore>
+      )}
     </OpConfirm>
   )
 }
 
 const DIALOGS: Record<DialogKind, (props: DialogProps) => ReactNode> = {
-  approve: ApproveDialog, hold: HoldDialog, confirm: ConfirmHoldDialog, reject: RejectDialog, revise: ReviseDialog, caliper: CaliperDialog,
+  approve: ApproveDialog, hold: HoldDialog, confirm: ConfirmHoldDialog, reject: RejectDialog, revise: ReviseDialog,
 }
 
 export function DecisionDialog({ kind, ...props }: DialogProps & { kind: DialogKind }) {

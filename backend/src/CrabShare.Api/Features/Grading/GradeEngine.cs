@@ -1,3 +1,4 @@
+using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 
 namespace CrabShare.Api.Features.Grading;
@@ -134,11 +135,25 @@ public static class GradeEngine
     public static decimal CIndex(decimal weightG, decimal carapaceLengthCm)
         => decimal.Round(weightG / (carapaceLengthCm * carapaceLengthCm * carapaceLengthCm), 4, MidpointRounding.AwayFromZero);
 
+    /// <summary>
+    /// Khoảng cân của một khối lượng theo bộ quy tắc; ngoài mọi khoảng là OUT (BR-158). Hai khoảng cùng chứa một số gram là lỗi
+    /// cấu hình, báo ra chứ không tự chọn một.
+    /// </summary>
+    public static string SizeOf(IEnumerable<GradeRule> rules, decimal weightG)
+    {
+        var labels = rules.Where(r => r.RuleKind == "Size" && r.Metric == "WeightG" && Matches(r, weightG))
+            .Select(r => r.ResultLabel).Distinct().ToList();
+        if (labels.Count > 1)
+            throw new BusinessRuleException("grading.rules_overlap",
+                $"Bộ quy tắc phân hạng có hai khoảng cân cùng chứa {weightG:0.#} g ({string.Join(", ", labels)}). Admin cần sửa bộ quy tắc.");
+        return labels.Count == 0 ? GradeLabels.Out : labels[0];
+    }
+
     public static GradeProposal Propose(IReadOnlyCollection<GradeRule> rules, decimal nearThresholdPct, GradeInput input)
     {
         var holds = new List<string>();
         var sizeRules = rules.Where(r => r.RuleKind == "Size" && r.Metric == "WeightG").ToList();
-        var size = Classify(sizeRules, input.WeightG) ?? GradeLabels.Out; // BR-158: nhỏ hơn M là ngoài quy cách
+        var size = SizeOf(sizeRules, input.WeightG); // BR-158: nhỏ hơn M là ngoài quy cách
         if (IsNear(sizeRules, input.WeightG, nearThresholdPct)) holds.Add(HoldReasons.NearThreshold);
 
         // Ảnh lỗi hoặc AI không chắc thì bắt buộc đo thước kẹp (BR-226), trừ khi đã có số thước kẹp.

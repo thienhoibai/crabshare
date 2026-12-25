@@ -48,7 +48,7 @@ void main() {
     await repo.hold('GD0000000001', 'Nghi yếu');
     await repo.confirmHold('GD0000000001');
     await repo.reject('GD0000000001', liveStatus: 'Dead', foodSafety: 'Fail', reason: 'Chết khi cân', photo: qcPhoto());
-    await repo.revise('GD0000000001', finalSize: 'L', finalGrade: 'G1', roeAssessment: 'Low', reason: 'Mai có vết nứt', photo: qcPhoto());
+    await repo.revise('GD0000000001', finalGrade: 'G1', weightG: 388.5, roeAssessment: 'Low', reason: 'Mai có vết nứt', photo: qcPhoto());
     final remeasured = await repo.caliper('MS-CU00000001', lengthCm: 8.4);
     expect(remeasured.decision?.decisionNo, 'GD-CAL');
 
@@ -65,7 +65,7 @@ void main() {
     expect(sent[1].data, {'reason': 'Nghi yếu'});
     expect(formFields(sent[3]), {'LiveStatus': 'Dead', 'FoodSafety': 'Fail', 'Reason': 'Chết khi cân'});
     expect(formFiles(sent[3]), ['Photo']);
-    expect(formFields(sent[4]), {'FinalSize': 'L', 'FinalGrade': 'G1', 'RoeAssessment': 'Low', 'Reason': 'Mai có vết nứt'});
+    expect(formFields(sent[4]), {'WeightG': '388.5', 'FinalGrade': 'G1', 'RoeAssessment': 'Low', 'Reason': 'Mai có vết nứt'});
     expect(formFiles(sent[4]), ['Photo']);
     expect(sent[5].data, {'carapaceLengthCm': 8.4, 'carapaceWidthCm': null, 'edgeBandMm': null});
   });
@@ -90,7 +90,6 @@ void main() {
     expect(gradesAllowed('SPECIAL', 'RoeCrab', 'None'), ['BELOW']);
     expect(gradesAllowed('SPECIAL', 'RoeCrab', 'Low'), ['BELOW']);
     expect(gradesAllowed('SPECIAL', 'RoeCrab', 'High'), ['G1', 'BELOW']);
-    expect(sizesUpTo('L'), ['L', 'M', 'OUT']);
     expect(isSubstandardSpec('OUT', 'G1'), isTrue);
 
     final draft = _d(decisionJson());
@@ -144,6 +143,20 @@ void main() {
     expect(find.text('Đã xử lý · 1'), findsOneWidget);
     expect(find.text('sát 0,62'), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a crab still in its box: approving tells QC which box to put it back in', (tester) async {
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', crab: 'CU00000001'))], withImages: true)..boxAfterApprove = 'A-01-03';
+    await pumpQc(tester, _page, _overrides(repo));
+
+    await tester.tap(find.text('Duyệt'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Gạch nhiều (Đầy)'));
+    await tester.pump();
+    await tester.tap(find.text('Duyệt hạng'));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('Trả cua về hộp A-01-03.'), findsOneWidget);
   });
 
   testWidgets('small phone: the card, its detail section and the sheets lay out without overflow', (tester) async {
@@ -212,7 +225,7 @@ void main() {
     expect(find.text('Duyệt'), findsNothing);
     await tester.tap(find.text('Nhập thước kẹp'));
     await tester.pumpAndSettle();
-    await tester.enterText(find.widgetWithText(TextField, 'Dài mai, 1 đến 30'), '8,4');
+    await tester.enterText(find.widgetWithText(TextField, 'Dài mai, 3 đến 20'), '8,4');
     await tester.pump();
     await tester.tap(find.text('Ghi số đo'));
     await tester.pumpAndSettle();
@@ -270,7 +283,40 @@ void main() {
     expect(find.text('Còn 4 con chưa cân.'), findsOneWidget);
   });
 
-  testWidgets('handled tab: change size or grade with a photo and a reason', (tester) async {
+  testWidgets('handled tab: weighing again sends the new grams and offers the grades that number allows', (tester) async {
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1')..['cPassMark'] = 0.62)]);
+    await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
+    Future<void> tapText(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tapText('Đã xử lý · 1');
+    await tapText('CU00000001');
+    await tapText('Chi tiết');
+    await tapText('Đổi size/hạng');
+    // Không còn ô chọn khoảng cân.
+    expect(find.text('Size L'), findsNothing);
+    await tapText('Gạch nhiều (Đầy)');
+    await tapText('Cân lại');
+    final weight = find.widgetWithText(TextField, 'Khối lượng cân lại');
+    await tester.ensureVisible(weight);
+    await tester.enterText(weight, '20');
+    await tester.pumpAndSettle();
+    expect(find.text('Khối lượng phải từ 30 đến 1.500 g.'), findsOneWidget);
+    await tester.enterText(weight, '150');
+    await tester.pumpAndSettle();
+    await tester.enterText(find.widgetWithText(TextField, 'Lý do'), 'Cua hụt cân');
+    await tapText('Chụp ảnh căn cứ');
+    await tapText('Lưu');
+
+    expect(repo.calls, ['revise GD1 BELOW 150.0g']);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('handled tab: change the grade with a photo and a reason, the band follows the grams', (tester) async {
     final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1'))]);
     await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
     Future<void> tapText(String text) async {
@@ -294,7 +340,7 @@ void main() {
     await tapText('Chụp ảnh căn cứ');
     await tapText('Lưu');
 
-    expect(repo.calls, ['revise GD1 XL BELOW']);
+    expect(repo.calls, ['revise GD1 BELOW']);
     expect(find.text('406 g · phiên bản 2'), findsOneWidget);
     expect(find.text('Chưa đạt'), findsOneWidget);
     expect(find.text('Gạch ít (Gđ III–IV)'), findsOneWidget);

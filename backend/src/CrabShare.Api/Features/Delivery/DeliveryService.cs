@@ -8,6 +8,7 @@ using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -227,6 +228,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     Reason = shipment.ShipmentNo, CreatedAt = now,
                 });
             }
+            // Quyết định 4A: xuất thật sự mới rời hộp, không đợi khách xác nhận đã nhận.
+            await BoxLinks.CloseAsync(db, allocated.Select(a => a.CrabUnitId).ToList(), "Harvested", now, ct);
             shipment.Status = "Dispatched";
             shipment.DispatchedAt = shipment.UpdatedAt = now;
             if (req.TransportCondition is { } condition) shipment.TransportCondition = condition.Trim();
@@ -376,7 +379,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 ? $"Chuyến {shipment.ShipmentNo} (đơn {order.OrderNo}): cân lần hai hụt {Pct(loss.WorstPct)}% so với cân lần một, vượt ngưỡng {Pct(loss.LimitPct)}%. Lý do: {acceptance.DiscrepancyReason ?? "theo số liệu người mua"}"
                 : null;
             // Khách tự nhập số cân, trại vừa đồng ý: hai bên đã thống nhất nên chốt luôn và sang bước trả phần còn lại.
-            if (reply is not null) await ConfirmCoreAsync(shipmentNo, agreedBy: review!.SubmittedBy, auto: false, ct);
+            if (reply is not null) await ConfirmCoreAsync(shipmentNo, agreedBy: review!.SubmittedBy, auto: false, ct, farmSilent: auto);
             return (order.CustomerId, order.OrderNo, shipment.ShipmentNo, batch.BatchCode, acceptance.AcceptedCrabs, acceptance.AcceptedKg, batch.BatchId,
                 LossAlert: lossAlert is { Length: > 300 } ? lossAlert[..300] : lossAlert);
         }, ct, IsolationLevel.Serializable);
@@ -472,7 +475,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
         r is { Stage: "Receipt", Status: "Pending" }
             ? r.SubmittedAt.AddHours(await parameters.GetIntAsync(ParamKeys.AcceptanceConfirmHours, r.SubmittedAt, ct)) : null;
 
-    private async Task ConfirmCoreAsync(string shipmentNo, long? agreedBy, bool auto, CancellationToken ct)
+    private async Task ConfirmCoreAsync(string shipmentNo, long? agreedBy, bool auto, CancellationToken ct, bool farmSilent = false)
     {
         {
             await audit.LockAsync(ct);
@@ -504,56 +507,85 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             acceptance.DeliveryFee = deliveryFee > 0 ? deliveryFee : null;
             acceptance.DepositApplied = applied;
             acceptance.BalanceDue = totalPayable - applied;
-            shipment.Status = "Accepted";
-            shipment.DeliveredAt = shipment.UpdatedAt = now;
-            shipment.ReturnWindowEndsAt = await ledger.ReturnWindowEndAsync(now, ct);
-            tranche.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-
-            var excluded = JsonSerializer.Deserialize<List<string>>(acceptance.ExcludedCodesJson ?? "[]")!;
-            // Cua còn trong chuyến (không bị từ chối lúc cân lần hai) chuyển Delivered.
-            foreach (var a in await db.InventoryAllocations.Where(a => a.TrancheId == tranche.DeliveryRecordId && a.Status == "Shipped").ToListAsync(ct))
-            {
-                var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
-                // Chờ đối soát/thu hồi thực tế, không đưa cua lỗi hay chưa tìm thấy vào tồn bán.
-                if (excluded.Contains(crab.CrabCode)) continue;
-                a.Status = "Delivered";
-                crab.InventoryStatus = "Delivered";
-                crab.UpdatedAt = now;
-                db.InventoryEvents.Add(new InventoryEvent
-                {
-                    CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Delivered", OccurredAt = now, Source = me.IsAuthenticated ? "App" : "System",
-                    ActorId = me.IsAuthenticated ? me.UserId : null, Reason = shipment.ShipmentNo, CreatedAt = now,
-                });
-            }
-            await ledger.IssueInvoiceAsync(order, batch, tranche.DeliveryRecordId, totalPayable, order.CustomerPartyId, order.RecipientName, now, ct, deliveryFee);
+            shipment.UpdatedAt = tranche.UpdatedAt = now;
+            // Còn phải trả thì chưa tính là đã giao: trại giữ cua cho tới khi tiền về (chốt 23/12/2026).
+            // Hệ thống tự chốt thay một bên im lặng thì hai bên không còn đứng cạnh nhau, nên hạn trả tính bằng giờ.
             if (acceptance.BalanceDue > 0)
             {
-                tranche.Status = "Accepted";
-                var hours = await parameters.GetIntAsync(ParamKeys.BalancePaymentHours, now, ct);
-                acceptance.BalanceDueAt = now.AddHours(hours);
+                acceptance.BalanceDueAt = auto || farmSilent
+                    ? now.AddHours(await parameters.GetIntAsync(ParamKeys.BalancePaymentHours, now, ct))
+                    : now.AddMinutes(await HandoverMinutesAsync(now, ct));
                 var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batch.BatchId, ct);
                 var created = await payments.CreateAsync(PaymentPurposes.PreOrderBalance, acceptance.BalanceDue.Value, account.BatchRecordId,
-                    account.ProviderAccountNo, acceptance.BalanceDueAt.Value, PaymentTarget.ForOrder(order), null, ct);
+                    account.ProviderAccountNo, await ledger.HandoverClosesAtAsync(acceptance.BalanceDueAt.Value, ct), PaymentTarget.ForOrder(order), null, ct);
                 created.Request.TrancheId = tranche.DeliveryRecordId;
-            }
-            else
-            {
-                tranche.Status = "Completed";
-                acceptance.BalancePaidAt = now;
             }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, auto ? "auto_confirm_overdue" : "confirm", new { status = "Pending" },
-                new { goods = (long)goods, deliveryFee = (long)deliveryFee, applied = (long)applied, balance = (long)acceptance.BalanceDue!.Value, tranche.Status }, ct);
-            await ledger.FinalizeIfDoneAsync(order, now, ct);
+                new { goods = (long)goods, deliveryFee = (long)deliveryFee, applied = (long)applied, balance = (long)acceptance.BalanceDue!.Value, acceptance.BalanceDueAt }, ct);
+            if (acceptance.BalanceDue == 0) await ledger.HandOverAsync(order, acceptance, now, ct);
         }
+    }
+
+    private async Task<int> HandoverMinutesAsync(DateTimeOffset now, CancellationToken ct)
+        => (int)await parameters.GetOrDefaultAsync(ParamKeys.HandoverPaymentMinutes, 30m, now, ct);
+
+    /// <summary>Hết hạn trả tiền tại điểm hẹn mà khách chưa trả: người nuôi chờ thêm một lượt, mã chuyển khoản cũ dùng tiếp.</summary>
+    public async Task<ShipmentResponse> WaitForPaymentAsync(string shipmentNo, CancellationToken ct)
+    {
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var (_, acceptance, _) = await HeldShipmentAsync(shipmentNo, ct);
+            var now = clock.GetUtcNow();
+            var before = acceptance.BalanceDueAt!.Value;
+            var due = now.AddMinutes(await HandoverMinutesAsync(now, ct));
+            if (due <= before) return;
+            acceptance.BalanceDueAt = due;
+            acceptance.UpdatedAt = now;
+            var closes = await ledger.HandoverClosesAtAsync(due, ct);
+            foreach (var r in await db.PaymentRequests.Where(r => r.TrancheId == acceptance.TrancheId && r.Purpose == PaymentPurposes.PreOrderBalance && r.Status == "Pending").ToListAsync(ct))
+            {
+                r.ExpiresAt = closes;
+                r.UpdatedAt = now;
+            }
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "handover_wait", new { balanceDueAt = before }, new { acceptance.BalanceDueAt }, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await ShipmentAsync(shipmentNo, ct);
+    }
+
+    /// <summary>Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc và không nợ gì vì chưa nhận cua.</summary>
+    public async Task<ShipmentResponse> TakeBackUnpaidAsync(string shipmentNo, CancellationToken ct)
+    {
+        await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var (shipment, acceptance, order) = await HeldShipmentAsync(shipmentNo, ct);
+            var now = clock.GetUtcNow();
+            if (acceptance.BalanceDueAt > now)
+                throw new BusinessRuleException("delivery.payment_not_due", "Khách còn hạn trả tiền. Hết hạn mà chưa trả thì bạn mới mang cua về được.");
+            await ledger.ForfeitAsync(order, $"Khách không trả tiền khi nhận chuyến {shipment.ShipmentNo}, trại mang cua về", now, ct);
+        }, ct, IsolationLevel.Serializable);
+        return await ShipmentAsync(shipmentNo, ct);
+    }
+
+    /// <summary>Chuyến đã chốt số cân, trại còn giữ cua chờ khách trả tiền.</summary>
+    private async Task<(Shipment Shipment, DeliveryAcceptance Acceptance, SalesOrder Order)> HeldShipmentAsync(string shipmentNo, CancellationToken ct)
+    {
+        var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
+        await access.RequireOperatorAsync(batch, ct);
+        var acceptance = await SalesLedger.AwaitingPayment(db).SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct)
+            ?? throw new ConflictException("delivery.not_awaiting_payment", "Chuyến này không còn chờ khách trả tiền. Vui lòng tải lại.");
+        return (shipment, acceptance, order);
     }
 
     /// <summary>Phần cọc trừ vào một đợt, theo tỷ trọng giá trị ước tính của đợt. Không còn đợt nào chờ giao thì trừ hết cọc còn lại.</summary>
     private async Task<decimal> TrancheDepositShareAsync(SalesOrder order, long trancheId, decimal credit, CancellationToken ct)
     {
         var othersOpen = await db.DeliveryTranches.AnyAsync(t => t.OrderId == order.OrderId && t.DeliveryRecordId != trancheId
-            && (t.Status == "Planned" || t.Status == "Allocated" || t.Status == "Dispatched"), ct);
+            && (t.Status == "Planned" || t.Status == "Allocated" || t.Status == "Dispatched")
+            && !db.DeliveryAcceptances.Any(a => a.TrancheId == t.DeliveryRecordId && a.Status == "Confirmed"), ct);
         if (!othersOpen) return credit;
         var portion = await (from tl in db.DeliveryTrancheLines
                              join l in db.SalesOrderLines on tl.LineId equals l.SalesRecordId
@@ -670,9 +702,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                           a.CrabSpecId == null ? null : db.ProductSpecifications.Where(s => s.OfferRecordId == a.CrabSpecId).Select(s => s.SpecCode).First(),
                           a.IsSubstitution, a.Status, a.AllocatedAt, a.ReleasedAt, a.ReleaseReason,
                           db.GradeDecisions.Where(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent).Select(d => d.WeightG).FirstOrDefault(),
-                          // Hộp gần nhất của con cua: con đã duyệt hạng được ghi là rời hộp nhưng người nuôi vẫn cần số hộp để lấy đúng con.
+                          // Hộp gần nhất của con cua để người nuôi lấy đúng con; InBox = false nghĩa là cua đã rời hộp (dữ liệu cũ hoặc bị trả về).
                           db.BoxAssignments.Where(x => x.CrabUnitId == c.CrabUnitId).OrderByDescending(x => x.AssignedAt)
-                              .Select(x => db.PhysicalSlots.Where(p => p.SlotId == x.SlotId).Select(p => p.SlotCode).FirstOrDefault()).FirstOrDefault()))
+                              .Select(x => db.PhysicalSlots.Where(p => p.SlotId == x.SlotId).Select(p => p.SlotCode).FirstOrDefault()).FirstOrDefault(),
+                          db.BoxAssignments.Any(x => x.CrabUnitId == c.CrabUnitId && x.LeftAt == null)))
                       .Take(2000).ToListAsync(ct);
     }
 
@@ -715,7 +748,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                      where x.TrancheId == s.TrancheId && x.Status == "Shipped" && x.ReleasedAt == null
                      orderby c.CrabCode select c.CrabCode).ToListAsync(ct)
             : [];
-        long? depositShare = s.Status is "Scheduled" or "Dispatched" && !order.IsPrepaidResale
+        long? depositShare = s.Status is "Scheduled" or "Dispatched" && a?.Status != "Confirmed" && !order.IsPrepaidResale
             ? (long)await TrancheDepositShareAsync(order, s.TrancheId, Math.Max(0, await ledger.DepositCreditAsync(order, ct)), ct) : null;
         return new ShipmentResponse(s.ShipmentNo, order.OrderNo, seq, s.Status, s.ScheduledAt, s.DispatchedAt, s.DeliveredAt, s.ReturnWindowEndsAt,
             s.TransportCondition,

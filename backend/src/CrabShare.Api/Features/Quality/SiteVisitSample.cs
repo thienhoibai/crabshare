@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -51,9 +52,8 @@ public static class SiteVisitSample
     private static async Task<SiteVisitBoxes> ForBatchAsync(AppDbContext db, long batchId, string seed, CancellationToken ct)
     {
         var occupied = await (
-            from a in db.BoxAssignments.AsNoTracking()
+            from a in BoxLinks.Culturing(db, batchId)
             join s in db.PhysicalSlots.AsNoTracking() on a.SlotId equals s.SlotId
-            where a.BatchId == batchId && a.LeftAt == null
             select new { a.SlotId, a.CrabUnitId, s.SlotCode }).ToListAsync(ct);
         var missingCrabs = await MissingCrabsOfLastVisitAsync(db, batchId, ct);
         var recheck = occupied.Where(x => missingCrabs.Contains(x.CrabUnitId)).Select(x => x.SlotId).ToHashSet();

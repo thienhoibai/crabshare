@@ -6,6 +6,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Auth;
 using CrabShare.Api.Features.Contracts;
@@ -116,7 +117,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V111: mẫu hợp đồng nêu điều khoản ký trước trả sau (CT-2026-08)
+        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V115: mẫu hợp đồng nêu điều khoản ký trước trả sau (CT-2026-08)
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -365,8 +366,8 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var (other, _) = await InvestorAsync("Nhà đầu tư khác");
         var otherContribution = await ReserveAsync(other, code, 1_000_000);
         (await other.PostAsync($"/api/contributions/{otherContribution}/contract", null)).EnsureSuccessStatusCode();
-        var vault = (await admin.GetFromJsonAsync<List<ContractSummary>>($"/api/admin/batches/{code}/contracts"))!;
-        Assert.Equal(2, vault.Count);
+        var vault = (await admin.GetFromJsonAsync<PagedResult<ContractSummary>>($"/api/admin/batches/{code}/contracts"))!;
+        Assert.Equal(2, vault.Total);
         var mine = (await investor.GetFromJsonAsync<List<ContractSummary>>("/api/me/contracts"))!;
         Assert.Equal([contract.ContractId], mine.Select(c => c.ContractId));
         var theirs = (await other.GetFromJsonAsync<List<ContractSummary>>("/api/me/contracts"))!;

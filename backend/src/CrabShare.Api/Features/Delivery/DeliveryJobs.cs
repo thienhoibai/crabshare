@@ -43,7 +43,10 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
     public async Task<int> ForfeitOverdueBalancesAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var orderIds = await db.DeliveryAcceptances.Where(a => a.Status == "Confirmed" && a.BalanceDue > 0 && a.BalancePaidAt == null && a.BalanceDueAt < now)
+        // Chuyến trại còn giữ cua: người nuôi tự chọn chờ thêm hay mang về, chỉ đóng thay khi bỏ quên quá lâu.
+        var forgotten = now - (await ledger.HandoverClosesAtAsync(now, ct) - now);
+        var orderIds = await db.DeliveryAcceptances.Where(a => a.Status == "Confirmed" && a.BalanceDue > 0 && a.BalancePaidAt == null
+                && a.BalanceDueAt < (db.Shipments.Any(s => s.DeliveryRecordId == a.ShipmentId && s.Status == "Dispatched") ? forgotten : now))
             .Select(a => a.OrderId).Distinct().ToListAsync(ct);
         var count = 0;
         foreach (var id in orderIds)

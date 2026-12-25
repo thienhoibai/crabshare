@@ -89,9 +89,10 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
     public async Task<ActionResult<DeviceRegisteredResponse>> Register(RegisterDeviceRequest req, CancellationToken ct)
         => StatusCode(StatusCodes.Status201Created, await devices.RegisterAsync(req, ct));
 
-    [EndpointSummary("Liệt kê thiết bị đã đăng ký")]
+    [EndpointSummary("Thiết bị đã đăng ký theo trang, lọc theo trại, loại, trạng thái; q tìm theo mã thiết bị, tên trại")]
     [HttpGet("api/admin/devices"), Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<DeviceResponse>>> List([FromQuery] long? operatorId, CancellationToken ct) => Ok(await devices.ListAsync(operatorId, ct));
+    public async Task<ActionResult<DevicePage>> List([FromQuery] DeviceListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await devices.PageAsync(filter, paging, ct));
 
     [EndpointSummary("Đổi khóa xác thực của thiết bị")]
     [HttpPost("api/admin/devices/{code}/rotate-key"), Authorize(Policy = Policies.Admin)]
@@ -113,7 +114,7 @@ public sealed class DeviceManagementController(DeviceAdminService devices, Devic
 
     [EndpointSummary("Liệt kê thiết bị của hộ nuôi")]
     [HttpGet("api/operators/me/devices"), Authorize(Policy = Policies.Operator)]
-    public async Task<ActionResult<IReadOnlyList<DeviceResponse>>> Mine(CancellationToken ct) => Ok(await devices.ListAsync(null, ct));
+    public async Task<ActionResult<IReadOnlyList<DeviceResponse>>> Mine(CancellationToken ct) => Ok(await devices.ListMineAsync(ct));
 
     [EndpointSummary("Hộ nuôi nhập mã ghép nối để gắn camera chạy dàn vào một dàn đúng số tầng × số cột")]
     [HttpPost("api/operators/me/devices/pair"), Authorize(Policy = Policies.Operator)]

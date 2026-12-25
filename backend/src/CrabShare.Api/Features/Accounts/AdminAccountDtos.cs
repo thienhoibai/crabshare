@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Accounts;
 
@@ -12,7 +13,8 @@ public sealed class AdminUserQuery
     public string? Q { get; set; }
 }
 
-public sealed class AdminKycQuery
+/// <summary>Q tìm theo mã, họ tên hoặc email của tài khoản được kiểm tra.</summary>
+public sealed class AdminKycQuery : SearchQuery
 {
     [AllowedValues(null, "Pending", "Passed", "Failed", "ExceptionApproved")]
     public string? Result { get; set; } = "Failed";

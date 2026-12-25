@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -350,6 +351,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
                 CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Sold", OccurredAt = at, Source = "System", Reason = order.OrderNo, CreatedAt = at,
             });
         }
+        // Quyết định 4A: đã bàn giao thì con cua mới rời hộp.
+        await BoxLinks.CloseAsync(db, crabIds, "Harvested", at, ct);
         if (order.DecisionId is { } decId && crabIds.Count > 0)
         {
             await db.DecisionCrabScopes
@@ -552,6 +555,7 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
                 CrabUnitId = crab.CrabUnitId, BatchId = crab.BatchId, EventType = "Sold", OccurredAt = paidAt, Source = "System", Reason = order.OrderNo, CreatedAt = paidAt,
             });
         }
+        await BoxLinks.CloseAsync(db, soldIds, "Harvested", paidAt, ct);
         if (order.DecisionId is { } decId && soldIds.Count > 0)
         {
             await db.DecisionCrabScopes
@@ -565,7 +569,7 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
 }
 
 /// <summary>
-/// Tiền phần còn lại của một đợt giao về (BR-168): đợt Completed; mọi đợt xong thì chốt đơn.
+/// Tiền phần còn lại của một đợt giao về (BR-168): trại giao cua, đợt Completed; mọi đợt xong thì chốt đơn.
 /// Đơn đã mất cọc vì quá hạn vẫn nhận tiền trả nợ của chuyến đã giao, tới khi Lô công bố quyết toán. Đơn giữ trạng thái mất cọc.
 /// </summary>
 public sealed class PreorderBalanceHandler(AppDbContext db, IAuditLog audit, SalesLedger ledger, RefundService refunds) : IPaymentPurposeHandler
@@ -584,6 +588,13 @@ public sealed class PreorderBalanceHandler(AppDbContext db, IAuditLog audit, Sal
             if (order is not null)
                 await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId,
                     $"Phần còn lại đến sau khi đơn {order.OrderNo} đã {order.Status}", paidAt, ct);
+            return;
+        }
+        // Trại còn giữ cua chờ tiền: tiền về là lúc giao cua.
+        if (!debt && await SalesLedger.AwaitingPayment(db).AnyAsync(a => a.DeliveryRecordId == acceptance.DeliveryRecordId, ct))
+        {
+            await audit.WriteAsync("delivery_acceptance", acceptance.DeliveryRecordId, "balance_paid", null, new { request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
+            await ledger.HandOverAsync(order, acceptance, paidAt, ct);
             return;
         }
         acceptance.BalancePaidAt = acceptance.UpdatedAt = paidAt;

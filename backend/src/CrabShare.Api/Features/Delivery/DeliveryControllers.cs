@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -60,7 +61,7 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
 
     [HttpPost("api/shipments/{shipmentNo}/acceptance/confirm")]
     [Notifies(Notice.AcceptanceConfirmed, "shipmentNo")]
-    [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR, hoá đơn đợt (BR-166 – BR-171)")]
+    [EndpointSummary("Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ mới giao cua và xuất hoá đơn (BR-166 – BR-171)")]
     public async Task<ActionResult<ShipmentResponse>> Confirm(string shipmentNo, CancellationToken ct) => Ok(await delivery.ConfirmAcceptanceAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/excluded-crabs/resolve")]
@@ -73,6 +74,15 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     [EndpointSummary("Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169)")]
     public async Task<ActionResult<ShipmentResponse>> Refuse(string shipmentNo, RefuseDeliveryRequest req, CancellationToken ct)
         => Ok(await delivery.RefuseAsync(shipmentNo, req, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/handover/wait")]
+    [Notifies(Notice.HandoverExtended, "shipmentNo")]
+    [EndpointSummary("Khách chưa trả tiền tại điểm hẹn: người nuôi chờ thêm một lượt")]
+    public async Task<ActionResult<ShipmentResponse>> WaitForPayment(string shipmentNo, CancellationToken ct) => Ok(await delivery.WaitForPaymentAsync(shipmentNo, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/handover/take-back")]
+    [EndpointSummary("Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc")]
+    public async Task<ActionResult<ShipmentResponse>> TakeBackUnpaid(string shipmentNo, CancellationToken ct) => Ok(await delivery.TakeBackUnpaidAsync(shipmentNo, ct));
 
     [HttpPost("api/shipments/{shipmentNo}/debt-payment")]
     [EndpointSummary("Người mua lấy mã chuyển khoản mới để trả khoản còn nợ của chuyến đã nhận, khi đơn đã mất cọc và Lô chưa công bố quyết toán")]
@@ -156,7 +166,12 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
 
     [EndpointSummary("Liệt kê khiếu nại của hộ nuôi")]
     [HttpGet("api/operators/me/claims"), Authorize(Policy = Policies.Operator)]
-    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> Mine([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListAsync(status, true, ct));
+    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> Mine([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListForOperatorAsync(status, ct));
+
+    [EndpointSummary("Khiếu nại của hộ nuôi theo trang, tìm bằng q; dùng cho web (ứng dụng mobile đọc danh sách không phân trang)")]
+    [HttpGet("api/operators/me/claims/paged"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<ClaimPage>> MinePaged([FromQuery] ClaimListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await claims.PageAsync(filter, paging, true, ct));
 
     [HttpPost("api/claims/{claimNo}/respond"), Authorize(Policy = Policies.Operator)]
     [EndpointSummary("Người nuôi chấp nhận hoặc từ chối trong hạn phản hồi")]
@@ -169,9 +184,10 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
     public async Task<ActionResult<ClaimResponse>> Reply(string claimNo, CustomerReplyRequest req, CancellationToken ct)
         => Ok(await claims.CustomerReplyAsync(claimNo, req, ct));
 
-    [EndpointSummary("Liệt kê khiếu nại dành cho quản trị viên")]
+    [EndpointSummary("Khiếu nại dành cho quản trị viên: phân trang, tìm bằng q, lọc theo nhóm việc hoặc trạng thái")]
     [HttpGet("api/admin/claims"), Authorize(Policy = Policies.Admin)]
-    public async Task<ActionResult<IReadOnlyList<ClaimResponse>>> All([FromQuery] string? status, CancellationToken ct) => Ok(await claims.ListAsync(status, false, ct));
+    public async Task<ActionResult<ClaimPage>> All([FromQuery] ClaimListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await claims.PageAsync(filter, paging, false, ct));
 
     [HttpPost("api/admin/claims/{claimNo}/decide"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin quyết định cuối (BR-174)")]

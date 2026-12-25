@@ -5,10 +5,11 @@ import type {
   BatchProgressResponse, ContractResponse, ContractSummary, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
   FundingBatchResponse, FundingBatchSummary, KycStatusResponse, MoneySummaryResponse, NotificationPage, PartyResponse, PaymentRequestResponse,
   PayoutProfileResponse, PortfolioDetail, PortfolioItem, PortfolioOverview, PortfolioPage, RiskDisclosureResponse, SettlementReadinessResponse, SettlementResponse,
-  SettlementSummary, TimelineItem, TimelinePage, WaterReadingResponse,
+  SettlementSummary, SurvivalStatusResponse, TimelineItem, TimelinePage, WaterReadingResponse,
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, userOf, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { contractListReply, settlementSummaryListReply } from './lists'
 
 export const investor = userOf('Investor')
 
@@ -188,6 +189,12 @@ export const decisionPassed: DecisionResponse = {
 }
 
 export const decisionsRunning = [decisionPassed, decisionOpen]
+
+/** Lô không thuộc chính sách biểu quyết theo tỷ lệ sống: trang không hiện khối tỷ lệ sống. */
+export const noSurvivalPolicy = (batchCode: string): SurvivalStatusResponse => ({
+  batchCode, applies: false, baseCount: null, dead: null, alive: null, survivalPct: null, thresholds: [], passedThresholds: [], nextThreshold: null,
+  openDecisionNo: null, depleted: false, canPropose: false, proposeBlockedReason: null, needsNewIncident: false, incidents: [], disbursementHold: null,
+})
 
 const contractOf = (extra: Partial<ContractSummary>): ContractSummary => ({
   contractId: 0, contractNo: '', status: 'FullySigned', signingMethod: 'DigitalSignature', batchCode: RUN, batchTitle: running.batch.title,
@@ -460,6 +467,7 @@ export function mockInvestor(api: Api): void {
   perBatch(api, 'money-summary', { [RUN]: moneyRunning, [DONE]: moneyClosed })
   perBatch(api, 'progress', { [RUN]: progressRunning, [OPEN]: progressOpen, [DONE]: progressClosed })
   perBatch(api, 'decisions', { [RUN]: decisionsRunning, [DONE]: [] })
+  perBatch(api, 'survival-status', { [RUN]: noSurvivalPolicy(RUN), [DONE]: noSurvivalPolicy(DONE) })
   perBatch(api, 'settlement-readiness', { [RUN]: readiness(RUN, 'InProduction', [571, 3]), [DONE]: readiness(DONE, 'Closed') })
   perBatch(api, 'timeline', { [RUN]: timelinePage() })
   api.get(`/api/batches/${RUN}/timeline/evidence/2/file`, file(PNG, 'image/png'))
@@ -469,9 +477,11 @@ export function mockInvestor(api: Api): void {
 
   // Việc cần làm, hợp đồng, quyết toán
   api.get('/api/me/contracts', contracts)
+  api.get('/api/me/contracts/paged', contractListReply(contracts, 'Investor'))
   for (const c of contracts) api.get(`/api/contracts/${c.contractId}`, contractDetail(c))
   api.get(new RegExp(`^/api/contracts/(${contracts.map((c) => c.contractId).join('|')})/file$`), PDF)
   api.get('/api/me/settlements', [settlementPaid])
+  api.get('/api/me/settlements/paged', settlementSummaryListReply([settlementPaid]))
   api.get(`/api/settlements/${settlementDone.settlementId}`, settlementDone)
   api.get('/api/me/contributions', contributions)
 

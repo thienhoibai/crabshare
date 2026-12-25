@@ -4,6 +4,7 @@ using System.Text;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
@@ -191,9 +192,9 @@ public sealed class ContractService(
     public async Task<IReadOnlyList<ContractSummary>> ListForOperatorAsync(CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        var rows = await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId)).ToListAsync(ct);
-        return rows.OrderBy(r => r.AwaitingPayment || r.NextSigner == ContractStatuses.Investor ? 2 : r.Status switch { ContractStatuses.InvestorSigned => 0, ContractStatuses.Draft => 1, ContractStatuses.OperatorSigned => 2, ContractStatuses.FullySigned => 3, _ => 4 })
-            .ThenByDescending(r => r.CreatedAt).ToList();
+        var now = clock.GetUtcNow();
+        var contracts = db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId);
+        return await Summaries(ContractGroups.For(ContractStatuses.Operator, contracts, now).InTurnOrder(ContractStatuses.Operator), now).ToListAsync(ct);
     }
 
     // ---------- Ký ngoài hệ thống + kho hợp đồng (TH-09, UC15) ----------
@@ -402,16 +403,50 @@ public sealed class ContractService(
         if (!me.IsInRole(Roles.Investor))
             throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
         var userId = me.UserId;
-        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId)).ToListAsync(ct);
+        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), clock.GetUtcNow()).ToListAsync(ct);
+    }
+
+    public Task<ContractPage> PageMineAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        if (!me.IsInRole(Roles.Investor))
+            throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
+        var userId = me.UserId;
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), ContractStatuses.Investor, filter, paging, clock.GetUtcNow(), ct);
+    }
+
+    public Task<ContractPage> PageForOperatorAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        var operatorId = me.RequireOperatorId();
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId), ContractStatuses.Operator, filter, paging, clock.GetUtcNow(), ct);
+    }
+
+    private static async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string viewer, ContractListQuery filter, PageQuery paging,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        var rows = ContractGroups.For(viewer, Search(mine, filter), now);
+        if (!string.IsNullOrEmpty(filter.Group)) rows = rows.Where(r => r.Group == filter.Group);
+        var page = await Summaries(rows.InTurnOrder(viewer), now).ToPagedAsync(paging, ct);
+        // Số của tab tính trên mọi hợp đồng của người xem, không theo từ khoá đang tìm
+        var groups = await ContractGroups.For(viewer, mine, now).GroupBy(r => r.Group).Select(g => new { Group = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int CountOf(string group) => groups.Where(g => g.Group == group).Sum(g => g.Count);
+        return new ContractPage(page.Items, page.Page, page.PageSize, page.Total, CountOf(ContractGroups.AwaitingMe), CountOf(ContractGroups.AwaitingOther),
+            await mine.GroupBy(c => c.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct));
     }
 
     /// <summary>Kho hợp đồng của một lô cho admin.</summary>
-    public async Task<IReadOnlyList<ContractSummary>> ListForBatchAsync(string batchCode, CancellationToken ct)
+    public async Task<PagedResult<ContractSummary>> ListForBatchAsync(string batchCode, SearchQuery filter, PageQuery paging, CancellationToken ct)
     {
         if (!await db.Batches.AnyAsync(b => b.BatchCode == batchCode, ct))
             throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
-        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode)).ToListAsync(ct);
+        return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter), clock.GetUtcNow()).ToPagedAsync(paging, ct);
     }
+
+    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
+    private static IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
+        => filter.Term() is not { } term ? contracts
+            : contracts.Where(c => c.ContractNo.Contains(term) || c.Contribution.Batch.BatchCode.Contains(term)
+                || EF.Functions.Collate(c.Contribution.Batch.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term));
 
     /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)
@@ -419,10 +454,13 @@ public sealed class ContractService(
 
     // ---------- Dùng chung ----------
 
-    private IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts)
-    {
-        var now = clock.GetUtcNow();
-        return contracts.OrderByDescending(c => c.ContractRecordId).Select(c => new ContractSummary(
+    /// <param name="now">Giờ của lượt gọi, để biết khoản góp còn giữ chỗ hay không.</param>
+    internal static IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts, DateTimeOffset now)
+        => Summaries(contracts.OrderByDescending(c => c.ContractRecordId), now);
+
+    /// <param name="contracts">Hợp đồng đã sắp xếp.</param>
+    private static IQueryable<ContractSummary> Summaries(IQueryable<InvestmentContract> contracts, DateTimeOffset now) => contracts
+        .Select(c => new ContractSummary(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Investor.User.FullName,
             (long)c.Contribution.Amount, c.Contribution.Status,
@@ -435,7 +473,6 @@ public sealed class ContractService(
             c.Status == ContractStatuses.InvestorSigned && c.Contribution.Batch.FundingPolicyVersion != null
                 && c.Contribution.Status == "Reserved" && c.Contribution.ExpiresAt > now && c.Contribution.PaidAt == null,
             c.CreatedAt, c.FullySignedAt));
-    }
 
     /// <summary>Nhà đầu tư đã ký, hợp đồng còn mở, chỉ còn chờ tiền về (Lô ký trước trả sau).</summary>
     private static bool IsAwaitingPayment(InvestmentContract c, DateTimeOffset now)

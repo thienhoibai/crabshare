@@ -3,7 +3,7 @@
 import type { BatchResponse } from '../src/shared/api/api.gen'
 import { expect, reply, signIn, test } from './support/app'
 import {
-  CODE, SESSION_NO, batch, batchOf, batchTabs, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
+  CODE, SESSION_NO, batch, batchOf, decisions, fact, grading, measurementsOf, mockOperator, noDevReload, more, panel, sessionOf,
 } from './support/operator'
 
 const URL = `/operator/batches/${CODE}/harvest`
@@ -59,6 +59,17 @@ for (const [qcStage, text] of [
   })
 }
 
+for (const hasHolding of [true, false]) {
+  test(`Lô thanh lý sớm ${hasHolding ? 'có' : 'không'} lưu nuôi còn cua chưa cân: người nuôi vẫn thấy tình trạng kiểm phẩm`, async ({ page, api }) => {
+    api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Liquidating', hasHolding }))
+    api.get(`/api/batches/${CODE}/grading`, { ...grading, batchStatus: 'Liquidating', hasHolding, draft: 0, hold: 0, qcStage: 'Unassigned', qcArrivedAt: null })
+    api.get(`/api/batches/${CODE}/grade-decisions`, [])
+    await page.goto(URL)
+    await expect(page.getByText('Chưa có nhân viên kiểm phẩm nào được phân cho lô.', { exact: false })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
+  })
+}
+
 test('người nuôi mở một lượt đo chỉ để xem: không nhập số đo, không huỷ, không xử lý lại', async ({ page, api }) => {
   const held = decisions[1]
   const path = `${SESSIONS}/${held.sessionNo}`
@@ -98,7 +109,12 @@ test('lượt đo lỗi ghi rõ lý do và không còn nút huỷ', async ({ pag
   await expect(session.getByRole('button', { name: 'Ghi số đo' })).toHaveCount(0)
 })
 
-test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được phân tới cân', async ({ page, api }) => {
+test('Lô đang lưu nuôi: người kiểm đã điểm danh thì bắt đầu thu hoạch được và người kiểm cân', async ({ page, api }) => {
+  // Buổi thu hoạch: máy chủ chỉ mở nút bắt đầu khi người kiểm đã nhận lịch và có mặt (các ca bị khoá ở harvest-visit.spec.ts).
+  api.get(`/api/batches/${CODE}/harvest-visit`, {
+    batchCode: CODE, applies: true, scheduledDate: null, incidents: [], canStartHarvest: true, arrivedToday: true, arrivedAt: new Date().toISOString(),
+    assignmentId: 502, responseStatus: 'Accepted', progress: { total: 0, decided: 0, awaitingReview: 0, awaitingSecondQc: 0, notMeasured: 0, measuring: 0, verifying: 0, lost: 0 },
+  })
   let current: BatchResponse = batchOf({ status: 'InProduction' })
   api.get(`/api/operators/me/batches/${CODE}`, () => current)
   api.post(`/api/batches/${CODE}/start-harvest`, () => {
@@ -111,7 +127,7 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được
   await page.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
   const dialog = page.getByRole('dialog', { name: 'Bắt đầu thu hoạch' })
   await expect(dialog.getByText(`Lô ${CODE}`)).toBeVisible()
-  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Hệ thống phân một nhân viên kiểm phẩm tới trại để cân từng con.')).toBeVisible()
+  await expect(dialog.getByText('Lô chuyển sang thu hoạch & phân hạng và không quay lại được. Người kiểm phẩm đã có mặt sẽ cân từng con.')).toBeVisible()
   await dialog.getByRole('button', { name: 'Bắt đầu thu hoạch' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã bắt đầu thu hoạch.' })).toBeVisible()
@@ -119,8 +135,6 @@ test('Lô đang lưu nuôi: bắt đầu thu hoạch thì kiểm phẩm được
   await expect(page.locator('.op-heading').getByText('Đang thu hoạch & phân hạng')).toBeVisible()
   await expect(page.getByText('Nhân viên kiểm phẩm đã có mặt tại trại và đang cân.', { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Bắt đầu thu hoạch' })).toHaveCount(0)
-  // Lô sang thu hoạch thì có thêm mục bán có hoá đơn.
-  await expect(batchTabs(page).getByRole('link', { name: 'Bán có hoá đơn' })).toBeVisible()
 })
 
 test('chưa đủ điều kiện thu hoạch: lỗi của máy chủ hiện trong hộp thoại', async ({ page, api }) => {

@@ -1,3 +1,4 @@
+import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -5,6 +6,7 @@ import '../../../app/theme/app_theme.dart';
 import '../../../core/capture/captured_photo.dart';
 import '../../../shared/status_labels.dart';
 import '../../../shared/widgets/app_parts.dart';
+import '../../operator/measure/work_common.dart' show isConflict, measurementConflict;
 import '../data/grading_models.dart';
 import '../data/grading_repository.dart';
 import '../data/qc_models.dart';
@@ -17,6 +19,9 @@ import '../widgets/qc_parts.dart';
 mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool busy = false;
   String? error;
+
+  /// Máy chủ đã từ chối vì bản đã đổi: không gửi lại từ hộp này.
+  bool refused = false;
 
   Future<void> send(GradeDecision d, Future<GradeDecision?> Function(GradingRepository repo) action, String Function(GradeDecision? updated) done) async {
     setState(() {
@@ -37,7 +42,11 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
       Navigator.of(context).pop(updated);
     } catch (e) {
       if (mounted) {
+        // Máy chủ từ chối thì màn hình đang cũ: tải lại để thẻ phía sau hiện đúng việc cần làm.
+        final status = e is DioException ? e.response?.statusCode : null;
+        if (status == 409 || status == 422) ref.invalidate(gradeDecisionsProvider(d.batchCode));
         setState(() {
+          refused = isConflict(e);
           error = qcErrorMessage(e);
           busy = false;
         });
@@ -47,6 +56,14 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 }
 
 String? _clean(TextEditingController c) => c.text.trim().isEmpty ? null : c.text.trim();
+
+/// Cùng khoảng và số chữ số thập phân với API; để trống là không gửi.
+bool _ok(String text, double? value, double min, double max, [int decimals = 2]) {
+  final typed = text.trim().replaceAll(',', '.');
+  if (typed.isEmpty) return true;
+  final parts = typed.split('.');
+  return value != null && value >= min && value <= max && (parts.length < 2 || parts[1].length <= decimals);
+}
 
 /// Ô chọn phán quyết gạch của QC kèm dòng gợi ý giai đoạn buồng trứng (Fishes/Animals 2026).
 class _RoeSection extends StatelessWidget {
@@ -130,7 +147,7 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
           : () => send(
               d,
               (repo) => repo.approve(d.decisionNo, finalGrade: _grade, roeAssessment: _roe, sensoryNote: _clean(_sensory), reason: _clean(_reason)),
-              (res) => 'Đã duyệt ${d.crabCode}: ${specName(null, res?.finalSize, res?.finalGrade)}.',
+              (res) => 'Đã duyệt ${d.crabCode}: ${specName(null, res?.finalSize, res?.finalGrade)}.${res?.boxCode == null ? '' : ' Trả cua về hộp ${res!.boxCode}.'}',
             ),
       children: [
         if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: _onRoeChanged),
@@ -203,9 +220,12 @@ class _HoldSheetState extends ConsumerState<HoldSheet> with _DecisionSend {
   }
 }
 
-/// Nhập số thước kẹp khi ảnh lỗi hoặc AI chưa chắc; máy chủ tính lại đề xuất và trả phiên bản mới.
+/// Nhập số thước kẹp khi ảnh lỗi hoặc AI chưa chắc; máy chủ tính lại đề xuất và trả phiên bản mới. Đề xuất đã chuyển
+/// người thứ hai mà còn thiếu chiều dài mai thì chỉ bổ sung đúng số đó. Bản đề xuất đổi trong lúc nhập thì khoá lưu.
 class CaliperSheet extends ConsumerStatefulWidget {
   const CaliperSheet({super.key, required this.decision});
+
+  /// Bản đề xuất đang xem lúc mở hộp.
   final GradeDecision decision;
   @override
   ConsumerState<CaliperSheet> createState() => _CaliperSheetState();
@@ -224,43 +244,71 @@ class _CaliperSheetState extends ConsumerState<CaliperSheet> with _DecisionSend 
     super.dispose();
   }
 
-  static bool _ok(String text, double? value, double min, double max) =>
-      text.trim().isEmpty || (value != null && value >= min && value <= max);
-
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
+    final supplement = d.qcHeld;
     final length = parseDecimal(_length.text);
     final width = parseDecimal(_width.text);
     final band = parseDecimal(_band.text);
     final ready =
-        (length != null || width != null || band != null) &&
-        _ok(_length.text, length, 1, 30) &&
-        _ok(_width.text, width, 1, 40) &&
-        _ok(_band.text, band, 0, 50);
+        (supplement ? length != null : length != null || width != null || band != null) &&
+        _ok(_length.text, length, 3, 20) &&
+        _ok(_width.text, width, 4, 28) &&
+        _ok(_band.text, band, 0, 20, 1) &&
+        (width == null || length == null || width > length);
+    final list = ref.watch(gradeDecisionsProvider(d.batchCode)).value;
+    final latest = list?.where((x) => x.crabCode == d.crabCode).firstOrNull;
+    final changed =
+        list != null && (latest == null || latest.decisionNo != d.decisionNo || latest.isHandled || latest.qcHeld != supplement);
+    // Đang gửi thì bản mới chính là số của mình.
+    final conflicted = refused || (changed && !busy);
     return QcSheet(
-      title: 'Thước kẹp ${d.crabCode}',
+      title: supplement ? 'Bổ sung chiều dài mai · ${d.crabCode}' : 'Thước kẹp ${d.crabCode}',
+      message: supplement ? 'Khối lượng và lý do giữ lại được giữ nguyên.' : null,
       confirmLabel: 'Ghi số đo',
       busy: busy,
-      error: error,
-      onConfirm: !ready
+      error: conflicted ? null : error,
+      onConfirm: !ready || conflicted
           ? null
           : () => send(
               d,
-              (repo) async => (await repo.caliper(d.sessionNo, lengthCm: length, widthCm: width, edgeBandMm: band)).decision,
+              (repo) async => (await repo.caliper(
+                d.sessionNo,
+                lengthCm: length,
+                widthCm: width,
+                edgeBandMm: band,
+                expectedDecisionNo: d.decisionNo,
+                expectedVersionNo: d.versionNo,
+              )).decision,
               (_) => 'Đã ghi số đo. Đề xuất được tính lại.',
             ),
       children: [
         const SizedBox(height: 14),
-        QcNumberField(controller: _length, label: 'Dài mai, 1 đến 30', unit: 'cm', autofocus: true, large: true, onChanged: (_) => setState(() {})),
-        MoreSection(
-          label: 'Số đo khác',
-          children: [
-            QcNumberField(controller: _width, label: 'Rộng mai, 1 đến 40', unit: 'cm', onChanged: (_) => setState(() {})),
-            const SizedBox(height: 10),
-            QcNumberField(controller: _band, label: 'Dải mép soi đỏ, 0 đến 50', unit: 'mm', onChanged: (_) => setState(() {})),
-          ],
-        ),
+        QcNumberField(controller: _length, label: 'Dài mai, 3 đến 20', unit: 'cm', autofocus: true, large: true, onChanged: (_) => setState(() {})),
+        if (!supplement)
+          MoreSection(
+            label: 'Số đo khác',
+            children: [
+              QcNumberField(controller: _width, label: 'Rộng mai, 4 đến 28', unit: 'cm', onChanged: (_) => setState(() {})),
+              const SizedBox(height: 10),
+              QcNumberField(controller: _band, label: 'Dải mép soi đỏ, 0 đến 20', unit: 'mm', onChanged: (_) => setState(() {})),
+            ],
+          ),
+        if (conflicted) ...[
+          const SizedBox(height: 12),
+          Text(
+            refused ? error ?? measurementConflict : measurementConflict,
+            style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600),
+          ),
+          TextButton(
+            onPressed: () {
+              ref.invalidate(gradeDecisionsProvider(d.batchCode));
+              Navigator.of(context).pop();
+            },
+            child: const Text('Xem bản mới'),
+          ),
+        ],
       ],
     );
   }
@@ -330,7 +378,8 @@ class _RejectSheetState extends ConsumerState<RejectSheet> with _DecisionSend {
   }
 }
 
-/// Đổi size hoặc hạng của con đã duyệt: tạo phiên bản mới kèm ảnh và lý do; các ô chọn chỉ có giá trị được phép.
+/// Sửa con đã duyệt: tạo phiên bản mới kèm ảnh và lý do. Khoảng cân đi theo số gram (máy chủ tính theo bộ quy tắc của lô),
+/// muốn đổi khoảng thì cân lại.
 class ReviseSheet extends ConsumerStatefulWidget {
   const ReviseSheet({super.key, required this.decision, this.crabType});
   final GradeDecision decision;
@@ -340,45 +389,48 @@ class ReviseSheet extends ConsumerStatefulWidget {
 }
 
 class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
-  late String? _size = widget.decision.finalSize ?? widget.decision.proposedSize;
   late String? _roe = widget.decision.roeAssessment;
   late String? _grade = widget.decision.finalGrade;
+  final _weight = TextEditingController();
+  final _length = TextEditingController();
   final _reason = TextEditingController();
   CapturedPhoto? _photo;
 
   @override
   void dispose() {
+    _weight.dispose();
+    _length.dispose();
     _reason.dispose();
     super.dispose();
-  }
-
-  void _onRoeChanged(String next) {
-    final allowed = gradesAllowed(widget.decision.proposedGrade, widget.crabType, next);
-    setState(() {
-      _roe = next;
-      if (_grade == null || !allowed.contains(_grade)) {
-        _grade = allowed.isNotEmpty ? allowed.first : null;
-      }
-    });
   }
 
   @override
   Widget build(BuildContext context) {
     final d = widget.decision;
+    final weight = parseDecimal(_weight.text);
+    final length = parseDecimal(_length.text);
+    final weightOk = _ok(_weight.text, weight, 30, 1500, 1);
+    final lengthOk = _ok(_length.text, length, 3, 20);
+    final reweighed = (weight != null && weight != d.weightG) || (length != null && length != d.carapaceLengthCm);
     final roeRequired = requiresRoeAssessment(widget.crabType);
     final roeProminent = showsRoeAssessment(widget.crabType) || d.roeAssessment != null;
-    final allowed = gradesAllowed(d.proposedGrade, widget.crabType, _roe);
-    final same = _size == d.finalSize && _grade == d.finalGrade && _roe == d.roeAssessment;
+    var cap = d.proposedGrade;
+    if (reweighed) {
+      // Cân lại thì đề xuất cũ hết hiệu lực: giới hạn theo chỉ số C của số mới, máy chủ kiểm lại.
+      final w = weight ?? d.weightG;
+      final l = length ?? d.carapaceLengthCm;
+      final below = d.cPassMark != null && w != null && l != null && l > 0 && w / (l * l * l) < d.cPassMark!;
+      cap = below ? 'BELOW' : 'G1';
+    }
+    final allowed = gradesAllowed(cap, widget.crabType, _roe);
+    // Giữ lựa chọn của người kiểm; chỉ khi số mới không cho phép thì tạm hiện hạng cao nhất còn chọn được.
+    final grade = allowed.contains(_grade) ? _grade : allowed.firstOrNull;
+    final same = !reweighed && grade == d.finalGrade && _roe == d.roeAssessment;
     final photo = _photo;
     final ready =
-        _size != null &&
-        _grade != null &&
-        allowed.contains(_grade) &&
-        (!roeRequired || _roe != null) &&
-        !same &&
-        _reason.text.trim().length >= 3 &&
-        photo != null;
+        grade != null && (!roeRequired || _roe != null) && !same && weightOk && lengthOk && _reason.text.trim().length >= 3 && photo != null;
     final currentRoe = d.roeAssessment == null ? '' : ' · ${statusLabel('roeAssessment', d.roeAssessment)}';
+    void onRoeChanged(String next) => setState(() => _roe = next);
     return QcSheet(
       title: 'Đổi size, hạng ${d.crabCode}',
       message: 'Hiện tại: ${specName(null, d.finalSize, d.finalGrade)}$currentRoe',
@@ -389,31 +441,51 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
           ? null
           : () => send(
               d,
-              (repo) => repo.revise(d.decisionNo, finalSize: _size!, finalGrade: _grade!, roeAssessment: _roe, reason: _reason.text.trim(), photo: photo),
+              (repo) => repo.revise(
+                d.decisionNo,
+                finalGrade: grade,
+                weightG: weight,
+                carapaceLengthCm: length,
+                roeAssessment: _roe,
+                reason: _reason.text.trim(),
+                photo: photo,
+              ),
               (res) => 'Đã đổi ${d.crabCode} thành ${specName(null, res?.finalSize, res?.finalGrade)}.',
             ),
       children: [
-        const QcLabel('Size'),
-        QcChoice<String>(
-          options: [for (final s in sizesUpTo(d.proposedSize)) (s, statusLabel('sizeCode', s))],
-          value: _size,
-          onChanged: (v) => setState(() => _size = v),
-        ),
-        if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: _onRoeChanged),
+        if (roeProminent) _RoeSection(value: _roe, required: roeRequired, onChanged: onRoeChanged),
         const QcLabel('Hạng'),
         QcChoice<String>(
           options: [for (final g in allowed) (g, statusLabel('gradeCode', g))],
-          value: _grade,
+          value: grade,
           onChanged: (v) => setState(() => _grade = v),
         ),
-        if (!same && isSubstandardSpec(_size, _grade)) ...[
+        const SizedBox(height: 12),
+        QcNote('Khoảng cân tính từ số gram (${formatNum(weight ?? d.weightG)} g). Muốn đổi khoảng thì cân lại con cua.'),
+        MoreSection(
+          label: 'Cân lại',
+          children: [
+            QcNumberField(controller: _weight, label: 'Khối lượng cân lại', unit: 'g', onChanged: (_) => setState(() {})),
+            if (!weightOk) const QcNote('Khối lượng phải từ 30 đến 1.500 g.', color: AppColors.danger),
+            const SizedBox(height: 10),
+            QcNumberField(
+              controller: _length,
+              label: 'Dài mai đo lại',
+              unit: 'cm',
+              helper: 'Bỏ trống: dùng số đã đo',
+              onChanged: (_) => setState(() {}),
+            ),
+            if (!lengthOk) const QcNote('Chiều dài mai phải từ 3 đến 20 cm.', color: AppColors.danger),
+          ],
+        ),
+        if (!same && isSubstandardSpec(reweighed ? null : d.finalSize, grade)) ...[
           const SizedBox(height: 12),
           const QcNote('Cua dưới chuẩn, rời quy cách đặt trước.', color: AppColors.accentText),
         ],
         if (!roeProminent)
           MoreSection(
             label: 'Phán quyết gạch (tuỳ chọn)',
-            children: [_RoeSection(value: _roe, required: false, onChanged: _onRoeChanged)],
+            children: [_RoeSection(value: _roe, required: false, onChanged: onRoeChanged)],
           ),
         const SizedBox(height: 12),
         QcTextField(controller: _reason, label: 'Lý do', onChanged: (_) => setState(() {})),

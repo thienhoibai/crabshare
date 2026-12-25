@@ -1,3 +1,6 @@
+using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
+
 namespace CrabShare.Api.Features.Contracts;
 
 // Tiền là số nguyên đồng (long). Không có trường lợi suất kỳ vọng (TL-05 §8, BR-49).
@@ -41,6 +44,21 @@ public sealed record ContractResponse(
 public sealed record ContractSummary(
     long ContractId, string ContractNo, string Status, string SigningMethod, string BatchCode, string BatchTitle,
     string InvestorName, long Amount, string ContributionStatus, string? NextSigner, bool AwaitingPayment, DateTimeOffset CreatedAt, DateTimeOffset? FullySignedAt);
+
+/// <summary>
+/// Bộ lọc hợp đồng của người xem: AwaitingMe = chờ tôi ký (nhà đầu tư ở Lô ký trước trả sau: ký hoặc chuyển khoản), AwaitingOther = chờ bên kia,
+/// Done = đủ chữ ký. Quy tắc của từng loại Lô: <see cref="ContractGroups"/>.
+/// Q tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.
+/// </summary>
+public sealed class ContractListQuery : SearchQuery
+{
+    [AllowedValues(null, ContractGroups.AwaitingMe, ContractGroups.AwaitingOther, ContractGroups.Done)]
+    public string? Group { get; set; }
+}
+
+/// <param name="AwaitingMe">Số hợp đồng ở nhóm AwaitingMe, tính trên mọi hợp đồng của người xem.</param>
+/// <param name="AwaitingOther">Số hợp đồng ở nhóm AwaitingOther, tính như trên.</param>
+public sealed record ContractPage(IReadOnlyList<ContractSummary> Items, int Page, int PageSize, int Total, int AwaitingMe, int AwaitingOther, IReadOnlyList<StatusCount> Statuses);
 
 /// <summary>Admin xác nhận đã đối chiếu bản ký tay có đủ chữ ký của hai Bên.</summary>
 public sealed record ApproveScanRequest(bool ConfirmedBothSigned);

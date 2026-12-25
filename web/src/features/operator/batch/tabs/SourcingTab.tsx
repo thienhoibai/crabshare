@@ -1590,7 +1590,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           )}
         </OpNote>
       )}
-      {b.hasHolding && waitingToBox > 0 && (!isSingleSupplierV2 || received < funded) && (
+      {b.hasHolding && b.status !== 'Liquidating' && waitingToBox > 0 && (!isSingleSupplierV2 || received < funded) && (
         <OpNote tone="ok">
           Đang có <b>{waitingToBox} con</b> vừa kiểm đạt chờ xếp vào hộp.{' '}
           <Link className="op-link" to={`/operator/batches/${encodeURIComponent(code)}/holding`}>Sang Lưu nuôi xếp hộp ngay</Link>

@@ -53,6 +53,7 @@ class _PortfolioDetailPageState extends ConsumerState<PortfolioDetailPage> {
     ref.invalidate(moneySummaryProvider(code));
     ref.invalidate(batchProgressProvider(code));
     ref.invalidate(batchDecisionsProvider(code));
+    ref.invalidate(survivalStatusProvider(code));
     ref.invalidate(boxImagesProvider(code));
     ref.invalidate(settlementReadinessProvider(code));
     ref.invalidate(mySettlementsProvider);
@@ -153,6 +154,8 @@ class _Summary extends ConsumerWidget {
                 Metric('con đang nuôi', formatCount(progress.crabsAlive), color: AppColors.success),
                 if (progress.daysRaised != null) Metric('ngày nuôi', '${progress.daysRaised}', color: AppColors.ink),
                 if (progress.deadCrabs != null) Metric('con chết', formatCount(progress.deadCrabs!), color: AppColors.danger),
+                if ((progress.lostCrabs ?? 0) > 0)
+                  Metric('con thất thoát', formatCount(progress.lostCrabs!), color: AppColors.danger),
               ],
             ),
           ),

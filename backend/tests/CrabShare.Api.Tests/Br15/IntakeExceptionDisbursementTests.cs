@@ -279,8 +279,8 @@ public sealed class IntakeExceptionDisbursementTests(IntakeExceptionFixture f) :
         await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/tranches/1/request", null));
 
         // A13: Admin yêu cầu giải trình -> người nuôi xin lại -> nếu ảnh thả đổi sang Rejected trước khi duyệt thì chặn
-        var trancheId = (await Br15Fixture.Body(await admin.GetAsync("/api/admin/tranches")))
-            .EnumerateArray().Single(t => t.GetProperty("batchCode").GetString() == code).GetProperty("trancheId").GetInt64();
+        var trancheId = (await Br15Fixture.Body(await admin.GetAsync($"/api/admin/tranches?q={code}")))
+            .GetProperty("items").EnumerateArray().Single(t => t.GetProperty("batchCode").GetString() == code).GetProperty("trancheId").GetInt64();
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/tranches/{trancheId}/need-explanation", new { reason = "Kiểm tra lại ảnh hộp 0002" }));
 
         long secondEvId;

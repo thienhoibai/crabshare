@@ -13,6 +13,11 @@ export const CODE = batchGrading.batchCode
 export const PAGE = `/qc/grading/${CODE}`
 export const SESSIONS = '/api/measurement-sessions'
 export const LIST = `/api/batches/${CODE}/measurement-sessions`
+export const CONFLICT = 'Số đo của con cua này đã thay đổi ở cửa sổ khác. Hãy xem bản mới trước khi đo lại.'
+const refuse = (status: number, code: string, detail: string) => reply(status, { status, code, detail })
+
+/** Khoá phiên bản gửi kèm số đo, lấy từ đề xuất người gửi đang xem. */
+export const versionOf = (d: GradeDecisionResponse) => ({ expectedDecisionNo: d.decisionNo, expectedVersionNo: d.versionNo })
 
 const size = (label: string, lowerBound: number, upperBound: number | null, boundary = 'LowerInclusive') =>
   ({ id: lowerBound, ruleKind: 'Size', metric: 'WeightG', lowerBound, upperBound, unit: 'g', resultLabel: label, boundary, sortOrder: lowerBound, note: null })
@@ -35,6 +40,7 @@ export class GradingServer {
   rules: GradeRuleSetResponse
   crabType: string
   batchStatus = 'Harvesting'
+  hasHolding = true
   hasSecondQc = true
   /** Việc cân còn phân cho tôi. */
   assigned = true
@@ -72,7 +78,7 @@ export class GradingServer {
   summary(): BatchGradingSummary {
     const graded = new Set(this.current().map((d) => d.crabCode))
     return {
-      ...summary, batchCode: CODE, crabType: this.crabType, batchStatus: this.batchStatus, ruleSetVersion: this.rules.versionNo, received: this.crabs.length, bySpec: [],
+      ...summary, batchCode: CODE, crabType: this.crabType, batchStatus: this.batchStatus, hasHolding: this.hasHolding, ruleSetVersion: this.rules.versionNo, received: this.crabs.length, bySpec: [],
       notMeasured: this.crabs.filter((c) => ['Holding', 'Received'].includes(c.inventoryStatus) && !graded.has(c.crabCode)).length,
       draft: this.count('Draft'), hold: this.count('Hold'), approved: this.count('Approved'), rejected: this.count('Rejected'),
       substandard: this.current().filter((d) => d.isSubstandard).length,
@@ -109,7 +115,35 @@ export class GradingServer {
     return next
   }
 
+  /** Như backend: đã có đề xuất thì phải nêu đúng phiên bản đang xem; đã chuyển người thứ hai thì chỉ bổ sung chiều dài mai còn thiếu. */
+  private refusal(no: string, body: MeasurementValuesRequest) {
+    const old = this.current().find((d) => d.crabCode === this.sessions.get(no)!.crabCode)
+    if (old && ['Approved', 'Rejected'].includes(old.status)) return refuse(409, 'grading.already_decided', 'Con cua đã có quyết định phân hạng; đổi hạng thì sửa quyết định (BR-157).')
+    const matches = old
+      ? old.decisionNo === body.expectedDecisionNo && old.versionNo === body.expectedVersionNo && old.sessionNo === no
+      : body.expectedDecisionNo == null && body.expectedVersionNo == null
+    if (!matches) return refuse(409, 'grading.measurement_conflict', CONFLICT)
+    if (!old?.holdReasons.includes('QcHold')) return null
+    if (!old.holdReasons.includes('CaliperRequired')) return refuse(409, 'grading.measurement_conflict', CONFLICT)
+    return body.carapaceLengthCm != null && body.weightG == null && body.carapaceWidthCm == null && body.edgeBandMm == null ? null
+      : refuse(422, 'grading.caliper_only', 'Con cua đang chờ người kiểm thứ hai: chỉ bổ sung chiều dài mai còn thiếu.')
+  }
+
+  /** Cửa sổ khác (đang xem đúng bản mới nhất) ghi thêm số đo. */
+  otherWindow(no: string, values: MeasurementValuesRequest) {
+    const old = this.current().find((d) => d.crabCode === this.sessions.get(no)!.crabCode)
+    return this.record(no, { ...values, ...(old ? versionOf(old) : {}) })
+  }
+
   record(no: string, body: MeasurementValuesRequest) {
+    const refused = this.refusal(no, body)
+    if (refused) return refused
+    this.store(no, body)
+    return this.measurements(no)
+  }
+
+  /** Lưu số đo vào lượt rồi đề xuất lại từ số mới nhất. */
+  private store(no: string, body: MeasurementValuesRequest) {
     const session = this.sessions.get(no)!
     const at = new Date().toISOString()
     const add = (metric: string, value: number | null | undefined, unit: string) => (value == null ? []
@@ -119,7 +153,6 @@ export class GradingServer {
     const last = (metric: string) => this.values.get(no)!.filter((v) => v.metric === metric).at(-1)?.value ?? null
     this.sessions.set(no, { ...session, status: 'Measured', weightG: last('WeightG'), capturedAt: at, receivedAt: at })
     this.propose(this.sessions.get(no)!, last('WeightG')!, last('CarapaceLengthCm'), last('EdgeBandMm'))
-    return this.measurements(no)
   }
 
   /** Đề xuất mới thay bản đang chờ của con đó. */
@@ -130,12 +163,16 @@ export class GradingServer {
     const holds = roe ? (band === null ? ['SensoryPending'] : []) : c === null ? ['CaliperRequired'] : c < 0.4 || c > 2 || weightG > 1000 ? ['WeightSuspect'] : []
     const old = this.current().find((d) => d.crabCode === session.crabCode)
     if (old) this.change(old.decisionNo, { status: 'Superseded', isCurrent: false })
+    // Giữ lại theo sang bản mới; xác nhận của người thứ hai thì không.
+    const held = old?.holdReasons.includes('QcHold') ? old : null
+    if (held) holds.push('QcHold')
     const rule = this.rules.rules.find((r) => r.ruleKind === 'Size' && weightG >= r.lowerBound! && (r.upperBound === null || weightG < r.upperBound))
     this.decisions.push(decisionOf({
       crabUnitId: Number(session.crabCode.replace(/\D/g, '')), decisionNo: `GD-${this.decisions.length + 1}`, batchCode: CODE, crabCode: session.crabCode,
       sessionNo: session.sessionNo, ruleSetVersion: this.rules.versionNo, versionNo: (old?.versionNo ?? 0) + 1, status: holds.length ? 'Hold' : 'Draft', holdReasons: holds,
       weightG, carapaceLengthCm: length, cIndex: roe ? null : c, edgeBandMm: band, proposedSize: rule?.resultLabel ?? 'OUT',
-      proposedCLevel: roe ? null : grade, proposedSensory: roe ? grade : null, proposedGrade: grade, cPassMark: roe ? null : 0.62, createdAt: new Date().toISOString(), ...over,
+      proposedCLevel: roe ? null : grade, proposedSensory: roe ? grade : null, proposedGrade: grade, cPassMark: roe ? null : 0.62, createdAt: new Date().toISOString(),
+      ...(held ? { heldBy: held.heldBy, secondQcId: null, secondConfirmedAt: null, reason: held.reason } : {}), ...over,
     }))
   }
 
@@ -167,6 +204,7 @@ export class GradingServer {
 
   hold(no: string, reason: string) {
     if (!this.hasSecondQc) return reply(409, { status: 409, detail: 'Chưa có nhân viên kiểm phẩm thứ hai để phân việc.' })
+    if (this.decision(no).holdReasons.includes('CaliperRequired')) return refuse(422, 'grading.caliper_required', 'Đo chiều dài mai trước khi chuyển cho QC thứ hai.')
     return this.stale(no) ?? this.change(no, { status: 'Hold', holdReasons: [...this.decision(no).holdReasons, 'QcHold'], heldBy: ME, secondQcId: OTHER_QC, reason })
   }
 
@@ -190,11 +228,19 @@ export class GradingServer {
   arrive(no: string, weightG = 380) {
     this.sessions.set(no, { ...this.sessions.get(no)!, status: 'Received', weightG, receivedAt: new Date().toISOString() })
   }
-  /** Con đã có đề xuất từ trước, chưa ai chốt. */
-  waiting(crabCode: string, weightG = 380) {
+  /** Hồ sơ cũ bị kẹt: đã giữ lại khi còn thiếu chiều dài mai. */
+  stuck(crabCode: string, over: Partial<GradeDecisionResponse> = {}) {
     this.open(crabCode)
     const no = `MS-${this.seq}`
-    this.record(no, { weightG, carapaceLengthCm: 8 })
+    this.record(no, { weightG: 420 })
+    const d = this.decisions.at(-1)!
+    return this.change(d.decisionNo, { status: 'Hold', holdReasons: [...d.holdReasons, 'QcHold'], heldBy: ME, secondQcId: null, reason: 'Nghi càng yếu', ...over })
+  }
+
+  /** Đề xuất xuất hiện từ nơi khác (cửa sổ hoặc trạm khác), chưa ai chốt. Con đã có đề xuất thì bản này thuộc lượt mới. */
+  waiting(crabCode: string, weightG = 380) {
+    this.open(crabCode)
+    this.store(`MS-${this.seq}`, { weightG, carapaceLengthCm: 8 })
     return this.decisions.at(-1)!
   }
 }

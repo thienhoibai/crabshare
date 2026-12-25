@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, CheckSquare, ChevronLeft, ChevronRight, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Select,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Pager, Select,
 } from '../../../shared/ui/console'
-import Pager from '../Pager'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
 import type {
   AutoNumberOptions, BoxLayoutItem, BulkBoxItemPatch, HorizontalDir, NumberOrder, VerticalDir,
@@ -555,7 +554,7 @@ export default function Rack2DView({
         )}
         <span className="op-cell__sub">
           <PhaseIcon size={10} aria-hidden="true" />
-          <span>{cell.phase === 'Growing' && cell.crabCode ? cell.crabCode.slice(-4) : style.short}</span>
+          <span>{(cell.phase === 'Growing' || cell.phase === 'Graded') && cell.crabCode ? cell.crabCode.slice(-4) : style.short}</span>
         </span>
         {isMulti && <span className="op-cell__check" aria-hidden="true"><Check size={11} weight="bold" /></span>}
       </button>

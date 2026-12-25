@@ -16,7 +16,7 @@ export interface ParameterMeta {
   outOfRange?: (value: string) => string
 }
 
-export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
+export const PARAMETER_GROUPS = ['Góp vốn', 'Đặt trước', 'Mua nguồn & Công nợ', 'Định mức chi phí', 'Thu hoạch', 'Khiếu nại', 'Cảnh báo', 'Thiết bị']
 
 export const PARAMETER_META: Record<string, ParameterMeta> = {
   PlatformFeeRatePct: { group: 'Góp vốn', name: 'Phí nền tảng', unit: '%', min: 0, max: 20, help: 'Tính trên doanh thu thực thu của Lô P.' }, // BR-188
@@ -35,14 +35,18 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   MaxOfftakePct: { group: 'Đặt trước', name: 'Bao tiêu tối đa của Lô', unit: '%', min: 1, max: 50, help: 'Tính trên số con có vốn, áp cả cho từng khoảng cân (tối đa 50%). Phần còn lại bù cho cua chết và lệch khoảng cân.' },
   ShortageReplyHours: { group: 'Đặt trước', name: 'Hạn NĐT phản hồi thiếu cua đúng khoảng cân', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Thời gian chờ NĐT chọn nhận phần có hoặc huỷ dòng bị thiếu sau QC (mặc định 24 giờ).' },
   DispatchMaxEarlyHours: { group: 'Đặt trước', name: 'Xuất hàng sớm nhất trước giờ hẹn', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Trại chỉ xuất được hàng trong số giờ này trước giờ khách hẹn nhận. Muốn sớm hơn phải đề nghị đổi lịch và khách đồng ý (mặc định 12 giờ).' },
+  HandoverPaymentMinutes: { group: 'Đặt trước', name: 'Thời gian trả tiền khi nhận hàng', unit: 'phút', min: 5, max: 240, integer: true, help: 'Tính từ lúc trại đồng ý số cân. Khách trả đủ thì trại mới giao cua. Quá hạn, trại chọn chờ thêm hoặc mang cua về.' },
   WholesaleMaxDeliveries: { group: 'Đặt trước', name: 'Số đợt giao tối đa khi mua sỉ', unit: 'đợt', min: 1, max: 2, integer: true, help: 'Khách chia đợt ngay lúc đặt, mỗi đợt đủ số con tối thiểu của một đơn. Đặt 1 thì mọi đơn chỉ giao một đợt.' },
   WholesaleMaxReceiveHours: { group: 'Đặt trước', name: 'Hạn tối đa nhận hàng sỉ', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Giờ nhận hàng sỉ không vượt quá mốc này tính từ lúc đặt đơn (mặc định 48 giờ).' },
   SurplusAdminReviewHours: { group: 'Góp vốn', name: 'Hạn Admin xử lý hồ sơ phần dư', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Khi biểu quyết bán phần dư không thông qua, Admin có thời gian này để xử lý trước khi leo thang (mặc định 24 giờ).' },
-  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc nghiệm thu.' }, // BR-168
+  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Dùng cho hoá đơn bán ngoài web, đơn cũ còn nợ và khi hệ thống tự chốt số cân vì một bên không trả lời.' }, // BR-168
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
   SettlementFeedbackDays: { group: 'Khiếu nại', name: 'Hạn góp ý quyết toán', unit: 'ngày', min: 1, max: 60, help: 'Tính từ lúc công bố bảng quyết toán.' }, // BR-202
   LiquidationMinTurnoutPct: { group: 'Góp vốn', name: 'Vốn bỏ phiếu tối thiểu khi thanh lý sớm', unit: '%', min: 0, max: 100, help: 'Hết hạn mà vốn đã bỏ phiếu thấp hơn mức này thì gia hạn một lần và nhắc người chưa bỏ phiếu. Sau đó chốt theo phiếu đã có.' },
+  SurvivalVotePct1: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ nhất', unit: '%', min: 1, max: 99, integer: true, help: 'Tỷ lệ sống từ mốc này trở xuống thì hệ thống tự mở biểu quyết thanh lý sớm. Lô đã duyệt giữ mốc cũ.' },
+  SurvivalVotePct2: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ hai', unit: '%', min: 1, max: 99, integer: true, help: 'Phải nhỏ hơn mốc thứ nhất. Lô đã duyệt giữ mốc cũ.' },
+  SurvivalVotePct3: { group: 'Góp vốn', name: 'Mốc tỷ lệ sống thứ ba', unit: '%', min: 1, max: 99, integer: true, help: 'Phải nhỏ hơn mốc thứ hai. Sau mốc này không còn phiếu tự động. Lô đã duyệt giữ mốc cũ.' },
   LiquidationExtensionHours: { group: 'Góp vốn', name: 'Gia hạn biểu quyết thanh lý sớm', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Chỉ gia hạn một lần cho mỗi cuộc biểu quyết.' },
   Grade2DiscountMinPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, thấp nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được thấp hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },
   Grade2DiscountMaxPct: { group: 'Đặt trước', name: 'Giảm giá cua loại 2, cao nhất', unit: '% giá cua Đạt', min: 0, max: 90, help: 'Người nuôi chọn mức giảm khi tạo Lô, không được cao hơn số này. Chỉ áp cho Lô gửi duyệt sau khi đổi.' },
@@ -77,6 +81,10 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   QcScheduleAutoAssignMaxAttempts: { group: 'Mua nguồn & Công nợ', name: 'Số lượt phân QC tự động tối đa', unit: 'lượt', min: 1, max: 10, integer: true, help: 'Số lượt tự phân QC tối đa cho cùng đợt giao và khung giờ (bao gồm lượt đầu).' },
   QcScheduleBusinessStartHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ bắt đầu đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 0, max: 23, integer: true, help: 'Giờ bắt đầu tính thời gian làm việc theo UTC+7 (mặc định 6 giờ).' },
   QcScheduleBusinessEndHourVn: { group: 'Mua nguồn & Công nợ', name: 'Giờ kết thúc đồng hồ phản hồi QC (VN)', unit: 'giờ', min: 1, max: 24, integer: true, help: 'Giờ kết thúc tính thời gian làm việc theo UTC+7 (mặc định 18 giờ).' },
+  HarvestCheckInRadiusM: { group: 'Thu hoạch', name: 'Bán kính điểm danh tại trại', unit: 'm', min: 20, max: 2000, integer: true, help: 'Người kiểm trong bán kính này quanh điểm hẹn thì hệ thống tự xác nhận (mặc định 200 m). Không áp dụng cho thăm trại.' },
+  HarvestCheckInEarlyMinutes: { group: 'Thu hoạch', name: 'Cho điểm danh sớm', unit: 'phút', min: 0, max: 180, integer: true, help: 'Mở điểm danh trước giờ hẹn số phút này, chỉ trong ngày hẹn (mặc định 30).' },
+  HarvestLocationMaxAgeSeconds: { group: 'Thu hoạch', name: 'Tuổi tối đa của mẫu vị trí', unit: 'giây', min: 30, max: 900, integer: true, help: 'Mẫu vị trí cũ hơn mức này phải lấy lại (mặc định 120).' },
+  HarvestLocationMaxAccuracyM: { group: 'Thu hoạch', name: 'Sai số vị trí tối đa', unit: 'm', min: 10, max: 1000, integer: true, help: 'Sai số lớn hơn mức này thì phải thử lại hoặc nhờ Admin xác minh (mặc định 100).' },
   QcOnSiteRegionFilterEnabled: { group: 'Mua nguồn & Công nợ', name: 'Bật lọc QC kiểm thực địa theo tỉnh/thành', unit: '', min: 0, max: 1, integer: true, help: '1 = chỉ phân QC cùng tỉnh/thành đã duyệt; 0 = tắt lọc theo địa bàn.' },
 }
 

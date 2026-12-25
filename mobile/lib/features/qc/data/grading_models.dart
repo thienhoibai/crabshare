@@ -18,6 +18,7 @@ class GradeDecision {
     this.weightG,
     this.carapaceLengthCm,
     this.cIndex,
+    this.cPassMark,
     this.edgeBandMm,
     this.proposedSize,
     this.proposedCLevel,
@@ -34,6 +35,7 @@ class GradeDecision {
     this.decidedAt,
     this.heldBy,
     this.secondConfirmedAt,
+    this.boxCode,
   });
   final String decisionNo;
   final String batchCode;
@@ -46,6 +48,9 @@ class GradeDecision {
   final double? weightG;
   final double? carapaceLengthCm;
   final double? cIndex;
+
+  /// Mốc chỉ số C đạt của bộ quy tắc; null khi lô không chấm theo chỉ số C.
+  final double? cPassMark;
   final double? edgeBandMm;
   final String? proposedSize;
   final String? proposedCLevel;
@@ -65,6 +70,9 @@ class GradeDecision {
   final DateTime? decidedAt;
   final int? heldBy;
   final DateTime? secondConfirmedAt;
+
+  /// Hộp đang giữ con cua; dùng để nhắc trả cua về đúng hộp sau khi cân.
+  final String? boxCode;
   final DateTime createdAt;
 
   bool get isWaiting => status == 'Draft' || status == 'Hold';
@@ -87,6 +95,7 @@ class GradeDecision {
     weightG: doubleOrNull(j, 'weightG'),
     carapaceLengthCm: doubleOrNull(j, 'carapaceLengthCm'),
     cIndex: doubleOrNull(j, 'cIndex'),
+    cPassMark: doubleOrNull(j, 'cPassMark'),
     edgeBandMm: doubleOrNull(j, 'edgeBandMm'),
     proposedSize: strOrNull(j, 'proposedSize'),
     proposedCLevel: strOrNull(j, 'proposedCLevel'),
@@ -103,6 +112,7 @@ class GradeDecision {
     sensoryNote: strOrNull(j, 'sensoryNote'),
     reason: strOrNull(j, 'reason'),
     hasPhoto: boolOf(j, 'hasPhoto'),
+    boxCode: strOrNull(j, 'boxCode'),
     decidedAt: dateOrNull(j, 'decidedAt'),
     heldBy: intOrNull(j, 'heldBy'),
     secondConfirmedAt: dateOrNull(j, 'secondConfirmedAt'),
@@ -118,6 +128,17 @@ class SpecCount {
   factory SpecCount.fromJson(Json j) => SpecCount(size: str(j, 'size'), grade: str(j, 'grade'), count: intOf(j, 'count'));
 }
 
+/// Cua còn chờ cân nằm ở đâu: Holding (lô lưu nuôi) hoặc Received (không lưu nuôi); null là lô không còn mở lượt cân mới.
+/// Lô lưu nuôi thanh lý sớm không xếp hộp được nữa nên cân thẳng cả cua chưa xếp (Received).
+/// Lô thanh lý sớm giữ nguyên loại của nó nên không suy được loại lô từ trạng thái.
+List<String>? stockToWeigh(String batchStatus, bool hasHolding) {
+  if (hasHolding) {
+    if (batchStatus == 'Liquidating') return const ['Holding', 'Received'];
+    return batchStatus == 'Harvesting' ? const ['Holding'] : null;
+  }
+  return const {'Liquidating', 'Sourcing', 'Selling'}.contains(batchStatus) ? const ['Received'] : null;
+}
+
 /// Tổng hợp phân hạng của Lô.
 class GradingSummary {
   const GradingSummary({
@@ -130,9 +151,13 @@ class GradingSummary {
     required this.approved,
     required this.rejected,
     required this.bySpec,
+    this.hasHolding,
   });
   final String batchCode;
   final String batchStatus;
+
+  /// Lô có lưu nuôi hay không; null khi máy chủ không trả về.
+  final bool? hasHolding;
   final String crabType;
   final int notMeasured;
   final int draft;
@@ -145,6 +170,7 @@ class GradingSummary {
   factory GradingSummary.fromJson(Json j) => GradingSummary(
     batchCode: str(j, 'batchCode'),
     batchStatus: str(j, 'batchStatus'),
+    hasHolding: j['hasHolding'] as bool?,
     crabType: str(j, 'crabType'),
     notMeasured: intOf(j, 'notMeasured'),
     draft: intOf(j, 'draft'),
@@ -324,7 +350,6 @@ List<NearHit> nearHits(GradeDecision d, GradeRuleSet? set) {
   return hits;
 }
 
-const _sizeRank = {'OUT': 0, 'M': 1, 'L': 2, 'XL': 3, 'XXL': 4};
 /// Chỉ còn đạt (G1) và chưa đạt (BELOW); SPECIAL là mã cũ, tính như đạt.
 const _gradeRank = {'BELOW': 0, 'G1': 1, 'SPECIAL': 1};
 
@@ -363,12 +388,6 @@ List<String> gradesAllowed(String? proposed, String? crabType, String? roe) {
       if (cap == null || _gradeRank[g]! <= (_gradeRank[cap] ?? 0)) g,
   ];
 }
-
-/// Size cuối không lớn hơn size theo khối lượng cân.
-List<String> sizesUpTo(String? proposed) => [
-  for (final s in const ['XXL', 'XL', 'L', 'M', 'OUT'])
-    if (_sizeRank[s]! <= (_sizeRank[proposed ?? 'OUT'] ?? 0)) s,
-];
 
 /// Ngoài cỡ hoặc dưới ngưỡng là cua dưới chuẩn, không vào quy cách đặt trước.
 bool isSubstandardSpec(String? size, String? grade) => size == 'OUT' || grade == 'BELOW';

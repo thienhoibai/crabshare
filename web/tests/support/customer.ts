@@ -1,8 +1,9 @@
 /* Dữ liệu giả lập của cổng khách hàng: /customer, /customer/orders/:orderNo. */
 import type {
-  DepositPaymentResponse, OrderDeliveriesResponse, PagedResultOfPreorderResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
+  DepositPaymentResponse, OrderDeliveriesResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
 } from '../../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, type Api, type PageUnderTest } from './app'
+import { customerOrderListReply } from './lists'
 import { batchP, batchT, mockPublic, trace } from './public'
 
 const site = (siteId: number, name: string, addressLine: string, extra: Partial<PartySiteResponse> = {}): PartySiteResponse => ({
@@ -95,6 +96,12 @@ export const shipmentAccepted: ShipmentResponse = {
   },
 }
 
+/** Đã chốt số cân, trại còn giữ cua: khách trả đủ trong 30 phút thì trại mới giao, chưa có hoá đơn. */
+export const shipmentHeld: ShipmentResponse = {
+  ...shipmentAccepted, status: 'Dispatched', arrivedAt: daysFromNow(-0.01), deliveredAt: null, returnWindowEndsAt: null,
+  acceptance: { ...shipmentAccepted.acceptance!, balanceDueAt: daysFromNow(1 / 48) },
+}
+
 export const deliveriesAccepted: OrderDeliveriesResponse = {
   ...deliveriesToAccept, depositApplied: 2_268_000, shipments: [shipmentAccepted], returnWindowEndsAt: shipmentAccepted.returnWindowEndsAt,
   invoices: [{ invoiceNo: 'INV-2611-0007', trancheSeq: 1, amount: 3_636_000, sellerName: 'Trại cua Tư Bền', buyerName: 'Nhà hàng Biển Xanh', status: 'Active', issuedAt: daysFromNow(0) }],
@@ -108,8 +115,6 @@ export const balanceRequest: PaymentRequestResponse = {
 export const noDeliveries = (order: PreorderResponse): OrderDeliveriesResponse => ({
   orderNo: order.orderNo, status: order.status, depositAmount: order.depositAmount, depositApplied: 0, traceCode: null, shipments: [], invoices: [], returnWindowEndsAt: null,
 })
-
-export const ordersPage = (items: PreorderResponse[]): PagedResultOfPreorderResponse => ({ items, page: 1, pageSize: 100, total: items.length })
 
 /** Giả lập mặc định cho mọi trang trong CUSTOMER_PAGES (kèm các endpoint công khai của Lô). */
 export function mockCustomer(api: Api) {
@@ -128,7 +133,7 @@ export function mockCustomer(api: Api) {
     dispatchLongitude: 105.05,
     commitment: 'Cam kết giao xa v1: Tôi hiểu cua giao xa sẽ không còn chất lượng như lúc thu hoạch và có thể yếu đi khi vận chuyển. Tôi không khiếu nại lý do cua yếu cho đơn này; cua chết, yếu nặng hoặc không an toàn vẫn được từ chối khi nhận.',
   })
-  api.get('/api/preorders', ordersPage([orderPending, orderDelivering]))
+  api.get('/api/preorders', customerOrderListReply([orderPending, orderDelivering]))
   api.get(`/api/preorders/${orderPending.orderNo}`, orderPending)
   api.get(`/api/preorders/${orderPending.orderNo}/deliveries`, noDeliveries(orderPending))
   api.get(`/api/preorders/${orderDelivering.orderNo}`, orderDelivering)

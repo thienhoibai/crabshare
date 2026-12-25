@@ -10,7 +10,7 @@ test.describe('/batches', () => {
     await expect(page.getByRole('heading', { name: 'Chọn một Lô để góp vốn' })).toBeVisible()
     const card = page.getByRole('link', { name: batchP.title })
     await expect(card).toHaveAttribute('href', `/batches/${batchP.batchCode}`)
-    expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', pageSize: '60' })
+    expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', page: '1', pageSize: '24' })
     // Trang công khai: không gửi token.
     expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
     await expect(card).toContainText('P-2611-01 · Cua gạch · HTX Năm Căn')
@@ -42,7 +42,7 @@ test.describe('/batches', () => {
     await page.getByLabel('Loại cua').selectOption({ label: 'Cua gạch' })
     await expect(cards).toHaveCount(1)
     await expect(page.getByRole('link', { name: batchP.title })).toBeVisible()
-    expect(api.sent('GET', '/api/batches').at(-1)!.query).toEqual({ scope: 'open', crabType: 'RoeCrab', pageSize: '60' })
+    expect(api.sent('GET', '/api/batches').at(-1)!.query).toEqual({ scope: 'funding', crabType: 'RoeCrab', page: '1', pageSize: '24' })
 
     await page.getByLabel('Loại cua').selectOption({ label: 'Cua lột' })
     await expect(page.getByText('Chưa có Lô nào khớp bộ lọc')).toBeVisible()
@@ -162,7 +162,7 @@ test.describe('/batches/:code', () => {
     await page.goto('/batches/P-DRAFT-9')
     await expect(page.getByText('Lô P-DRAFT-9 chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.')).toBeVisible()
     await expect(page.getByText('Lô đang soạn')).toHaveCount(0)
-    expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', pageSize: '100' })
+    expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', q: 'P-DRAFT-9' })
   })
 
   test('mã Lô không có thì báo lỗi của máy chủ và cho thử lại', async ({ page, api }) => {

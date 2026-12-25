@@ -654,20 +654,40 @@ public sealed class DeviceIngestService(AppDbContext db, IFileStorage files, ICr
 public static class DeviceScope
 {
     public static async Task<IReadOnlyList<long>> BatchIdsAsync(AppDbContext db, Device device, CancellationToken ct)
+        => (await BatchIdsAsync(db, [device], ct))[device.DeviceId].ToList();
+
+    /// <summary>Lô mà từng máy đang phục vụ, theo mã máy; mỗi loại máy một truy vấn.</summary>
+    public static async Task<ILookup<long, long>> BatchIdsAsync(AppDbContext db, IReadOnlyCollection<Device> devices, CancellationToken ct)
     {
-        switch (device.DeviceType)
+        var pairs = new List<(long DeviceId, long BatchId)>();
+        var cameras = devices.Where(d => d.DeviceType == "Camera" && d.ScopeSlotId != null).ToList();
+        if (cameras.Count > 0)
         {
-            case "Camera":
-                return await db.SlotAllocations.Where(a => a.SlotId == device.ScopeSlotId && a.ReleasedAt == null).Select(a => a.BatchId).ToListAsync(ct);
-            case "RailCamera":
-                if (device.OperatorId is null || string.IsNullOrEmpty(device.ScopeRackCode)) return [];
-                var rack = device.ScopeRackCode is { Length: > 1 } code && short.TryParse(code[1..], out var r) ? r : (short)-1;
-                return await db.SlotAllocations.Where(a => a.ReleasedAt == null && a.Slot.OperatorId == device.OperatorId && a.Slot.RackNo == rack)
-                    .Select(a => a.BatchId).Distinct().ToListAsync(ct);
-            case "WaterSensor":
-                return await db.HoldingOperations.Where(h => h.BatchRecordId == device.ScopeHoldingId).Select(h => h.BatchId).ToListAsync(ct);
-            default:
-                return [];
+            var slotIds = cameras.Select(d => d.ScopeSlotId!.Value).Distinct().ToList();
+            var bySlot = (await db.SlotAllocations.Where(a => slotIds.Contains(a.SlotId) && a.ReleasedAt == null).Select(a => new { a.SlotId, a.BatchId }).ToListAsync(ct))
+                .ToLookup(a => a.SlotId, a => a.BatchId);
+            pairs.AddRange(cameras.SelectMany(d => bySlot[d.ScopeSlotId!.Value].Select(b => (d.DeviceId, b))));
         }
+        var rails = devices.Where(d => d.DeviceType == "RailCamera" && d.OperatorId != null && RackOf(d) != null).ToList();
+        if (rails.Count > 0)
+        {
+            var operatorIds = rails.Select(d => d.OperatorId!.Value).Distinct().ToList();
+            var racks = rails.Select(d => RackOf(d)!.Value).Distinct().ToList();
+            var byRack = (await db.SlotAllocations.Where(a => a.ReleasedAt == null && operatorIds.Contains(a.Slot.OperatorId) && a.Slot.RackNo != null && racks.Contains(a.Slot.RackNo.Value))
+                .Select(a => new { a.Slot.OperatorId, RackNo = a.Slot.RackNo!.Value, a.BatchId }).Distinct().ToListAsync(ct))
+                .ToLookup(a => (a.OperatorId, a.RackNo), a => a.BatchId);
+            pairs.AddRange(rails.SelectMany(d => byRack[(d.OperatorId!.Value, RackOf(d)!.Value)].Select(b => (d.DeviceId, b))));
+        }
+        var sensors = devices.Where(d => d.DeviceType == "WaterSensor" && d.ScopeHoldingId != null).ToList();
+        if (sensors.Count > 0)
+        {
+            var holdingIds = sensors.Select(d => d.ScopeHoldingId!.Value).Distinct().ToList();
+            var byHolding = await db.HoldingOperations.Where(h => holdingIds.Contains(h.BatchRecordId)).ToDictionaryAsync(h => h.BatchRecordId, h => h.BatchId, ct);
+            pairs.AddRange(sensors.Where(d => byHolding.ContainsKey(d.ScopeHoldingId!.Value)).Select(d => (d.DeviceId, byHolding[d.ScopeHoldingId!.Value])));
+        }
+        return pairs.ToLookup(p => p.DeviceId, p => p.BatchId);
     }
+
+    /// <summary>Mã kệ của camera ray có dạng một chữ rồi tới số kệ, ví dụ K3.</summary>
+    private static short? RackOf(Device d) => d.ScopeRackCode is { Length: > 1 } code && short.TryParse(code[1..], out var rack) ? rack : null;
 }

@@ -1,41 +1,7 @@
 /* Phần dùng chung của nhóm trang quản trị A: đối tác, hộ nuôi, người dùng, kiểm phẩm, Lô, gọi vốn, tham số, nhật ký kiểm toán.
    Nhãn ở đây là các mã chưa có trong shared/ui/console/status.ts. */
-import { useSearchParams } from 'react-router'
-import { ChevronLeft, ChevronRight } from '../../shared/ui/icons'
 import type { AdminBatchResponse } from '../../shared/api/api.gen'
 import { Field, Input, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
-
-/** Bộ lọc và số trang giữ trên thanh địa chỉ để liên kết từ bảng điều khiển mở đúng hàng việc. Đổi bộ lọc thì về trang 1. */
-export function useUrlFilters() {
-  const [params, setParams] = useSearchParams()
-  const get = (key: string) => params.get(key) ?? ''
-  const page = Math.max(1, Number(params.get('page')) || 1)
-  const set = (patch: Record<string, string | number | null>) => {
-    const next = new URLSearchParams(params)
-    if (!('page' in patch)) next.delete('page')
-    for (const [key, value] of Object.entries(patch)) {
-      if (value === null || value === '' || (key === 'page' && value === 1)) next.delete(key)
-      else next.set(key, String(value))
-    }
-    setParams(next, { replace: true })
-  }
-  return { get, page, set }
-}
-
-/** Phân trang theo PagedResult của backend (page bắt đầu từ 1, pageSize tối đa 100). */
-export function Pager({ page, pageSize, total, onPage }: { page: number; pageSize: number; total: number; onPage: (page: number) => void }) {
-  const pages = Math.max(1, Math.ceil(total / pageSize))
-  if (total <= pageSize && page <= 1) return null
-  return (
-    <div className="op-pager">
-      <span>Trang {page} / {pages} · {total} dòng</span>
-      <div>
-        <button type="button" className="rd-iconbtn" aria-label="Trang trước" disabled={page <= 1} onClick={() => onPage(page - 1)}><ChevronLeft size={18} /></button>
-        <button type="button" className="rd-iconbtn" aria-label="Trang sau" disabled={page >= pages} onClick={() => onPage(page + 1)}><ChevronRight size={18} /></button>
-      </div>
-    </div>
-  )
-}
 
 /** Ô lý do trong hộp xác nhận. API giới hạn 300 ký tự. */
 export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true, autoFocus = true }: {
@@ -98,6 +64,7 @@ const FUNDING_STAGES: Record<string, [string, Tone]> = {
   CapitalClosed: ['Đã chốt vốn', 'ok'],
   Cancelled: ['Đã huỷ, hoàn tiền', 'danger'],
 }
+export const FUNDING_STAGE_OPTIONS = Object.entries(FUNDING_STAGES).map(([value, [label]]) => ({ value, label }))
 export const FundingStageBadge = ({ stage }: { stage: string }) => <OpBadge tone={FUNDING_STAGES[stage]?.[1] ?? 'mute'}>{FUNDING_STAGES[stage]?.[0] ?? stage}</OpBadge>
 
 const MILESTONE_KINDS: Record<string, string> = { Receipt: 'Nhận cua xong', MidCycle: 'Giữa vụ', Settlement: 'Quyết toán', Custom: 'Mốc riêng' }

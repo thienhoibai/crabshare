@@ -1,5 +1,6 @@
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -39,9 +40,9 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
 
     [HttpGet("api/admin/supplier-payments")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp")]
-    public async Task<ActionResult<IReadOnlyList<AdminSupplierPaymentQueueItem>>> AdminPayments([FromQuery] string? status, CancellationToken ct)
-        => Ok(await payables.ListAdminPaymentsAsync(status, ct));
+    [EndpointSummary("Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp, theo trang; q tìm theo mã báo trả, mã giao dịch, mã Lô, tên vựa, số tiền")]
+    public async Task<ActionResult<AdminSupplierPaymentPage>> AdminPayments([FromQuery] ReviewQueueQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await payables.ListAdminPaymentsAsync(filter, paging, ct));
 
     [HttpPost("api/admin/supplier-payments/{id:long:min(1)}/review")]
     [Notifies(Notice.SupplierPaymentReviewed, "id")]
@@ -59,9 +60,9 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
 
     [HttpGet("api/admin/supplier-adjustments")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp")]
-    public async Task<ActionResult<IReadOnlyList<AdminPayableAdjustmentQueueItem>>> AdminAdjustments([FromQuery] string? status, CancellationToken ct)
-        => Ok(await payables.ListAdminAdjustmentsAsync(status, ct));
+    [EndpointSummary("Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp, theo trang; q tìm theo mã đề nghị, mã công nợ, mã Lô, tên vựa")]
+    public async Task<ActionResult<AdminPayableAdjustmentPage>> AdminAdjustments([FromQuery] ReviewQueueQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
+        => Ok(await payables.ListAdminAdjustmentsAsync(filter, paging, ct));
 
     [HttpPost("api/admin/supplier-adjustments/{id:long:min(1)}/review")]
     [Notifies(Notice.SupplierAdjustmentReviewed, "id")]

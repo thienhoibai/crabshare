@@ -1,12 +1,13 @@
 /* /customer/deliveries và /investor/deliveries — Giao hàng và nghiệm thu: các chuyến giao của mọi đơn đang chạy, gom theo việc khách cần làm.
-   Lấy từ GET /api/preorders rồi GET /api/preorders/{orderNo}/deliveries của từng đơn đã xác nhận, đang giao hoặc vừa giao xong. */
+   Lấy các đơn đang xử lý từ GET /api/preorders rồi GET /api/preorders/{orderNo}/deliveries của từng đơn đã xác nhận, đang giao hoặc vừa giao xong. */
 import { useState } from 'react'
 import { PackageCheck, Truck, Wallet } from '../../shared/ui/icons'
 import type { PreorderResponse, ShipmentResponse } from '../../shared/api/api.gen'
 import {
   OpEmpty, OpError, OpHeading, OpIcon, OpLoading, OpPanel, OpRow, OpTabs, PageTransition, QueryView, StatusBadge, formatDateTime, formatVnd, type Tone,
 } from '../../shared/ui/console'
-import { DELIVERY_ORDER, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useMyOrders, type ShipmentStage } from './customerData'
+import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
+import { DELIVERY_ORDER, awaitingHandover, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useOpenOrders, type ShipmentStage } from './customerData'
 
 type Tab = 'todo' | 'moving' | 'done'
 
@@ -37,7 +38,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
       sub={`Chuyến ${s.shipmentNo} · đợt ${s.trancheSeq}`}
       mid={
         <>
-          <span>{STAGE[stage].text}</span>
+          <span>{awaitingHandover(s) ? 'Trả tiền để nhận cua' : STAGE[stage].text}</span>
           <small>
             {stage === 'reweigh' ? (receiptReply?.replyNote || 'Mở chuyến để ghi số cân mới') : stage === 'pay' ? `Hạn trả ${formatDateTime(a?.balanceDueAt)}`
               : stage === 'done' && inReturnWindow(s) ? `Còn gửi được khiếu nại tới ${formatDateTime(s.returnWindowEndsAt)}`
@@ -47,7 +48,7 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
       }
       end={
         <>
-          <StatusBadge kind="shipment" value={s.status} />
+          <StatusBadge kind="shipment" value={shipmentBadge(unpaidReturn(s) ? 'UnpaidReturn' : s.status, s.arrivedAt, awaitingHandover(s))} />
           <small>{stage === 'pay' ? `Còn phải trả ${formatVnd(a?.balanceDue ?? 0)}` : crabs > 0 ? `${crabs} con · ${fmtKg(kg)}` : 'Chưa cân'}</small>
         </>
       }
@@ -99,11 +100,11 @@ function Shipments({ orders }: { orders: PreorderResponse[] }) {
 
 /** Các chuyến giao của riêng một Lô, dùng trong mục Bao tiêu của trang Lô (nhà đầu tư). */
 export function BatchDeliveries({ batchCode }: { batchCode: string }) {
-  const orders = useMyOrders()
+  const orders = useOpenOrders(batchCode)
   return (
     <QueryView query={orders}>
       {(page) => {
-        const active = page.items.filter((o) => o.batchCode === batchCode && DELIVERY_ORDER.includes(o.status))
+        const active = page.items.filter((o) => DELIVERY_ORDER.includes(o.status))
         return active.length === 0 ? null : <><h3 className="rd-h3">Giao hàng và nghiệm thu</h3><Shipments orders={active} /></>
       }}
     </QueryView>
@@ -111,7 +112,7 @@ export function BatchDeliveries({ batchCode }: { batchCode: string }) {
 }
 
 export default function DeliveriesPage() {
-  const orders = useMyOrders()
+  const orders = useOpenOrders()
   return (
     <>
       <OpHeading

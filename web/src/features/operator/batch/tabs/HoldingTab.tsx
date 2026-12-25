@@ -6,11 +6,10 @@ import { useQueryClient } from '@tanstack/react-query'
 import { Box, Camera, List, LoaderCircle, PackagePlus, RefreshCw } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, CrabUnitResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse } from '../../../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
+  Input, OpBadge, OpBtn, OpEmpty, OpFacts, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge, errorMessage, formatDate, formatDateTime, http, label, options, useGet,
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import { acceptsBoxPhoto } from '../../BoxPhotoForm'
-import Pager from '../../Pager'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import './boxGridPicker.css'
@@ -22,7 +21,9 @@ const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
 const BOX_LIST_PAGE_SIZE = 100
 const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
-const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Dead', 'Maintenance', 'Empty']
+const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Graded', 'Dead', 'Maintenance', 'Empty']
+/** Cua đã duyệt hạng mà còn trong hộp thì đang chờ giao, không còn là đang nuôi (quyết định 4A). */
+const occupiedPhase = (status: string | null | undefined): BoxPhase => (status === 'Graded' || status === 'Allocated' ? 'Graded' : 'Growing')
 type HoldingBox = BoxStateResponse & { rowCode?: string | null; evidenceId?: number | null }
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 type ActiveRackScan = { deviceCode: string; rackCode: string; startedAt: string; targetSlots: string[] }
@@ -163,7 +164,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
       slotId: index + 1,
       slotCode: box.slotCode,
       status,
-      phase: status === 'Maintenance' ? 'Maintenance' : box.crabCode ? 'Growing' : deadCrabCode ? 'Dead' : 'Empty',
+      phase: status === 'Maintenance' ? 'Maintenance' : box.crabCode ? occupiedPhase(box.crabStatus) : deadCrabCode ? 'Dead' : 'Empty',
       rowCode: box.rowCode ?? null,
       rackNo: box.rackNo,
       tierNo: box.tierNo,
@@ -323,7 +324,8 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     <>
       <OpFacts items={[
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
-        { label: 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
+        // Thanh lý sớm không xếp hộp nữa: cua chưa xếp được cân thẳng.
+        { label: b.status === 'Liquidating' ? 'Chờ cân, chưa xếp hộp' : 'Chờ xếp hộp', value: `${waiting} con`, tone: waiting ? 'info' : undefined },
         { label: 'Đã chết', value: `${h?.dead ?? all.filter((c) => c.inventoryStatus === 'Dead').length} con`, tone: h?.dead ? 'danger' : undefined },
         ...(h?.stockedAt ? [{ label: 'Bắt đầu lưu nuôi (T0)', value: formatDateTime(h.stockedAt), tone: 'info' as const }] : []),
         ...(legacyRestock

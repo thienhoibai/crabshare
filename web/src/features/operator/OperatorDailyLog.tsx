@@ -5,11 +5,10 @@ import { useState } from 'react'
 import { CheckCircle2, NotebookPen } from '../../shared/ui/icons'
 import type { PagedResultOfProductionBatchResponse, PagedResultOfProductionLogResponse, ProductionBatchResponse } from '../../shared/api/api.gen'
 import {
-  Field, Input, OpBadge, OpBtn, OpEmpty, OpHeading, OpMore, OpPanel, OpRow, OpTable, QueryView, crabImg, formatDate, useGet,
+  Field, Input, OpBadge, OpBtn, OpEmpty, OpHeading, OpMore, OpPanel, OpRow, OpTable, Pager, QueryView, crabImg, formatDate, useGet,
 } from '../../shared/ui/console'
 import CareLogDialog from './CareLogDialog'
 import { logSourceLabel, num, plausibilityLabel } from './opA'
-import Pager from './Pager'
 
 const PAGE_SIZE = 20
 /** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch (và đã đủ điều kiện ghi). */

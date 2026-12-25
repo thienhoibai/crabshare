@@ -12,7 +12,8 @@ export interface PayStart extends VietQrInfo {
   status: string
 }
 
-export function PayBox({ start, onPaid }: { start: PayStart; onPaid?: () => void }) {
+/** @param dueAt hạn khách phải trả khi mã chuyển khoản còn dùng được lâu hơn hạn đó. */
+export function PayBox({ start, onPaid, dueAt }: { start: PayStart; onPaid?: () => void; dueAt?: string | null }) {
   const queryClient = useQueryClient()
   const live = usePaymentRequest(start.paymentRequestId)
   const payment: VietQrInfo = live.data ?? start
@@ -34,7 +35,7 @@ export function PayBox({ start, onPaid }: { start: PayStart; onPaid?: () => void
           Hãy chuyển lại đúng <b>{formatVnd(payment.amount)}</b> để giữ đơn.
         </OpNote>
       )}
-      <VietQrBox payment={payment} status={status} manualLabel="Chuyển khoản thủ công" onExpire={() => void queryClient.invalidateQueries()} />
+      <VietQrBox payment={payment} status={status} manualLabel="Chuyển khoản thủ công" dueAt={dueAt} onExpire={() => void queryClient.invalidateQueries()} />
       {status === 'Pending' && <SimulatePaymentButton payment={{ paymentRequestId: start.paymentRequestId, referenceCode: payment.referenceCode }} />}
     </div>
   )

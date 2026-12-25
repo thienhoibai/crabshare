@@ -4,9 +4,8 @@
 import { useState } from 'react'
 import { RefreshCw } from '../../../../shared/ui/icons'
 import type { BoxStateResponse, DeviceCommandResponse, DeviceImageResponse, DeviceResponse, HoldingResponse, WaterReadingResponse } from '../../../../shared/api/api.gen'
-import { AuthImage, OpBadge, OpBtn, OpFacts, OpNote, OpPanel, OpTabs, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
+import { AuthImage, OpBadge, OpBtn, OpEmpty, OpFacts, OpNote, OpPanel, OpTabs, Pager, QueryView, Select, formatDateTime, label, useGet } from '../../../../shared/ui/console'
 import DeviceList from '../../DeviceList'
-import Pager from '../../Pager'
 import { dayMonth, hourMinute, num } from '../../opA'
 import TrendChart from '../../TrendChart'
 import type { BatchTabProps } from '../types'
@@ -125,7 +124,7 @@ export default function DevicesTab({ code }: BatchTabProps) {
           }
         >
           <QueryView query={images}>
-            {(res) => res.items.length === 0 ? <p className="rd-muted">{slotCode ? `Hộp ${slotCode} chưa có ảnh.` : 'Chưa có ảnh hộp.'}</p> : (
+            {(res) => res.items.length === 0 ? <OpEmpty title={slotCode ? `Hộp ${slotCode} chưa có ảnh` : 'Chưa có ảnh hộp'} /> : (
               <>
                 <div className="op-thumbs">
                   {res.items.map((img) => (

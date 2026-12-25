@@ -171,6 +171,7 @@ public sealed class MortalityVoteHoldTests(SurvivalVoteFixture f) : IClassFixtur
         var (lot, investor, _) = await VotingAsync();
         using var operatorClient = lot.Farmer.Client(f);
 
+        await Br15Scenario.ArriveInspectorAsync(f, lot.Code);
         var blocked = await Br15Fixture.PostJson(operatorClient, $"/api/batches/{lot.Code}/start-harvest", new { });
         Assert.Equal("grading.harvest_vote_pending", await Br15Fixture.ErrorCode(blocked));
 

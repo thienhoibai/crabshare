@@ -10,6 +10,8 @@ namespace CrabShare.Api.Infrastructure.Persistence;
 /// </summary>
 public partial class AppDbContext
 {
+    public DbSet<Entities.TrancheDossier> TrancheDossiers => Set<Entities.TrancheDossier>();
+
     partial void OnModelCreatingPartial(ModelBuilder modelBuilder)
     {
         ConfigureBatchReview(modelBuilder);

@@ -93,6 +93,8 @@ public sealed partial class DeliveryService
             var existing = await db.ShipmentAgreements.FindAsync([s.DeliveryRecordId, "Receipt"], ct);
             if (existing != null && existing.Status is not ("Disputed" or "ReturnDenied"))
                 throw new ConflictException("delivery.review_exists", "Biên bản đã được gửi. Vui lòng tải lại.");
+            if (await SalesLedger.AwaitingPayment(db).AnyAsync(a => a.ShipmentId == s.DeliveryRecordId, ct))
+                throw new ConflictException("delivery.acceptance_closed", "Số cân đã chốt. Trả phần còn lại để nhận cua.");
             if (existing?.Status == "ReturnDenied" && req.RefuseTranche)
                 throw new BusinessRuleException("delivery.return_denied", "Quản trị viên đã kết luận trại không có lỗi. Hãy nhập số cân để nhận hàng, hoặc từ chối nhận và mất cọc.");
             ValidateReceiptLines(s, req.Receipt);

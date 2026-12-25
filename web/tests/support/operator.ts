@@ -2,6 +2,7 @@
    đơn đặt trước, đợt giao, chuyến giao, hộp nuôi, ảnh bằng chứng và trang tổng quan.
    `mockOperator(api)` đăng ký dữ liệu mặc định cho mọi trang trong OPERATOR_PAGES; từng test ghi đè phần nó cần
    (đăng ký sau thắng đăng ký trước). */
+import { noSurvivalPolicy } from './investor'
 import type {
   AlertResponse, AllocationResponse, BatchGradingSummary, BatchProgressResponse, BatchResponse, CaptureRequestResponse, CostPlanResponse, CrabUnitResponse,
   DeviceResponse, GoodsReceiptResponse, GradeDecisionResponse, MoneySummaryResponse, OperatorDashboardResponse, OperatorEvidenceItem, OperatorResponse,
@@ -11,6 +12,7 @@ import type {
 import type { ContractPreviewContentResponse } from '../../src/shared/contracts/contractsApi'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, paged, reply, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { claimListReply, contractListReply, listReply, operatorAlertListReply, operatorOrderListReply, settlementSummaryListReply } from './lists'
 
 const notFound = (what: string) => reply(404, { status: 404, detail: `Không tìm thấy ${what}.` })
 
@@ -224,7 +226,7 @@ export const grading: BatchGradingSummary = {
     { specCode: 'RC-XL-SP', size: 'XL', grade: 'SPECIAL', count: 23 },
     { specCode: 'SUBSTANDARD', size: 'M', grade: 'BELOW', count: 3 },
   ],
-  assignedQcUserId: null, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
+  assignedQcUserId: null, hasHolding: true, qcStage: 'OnSite', qcArrivedAt: daysFromNow(-0.2),
 }
 
 export const decisionOf = (extra: Partial<GradeDecisionResponse> = {}): GradeDecisionResponse => ({
@@ -673,12 +675,15 @@ export function mockOperator(api: Api): void {
   }
   api.get('/api/operators/me/batches', (call) => {
     const phase = call.query.phase ? PHASE_STATUSES[call.query.phase] ?? [] : null
-    const found = batches.filter((b) => (!call.query.status || b.status === call.query.status) && (!phase || phase.includes(b.status)) && (!call.query.batchMode || b.batchMode === call.query.batchMode))
-    return { items: found, page: Number(call.query.page ?? 1), pageSize: Number(call.query.pageSize ?? 50), total: found.length }
+    return listReply(batches, {
+      where: (b, { status, batchMode }) => (!status || b.status === status) && (!phase || phase.includes(b.status)) && (!batchMode || b.batchMode === batchMode),
+    })(call)
   })
   api.get(/^\/api\/operators\/me\/batches\/[^/]+$/, (call) => batches.find((b) => b.batchCode === codeIn(call)) ?? notFound('Lô'))
   api.get(/^\/api\/batches\/[^/]+\/progress$/, (call) => ({ ...progress, batchCode: codeIn(call) }))
   api.get(/^\/api\/batches\/[^/]+\/money-summary$/, (call) => ({ ...money, batchCode: codeIn(call) }))
+  // Mặc định Lô không thuộc chính sách biểu quyết theo tỷ lệ sống nên không hiện khối tỷ lệ sống.
+  api.get(/^\/api\/batches\/[^/]+\/survival-status$/, (call) => ({ ...noSurvivalPolicy(codeIn(call)), canPropose: true }))
 
   // Nhật ký chăm sóc.
   api.get(/^\/api\/batches\/[^/]+\/production-thresholds$/, thresholdState)
@@ -691,6 +696,9 @@ export function mockOperator(api: Api): void {
   // Đo và phân hạng.
   api.get(/^\/api\/batches\/[^/]+\/grading$/, grading)
   api.get(/^\/api\/batches\/[^/]+\/grade-decisions$/, decisions)
+  // Mặc định Lô chưa có cua để bán qua đơn có hoá đơn nên mục "Bán có hoá đơn" ẩn; test nào cần thì giả lập lại.
+  api.get(/^\/api\/batches\/[^/]+\/sellable-crabs$/, [])
+  api.get(/^\/api\/batches\/[^/]+\/decisions$/, [])
   api.get(/^\/api\/batches\/[^/]+\/crab-units$/, crabs)
   // Lượt đo đang mở của Lô: mặc định chưa có lượt nào.
   api.get(/^\/api\/batches\/[^/]+\/measurement-sessions$/, { items: [], page: 1, pageSize: 100, total: 0 })
@@ -700,7 +708,7 @@ export function mockOperator(api: Api): void {
   api.get(/^\/api\/measurement-sessions\/[^/]+\/images\/(white|red)$/, file(PNG, 'image/png'))
 
   // Đặt trước, đợt giao, chuyến giao.
-  api.get('/api/operators/me/preorders', (call) => paged(preorders.filter((o) => !call.query.batchCode || o.batchCode === call.query.batchCode), 100))
+  api.get('/api/operators/me/preorders', operatorOrderListReply(preorders))
   api.get(/^\/api\/batches\/[^/]+\/delivery-tranches$/, (call) => (codeIn(call) === CODE ? tranches : []))
   api.get(/^\/api\/batches\/[^/]+\/allocations$/, (call) => (codeIn(call) === CODE ? allocations : []))
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)
@@ -719,8 +727,12 @@ export function mockOperator(api: Api): void {
   api.get('/api/operators/me/dashboard', dashboard)
   api.get(/^\/api\/batches\/[^/]+\/holding$/, () => notFound('đợt lưu nuôi'))
   api.get('/api/operators/me/alerts', alerts)
-  api.get('/api/operator/tranches', disbursementTranches)
+  api.get('/api/operators/me/alerts/paged', operatorAlertListReply(alerts))
+  api.get('/api/operator/tranches', ({ query }) => disbursementTranches.filter((t) => !query.batchCode || t.batchCode === query.batchCode))
   api.get('/api/operator/contracts', [])
+  api.get('/api/operator/contracts/paged', contractListReply([], 'Operator'))
+  api.get('/api/operator/settlements/paged', settlementSummaryListReply([]))
+  api.get('/api/operators/me/claims/paged', claimListReply([]))
   api.get(/^\/api\/batches\/[^/]+\/goods-receipts$/, (call) => (codeIn(call) === batchRaising.batchCode ? goodsReceipts : []))
   api.get(/^\/api\/batches\/[^/]+\/supplier-payables$/, (call) => ({
     batchCode: codeIn(call),

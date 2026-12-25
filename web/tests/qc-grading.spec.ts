@@ -256,29 +256,31 @@ test('con cần thước kẹp: chưa duyệt được; nhập dài mai thì đ�
     /AI · đèn trắng.*carapace-seg 0\.3 · 41% · Mai bị che một phần.*Ảnh kém.*AI chưa chắc/,
   ])
 
-  // Nút Duyệt nhường chỗ cho nút nhập thước kẹp; vẫn giữ lại hoặc loại bỏ được.
+  // Nút Duyệt nhường chỗ cho nút nhập thước kẹp; loại bỏ được, còn giữ lại thì phải đo chiều dài mai trước.
   await expect(main.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0)
-  await expect(main.getByRole('button', { name: 'Giữ lại', exact: true })).toBeEnabled()
+  await expect(main.getByRole('button', { name: 'Giữ lại', exact: true })).toBeDisabled()
   await expect(main.getByRole('button', { name: 'Loại bỏ', exact: true })).toBeEnabled()
   await main.getByRole('button', { name: 'Nhập thước kẹp' }).click()
   const dialog = page.getByRole('dialog', { name: `Thước kẹp ${first.crabCode}` })
   const save = dialog.getByRole('button', { name: 'Ghi số đo' })
   await expect(save).toBeDisabled()
   const length = dialog.getByLabel('Dài mai (CL)')
-  for (const outOfRange of ['31', '0,5']) {
+  for (const outOfRange of ['31', '0,5', '2', '21']) {
     await length.fill(outOfRange)
     await expect(save, `dài mai ${outOfRange} cm`).toBeDisabled()
   }
   await length.fill('7,8')
   await dialog.getByText('Tuỳ chọn thêm').click()
   await dialog.getByLabel('Rộng mai (CW)').fill('11,2')
-  await dialog.getByLabel('Dải mép soi đỏ').fill('51')
+  await dialog.getByLabel('Dải mép soi đỏ').fill('21')
   await expect(save).toBeDisabled()
   await dialog.getByLabel('Dải mép soi đỏ').fill('')
   await save.click()
   await expect(page.getByRole('status').filter({ hasText: 'Đã ghi số đo. Đề xuất được tính lại.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  const body: MeasurementValuesRequest = { carapaceLengthCm: 7.8, carapaceWidthCm: 11.2, edgeBandMm: null }
+  const body: MeasurementValuesRequest = {
+    carapaceLengthCm: 7.8, carapaceWidthCm: 11.2, edgeBandMm: null, expectedDecisionNo: first.decisionNo, expectedVersionNo: first.versionNo,
+  }
   expect(api.sent('POST', values).map((c) => c.body)).toEqual([body])
 
   // Bản đề xuất mới của đúng con đó nằm cuối hàng chờ; trang nhảy theo nó thay vì ở lại vị trí đầu.
@@ -698,7 +700,7 @@ test('xem lại một con đã xử lý: phiên bản hiện hành với lý do 
   expect(api.writes()).toEqual([])
 })
 
-test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không vượt số đo; gửi multipart kèm lý do và ảnh, tạo phiên bản mới', async ({ page, api }) => {
+test('đổi hạng con đã duyệt: khoảng cân theo số gram, hạng không vượt số đo; gửi multipart kèm lý do và ảnh, tạo phiên bản mới', async ({ page, api }) => {
   const queue = liveDecisions(api)
   const next: GradeDecisionResponse = {
     ...approved, decisionNo: 'GD5N8P1Q4RSU', versionNo: 2, finalGrade: 'BELOW', specCode: null, isSubstandard: true, sensoryNote: null, reason: 'Khách soi lại thấy yếm mềm',
@@ -719,11 +721,11 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await main.getByRole('button', { name: 'Đổi size, hạng' }).click()
   const dialog = page.getByRole('dialog', { name: `Đổi hạng ${approved.crabCode}` })
   await expect(dialog).toContainText('Hiện tại: Size XL · Đạt')
-  const size = dialog.getByLabel('Size')
+  // Khoảng cân không phải ô chọn: nó đi theo số gram, muốn đổi thì cân lại.
+  await expect(dialog.getByLabel('Size')).toHaveCount(0)
+  await expect(dialog).toContainText('Khoảng cân tính từ số gram')
   const grade = dialog.getByLabel('Hạng')
-  await expect(size).toHaveValue('XL')
   await expect(grade).toHaveValue('G1')
-  await expect(size.getByRole('option')).toHaveText(['Size XL', 'Size L', 'Size M', 'Ngoài cỡ'])
   await expect(grade.getByRole('option')).toHaveText(['Đạt', 'Chưa đạt'])
 
   // Chưa đổi gì, thiếu lý do hoặc thiếu ảnh thì chưa lưu được.
@@ -731,13 +733,6 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await dialog.getByLabel('Lý do').fill(' Khách soi lại thấy yếm mềm ')
   await dialog.getByLabel('Chụp ảnh').setInputFiles(photo('can-cu.png'))
   await expect(save).toBeDisabled()
-  await size.click()
-  await expect.poll(() => size.evaluate(el => el.matches(':open'))).toBe(true)
-  await page.keyboard.press('Enter')
-  await size.selectOption({ label: 'Ngoài cỡ' })
-  await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toBeVisible()
-  await size.selectOption({ label: 'Size XL' })
-  await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toHaveCount(0)
   await grade.selectOption({ label: 'Chưa đạt' })
   await expect(dialog.getByText('Cua dưới chuẩn, rời quy cách đặt trước.')).toBeVisible()
   expect(api.writes()).toEqual([])
@@ -747,7 +742,7 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
 
   const [sent] = api.sent('POST', act(approved, 'revise'))
   expect(sent.multipart).toBe(true)
-  expect(sent.body).toEqual({ FinalSize: 'XL', FinalGrade: 'BELOW', Reason: 'Khách soi lại thấy yếm mềm', Photo: 'file:can-cu.png' })
+  expect(sent.body).toEqual({ FinalGrade: 'BELOW', Reason: 'Khách soi lại thấy yếm mềm', Photo: 'file:can-cu.png' })
   expect(api.writes()).toEqual([`POST ${act(approved, 'revise')}`])
 
   // Quyết định cũ được giữ làm phiên bản trước; phiên bản mới mang lý do và ảnh.
@@ -760,7 +755,36 @@ test('đổi hạng con đã duyệt: chỉ chọn được size, hạng không 
   await expect(main.getByRole('article').nth(1)).toContainText('Bản cũ')
 })
 
-test('con đo ra size L thì không đổi lên được XL; loại bỏ con đã duyệt cũng gửi multipart tới quyết định hiện hành', async ({ page, api }) => {
+test('cân lại con đã duyệt: gửi số gram mới, hạng theo chỉ số C của số mới, khoảng cân do máy chủ tính', async ({ page, api }) => {
+  const queue = liveDecisions(api)
+  const next: GradeDecisionResponse = { ...approved, decisionNo: 'GD5N8P1Q4RSW', versionNo: 2, weightG: 300, finalSize: 'L', finalGrade: 'BELOW', hasPhoto: false }
+  api.post(act(approved, 'revise'), () => queue.replace(next))
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await main.getByRole('tab', { name: /Đã xử lý/ }).click()
+  await main.getByRole('button', { name: new RegExp(approved.crabCode) }).click()
+  await main.getByRole('button', { name: 'Đổi size, hạng' }).click()
+  const dialog = page.getByRole('dialog', { name: `Đổi hạng ${approved.crabCode}` })
+  await dialog.getByText('Cân lại', { exact: true }).click()
+  const weight = dialog.getByLabel('Khối lượng cân lại')
+  const save = dialog.getByRole('button', { name: 'Lưu' })
+  await dialog.getByLabel('Lý do').fill('Cua hụt cân sau một đêm')
+  await dialog.getByLabel('Chụp ảnh').setInputFiles(photo('can-lai.png'))
+
+  await weight.fill('20')
+  await expect(dialog.getByText('Khối lượng phải từ 30 đến 1.500 g.')).toBeVisible()
+  await expect(save).toBeDisabled()
+  // Số mới đưa chỉ số C xuống dưới mốc đạt: chỉ còn chọn được Chưa đạt. Hạng giữ nguyên số đo cũ thì vẫn lưu được.
+  await weight.fill('300')
+  await expect(dialog.getByLabel('Hạng').getByRole('option')).toHaveText(['Chưa đạt'])
+  await expect(dialog.getByLabel('Hạng')).toHaveValue('BELOW')
+  await save.click()
+  await expect(dialog).toHaveCount(0)
+  const [sent] = api.sent('POST', act(approved, 'revise'))
+  expect(sent.body).toEqual({ WeightG: '300', FinalGrade: 'BELOW', Reason: 'Cua hụt cân sau một đêm', Photo: 'file:can-lai.png' })
+})
+
+test('hộp sửa hạng không có ô chọn khoảng cân; loại bỏ con đã duyệt cũng gửi multipart tới quyết định hiện hành', async ({ page, api }) => {
   const queue = liveDecisions(api)
   api.post(act(revised, 'reject'), () => queue.replace({
     ...revised, decisionNo: 'GD6P9Q2R5STV', versionNo: 3, status: 'Rejected', finalSize: null, finalGrade: null, specCode: null, liveStatus: 'Weak', foodSafety: 'Pass',
@@ -774,7 +798,7 @@ test('con đo ra size L thì không đổi lên được XL; loại bỏ con đ�
   await main.getByRole('button', { name: 'Đổi size, hạng' }).click()
   const revise = page.getByRole('dialog', { name: `Đổi hạng ${revised.crabCode}` })
   await expect(revise).toContainText('Hiện tại: Size L · Chưa đạt')
-  await expect(revise.getByLabel('Size').getByRole('option')).toHaveText(['Size L', 'Size M', 'Ngoài cỡ'])
+  await expect(revise.getByLabel('Size')).toHaveCount(0)
   await revise.getByText('Đóng', { exact: true }).click()
 
   await main.getByRole('button', { name: 'Loại bỏ', exact: true }).click()

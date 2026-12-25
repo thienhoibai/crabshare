@@ -69,6 +69,10 @@ public static class ParamKeys
     public const string QcScheduleBusinessStartHourVn = "QcScheduleBusinessStartHourVn";
     public const string QcScheduleBusinessEndHourVn = "QcScheduleBusinessEndHourVn";
     public const string QcOnSiteRegionFilterEnabled = "QcOnSiteRegionFilterEnabled";
+    public const string HarvestCheckInRadiusM = "HarvestCheckInRadiusM";
+    public const string HarvestCheckInEarlyMinutes = "HarvestCheckInEarlyMinutes";
+    public const string HarvestLocationMaxAgeSeconds = "HarvestLocationMaxAgeSeconds";
+    public const string HarvestLocationMaxAccuracyM = "HarvestLocationMaxAccuracyM";
     public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
     public const string TransportLossAlertPct = "TransportLossAlertPct";
     public const string LiquidationMinTurnoutPct = "LiquidationMinTurnoutPct";
@@ -84,6 +88,7 @@ public static class ParamKeys
     public const string WholesaleMaxReceiveHours = "WholesaleMaxReceiveHours";
     public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
     public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
+    public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
     public const string MaxInvestorsPerBatch = "MaxInvestorsPerBatch";
     public const string MaxInvestorPct = "MaxInvestorPct";
 
@@ -111,6 +116,10 @@ public static class ParamKeys
         QcScheduleBusinessStartHourVn,
         QcScheduleBusinessEndHourVn,
         QcOnSiteRegionFilterEnabled,
+        HarvestCheckInRadiusM,
+        HarvestCheckInEarlyMinutes,
+        HarvestLocationMaxAgeSeconds,
+        HarvestLocationMaxAccuracyM,
         FeedUnitPriceHardMaxVnd,
         WholesaleHoldMinutes,
         WholesaleReceiveOpenHour,
@@ -127,6 +136,7 @@ public static class ParamKeys
         WholesaleMaxReceiveHours,
         DispatchMaxEarlyHours,
         WholesaleMaxDeliveries,
+        HandoverPaymentMinutes,
         MaxInvestorsPerBatch,
     };
 
@@ -199,6 +209,10 @@ public static class ParamKeys
         [QcScheduleBusinessStartHourVn] = (0, 23, "Giờ bắt đầu tính đồng hồ phản hồi QC theo giờ VN (0–23)"),
         [QcScheduleBusinessEndHourVn] = (1, 24, "Giờ kết thúc tính đồng hồ phản hồi QC theo giờ VN (1–24)"),
         [QcOnSiteRegionFilterEnabled] = (0, 1, "Bật lọc QC kiểm thực địa theo tỉnh/thành (0 = Tắt, 1 = Bật)"),
+        [HarvestCheckInRadiusM] = (20, 2000, "Bán kính quanh điểm hẹn để tự xác nhận người kiểm đã tới trại (m)"),
+        [HarvestCheckInEarlyMinutes] = (0, 180, "Cho điểm danh sớm hơn giờ hẹn thu hoạch (phút)"),
+        [HarvestLocationMaxAgeSeconds] = (30, 900, "Mẫu vị trí cũ hơn số giây này thì không tin được"),
+        [HarvestLocationMaxAccuracyM] = (10, 1000, "Sai số vị trí lớn hơn mức này thì không tự xác nhận (m)"),
         [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
         [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
         [LiquidationMinTurnoutPct] = (0, 100, "Thanh lý sớm: hết hạn mà vốn đã bỏ phiếu dưới mức này thì gia hạn một lần (% vốn có quyền)"),
@@ -214,6 +228,7 @@ public static class ParamKeys
         [WholesaleMaxReceiveHours] = (1, 168, "Hạn nhận hàng tối đa kể từ lúc tạo đơn sỉ gốc (giờ)"),
         [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
         [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
+        [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
         [MaxInvestorsPerBatch] = (2, 100, "Số người góp tối đa mỗi Lô"),
         [MaxInvestorPct] = (10, 50, "Mức góp tối đa mỗi người (% vốn mục tiêu)"),
     };
@@ -241,6 +256,10 @@ public static class ParamKeys
         [QcScheduleBusinessStartHourVn] = 6m,
         [QcScheduleBusinessEndHourVn] = 18m,
         [QcOnSiteRegionFilterEnabled] = 0m,
+        [HarvestCheckInRadiusM] = 200m,
+        [HarvestCheckInEarlyMinutes] = 30m,
+        [HarvestLocationMaxAgeSeconds] = 120m,
+        [HarvestLocationMaxAccuracyM] = 100m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>
@@ -290,6 +309,10 @@ public sealed class PlatformParameters(AppDbContext db, TimeProvider clock)
         => (await db.PlatformParameters.AsNoTracking().Where(p => p.ParamKey == key)
                 .OrderByDescending(p => p.EffectiveFrom).Select(p => new { p.EffectiveFrom, p.Value }).ToListAsync(ct))
             .Select(p => (p.EffectiveFrom, p.Value)).ToList();
+
+    /// <summary>Giá trị có hiệu lực tại một thời điểm, tra trong lịch sử đã nạp bằng <see cref="HistoryAsync"/>.</summary>
+    public static decimal? ValueAt(IReadOnlyList<(DateTimeOffset From, decimal Value)> history, DateTimeOffset at)
+        => history.Where(h => h.From <= at).Select(h => (decimal?)h.Value).FirstOrDefault();
 
     /// <summary>Mọi khoá có hiệu lực tại một thời điểm.</summary>
     public async Task<IReadOnlyDictionary<string, decimal>> SnapshotAsync(DateTimeOffset? at = null, CancellationToken ct = default)

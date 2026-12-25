@@ -59,7 +59,7 @@ public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string?
     DateTimeOffset ReceivedAt, IReadOnlyList<BoxHistoryResponse> Boxes, IReadOnlyList<InventoryEventResponse> Events,
     string? GradeAiTag = null, string? GradeAiPrefix = null, string? SupplierName = null, bool OriginNeedsReview = false);
 public sealed record BoxStateResponse(string SlotCode, string SlotStatus, short? RackNo, short? TierNo, short? ColumnNo, string? CrabCode, string? CrabCondition,
-    DateTimeOffset? AssignedAt, string? RowCode = null, long? EvidenceId = null);
+    DateTimeOffset? AssignedAt, string? RowCode = null, long? EvidenceId = null, string? CrabStatus = null);
 public sealed record HoldingResponse(string HoldingCode, string BatchCode, string Method, DateTimeOffset StockedAt, DateOnly ExpectedEndDate,
     DateTimeOffset? ActualEndAt, string Status, int Boxed, int Dead, int Restocked, int MaxRestock, int Received, bool AllowRestock = true);
 
@@ -69,7 +69,7 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations,
-    MortalityVoteService mortality, ILogger<HoldingService> logger)
+    MortalityVoteService mortality, ILogger<HoldingService> logger, CrabShare.Api.Features.Grading.GradingService grading)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
@@ -187,7 +187,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             var crab = await db.CrabUnits.SingleOrDefaultAsync(c => c.CrabCode == crabCode.Trim().ToUpperInvariant(), ct)
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
             var batch = await access.OperateAsync((await db.Batches.Where(b => b.BatchId == crab.BatchId).Select(b => b.BatchCode).SingleAsync(ct)), ct, lockRow: true);
-            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Returned" or "PendingVerification")
+            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Returned" or "PendingVerification" or "Lost")
                 throw new BusinessRuleException("holding.crab_not_confirmable", "Chỉ xác nhận ảnh thả cho con cua đã nghiệm thu hợp lệ.");
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct)
                       ?? throw new BusinessRuleException("holding.crab_not_in_box", "Con cua chưa ở trong hộp nào.");
@@ -239,18 +239,36 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
             var batch = await db.Batches.SingleAsync(b => b.BatchId == crab.BatchId, ct);
             await access.RequireOperatorAsync(batch, ct);
-            if (crab.InventoryStatus is not ("Holding" or "PendingVerification"))
+            // Quyết định 4A: cua đã phân hạng còn ở trại vẫn nằm trong hộp nên vẫn chuyển hộp được.
+            var kept = BoxLinks.KeptAfterGrading(batch) && crab.InventoryStatus is "Graded" or "Allocated";
+            if (!kept && crab.InventoryStatus is not ("Holding" or "PendingVerification"))
                 throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
-            var current = await db.BoxAssignments.SingleAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
+            if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, crab.BatchId).ContainsAsync(crab.CrabUnitId, ct))
+                throw UnderVerification();
+            var current = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
+            if (current is null)
+            {
+                // Cua đã rời hộp (khách trả lại, huỷ sau khi rời trại) không tự mở lại hộp cũ: nhận lại bằng một lần xếp hộp có ghi lý do.
+                // Con chưa từng ở hộp (lô thanh lý sớm cân thẳng) không có gì để nhận lại, và lô đó không xếp hộp nữa.
+                if (!kept || !await db.BoxAssignments.AnyAsync(a => a.CrabUnitId == crab.CrabUnitId, ct))
+                    throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
+                if (batch.Status is not ("Harvesting" or "Selling" or "Liquidating"))
+                    throw new BusinessRuleException("holding.batch_status", "Lô không còn trong giai đoạn thu hoạch hay giao bán.");
+                if (string.IsNullOrWhiteSpace(req.Reason))
+                    throw new BusinessRuleException("holding.rebox_reason_required", "Nhận lại cua vào hộp thì ghi lý do để truy vết.");
+            }
             var slot = await SlotAsync(batch, req.SlotCode, ct);
-            if (slot.SlotId == current.SlotId) throw new BusinessRuleException("holding.same_box", "Con cua đã ở hộp này.");
+            if (slot.SlotId == current?.SlotId) throw new BusinessRuleException("holding.same_box", "Con cua đã ở hộp này.");
             var now = clock.GetUtcNow();
             if (req.EvidenceId is { } moveEvId)
                 await RequireUnusedEvidenceAsync(moveEvId, batch.BatchId, slot.SlotId, crab.CrabUnitId,
                     ["Stocking", "Restock", "CaptureResponse", "AlertCheck"], "chuyển hộp", null, now, ct);
-            current.LeftAt = now;
-            current.LeaveReason = "Moved";
-            await db.SaveChangesAsync(ct);
+            if (current is not null)
+            {
+                current.LeftAt = now;
+                current.LeaveReason = "Moved";
+                await db.SaveChangesAsync(ct);
+            }
             await AllocateSlotAsync(batch, slot, now, ct);
             // BR-128: chuyển hộp giữ nguyên con cua; không chuyển cua giữa các Lô (hộp phải thuộc cùng hộ nuôi và Lô).
             var nextBox = new BoxAssignment
@@ -259,8 +277,12 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 EvidenceId = req.EvidenceId, ActorId = me.UserId, CreatedAt = now,
             };
             db.BoxAssignments.Add(nextBox);
-            db.InventoryEvents.Add(Event(crab, "Moved", now, slot.SlotId, req.EvidenceId, req.Reason ?? $"Chuyển sang hộp {slot.SlotCode}"));
+            db.InventoryEvents.Add(Event(crab, current is null ? "Boxed" : "Moved", now, slot.SlotId, req.EvidenceId,
+                req.Reason ?? $"Chuyển sang hộp {slot.SlotCode}"));
             await db.SaveChangesAsync(ct);
+            if (current is null)
+                await audit.WriteAsync("box_assignment", nextBox.InventoryRecordId, "rebox", null,
+                    new { crab.CrabCode, slot.SlotCode, reason = req.Reason }, now, ct);
             if (req.EvidenceId is { } linkedMoveEv)
             {
                 await db.Evidences.Where(e => e.EvidenceRecordId == linkedMoveEv)
@@ -278,6 +300,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         BatchService.Validate(req);
         long batchId = 0;
         var massMortalityCheck = false;
+        var startedSelling = false;
+        var notifyOperator = (OperatorId: 0L, BatchCode: "");
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -295,8 +319,12 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 return;
             }
 
-            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned")
+            if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned" or "Lost")
                 throw new BusinessRuleException("holding.crab_closed", "Con cua đã ra khỏi tồn.");
+            // Đang xác minh hộp trống thì không tự ghi gì; Admin chuyển sang chờ ghi chết mới được ghi cua chết.
+            var verifying = await db.HarvestIncidents.SingleOrDefaultAsync(i => i.CrabUnitId == crab.CrabUnitId && i.Kind == "MissingCrab" &&
+                (i.Status == "Open" || i.Status == "AwaitingDeathRecord"), ct);
+            if (verifying is not null && (verifying.Status != "AwaitingDeathRecord" || req.EventType != "Died")) throw UnderVerification();
             var now = clock.GetUtcNow();
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             DateTimeOffset at;
@@ -343,7 +371,16 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await db.SaveChangesAsync(ct);
             if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
             await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
+            startedSelling = false;
+            if (verifying is not null)
+            {
+                CrabShare.Api.Features.Quality.HarvestPlanner.Close(verifying, "Dead", me.UserId, verifying.ResolutionNote, null, now);
+                await db.SaveChangesAsync(ct);
+                startedSelling = await grading.EvaluateCompletionAsync(batch, now, ct);
+                notifyOperator = (batch.OperatorId, batch.BatchCode);
+            }
         }, ct, IsolationLevel.Serializable);
+        if (startedSelling) await grading.NotifyStartedSellingAsync(notifyOperator.OperatorId, notifyOperator.BatchCode, ct);
         if (massMortalityCheck)
         {
             await CheckMassMortalityAsync(batchId, ct);
@@ -465,29 +502,46 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                    ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
         var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == crab.BatchId, ct);
         await RequireCrabViewerAsync(batch, crab, ct);
-        var lot = crab.IsGradingTest ? null : await db.SupplyLots.AsNoTracking().SingleAsync(l => l.SupplyRecordId == crab.SupplyLotId, ct);
-        string? supplierName = null;
-        if (lot is not null)
+        return (await CrabResponsesAsync(batch, [crab], ct)).Single();
+    }
+
+    /// <summary>Mô tả nhiều con cua của một Lô; nguồn gốc, hộp và nhật ký chỉ nạp một lần cho cả danh sách.</summary>
+    private async Task<IReadOnlyList<CrabUnitResponse>> CrabResponsesAsync(Batch batch, IReadOnlyList<CrabUnit> crabs, CancellationToken ct)
+    {
+        if (crabs.Count == 0) return [];
+        // Một Lô có thể có tới 2.000 con: EF.Parameter gửi cả danh sách trong một tham số thay vì mỗi con một tham số.
+        var crabIds = crabs.Select(c => c.CrabUnitId).ToList();
+        var lotIds = crabs.Where(c => !c.IsGradingTest).Select(c => c.SupplyLotId!.Value).Distinct().ToList();
+        var lots = await db.SupplyLots.AsNoTracking().Where(l => lotIds.Contains(l.SupplyRecordId)).ToDictionaryAsync(l => l.SupplyRecordId, ct);
+        var orderIds = lots.Values.Select(l => l.ProcurementOrderId).Distinct().ToList();
+        var suppliers = await (
+            from po in db.ProcurementOrders.AsNoTracking()
+            join pt in db.Parties.AsNoTracking() on po.SupplierPartyId equals pt.PartyId
+            where orderIds.Contains(po.SupplyRecordId)
+            select new { po.SupplyRecordId, pt.LegalName }
+        ).ToDictionaryAsync(x => x.SupplyRecordId, x => x.LegalName, ct);
+        var boxesOf = (await db.BoxAssignments.AsNoTracking().Where(a => EF.Parameter(crabIds).Contains(a.CrabUnitId)).OrderBy(a => a.AssignedAt)
+            .Select(a => new { a.CrabUnitId, a.SlotId, a.AssignedAt, a.LeftAt, a.Reason, a.LeaveReason, a.EvidenceId }).ToListAsync(ct)).ToLookup(a => a.CrabUnitId);
+        var eventsOf = (await db.InventoryEvents.AsNoTracking().Where(e => EF.Parameter(crabIds).Contains(e.CrabUnitId)).OrderBy(e => e.OccurredAt).ThenBy(e => e.InventoryRecordId)
+            .ToListAsync(ct)).ToLookup(e => e.CrabUnitId);
+        var slotIds = boxesOf.SelectMany(g => g).Select(a => a.SlotId).Concat(eventsOf.SelectMany(g => g).Where(e => e.SlotId != null).Select(e => e.SlotId!.Value)).Distinct().ToList();
+        var slots = await db.PhysicalSlots.AsNoTracking().Where(s => EF.Parameter(slotIds).Contains(s.SlotId) && s.OperatorId == batch.OperatorId)
+            .ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
+        var replacedIds = crabs.Where(c => c.ReplacesCrabUnitId != null).Select(c => c.ReplacesCrabUnitId!.Value).Distinct().ToList();
+        var replaced = replacedIds.Count == 0 ? [] : await db.CrabUnits.Where(c => EF.Parameter(replacedIds).Contains(c.CrabUnitId)).ToDictionaryAsync(c => c.CrabUnitId, c => c.CrabCode, ct);
+        return crabs.Select(crab =>
         {
-            supplierName = await (
-                from po in db.ProcurementOrders.AsNoTracking()
-                join pt in db.Parties.AsNoTracking() on po.SupplierPartyId equals pt.PartyId
-                where po.SupplyRecordId == lot.ProcurementOrderId
-                select pt.LegalName
-            ).SingleOrDefaultAsync(ct);
-        }
-        var slots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == batch.OperatorId).ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
-        var boxes = await db.BoxAssignments.AsNoTracking().Where(a => a.CrabUnitId == crab.CrabUnitId).OrderBy(a => a.AssignedAt)
-            .Select(a => new { a.SlotId, a.AssignedAt, a.LeftAt, a.Reason, a.LeaveReason, a.EvidenceId }).ToListAsync(ct);
-        var events = await db.InventoryEvents.AsNoTracking().Where(e => e.CrabUnitId == crab.CrabUnitId).OrderBy(e => e.OccurredAt).ThenBy(e => e.InventoryRecordId)
-            .ToListAsync(ct);
-        var replaces = crab.ReplacesCrabUnitId is { } r ? await db.CrabUnits.Where(c => c.CrabUnitId == r).Select(c => c.CrabCode).SingleAsync(ct) : null;
-        return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot?.LotCode, lot?.OriginRegion, lot?.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
-            crab.ReceivedWeightG, crab.Condition, crab.InventoryStatus,
-            boxes.Where(b => b.LeftAt == null).Select(b => slots.GetValueOrDefault(b.SlotId)).FirstOrDefault(), replaces, crab.ReceivedAt,
-            boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),
-            events.Select(e => new InventoryEventResponse(e.EventType, e.OccurredAt, e.SlotId is { } s ? slots.GetValueOrDefault(s) : null, e.WeightG,
-                e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false);
+            var lot = crab.IsGradingTest ? null : lots[crab.SupplyLotId!.Value];
+            var supplierName = lot is null ? null : suppliers.GetValueOrDefault(lot.ProcurementOrderId);
+            var boxes = boxesOf[crab.CrabUnitId].ToList();
+            return new CrabUnitResponse(crab.CrabCode, batch.BatchCode, lot?.LotCode, lot?.OriginRegion, lot?.HarvestedOn, crab.Species, crab.Sex, crab.Maturity,
+                crab.ReceivedWeightG, crab.Condition, crab.InventoryStatus,
+                boxes.Where(b => b.LeftAt == null).Select(b => slots.GetValueOrDefault(b.SlotId)).FirstOrDefault(),
+                crab.ReplacesCrabUnitId is { } r ? replaced[r] : null, crab.ReceivedAt,
+                boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),
+                eventsOf[crab.CrabUnitId].Select(e => new InventoryEventResponse(e.EventType, e.OccurredAt, e.SlotId is { } s ? slots.GetValueOrDefault(s) : null, e.WeightG,
+                    e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false);
+        }).ToList();
     }
 
     public async Task<IReadOnlyList<CrabUnitResponse>> CrabsAsync(string code, string? status, CancellationToken ct)
@@ -495,11 +549,8 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code, ct)
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
-        var codes = await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId && (status == null || c.InventoryStatus == status))
-            .OrderBy(c => c.CrabUnitId).Select(c => c.CrabCode).Take(2000).ToListAsync(ct);
-        var result = new List<CrabUnitResponse>();
-        foreach (var c in codes) result.Add(await CrabAsync(c, ct));
-        return result;
+        return await CrabResponsesAsync(batch, await db.CrabUnits.AsNoTracking().Where(c => c.BatchId == batch.BatchId && (status == null || c.InventoryStatus == status))
+            .OrderBy(c => c.CrabUnitId).Take(2000).ToListAsync(ct), ct);
     }
 
     public async Task<IReadOnlyList<BoxStateResponse>> BoxesAsync(string code, CancellationToken ct)
@@ -509,14 +560,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var slotIds = await db.SlotAllocations.Where(a => a.BatchId == batch.BatchId && a.ReleasedAt == null).Select(a => a.SlotId).ToListAsync(ct);
         var open = await db.BoxAssignments.AsNoTracking().Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
-            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, a.AssignedAt, a.EvidenceId })
+            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, c.InventoryStatus, a.AssignedAt, a.EvidenceId })
             .ToDictionaryAsync(x => x.SlotId, ct);
         var slots = await db.PhysicalSlots.AsNoTracking().Where(s => slotIds.Contains(s.SlotId)).OrderBy(s => s.SlotCode)
             .Select(s => new { s.SlotId, s.SlotCode, s.Status, s.RowCode, s.RackNo, s.TierNo, s.ColumnNo }).ToListAsync(ct);
         return slots.Select(s =>
         {
             var crab = open.GetValueOrDefault(s.SlotId);
-            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode, crab?.EvidenceId);
+            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode, crab?.EvidenceId, crab?.InventoryStatus);
         }).ToList();
     }
 
@@ -721,6 +772,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         if (now - e.ReceivedAt > PhotoFreshness)
             throw new BusinessRuleException("holding.photo_stale", "Ảnh chụp đã quá cũ; hãy chụp lại.");
     }
+
+    private static BusinessRuleException UnderVerification()
+        => new("holding.crab_under_verification", "Con cua đang được xác minh hộp trống. Gửi giải trình trên trang Lô và chờ Quản trị viên kết luận.");
 
     private InventoryEvent Event(CrabUnit crab, string type, DateTimeOffset at, long? slotId, long? evidenceId, string? reason) => new()
     {

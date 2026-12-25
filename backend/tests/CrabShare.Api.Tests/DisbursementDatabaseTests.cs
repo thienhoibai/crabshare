@@ -3,6 +3,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Auth;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -119,7 +120,7 @@ public class DisbursementDatabaseTests(FundingDatabaseFixture fixture) : IClassF
 
         var requested = (await (await owner.PostAsync($"/api/batches/{code}/tranches/1/request", null)).Content.ReadFromJsonAsync<TrancheResponse>())!;
         Assert.Equal("Requested", requested.Status);
-        Assert.Contains((await admin.GetFromJsonAsync<List<TrancheResponse>>("/api/admin/tranches"))!, t => t.TrancheId == requested.TrancheId);
+        Assert.Contains((await admin.GetFromJsonAsync<TranchePage>($"/api/admin/tranches?q={code}"))!.Items, t => t.TrancheId == requested.TrancheId);
 
         var released = await admin.PostAsync($"/api/admin/tranches/{requested.TrancheId}/release", null);
         Assert.Equal(HttpStatusCode.OK, released.StatusCode);
@@ -285,7 +286,7 @@ public class DisbursementDatabaseTests(FundingDatabaseFixture fixture) : IClassF
             refundId = refund.PaymentRecordId;
         }
 
-        var unmatched = (await admin.GetFromJsonAsync<List<UnmatchedTransactionResponse>>("/api/admin/payments/unmatched"))!;
+        var unmatched = (await admin.GetFromJsonAsync<PagedResult<UnmatchedTransactionResponse>>($"/api/admin/payments/unmatched?q={code}"))!.Items;
         Assert.Contains(unmatched, t => t.BatchCode == code && t.Amount == 123_000 && t.MatchStatus == "Unmatched");
 
         var sent = (await (await admin.PostAsync($"/api/admin/payment-instructions/{refundId}/send", null)).Content.ReadFromJsonAsync<PaymentInstructionResponse>())!;

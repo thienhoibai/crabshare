@@ -5,7 +5,7 @@
 ## Bảng
 | Bảng | Cột / trạng thái cần nhớ |
 |---|---|
-| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V111 là `CT-2026-08` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-08.md`); các mẫu `CT-2026-01`…`07` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
+| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V115 là `CT-2026-08` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-08.md`); các mẫu `CT-2026-01`…`07` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
 | `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` hoặc `InvestorSigned` (V075) → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
 | `contract_signature` | Lô cũ: bên nào ký trước cũng được; Lô mới (có `funding_policy_version`): nhà đầu tư ký trước, người nuôi ký khi tiền đã về. `signing_order` là ô ký (`Operator` = 1, `Investor` = 2), thứ tự ký thật xem `signed_at` · `signed_hash` = mã băm file sau chữ ký đó, file hiện hành là chữ ký mới nhất |
 
@@ -17,8 +17,10 @@
 | GET | `/api/contracts/{id}/file` | như trên | PDF hiện hành (bản cuối khi đã đủ chữ ký); **băm lại trước khi trả**, lệch → 500 `contract.file_tampered` |
 | POST | `/api/contracts/{id}/sign` | Chủ hộ nuôi (Owner) và nhà đầu tư (thứ tự theo loại Lô) | Ký trên đúng file hiện hành qua `IDigitalSigningService` (bản giả Viettel nối chữ ký vào cuối file → mã băm mới, phần đã ký trước giữ nguyên byte). Một bên ký → `OperatorSigned` hoặc `InvestorSigned`, bên kia ký tiếp trên file đó; sau khi commit email báo bên kia (`NotifyContractSignedAsync`). Nhân viên (Staff) → 403 `contract.owner_only`; ký lại → 409 `contract.already_signed`; hợp đồng `Void` → 422 `contract.void`; Lô mới, người nuôi ký khi tiền chưa về → 422 `contract.payment_pending`. Đủ hai chữ ký → `FullySigned` + `final_hash`, `final_file_uri`, `fully_signed_at`. Audit `investment_contract/sign` |
 | GET | `/api/operator/contracts` | OperatorMember | Hợp đồng các lô của hộ nuôi tôi: nhà đầu tư đã ký chờ tôi, rồi chưa ai ký, rồi chờ nhà đầu tư, rồi đã xong |
+| GET | `/api/operator/contracts/paged`, `/api/me/contracts/paged` | OperatorMember · Investor | Bản phân trang cho web: `group` (`AwaitingMe`, `AwaitingOther`, `Done`), `q`, `page`, `pageSize`; kèm số đếm `awaitingMe`, `awaitingOther` và theo trạng thái trên cả danh sách |
 
 Cách làm:
+- `ContractGroups` là quy tắc duy nhất cho nhóm, số đếm và thứ tự của danh sách. Lô cũ: bản chưa ai ký chờ cả hai Bên, một Bên đã ký thì chờ Bên kia. Lô mới: nhà đầu tư có việc cho tới khi ký **và** trả xong; người nuôi chỉ có việc khi nhà đầu tư đã ký và tiền đã về, trước đó là `AwaitingOther`.
 - `ContractTemplateDocuments` đọc mẫu từ `Reference/` và so SHA-256 với `content_hash` (mẫu bị sửa → 500 `contract.template_unavailable`).
 - `ContractPdfRenderer` dựng PDF bằng **SkiaSharp có sẵn** (không thêm thư viện), font Plus Jakarta Sans (OFL, đủ dấu tiếng Việt) lấy từ `web/public/assets/fonts`, copy vào `Reference/Fonts`. Trang đầu có khung **"BẢN DEMO — MẪU HỢP ĐỒNG CHƯA ĐƯỢC RÀ SOÁT PHÁP LÝ"**; chân trang có số hợp đồng, mẫu, số trang. Văn bản hợp đồng không in mã băm (mã băm chỉ dùng bên trong để kiểm file).
 - Mẫu được chọn theo ngày lập hợp đồng, nên Lô cũ còn gọi vốn cũng dùng CT-2026-08. Điều khoản khác nhau theo loại Lô là chỗ điền: `batch.signing_order`, `batch.signing_sequence`, `batch.max_contribution`, `batch.remainder_rule`. Bản nháp của Lô chưa duyệt (`Draft`, `PendingApproval`, `NeedsRevision`, `Rejected`) in điều khoản Lô mới, mức góp tính bằng `FundingPolicy.Limits`; chưa tính được thì để chấm.

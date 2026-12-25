@@ -3,13 +3,15 @@
 import { useState } from 'react'
 import { Vote } from '../../../../shared/ui/icons'
 import type {
-  DecisionResponse, MoneySummaryResponse, ProposeDecisionRequest, SettlementReadinessResponse, SettlementSummary, SiteVisitReportResponse,
+  DecisionResponse, MoneySummaryResponse, PagedResultOfSettlementSummary, ProposeDecisionRequest, SettlementReadinessResponse, SiteVisitReportResponse,
+  SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
+import { CLOSE_NOTE, NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, percent } from '../../../../shared/batch/survival'
 import { UnpaidDebtNote } from '../../../../shared/batch/UnpaidDebtNote'
 import {
-  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
-  formatDateTime, formatVnd, useGet, useSend,
+  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
+  formatDateTime, formatVnd, label, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { MilestoneFlow } from '../../sales/MilestoneFlow'
 import { dueText, enc, fmtNum, useIsOwner, type MilestoneTranche } from '../../sales/common'
@@ -25,16 +27,17 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
   const isP = batch.batchMode === 'P'
   const { owner } = useIsOwner()
   const money = useGet<MoneySummaryResponse>(`${base}/money-summary`)
-  const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null)
+  const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null, { batchCode: code })
   const visits = useGet<SiteVisitReportResponse[]>(isP ? `${base}/site-visits` : null)
   const decisions = useGet<DecisionResponse[]>(isP ? `${base}/decisions` : null)
+  const survival = useGet<SurvivalStatusResponse>(isP ? `${base}/survival-status` : null, undefined, { retry: false })
   const inSettlement = isSettlementStage(batch.status)
   const readiness = useGet<SettlementReadinessResponse>(inSettlement ? `${base}/settlement-readiness` : null)
-  const settlements = useGet<SettlementSummary[]>('/api/operator/settlements')
+  const settlements = useGet<PagedResultOfSettlementSummary>('/api/operator/settlements/paged', { batchCode: code, pageSize: 1 })
   const [propose, setPropose] = useState(false)
 
-  const published = settlements.data?.find((s) => s.batchCode === code)
-  const milestones = (tranches.data ?? []).filter((t) => t.batchCode === code)
+  const published = settlements.data?.items[0]
+  const milestones = tranches.data ?? []
   const names = Object.fromEntries((batch.costPlan?.milestones ?? []).map((m) => [m.no, m.name]))
   const openVotes = (decisions.data ?? []).filter((d) => d.status === 'Open')
   const pastVotes = (decisions.data ?? []).filter((d) => d.status !== 'Open')
@@ -47,7 +50,11 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
     state: c.met ? 'done' as const : 'bad' as const,
   }))
 
-  const failed = [money, tranches, readiness].find((q) => q.isError)
+  const failed = [money, tranches, readiness, survival].find((q) => q.isError)
+  // Phiếu thanh lý bị bác gần nhất: mốc so sánh khi người nuôi đề nghị lại.
+  const lastRejected = (decisions.data ?? [])
+    .filter((d) => d.kind === 'EarlyLiquidation' && d.status === 'Rejected')
+    .sort((a, b) => Date.parse(b.decidedAt ?? b.closesAt) - Date.parse(a.decidedAt ?? a.closesAt))[0]
 
   if (money.isPending) return <OpLoading />
   return (
@@ -83,6 +90,8 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         ]} />
       )}
 
+      {survival.data && <SurvivalSummary status={survival.data} audience="operator" />}
+
       {openVotes.length > 0 && (
         <OpPanel title="Đang biểu quyết">
           {openVotes.map((d) => <DecisionCard key={d.decisionNo} d={d} />)}
@@ -92,7 +101,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
       <UnpaidDebtNote debt={readiness.data?.unpaidDebts} />
 
       {closing && conditions.length > 0 && (
-        <OpPanel title="Chờ quyết toán" subtitle="Đủ cả sáu điều kiện thì Lô chuyển sang chờ quyết toán.">
+        <OpPanel title="Chờ quyết toán" subtitle="Đạt đủ mọi điều kiện thì Lô chuyển sang chờ quyết toán.">
           <OpMeter label="Điều kiện đã đạt" value={conditions.length - unmet.length} max={conditions.length} />
           {unmet.length > 0 && <OpFlow steps={conditionSteps(unmet)} />}
         </OpPanel>
@@ -127,12 +136,12 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
           <BatchLifecycleFlow status={batch.status} batchMode={batch.batchMode} hasHolding={batch.hasHolding} />
         </OpPanel>
       ) : !closing && conditions.length > 0 ? (
-        <OpMore label="Sáu điều kiện chờ quyết toán" count={unmet.length}>
+        <OpMore label="Điều kiện chờ quyết toán" count={unmet.length}>
           <OpFlow steps={conditionSteps(conditions)} />
         </OpMore>
       ) : null}
 
-      {propose && <ProposeDialog code={code} status={batch.status} onClose={() => setPropose(false)} />}
+      {propose && <ProposeDialog code={code} status={batch.status} survival={survival.data} last={lastRejected} onClose={() => setPropose(false)} />}
     </>
   )
 }
@@ -150,13 +159,20 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
         <StatusBadge kind="decision" value={d.status} />
       </div>
       <p>{d.proposal}</p>
+      {d.survival && (
+        <small className="rd-muted">
+          {d.source === 'AutoSurvival' ? `Hệ thống mở ở mốc ${d.triggerThresholdPct}%. ` : ''}
+          Lúc mở: {aliveText(d.survival.baseCount, d.survival.deadAtOpen)}. {d.status === 'Open' ? 'Hiện tại' : 'Lúc chốt'}: {aliveText(d.survival.baseCount, d.survival.deadLatest)}.
+        </small>
+      )}
+      {d.closeReason && CLOSE_NOTE[d.closeReason] && <small className="rd-muted">{CLOSE_NOTE[d.closeReason]}</small>}
       {scope && (
         <small className="rd-muted">
           Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} con loại 2 và ngoài cỡ` : ''})
         </small>
       )}
-      <OpMeter label="Đồng ý" value={d.yesCapital} max={d.eligibleCapital} display={`${fmtNum(d.yesPct)}%`} />
-      <OpMeter label="Không đồng ý" value={d.noCapital} max={d.eligibleCapital} display={`${fmtNum(d.noPct)}%`} tone="var(--danger)" />
+      <OpMeter label={choiceLabels(d.kind).Yes} value={d.yesCapital} max={d.eligibleCapital} display={`${fmtNum(d.yesPct)}%`} tone={d.kind === 'EarlyLiquidation' ? 'var(--danger)' : undefined} />
+      <OpMeter label={choiceLabels(d.kind).No} value={d.noCapital} max={d.eligibleCapital} display={`${fmtNum(d.noPct)}%`} tone={d.kind === 'EarlyLiquidation' ? 'var(--ok)' : 'var(--danger)'} />
       <small className="rd-muted">
         {d.decidedAt ? `Kết thúc ${formatDateTime(d.decidedAt)}` : `Hạn ${formatDateTime(d.closesAt)}${due ? ` (${due.text})` : ''}`} · vốn biểu quyết {formatVnd(d.eligibleCapital)}
       </small>
@@ -164,16 +180,33 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
   )
 }
 
-function ProposeDialog({ code, status, onClose }: { code: string; status: string; onClose: () => void }) {
+function ProposeDialog({ code, status, survival, last, onClose }: {
+  code: string; status: string; survival: SurvivalStatusResponse | undefined; last: DecisionResponse | undefined; onClose: () => void
+}) {
   const [kind, setKind] = useState<'EarlyLiquidation' | 'SurplusSale' | null>(null)
   const [proposal, setProposal] = useState('')
   const [hours, setHours] = useState<number | null>(72)
+  const [incident, setIncident] = useState<string | null>(null)
+  // Một khoá cho mỗi lần mở hộp: bấm gửi hai lần chỉ tạo một phiếu.
+  const [idempotencyKey] = useState(() => crypto.randomUUID())
+  const [openedAt] = useState(() => new Date().toISOString())
   const send = useSend<DecisionResponse, ProposeDecisionRequest>('post', `/api/batches/${enc(code)}/decisions`, {
     success: (d) => `Đã mở biểu quyết ${d.decisionNo}.`,
     quietError: true,
     onSuccess: onClose,
   })
-  const valid = !!kind && proposal.trim().length >= 10 && hours !== null && hours >= 1 && hours <= 336
+  const liquidation = kind === 'EarlyLiquidation'
+  // Máy chủ là nơi quyết định; khi chưa tải được tình trạng thì theo giai đoạn Lô.
+  const canLiquidate = survival ? survival.canPropose : LIQUIDATION_STAGES.includes(status)
+  const needsIncident = liquidation && !!survival?.needsNewIncident
+  const picked = survival?.incidents.find((i) => `${i.kind}:${i.id}` === incident)
+  const valid = !!kind && proposal.trim().length >= 10 && hours !== null && hours >= 1 && hours <= 336 && (!needsIncident || !!picked)
+  const submit = () => send.mutate({
+    kind: kind!, proposal: proposal.trim(), votingHours: hours ?? 72,
+    ...(needsIncident && picked ? (picked.kind === 'Alert' ? { incidentAlertId: picked.id } : { incidentEvidenceId: picked.id }) : {}),
+    ...(liquidation ? { idempotencyKey } : {}),
+  })
+  const deadAtClose = last?.survival?.deadLatest
 
   return (
     <OpConfirm
@@ -184,17 +217,34 @@ function ProposeDialog({ code, status, onClose }: { code: string; status: string
       pending={send.isPending}
       error={send.error}
       disabled={!valid}
-      onConfirm={() => send.mutate({ kind: kind!, proposal: proposal.trim(), votingHours: hours ?? 72 })}
+      onConfirm={submit}
       onClose={onClose}
     >
       <RadioCards
         value={kind}
         onChange={setKind}
         options={[
-          { value: 'EarlyLiquidation', label: 'Thanh lý sớm', hint: 'Dừng các mốc, bán hết cua còn lại', disabled: !LIQUIDATION_STAGES.includes(status) },
+          { value: 'EarlyLiquidation', label: 'Thanh lý sớm', hint: canLiquidate ? 'Dừng các mốc, bán hết cua còn lại' : survival?.proposeBlockedReason ?? 'Lô không còn ở giai đoạn thanh lý sớm.', disabled: !canLiquidate },
           { value: 'SurplusSale', label: 'Bán phần dư', hint: 'Khi bán cua dư dưới giá sàn, hoặc bên cam kết không mua' },
         ]}
       />
+      {liquidation && survival && survival.baseCount !== null && survival.alive !== null && survival.survivalPct !== null && (
+        <OpKv items={[
+          { label: 'Còn sống', value: `${survival.alive}/${survival.baseCount} con (${percent(survival.survivalPct)}%)` },
+          ...(deadAtClose != null && survival.dead !== null ? [{ label: 'Chết thêm từ lần chốt trước', value: `${Math.max(0, survival.dead - deadAtClose)} con` }] : []),
+          ...(last ? [{ label: 'Lần biểu quyết trước', value: `${last.decisionNo}, ${label('decision', last.status)}, ${formatDateTime(last.decidedAt ?? last.closesAt)}` }] : []),
+          { label: 'Thời điểm đề nghị', value: formatDateTime(openedAt) },
+        ]} />
+      )}
+      {needsIncident && (survival?.incidents.length ? (
+        <Field label="Sự cố mới làm căn cứ" required>
+          <RadioCards
+            value={incident}
+            onChange={setIncident}
+            options={survival.incidents.map((i) => ({ value: `${i.kind}:${i.id}`, label: i.label, hint: formatDateTime(i.at) }))}
+          />
+        </Field>
+      ) : <OpNote tone="warn">{NO_NEW_RISK}</OpNote>)}
       <Field label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">
         <TextArea rows={4} value={proposal} onChange={(e) => setProposal(e.target.value)} maxLength={1000} required />
       </Field>

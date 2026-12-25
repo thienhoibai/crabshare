@@ -1,6 +1,6 @@
 import type { PreorderResponse } from '../../shared/api/api.gen'
 import { OpError, OpLoading, OpMore, OpPanel, OpTodo, formatDateTime, formatVnd, type Todo } from '../../shared/ui/console'
-import { DELIVERY_ORDER, balanceOverdue, depositHoldExpired, orderHref, ordersHref, shipmentStage, useDeliveriesOf } from './customerData'
+import { DELIVERY_ORDER, awaitingHandover, balanceOverdue, depositHoldExpired, orderHref, ordersHref, shipmentStage, useDeliveriesOf } from './customerData'
 
 type CustomerTask = Todo & { dueAt?: string | null }
 const deadline = (task: CustomerTask) => (task.dueAt && Date.parse(task.dueAt)) || Number.MAX_SAFE_INTEGER
@@ -40,7 +40,7 @@ export function CustomerTasks({ orders, showEmpty = false }: { orders: PreorderR
       tone: 'gold' as const,
     })),
     ...shipments.filter((shipment) => shipmentStage(shipment) === 'pay' && shipment.acceptance?.debtPayable !== false).map((shipment) => ({
-      title: `${balanceOverdue(shipment) ? 'Trả nợ' : 'Trả phần còn lại của'} chuyến ${shipment.shipmentNo}`,
+      title: awaitingHandover(shipment) ? `Trả tiền để nhận cua · Đơn ${shipment.orderNo}` : `${balanceOverdue(shipment) ? 'Trả nợ' : 'Trả phần còn lại của'} chuyến ${shipment.shipmentNo}`,
       sub: `${formatVnd(shipment.acceptance?.balanceDue ?? 0)}${balanceOverdue(shipment) ? ', đã quá hạn' : shipment.acceptance?.balanceDueAt ? `, hạn ${formatDateTime(shipment.acceptance.balanceDueAt)}` : ''}`,
       href: orderHref(shipment.orderNo, `shipment-${shipment.shipmentNo}`),
       dueAt: shipment.acceptance?.balanceDueAt,

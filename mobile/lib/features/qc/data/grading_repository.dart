@@ -32,15 +32,23 @@ abstract interface class GradingRepository {
   });
   Future<GradeDecision> revise(
     String decisionNo, {
-    required String finalSize,
     required String finalGrade,
+    double? weightG,
+    double? carapaceLengthCm,
     String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
   });
 
-  /// Nhập số thước kẹp cho lượt đo; máy chủ tính lại đề xuất.
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm});
+  /// Nhập số thước kẹp cho lượt đo; máy chủ tính lại đề xuất. Kèm phiên bản đề xuất đang xem để không ghi chồng.
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  });
 }
 
 class ApiGradingRepository implements GradingRepository {
@@ -115,8 +123,9 @@ class ApiGradingRepository implements GradingRepository {
   @override
   Future<GradeDecision> revise(
     String decisionNo, {
-    required String finalSize,
     required String finalGrade,
+    double? weightG,
+    double? carapaceLengthCm,
     String? roeAssessment,
     required String reason,
     required CapturedPhoto photo,
@@ -124,7 +133,8 @@ class ApiGradingRepository implements GradingRepository {
     await dio.postJson(
       '${_decision(decisionNo)}/revise',
       data: FormData.fromMap({
-        'FinalSize': finalSize,
+        'WeightG': ?weightG?.toString(),
+        'CarapaceLengthCm': ?carapaceLengthCm?.toString(),
         'FinalGrade': finalGrade,
         'RoeAssessment': ?roeAssessment,
         'Reason': reason,
@@ -134,13 +144,25 @@ class ApiGradingRepository implements GradingRepository {
   );
 
   @override
-  Future<SessionMeasurements> caliper(String sessionNo, {double? lengthCm, double? widthCm, double? edgeBandMm}) async =>
-      SessionMeasurements.fromJson(
-        await dio.postJson(
-          '${_session(sessionNo)}/values',
-          data: {'carapaceLengthCm': lengthCm, 'carapaceWidthCm': widthCm, 'edgeBandMm': edgeBandMm},
-        ),
-      );
+  Future<SessionMeasurements> caliper(
+    String sessionNo, {
+    double? lengthCm,
+    double? widthCm,
+    double? edgeBandMm,
+    String? expectedDecisionNo,
+    int? expectedVersionNo,
+  }) async => SessionMeasurements.fromJson(
+    await dio.postJson(
+      '${_session(sessionNo)}/values',
+      data: {
+        'carapaceLengthCm': lengthCm,
+        'carapaceWidthCm': widthCm,
+        'edgeBandMm': edgeBandMm,
+        'expectedDecisionNo': ?expectedDecisionNo,
+        'expectedVersionNo': ?expectedVersionNo,
+      },
+    ),
+  );
 }
 
 final gradingRepositoryProvider = Provider<GradingRepository>((ref) => ApiGradingRepository(ref.watch(dioProvider)));

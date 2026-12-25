@@ -11,7 +11,9 @@ import type {
   BatchResponse,
   CancelBatchRequest,
   MoneySummaryResponse,
+  SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
+import { SurvivalSummary } from '../../../../shared/batch/survival'
 import {
   Field,
   Money,
@@ -136,6 +138,12 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
     undefined,
     { retry: false },
   )
+  // Tỷ lệ sống chỉ có ý nghĩa từ lúc Lô đã chốt vốn.
+  const survival = useGet<SurvivalStatusResponse>(
+    opened && b.batchMode === 'P' && b.status !== 'Funding' && b.status !== 'Cancelled' ? `${api}/survival-status` : null,
+    undefined,
+    { retry: false },
+  )
   const [cancelling, setCancelling] = useState(false)
   const [openingEarly, setOpeningEarly] = useState(false)
   const [reason, setReason] = useState('')
@@ -230,10 +238,13 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               { label: 'Cua đang ở trại', value: `${p.crabsAlive} con`, tone: 'ok' },
               { label: 'Ngày nuôi', value: p.daysRaised ?? '—' },
               { label: 'Đã chết', value: p.deadCrabs ?? 0, tone: p.deadCrabs ? 'danger' : undefined },
+              ...(p.lostCrabs ? [{ label: 'Thất thoát', value: p.lostCrabs, tone: 'danger' as const }] : []),
               { label: 'Đã duyệt hạng', value: p.gradedCrabs ?? 0, tone: 'info' },
             ]}
           />
         )}
+
+        {survival.data && <SurvivalSummary status={survival.data} audience="operator" />}
 
         {money.data && (
           <OpPanel title="Tiền của Lô" subtitle="Số dư tài khoản của Lô gồm cả tiền cọc và tiền hàng của khách.">

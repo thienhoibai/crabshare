@@ -14,7 +14,7 @@ namespace CrabShare.Api.Infrastructure.Persistence;
 /// Thêm tài khoản mẫu cho từng vai trò lên một CSDL đã có dữ liệu demo (Seed:DemoAccounts = true), để nhiều người tập demo cùng lúc.
 /// Mật khẩu giống các tài khoản mẫu khác (<see cref="DevDataSeeder.DemoPassword"/>). Email nào đã có thì bỏ qua, nên chạy lại không thêm gì;
 /// không sửa, không xoá dữ liệu đang có.
-/// Riêng nhà đầu tư mẫu đã xác minh mà chưa có số CCCD (tạo trước V110) thì được gắn số giả, để góp được vào Lô mới.
+/// Riêng nhà đầu tư mẫu đã xác minh mà chưa có số CCCD (tạo trước V114) thì được gắn số giả, để góp được vào Lô mới.
 /// Nhà đầu tư mới vào là góp vốn được ngay: đã qua eKYC (có lượt kiểm đạt, có số CCCD giả), đã xác nhận bản công bố rủi ro đang hiệu lực,
 /// có tài khoản nhận tiền đã khớp tên và địa chỉ nhận hàng có toạ độ.
 /// Cố ý không thêm Nhân viên kiểm phẩm: hệ thống bốc ngẫu nhiên người kiểm trong mọi tài khoản kiểm phẩm (BR-017), thêm người thì việc kiểm

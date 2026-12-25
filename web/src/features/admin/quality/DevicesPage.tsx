@@ -1,13 +1,13 @@
-/* /admin/devices — Thiết bị IoT của các hộ nuôi (GET /api/admin/devices): đăng ký, đổi khoá, cấp mã ghép nối, gỡ khỏi dàn, gỡ thiết bị. */
+/* /admin/devices — Thiết bị IoT của các hộ nuôi (GET /api/admin/devices?q=&operatorId=&type=&status=&page=): đăng ký, đổi khoá, cấp mã ghép nối, gỡ khỏi dàn, gỡ thiết bị. */
 import { useState } from 'react'
 import { KeyRound, LockOpen, Plus, RefreshCw, Trash2 } from '../../../shared/ui/icons'
 import type {
-  DeviceRegisteredResponse, DeviceResponse, PagedResultOfAdminOperatorResponse, PairingCodeIssuedResponse,
+  DevicePage, DeviceRegisteredResponse, DeviceResponse, PagedResultOfAdminOperatorResponse, PairingCodeIssuedResponse,
   UnpairRailCameraRequest,
 } from '../../../shared/api/api.gen'
 import {
-  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, QueryView, Select, StatusBadge,
-  formatDateTime, label, options, useGet, useSend,
+  Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpKv, OpModal, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge,
+  formatDateTime, label, options, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { useQueryClient } from '@tanstack/react-query'
 import DeviceKeyDialog from './DeviceKeyDialog'
@@ -219,9 +219,11 @@ function ManageDialog({
 
 export default function DevicesPage() {
   const queryClient = useQueryClient()
-  const [operatorId, setOperatorId] = useState('')
-  const [type, setType] = useState('')
-  const [status, setStatus] = useState('')
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const operatorId = filters.get('operatorId')
+  const type = filters.get('type')
+  const status = filters.get('status')
   const [registering, setRegistering] = useState(false)
   const [managing, setManaging] = useState<DeviceResponse | null>(null)
   const [rotating, setRotating] = useState<DeviceResponse | null>(null)
@@ -230,11 +232,10 @@ export default function DevicesPage() {
   const [removing, setRemoving] = useState<DeviceResponse | null>(null)
   const [issued, setIssued] = useState<IssuedSecret | null>(null)
 
-  const devices = useGet<DeviceResponse[]>('/api/admin/devices', { operatorId })
+  const devices = useGet<DevicePage>('/api/admin/devices', { q, operatorId, type, status, page: filters.page, pageSize: 20 })
   const operators = useGet<PagedResultOfAdminOperatorResponse>('/api/admin/operators', { PageSize: 100 })
   const farms = operators.data?.items ?? []
-  const farmName = (id: number | null) =>
-    id == null ? 'Chưa gắn hộ nuôi' : (farms.find((o) => o.operatorId === id)?.legalName ?? `Hộ nuôi số ${id}`)
+  const farmName = (d: DeviceResponse) => (d.operatorId == null ? 'Chưa gắn hộ nuôi' : d.operatorName ?? `Hộ nuôi số ${d.operatorId}`)
 
   const refreshDevices = () => { void queryClient.invalidateQueries({ queryKey: ['/api/admin/devices'] }) }
 
@@ -258,68 +259,63 @@ export default function DevicesPage() {
         action={<OpBtn onClick={() => setRegistering(true)}><Plus size={17} /> Đăng ký thiết bị</OpBtn>}
       />
       <div className="op-toolbar">
-        <Select aria-label="Lọc theo hộ nuôi" value={operatorId} onChange={(e) => setOperatorId(e.target.value)}>
+        <SearchBox label="Tìm thiết bị" placeholder="Mã thiết bị hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select aria-label="Lọc theo hộ nuôi" value={operatorId} onChange={(e) => filters.set({ operatorId: e.target.value })}>
           <option value="">Mọi hộ nuôi</option>
           {farms.map((o) => <option key={o.operatorId} value={o.operatorId}>{o.legalName}</option>)}
         </Select>
-        <Select aria-label="Lọc theo loại thiết bị" value={type} onChange={(e) => setType(e.target.value)}>
+        <Select aria-label="Lọc theo loại thiết bị" value={type} onChange={(e) => filters.set({ type: e.target.value })}>
           <option value="">Mọi loại</option>
           {options('deviceType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
-        <Select aria-label="Lọc theo trạng thái" value={status} onChange={(e) => setStatus(e.target.value)}>
+        <Select aria-label="Lọc theo trạng thái" value={status} onChange={(e) => filters.set({ status: e.target.value })}>
           <option value="">Mọi trạng thái</option>
           {options('device').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
       </div>
       <QueryView query={devices}>
-        {(list) => {
-          const rows = list.filter((d) => (!type || d.deviceType === type) && (!status || d.status === status))
-          const inUse = list.filter((d) => d.status !== 'Removed')
-          const pending = list.filter((d) => d.status === 'PendingPairing').length
-          const offline = list.filter((d) => d.status === 'Offline').length
-          const due = inUse.filter((d) => d.status !== 'PendingPairing' && d.calibrationDue).length
-          return (
-            <>
-              <OpFacts items={[
-                { label: 'Đang dùng', value: inUse.length },
-                { label: 'Đang hoạt động', value: list.filter((d) => d.status === 'Active').length, tone: 'ok' },
-                ...(pending ? [{ label: 'Chờ gắn dàn', value: pending, tone: 'warn' as const }] : []),
-                { label: 'Mất kết nối', value: offline, tone: offline ? 'danger' : undefined },
-                { label: 'Đến hạn hiệu chuẩn', value: due, tone: due ? 'warn' : undefined },
-              ]} />
-              <OpPanel>
-                <OpTable
-                  rows={rows}
-                  rowKey={(d) => d.deviceCode}
-                  empty={list.length === 0 ? 'Chưa có thiết bị nào' : 'Không có thiết bị nào khớp bộ lọc'}
-                  columns={[
-                    { key: 'code', header: 'Thiết bị', cell: (d) => <Cell main={<b className="op-mono">{d.deviceCode}</b>} sub={`${label('deviceType', d.deviceType)} · ${farmName(d.operatorId)}`} /> },
-                    { key: 'scope', header: 'Phạm vi', cell: (d) => scopeText(d) },
-                    {
-                      key: 'status', header: 'Trạng thái',
-                      cell: (d) => (
-                        <span className="op-inline">
-                          <StatusBadge kind="device" value={d.status} />
-                          {d.calibrationDue && d.status !== 'Removed' && d.status !== 'PendingPairing' && <OpBadge tone="warn">Đến hạn hiệu chuẩn</OpBadge>}
-                        </span>
-                      ),
-                    },
-                    { key: 'seen', header: 'Tín hiệu gần nhất', cell: (d) => (d.lastSeenAt ? formatDateTime(d.lastSeenAt) : 'Chưa có') },
-                    { key: 'calibration', header: 'Hiệu chuẩn gần nhất', cell: (d) => (d.lastCalibratedAt ? formatDateTime(d.lastCalibratedAt) : 'Chưa có') },
-                    { key: 'actions', header: '', cell: (d) => <OpBtn variant="ghost" sm onClick={() => setManaging(d)}>Quản lý</OpBtn> },
-                  ]}
-                />
-              </OpPanel>
-            </>
-          )
-        }}
+        {({ items, page, pageSize, total, summary }) => (
+          <>
+            <OpFacts items={[
+              { label: 'Đang dùng', value: summary.inUse },
+              { label: 'Đang hoạt động', value: summary.active, tone: 'ok' },
+              ...(summary.pendingPairing ? [{ label: 'Chờ gắn dàn', value: summary.pendingPairing, tone: 'warn' as const }] : []),
+              { label: 'Mất kết nối', value: summary.offline, tone: summary.offline ? 'danger' : undefined },
+              { label: 'Đến hạn hiệu chuẩn', value: summary.calibrationDue, tone: summary.calibrationDue ? 'warn' : undefined },
+            ]} />
+            <OpPanel>
+              <OpTable
+                rows={items}
+                rowKey={(d) => d.deviceCode}
+                empty={q || operatorId || type || status ? 'Không có thiết bị nào khớp bộ lọc' : 'Chưa có thiết bị nào'}
+                columns={[
+                  { key: 'code', header: 'Thiết bị', cell: (d) => <Cell main={<b className="op-mono">{d.deviceCode}</b>} sub={`${label('deviceType', d.deviceType)} · ${farmName(d)}`} /> },
+                  { key: 'scope', header: 'Phạm vi', cell: (d) => scopeText(d) },
+                  {
+                    key: 'status', header: 'Trạng thái',
+                    cell: (d) => (
+                      <span className="op-inline">
+                        <StatusBadge kind="device" value={d.status} />
+                        {d.calibrationDue && d.status !== 'Removed' && d.status !== 'PendingPairing' && <OpBadge tone="warn">Đến hạn hiệu chuẩn</OpBadge>}
+                      </span>
+                    ),
+                  },
+                  { key: 'seen', header: 'Tín hiệu gần nhất', cell: (d) => (d.lastSeenAt ? formatDateTime(d.lastSeenAt) : 'Chưa có') },
+                  { key: 'calibration', header: 'Hiệu chuẩn gần nhất', cell: (d) => (d.lastCalibratedAt ? formatDateTime(d.lastCalibratedAt) : 'Chưa có') },
+                  { key: 'actions', header: '', cell: (d) => <OpBtn variant="ghost" sm onClick={() => setManaging(d)}>Quản lý</OpBtn> },
+                ]}
+              />
+              <Pager page={page} pageSize={pageSize} total={total} onChange={(n) => filters.set({ page: n })} />
+            </OpPanel>
+          </>
+        )}
       </QueryView>
 
       {registering && <DeviceRegisterDialog operators={farms.filter((o) => o.status === 'Approved')} onClose={() => setRegistering(false)} onRegistered={onRegistered} />}
       {managing && (
         <ManageDialog
           device={managing}
-          farm={farmName(managing.operatorId)}
+          farm={farmName(managing)}
           onClose={() => setManaging(null)}
           onRotate={() => { setRotating(managing); setManaging(null) }}
           onReissuePairing={() => { setReissuing(managing); setManaging(null) }}

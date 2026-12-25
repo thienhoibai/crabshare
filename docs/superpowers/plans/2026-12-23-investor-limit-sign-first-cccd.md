@@ -15,7 +15,7 @@
 - Tiền là số nguyên đồng: `long`, `DECIMAL(18,0)`, `number`, `int`. Không dùng số thực cho tiền.
 - Chữ trên giao diện là tiếng Việt. Lỗi nghiệp vụ ném `BusinessRuleException(code, message)` (422), trùng ném `ConflictException` (409).
 - Đổi tiền, hợp đồng, trạng thái: trong `db.InTransactionAsync`, gọi `audit.LockAsync` trước, ghi `audit.WriteAsync`. Email gửi sau khi commit.
-- Không sửa migration đã có. `develop` đã dùng tới V108, nên kế hoạch này dùng V109, V110, V111.
+- Không sửa migration đã có. `develop` đã dùng tới V112, nên kế hoạch này dùng V113, V114, V115.
 - Số CCCD không được vào log, audit, URL, thông báo lỗi. Chỉ lưu mã băm có khóa và 4 số cuối.
 - Lô có `funding_policy_version` trống chạy đúng như trước. Test cũ dùng lô loại này không được sửa. Test duyệt lô qua API nhận lô mới, cách xử lý ở Task 1 Step 8.
 - `api.gen.ts`, `endpoints.gen.md` không sửa tay: chạy API rồi `node scripts/gen-api-types.mjs` trong `web/`.
@@ -36,7 +36,7 @@
 ### Task 1: Tính và khóa giới hạn lúc duyệt lô
 
 **Files:**
-- Create: `database/migrations/V109__funding_policy_limits.sql`, `backend/src/CrabShare.Api/Features/Funding/FundingPolicy.cs`, `backend/src/CrabShare.Api/Infrastructure/Persistence/FundingEntities.Custom.cs`
+- Create: `database/migrations/V113__funding_policy_limits.sql`, `backend/src/CrabShare.Api/Features/Funding/FundingPolicy.cs`, `backend/src/CrabShare.Api/Infrastructure/Persistence/FundingEntities.Custom.cs`
 - Modify: `Common/Parameters/PlatformParameters.cs`, `Features/Batches/BatchReviewService.cs`, `web/src/features/admin/parameterMeta.ts`
 - Test: `FundingPolicyTests.cs`, `FundingPolicyDatabaseTests.cs` (mới, trong `backend/tests/CrabShare.Api.Tests/`), `Br15/Br15Scenario.cs`, `Br15/BatchLifecycleTests.cs`
 
@@ -59,7 +59,7 @@ public void Limits(long target, long minViable, long min, long max)
 
 - [ ] **Step 2: Chạy, thấy lỗi biên dịch.** `dotnet test backend/tests/CrabShare.Api.Tests --filter FundingPolicyTests`
 - [ ] **Step 3: Viết `FundingPolicy`.** `Min = max(minParam, ceil(target / maxInvestors))`; `Max = min(round(target × maxPct / 100, AwayFromZero), floor(minViable / 2))`. Chạy lại, đạt.
-- [ ] **Step 4: Migration V109.** `batch`: `funding_policy_version INT NULL`, `max_investor_contribution DECIMAL(18,0) NULL`, CHECK hai cột cùng trống hoặc cùng có. `contribution`: `paid_at DATETIMEOFFSET(3) NULL`, `sign_notice_stage TINYINT NOT NULL DEFAULT 0`. `platform_parameter`: `MaxInvestorsPerBatch` = 10, `MaxInvestorPct` = 40, `effective_from` `2026-01-01T00:00:00+07:00`, chỉ thêm khi chưa có (mẫu ở V102 mục 2).
+- [ ] **Step 4: Migration V113.** `batch`: `funding_policy_version INT NULL`, `max_investor_contribution DECIMAL(18,0) NULL`, CHECK hai cột cùng trống hoặc cùng có. `contribution`: `paid_at DATETIMEOFFSET(3) NULL`, `sign_notice_stage TINYINT NOT NULL DEFAULT 0`. `platform_parameter`: `MaxInvestorsPerBatch` = 10, `MaxInvestorPct` = 40, `effective_from` `2026-01-01T00:00:00+07:00`, chỉ thêm khi chưa có (mẫu ở V102 mục 2).
 - [ ] **Step 5: Thêm hai tham số** vào `ParamKeys.Known`: khoảng 2–100 "Số người góp tối đa mỗi Lô", khoảng 10–50 "Mức góp tối đa mỗi người (% vốn mục tiêu)". `MaxInvestorsPerBatch` vào `IntegerOnlyKeys`. Thêm vào `PARAMETER_META`, nhóm "Góp vốn".
 - [ ] **Step 6: Viết test duyệt lô** `Approving_a_batch_freezes_limits` (lô 20 triệu, ngưỡng 80% → `MinContribution` 2.000.000, `MaxInvestorContribution` 8.000.000, `FundingPolicyVersion` 1; đổi tham số sau đó, lô không đổi) và `Batch_that_cannot_be_split_is_not_approved` (422 `batch.investor_limits_unreachable`, lô vẫn chờ duyệt) với hai trường hợp: vốn mục tiêu 2 triệu; vốn tối thiểu mở lô chỉ 15% vốn mục tiêu.
 - [ ] **Step 7: Sửa `BatchReviewService`.** Tính **sau** dòng `b.TargetCapital = b.MaxCapital = perCrab * b.SeedQuantity`, vì trước đó vốn mục tiêu chưa chốt; bỏ phép gán `MinContribution` cũ ở khối lô P. `Max < Min` thì ném lỗi trên, câu báo "Lô chưa chia được cho nhiều nhà đầu tư. Tăng số con hoặc nâng vốn tối thiểu mở Lô rồi gửi lại."
@@ -99,7 +99,7 @@ public void Limits(long target, long minViable, long min, long max)
 ### Task 3: Một CCCD một tài khoản nhà đầu tư
 
 **Files:**
-- Create: `database/migrations/V110__investor_id_digest.sql`, `Infrastructure/Persistence/InvestorIdentity.Custom.cs`
+- Create: `database/migrations/V114__investor_id_digest.sql`, `Infrastructure/Persistence/InvestorIdentity.Custom.cs`
 - Modify: `Infrastructure/Ekyc/EkycProvider.cs`, `QrCccdEkycProvider.cs`, `Features/Accounts/AccountService.cs`, `AccountDtos.cs`, `Features/Funding/FundingService.cs`, `Features/Parties/PartyDirectory.cs`, `Infrastructure/Persistence/DemoAccountsSeeder.cs`, `DevDataSeeder.cs`
 - Test: `KycDatabaseTests.cs`, `EkycQrSimulatorTests.cs`, `FundingPolicyDatabaseTests.cs`
 
@@ -197,7 +197,7 @@ Hiện Admin duyệt ngoại lệ eKYC mà không cần số CCCD, nên phải b
 ### Task 9: Hợp đồng mẫu CT-2026-08 và tài liệu
 
 **Files:**
-- Create: `database/reference/contract-template-CT-2026-08.md`, `database/migrations/V111__contract_template_ct_2026_08.sql`
+- Create: `database/reference/contract-template-CT-2026-08.md`, `database/migrations/V115__contract_template_ct_2026_08.sql`
 - Modify: `Features/Contracts/ContractService.cs`, `docs/business-context.md`, `docs/business-open-questions.md`, README của `Funding`, `Contracts`, `Accounts`
 - Test: `ContractDatabaseTests.cs`, `Br15/MortalityVotePolicyTests.cs`
 

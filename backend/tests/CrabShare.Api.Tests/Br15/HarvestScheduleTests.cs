@@ -47,6 +47,7 @@ public sealed class HarvestScheduleTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var (min, _) = await ScheduleAsync(set.Batch.BatchId, 2, 20);
         using var farmer = set.Batch.Farmer.Client(f);
 
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         var res = await Br15Fixture.PostJson(farmer, $"/api/batches/{set.Batch.Code}/start-harvest", new { reasonCode = "SizeReached" });
         Assert.Equal("harvest.too_early", await Br15Fixture.ErrorCode(res));
 
@@ -62,6 +63,7 @@ public sealed class HarvestScheduleTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var (min, _) = await ScheduleAsync(set.Batch.BatchId, 0, 10);
         await ScheduleAsync(set.Batch.BatchId, min + 1, 10);
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         var url = $"/api/batches/{set.Batch.Code}/start-harvest";
 
         Assert.Equal("harvest.early_reason_required", await Br15Fixture.ErrorCode(await farmer.PostAsync(url, null)));
@@ -86,6 +88,7 @@ public sealed class HarvestScheduleTests(Br15Fixture f) : IClassFixture<Br15Fixt
         var (min, _) = await ScheduleAsync(set.Batch.BatchId, 0, 0);
         await ScheduleAsync(set.Batch.BatchId, min + 5, 2);
         using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
         var ok = await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
         Assert.Equal("Harvesting", ok.GetProperty("status").GetString());
     }
@@ -108,8 +111,8 @@ public sealed class HarvestScheduleTests(Br15Fixture f) : IClassFixture<Br15Fixt
 
         var id = pending.GetProperty("id").GetInt64();
         using var admin = f.Admin();
-        var list = await Br15Fixture.Body(await admin.GetAsync("/api/admin/holding-extensions?status=Pending"));
-        Assert.Contains(list.EnumerateArray(), e => e.GetProperty("id").GetInt64() == id);
+        var list = await Br15Fixture.Body(await admin.GetAsync("/api/admin/holding-extensions?status=Pending&pageSize=100"));
+        Assert.Contains(list.GetProperty("items").EnumerateArray(), e => e.GetProperty("id").GetInt64() == id);
         Assert.Equal("holding.extension_reject_note", await Br15Fixture.ErrorCode(
             await Br15Fixture.PostJson(admin, $"/api/admin/holding-extensions/{id}/decision", new { approve = false })));
         var approved = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/holding-extensions/{id}/decision", new { approve = true, note = "Đồng ý" }));

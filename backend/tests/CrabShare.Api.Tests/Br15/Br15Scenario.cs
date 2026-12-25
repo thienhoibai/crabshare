@@ -295,31 +295,41 @@ public static class Br15Scenario
     public sealed record CrabSet(BatchHandle Batch, IReadOnlyList<string> CrabCodes, long SupplierPartyId);
 
     /// <summary>
-    /// Nhân viên kiểm phẩm được phân cân phân hạng Lô, đã điểm danh tại trại. Lô dựng thẳng trong CSDL (không qua bước bắt đầu thu hoạch
-    /// hoặc đóng phiếu nhận) chưa có ai được phân thì phân một người mới.
+    /// Nhân viên kiểm phẩm được phân cân phân hạng Lô, đã nhận lịch và điểm danh tại trại hôm nay. Ghi thẳng vào CSDL cho các bộ test
+    /// không kiểm luồng lịch thu hoạch (luồng đó kiểm ở HarvestQc*Tests).
     /// </summary>
     public static async Task<HttpClient> WeigherAsync(Br15Fixture f, string batchCode)
+        => f.Client(await ArriveInspectorAsync(f, batchCode), Roles.QcInspector);
+
+    /// <summary>Dựng kế hoạch buổi (không giới hạn khung giờ) và người kiểm đã có mặt, để Lô bắt đầu thu hoạch được.</summary>
+    public static async Task<long> ArriveInspectorAsync(Br15Fixture f, string batchCode)
     {
-        long qcId;
-        await using (var db = f.OpenDb())
+        await using var db = f.OpenDb();
+        // Cùng đồng hồ với API để "điểm danh hôm nay" đúng cả khi bộ test thay đồng hồ.
+        var now = f.Factory.Services.GetRequiredService<TimeProvider>().GetUtcNow();
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchCode == batchCode);
+        var assignment = await db.QcAssignments.SingleOrDefaultAsync(a => a.BatchId == batch.BatchId && a.AssignmentKind == "GradingSession" && a.Status == "Assigned");
+        if (assignment is null)
         {
-            var batchId = await db.Batches.Where(b => b.BatchCode == batchCode).Select(b => b.BatchId).SingleAsync();
-            var mine = db.QcAssignments.Where(a => a.BatchId == batchId && a.AssignmentKind == "GradingSession" && a.Status == "Assigned");
-            qcId = await mine.Select(a => a.QcUserId).SingleOrDefaultAsync();
-            if (qcId == 0)
+            assignment = new QcAssignment
             {
-                qcId = await f.CreateUserAsync("Kiểm phẩm cân", Roles.QcInspector);
-                db.QcAssignments.Add(new QcAssignment
-                {
-                    AssignmentKind = "GradingSession", BatchId = batchId, TargetType = "Batch", TargetId = batchId, QcUserId = qcId,
-                    AssignedAt = DateTimeOffset.UtcNow, Status = "Assigned",
-                });
-                await db.SaveChangesAsync();
-            }
+                AssignmentKind = "GradingSession", BatchId = batch.BatchId, TargetType = "Batch", TargetId = batch.BatchId,
+                QcUserId = await f.CreateUserAsync("Kiểm phẩm cân", Roles.QcInspector), AssignedAt = now, Status = "Assigned",
+            };
+            db.QcAssignments.Add(assignment);
         }
-        var client = f.Client(qcId, Roles.QcInspector);
-        await Br15Fixture.Body(await client.PostAsync($"/api/qc/batches/{batchCode}/grading/check-in", null));
-        return client;
+        assignment.ResponseStatus = "Accepted";
+        assignment.RespondedAt ??= now;
+        assignment.ArrivedAt = now;
+        assignment.ArrivalMethod = "Direct";
+        if (batch.HasHolding && !await db.HarvestVisits.AnyAsync(v => v.BatchId == batch.BatchId))
+            db.HarvestVisits.Add(new HarvestVisit
+            {
+                BatchId = batch.BatchId, ScheduledDate = DateOnly.FromDateTime(now.ToOffset(TimeSpan.FromHours(7)).DateTime),
+                StartedAt = batch.Status is "Harvesting" or "Liquidating" ? now : null, CreatedAt = now, UpdatedAt = now,
+            });
+        await db.SaveChangesAsync();
+        return assignment.QcUserId;
     }
 
     /// <summary>

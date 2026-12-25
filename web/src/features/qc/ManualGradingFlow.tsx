@@ -15,9 +15,11 @@ import {
 import { RefreshCw, Scale } from '../../shared/ui/icons'
 import { ManualMeasureForm, measurementsPath } from './ManualMeasureForm'
 import { ManualReviewCard } from './ManualReviewCard'
+import { MissingCrabDialog } from './MissingCrabDialog'
 import { isUncertain } from './decisionSend'
 import {
-  candidatesOf, isDecided, isLocked, isPending, latestValues, lockedDecision, newerOf, type Candidate, type ManualLock, type ValueKey,
+  candidatesOf, isDecided, isLocked, isPending, latestValues, lockedDecision, newerOf, stockQuery, type Candidate, type ManualLock,
+  type ValueKey, type WaitingStock,
 } from './manualGrading'
 import { BatchOutcome, useArmed } from './parts'
 import { ruleSetOf } from './qc'
@@ -42,6 +44,10 @@ export interface ManualContext {
   onSending: (sending: boolean) => void
   /** Mở tab Chờ duyệt, bám theo quyết định nếu có. */
   onQueue: (decisionNo?: string) => void
+  /** Con đang chờ xác minh hộp trống. */
+  underCheck?: ReadonlySet<string>
+  /** Được báo không tìm thấy cua (người kiểm đang phân, đã điểm danh, lô lưu nuôi). */
+  canReportMissing?: boolean
 }
 
 const enc = encodeURIComponent
@@ -96,16 +102,16 @@ function CrabHead({ crabCode, slotCode, badge = true, titleRef }: {
 
 export function ManualGradingFlow({ batchCode, stock, switcher, ...ctx }: ManualContext & {
   batchCode: string
-  /** Trạng thái tồn của con còn chờ cân: Holding với lô lưu nuôi, Received với lô không lưu nuôi. */
-  stock: 'Holding' | 'Received'
+  /** Trạng thái tồn của con còn chờ cân (stockToWeigh). */
+  stock: WaitingStock[]
   /** Bộ chọn cách cân, chỉ hiện khi chưa mở lượt nào. */
   switcher?: ReactNode
 }) {
-  const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batchCode)}/crab-units`, { status: stock })
+  const crabs = useGet<CrabUnitResponse[]>(`/api/batches/${enc(batchCode)}/crab-units`, stockQuery(stock))
   const open = useUnfinished(batchCode)
   const { lock } = ctx
   const candidates = crabs.data && open.data
-    ? candidatesOf({ crabs: crabs.data, stock, decisions: ctx.decisions, done: ctx.done, open: open.data })
+    ? candidatesOf({ crabs: crabs.data, stock, decisions: ctx.decisions, done: ctx.done, open: open.data, excluded: ctx.underCheck })
     : null
   const reload = () => { void crabs.refetch(); void open.refetch() }
 
@@ -125,7 +131,7 @@ export function ManualGradingFlow({ batchCode, stock, switcher, ...ctx }: Manual
 
 /* ---------- chọn con và mở lượt ---------- */
 
-function PickCard({ batchCode, candidates, switcher, reload, summary, decisions, done, synced, onLock, onQueue }: ManualContext & {
+function PickCard({ batchCode, candidates, switcher, reload, summary, decisions, done, synced, onLock, onQueue, canReportMissing }: ManualContext & {
   batchCode: string
   candidates: NonNullable<ReturnType<typeof candidatesOf>>
   switcher?: ReactNode
@@ -138,6 +144,7 @@ function PickCard({ batchCode, candidates, switcher, reload, summary, decisions,
   const [chosen, setChosen] = useState<Candidate | null>(null)
   const [suggested, setSuggested] = useState<string | null>(null)
   const [changing, setChanging] = useState(resumable.length > 1)
+  const [missing, setMissing] = useState(false)
   const [phase, setPhase] = useState<'idle' | 'sending' | 'checking' | 'unknown'>('idle')
   const [error, setError] = useState<string | null>(null)
   const gate = useRef(false)
@@ -272,7 +279,14 @@ function PickCard({ batchCode, candidates, switcher, reload, summary, decisions,
             </OpBtn>
           )}
         {!changing && all.length > 1 && <OpBtn key="change" type="button" variant="ghost" disabled={busy} onClick={() => setChanging(true)}>Đổi con</OpBtn>}
+        {canReportMissing && crab.slotCode && !crab.open && (
+          <OpBtn key="missing" type="button" variant="ghost" disabled={busy} onClick={() => setMissing(true)}>Báo không tìm thấy cua</OpBtn>
+        )}
       </div>
+      {missing && (
+        <MissingCrabDialog batchCode={batchCode} crabCode={crab.crabCode} slotCode={crab.slotCode} onClose={() => setMissing(false)}
+          onReported={() => { setChosen(null); setError(null); reload() }} />
+      )}
     </OpPanel>
   )
 }
@@ -326,7 +340,8 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
   const queryClient = useQueryClient()
   const data = useGet<SessionMeasurementsResponse>(measurementsPath(lock.sessionNo))
   const titleRef = useRef<HTMLHeadingElement>(null)
-  const [editing, setEditing] = useState<ValueKey | null>(null)
+  /** Biểu mẫu số đo đang mở và đề xuất lúc mở (null: nhập lần đầu). Giữ tới khi lưu hoặc QC bỏ, để bản ghi nơi khác không thay mất số đang gõ. */
+  const [draft, setDraft] = useState<{ base: GradeDecisionResponse | null; focus: ValueKey } | null>(null)
   /** Quyết định QC đang xem (null: chưa có đề xuất, undefined: chưa đọc lượt). Bản khác tới thì khoá và để QC tự mở, không thay ngay dưới tay. */
   const [seen, setSeen] = useState<string | null | undefined>(undefined)
   const [cancelling, setCancelling] = useState(false)
@@ -340,10 +355,14 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
 
   const res = data.data
   const decision = res ? lockedDecision(res, lock) : null
-  if (res && seen === undefined) setSeen(decision?.decisionNo ?? null)
+  if (res && seen === undefined) {
+    setSeen(decision?.decisionNo ?? null)
+    if (res.session.status === 'Open') setDraft({ base: null, focus: 'weightG' })
+  }
+  const entering = draft ?? (res?.session.status === 'Open' ? { base: null, focus: 'weightG' as const } : null)
 
   // Đổi từ nhập số sang duyệt thì đưa tiêu điểm lên đầu thẻ.
-  const reviewing = !!decision && !editing && res?.session.status === 'Measured'
+  const reviewing = !!decision && !entering && res?.session.status === 'Measured'
   const wasReviewing = useRef<boolean | null>(null)
   useEffect(() => {
     if (reviewing && wasReviewing.current === false) showCard(titleRef.current)
@@ -376,7 +395,13 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
 
   const rule = ruleSetOf(standards.data, summary.crabType, decision?.ruleSetVersion ?? summary.ruleSetVersion ?? -1)
   const needsBand = rule ? rule.rules.some((r) => r.metric === 'EdgeBandMm') : summary.crabType.includes('Roe')
-  const saved = (next: SessionMeasurementsResponse) => { setSeen(lockedDecision(next, lock)?.decisionNo ?? null); setEditing(null) }
+  const saved = (next: SessionMeasurementsResponse) => { setSeen(lockedDecision(next, lock)?.decisionNo ?? null); setDraft(null) }
+  const viewLatest = () => {
+    void data.refetch().then((r) => {
+      setSeen((r.data ? lockedDecision(r.data, lock) : null)?.decisionNo ?? null)
+      setDraft(null)
+    })
+  }
 
   // Bản hiện hành của con này trong danh sách của Lô, có thể thuộc lượt đo khác.
   const listed = decisions.find((d) => d.crabCode === lock.crabCode)
@@ -393,11 +418,20 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {cancelBox}
     </>)
 
-  if (res.session.status === 'Open') return (
+  const role = latest ? roleOf(latest) : null
+  if (role === 'holder') return leave('Bạn đã giữ lại con này. Chờ người kiểm thứ hai.', 'info', 'Cân con khác')
+  if (latest && role !== 'session') return leave('Con này không còn phân cho bạn duyệt ở đây.', 'info', 'Cân con khác',
+    role === 'second' ? <OpBtn type="button" variant="ghost" onClick={() => { onLock(null); onQueue(latest.decisionNo) }}>Mở Chờ duyệt</OpBtn> : undefined)
+
+  if (entering) return (
     <>
       {shell(
-        <ManualMeasureForm lock={lock} data={res} needsBand={needsBand} onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
-          <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setCancelling(true)}>Hủy lượt</OpBtn>
+        <ManualMeasureForm key={entering.base?.decisionNo ?? 'first'} lock={lock} data={res} needsBand={needsBand} focus={entering.focus}
+          conflict={(latest?.decisionNo ?? null) !== (entering.base?.decisionNo ?? null)} onViewLatest={viewLatest}
+          onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
+          {res.session.status === 'Open'
+            ? <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setCancelling(true)}>Hủy lượt</OpBtn>
+            : entering.base && <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setDraft(null)}>Bỏ sửa</OpBtn>}
         </ManualMeasureForm>,
       )}
       {cancelBox}
@@ -410,17 +444,6 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {cancelBox}
       <div className="qc-acts"><OpBtn type="button" disabled={data.isFetching} onClick={() => void data.refetch()}><RefreshCw size={16} /> Tải lại</OpBtn></div>
     </>,
-  )
-  const role = roleOf(latest)
-  if (role === 'holder') return leave('Bạn đã giữ lại con này. Chờ người kiểm thứ hai.', 'info', 'Cân con khác')
-  if (role !== 'session') return leave('Con này không còn phân cho bạn duyệt ở đây.', 'info', 'Cân con khác',
-    role === 'second' ? <OpBtn type="button" variant="ghost" onClick={() => { onLock(null); onQueue(latest.decisionNo) }}>Mở Chờ duyệt</OpBtn> : undefined)
-
-  if (editing) return shell(
-    <ManualMeasureForm key={`edit-${decision.decisionNo}`} lock={lock} data={res} needsBand={needsBand} focus={editing}
-      onSaved={saved} onRefused={refuse} onDirty={onDirty} onBusy={report}>
-      <OpBtn type="button" variant="ghost" disabled={busy} onClick={() => setEditing(null)}>Bỏ sửa</OpBtn>
-    </ManualMeasureForm>,
   )
 
   const stale = !!newer || decision.decisionNo !== seen || !isPending(decision)
@@ -436,7 +459,7 @@ function SessionCard({ lock, slotCode, hasNext, summary, decisions, standards, r
       {!stale && (
         <ManualReviewCard key={decision.decisionNo} decision={decision} crabType={summary.crabType} ruleSet={rule} reloadRules={() => void standards.refetch()}
           values={latestValues(res)} recordedAt={res.values.at(-1)?.recordedAt ?? res.session.capturedAt} hasNext={hasNext}
-          onRemeasure={setEditing} onCommitted={onDone} onRefused={refuse} onBusy={report} />
+          onRemeasure={(focus) => setDraft({ base: decision, focus })} onCommitted={onDone} onRefused={refuse} onBusy={report} />
       )}
     </>,
   )

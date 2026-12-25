@@ -50,7 +50,7 @@ export function BatchLifecycleFlow({
   return (
     <>
       <OpFlow steps={steps} />
-      <p className="rd-muted">Chưa đến kỳ quyết toán. Hệ thống kiểm 6 điều kiện chốt sổ từ giai đoạn giao bán.</p>
+      <p className="rd-muted">Chưa đến kỳ quyết toán. Hệ thống kiểm các điều kiện chốt sổ từ giai đoạn giao bán.</p>
     </>
   )
 }

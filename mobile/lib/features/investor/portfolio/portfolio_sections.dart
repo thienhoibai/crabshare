@@ -9,6 +9,7 @@ import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/lifecycle_stepper.dart';
 import '../../../shared/widgets/pill_tabs.dart' as ui_tabs;
+import '../../../shared/survival.dart';
 import '../../../shared/widgets/sensor_chart.dart';
 import '../data/batch_repository.dart';
 import '../data/decision_repository.dart';
@@ -362,7 +363,9 @@ class VotesSection extends ConsumerWidget {
       );
     }
     final provider = batchDecisionsProvider(item.batch.code);
-    return ref.watch(provider).when(
+    final survivalProvider = survivalStatusProvider(item.batch.code);
+    final survival = ref.watch(survivalProvider);
+    final votes = ref.watch(provider).when(
       skipLoadingOnReload: true,
       loading: () => const SectionLoading(),
       error: (error, _) =>
@@ -384,6 +387,23 @@ class VotesSection extends ConsumerWidget {
                 ],
               ],
             ),
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ...survival.when(
+          skipLoadingOnReload: true,
+          loading: () => const <Widget>[],
+          error: (error, _) => [
+            SectionError(error: error, onRetry: () => ref.invalidate(survivalProvider)),
+            const SizedBox(height: 12),
+          ],
+          data: (status) => status.applies
+              ? [SurvivalSummaryCard(status: status), const SizedBox(height: 12)]
+              : const <Widget>[],
+        ),
+        votes,
+      ],
     );
   }
 }

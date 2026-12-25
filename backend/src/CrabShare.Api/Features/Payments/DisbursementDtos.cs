@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using CrabShare.Api.Common.Paging;
 
 namespace CrabShare.Api.Features.Payments;
 
@@ -43,7 +44,19 @@ public sealed record TrancheResponse(
     string? MilestoneKind = null, string? MilestoneName = null, DateTimeOffset? StockedAt = null, DateTimeOffset? MidCycleEligibleAt = null,
     string? BlockerCode = null, string? BlockerOwner = null, long? OverduePayableVnd = null, int? OverduePayableCount = null,
     bool? HasPendingPayableProof = null, DateTimeOffset? ExplanationRequestedAt = null, DateTimeOffset? ExplanationSubmittedAt = null,
-    string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null);
+    string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null,
+    MidCycleDossierSummary? Dossier = null);
+
+/// <summary>Bộ lọc hàng đợi giải ngân. Status để trống là các đợt đang chờ xử lý. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+public sealed class TrancheListQuery : SearchQuery
+{
+    [AllowedValues(null, "Planned", "Requested", "NeedsExplanation", "Released", "Blocked", "Stopped")]
+    public string? Status { get; set; }
+}
+
+/// <summary>Việc còn lại của cả hàng đợi, không theo bộ lọc đang chọn.</summary>
+public sealed record TrancheSummary(int RequestedCount, long RequestedAmount, int ExplanationCount);
+public sealed record TranchePage(IReadOnlyList<TrancheResponse> Items, int Page, int PageSize, int Total, TrancheSummary Summary);
 
 /// <summary>Lý do khi admin yêu cầu giải trình hoặc dừng chi.</summary>
 public sealed class TrancheDecisionRequest

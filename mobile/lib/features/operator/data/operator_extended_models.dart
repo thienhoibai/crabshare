@@ -1,4 +1,5 @@
 import '../../../core/api/json.dart';
+import '../../../shared/survival.dart';
 import '../../customer/data/customer_models.dart';
 
 /// Hồ sơ hộ nuôi: GET /api/operators/me, POST /api/operators, PUT /api/operators/me.
@@ -1338,8 +1339,15 @@ class OperatorDecisionItem {
     required this.noPct,
     this.closesAt,
     this.decidedAt,
+    this.source,
+    this.triggerThresholdPct,
+    this.closeReason,
+    this.survival,
   });
 
+  final String? source, closeReason;
+  final int? triggerThresholdPct;
+  final SurvivalVote? survival;
   final String decisionNo;
   final String kind;
   final String proposal;
@@ -1364,6 +1372,10 @@ class OperatorDecisionItem {
     noPct: doubleOf(j, 'noPct'),
     closesAt: dateOrNull(j, 'closesAt'),
     decidedAt: dateOrNull(j, 'decidedAt'),
+    source: strOrNull(j, 'source'),
+    triggerThresholdPct: intOrNull(j, 'triggerThresholdPct'),
+    closeReason: strOrNull(j, 'closeReason'),
+    survival: SurvivalVote.fromJson(j['survival']),
   );
 }
 

@@ -2,6 +2,7 @@ using System.Data;
 using System.Text.Json;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -63,7 +64,8 @@ public sealed partial class GradingService
             d.QcInspectionId = inspection.QcRecordId;
             crab.InventoryStatus = "Graded";
             crab.UpdatedAt = now;
-            await LeaveBoxAsync(crab, "Harvested", now, ct);
+            // Quyết định 4A: Lô lưu nuôi giữ con cua ở hộp gốc tới khi nó rời trại; Lô khác trả hộp như cũ.
+            if (!BoxLinks.KeptAfterGrading(batch)) await LeaveBoxAsync(crab, "Harvested", now, ct);
             db.InventoryEvents.Add(Event(crab, "Graded", now, $"{size} {final}"));
             await db.SaveChangesAsync(ct);
             if (reasons.Contains(HoldReasons.QcHold))
@@ -106,7 +108,7 @@ public sealed partial class GradingService
             }
             else throw new BusinessRuleException("grading.not_pending", "Quyết định này không loại được nữa.");
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == d.CrabUnitId, ct);
-            if (crab.InventoryStatus is "Shipped" or "Delivered" or "Sold" or "Destroyed" or "Dead" or "Returned")
+            if (crab.InventoryStatus is "Shipped" or "Delivered" or "Sold" or "Destroyed" or "Dead" or "Returned" or "Lost")
                 throw new BusinessRuleException("grading.crab_closed", "Con cua đã ra khỏi tồn.");
             var photo = await StorePhotoAsync(req.Photo!, ct);
             var now = clock.GetUtcNow();
@@ -178,6 +180,9 @@ public sealed partial class GradingService
             await RequireDeciderAsync(d, ct);
             if (d.Status is not ("Draft" or "Hold"))
                 throw new BusinessRuleException("grading.not_pending", "Chỉ giữ lại quyết định đang chờ.");
+            // Người thứ hai không đo được: chuyển đi khi còn thiếu số đo thì không ai duyệt nổi (BR-226).
+            if (reasons.Contains(HoldReasons.CaliperRequired))
+                throw new BusinessRuleException("grading.caliper_required", "Đo chiều dài mai trước khi chuyển cho QC thứ hai.");
             var now = clock.GetUtcNow();
             reasons.Add(HoldReasons.QcHold);
             d.Status = "Hold";
@@ -209,6 +214,8 @@ public sealed partial class GradingService
             if (d.SecondConfirmedAt is not null)
                 throw new ConflictException("grading.hold_confirmed", "Giữ lại đã được xác nhận.");
             await RequireDeciderAsync(d, ct);
+            if (HoldReasons.Parse(d.HoldReasons).Contains(HoldReasons.CaliperRequired))
+                throw new BusinessRuleException("grading.caliper_required", "Còn thiếu chiều dài mai; chờ QC buổi cân bổ sung rồi mới xác nhận.");
             var now = clock.GetUtcNow();
             d.SecondQcId = me.UserId;
             d.SecondConfirmedAt = d.UpdatedAt = now;
@@ -219,8 +226,9 @@ public sealed partial class GradingService
     }
 
     /// <summary>
-    /// Đổi size hoặc hạng cuối (BR-157): tạo phiên bản quyết định mới kèm ảnh và lý do; quyết định cũ được giữ. Không đổi hạng cua thuộc đơn
-    /// đang có khiếu nại. Không nâng quá số đo: size không lớn hơn size theo cân, hạng không cao hơn hạng đề xuất.
+    /// Sửa quyết định đã duyệt (BR-157): tạo phiên bản quyết định mới kèm ảnh và lý do; quyết định cũ được giữ. Không sửa cua thuộc đơn
+    /// đang có khiếu nại. Khoảng cân luôn tính từ số gram theo bộ quy tắc của quyết định, nên muốn đổi khoảng thì gửi số cân lại.
+    /// Hạng không cao hơn hạng đề xuất từ số đo.
     /// </summary>
     public async Task<GradeDecisionResponse> ReviseAsync(string decisionNo, ReviseDecisionRequest req, CancellationToken ct)
     {
@@ -239,20 +247,33 @@ public sealed partial class GradingService
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == d.CrabUnitId, ct);
             if (crab.InventoryStatus is not ("Graded" or "Allocated"))
                 throw new BusinessRuleException("grading.crab_shipped", "Cua đã xuất kho hoặc ra khỏi tồn; không đổi hạng.");
-            if (GradeLabels.SizeRank(req.FinalSize) > GradeLabels.SizeRank(d.ProposedSize))
-                throw new BusinessRuleException("grading.upsize_not_allowed", "Size không được lớn hơn size theo khối lượng cân.");
-            if (d.ProposedGrade is { } proposed && GradeLabels.GradeRank(req.FinalGrade) > GradeLabels.GradeRank(proposed))
+            var measure = await RemeasureAsync(d, req, ct);
+            if (req.FinalSize is { } sent && sent != measure.Size)
+                throw new BusinessRuleException("grading.size_from_weight",
+                    "Khoảng cân tính từ số gram. Muốn đổi khoảng thì cân lại con cua rồi ghi số mới.");
+            if (measure.ProposedGrade is { } proposed && GradeLabels.GradeRank(req.FinalGrade) > GradeLabels.GradeRank(proposed))
                 throw new BusinessRuleException("grading.upgrade_not_allowed", "Hạng cuối không được cao hơn hạng đề xuất từ số đo.");
             var roe = ValidateRoeForGrade(batch.CrabType, Clean(req.RoeAssessment) ?? d.RoeAssessment, req.FinalGrade);
-            if (req.FinalSize == d.FinalSize && req.FinalGrade == d.FinalGrade && roe == d.RoeAssessment)
-                throw new BusinessRuleException("grading.no_change", "Size, hạng cuối và phán quyết gạch không đổi.");
+            if (!measure.Changed && measure.Size == d.FinalSize && req.FinalGrade == d.FinalGrade && roe == d.RoeAssessment)
+                throw new BusinessRuleException("grading.no_change", "Số đo, hạng cuối và phán quyết gạch không đổi.");
 
             var now = clock.GetUtcNow();
             var inspection = Inspection(batch, crab, d, "Accepted", CombineSensory(roe, $"Sửa hạng: {req.Reason.Trim()}"), null, now);
+            inspection.WeightG = measure.WeightG;
             db.QcInspections.Add(inspection);
             await db.SaveChangesAsync(ct);
             var next = await NewVersionAsync(d, now, ct);
-            await ApplyFinalAsync(next, batch, req.FinalSize, req.FinalGrade, ct);
+            if (measure.Changed)
+            {
+                next.WeightG = measure.WeightG;
+                next.CarapaceLengthCm = measure.CarapaceLengthCm;
+                next.CIndex = measure.CIndex;
+                next.ProposedSize = measure.Size;
+                next.ProposedCLevel = measure.ProposedCLevel;
+                next.ProposedGrade = measure.ProposedGrade;
+                RecordRemeasure(d, req, now);
+            }
+            await ApplyFinalAsync(next, batch, measure.Size, req.FinalGrade, ct);
             next.Status = "Approved";
             next.LiveStatus = "Alive";
             next.FoodSafety = "Pass";
@@ -264,16 +285,59 @@ public sealed partial class GradingService
             next.DecidedAt = next.UpdatedAt = now;
             next.QcInspectionId = inspection.QcRecordId;
             var lowered = GradeLabels.GradeRank(req.FinalGrade) < GradeLabels.GradeRank(d.FinalGrade) ||
-                          GradeLabels.SizeRank(req.FinalSize) < GradeLabels.SizeRank(d.FinalSize);
-            db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now, $"{d.FinalSize} {d.FinalGrade} → {req.FinalSize} {req.FinalGrade}: {req.Reason.Trim()}"));
+                          GradeLabels.SizeRank(measure.Size) < GradeLabels.SizeRank(d.FinalSize);
+            var weights = measure.Changed ? $" ({d.WeightG:0.#} → {measure.WeightG:0.#} g)" : "";
+            db.InventoryEvents.Add(Event(crab, lowered ? "Downgraded" : "Graded", now,
+                $"{d.FinalSize} {d.FinalGrade} → {measure.Size} {req.FinalGrade}{weights}: {req.Reason.Trim()}"));
             await db.SaveChangesAsync(ct);
             if (batch.BatchMode != "X") await hooks.OnRevisedAsync(d, next, ct);
-            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise", new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId },
-                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, photo.Sha256 }, ct);
+            await audit.WriteAsync("grade_decision", next.GradeDecisionId, "revise",
+                new { d.DecisionNo, d.FinalSize, d.FinalGrade, d.RoeAssessment, d.SpecId, d.WeightG, d.CarapaceLengthCm },
+                new { next.DecisionNo, next.FinalSize, next.FinalGrade, next.RoeAssessment, next.SpecId, next.IsSubstandard, next.Reason, next.WeightG,
+                    next.CarapaceLengthCm, next.RuleSetId, photo.Sha256 }, ct);
 
             resultNo = next.DecisionNo;
         }, ct, IsolationLevel.Serializable);
         return await DecisionAsync(resultNo, ct);
+    }
+
+    private sealed record Remeasure(bool Changed, decimal WeightG, decimal? CarapaceLengthCm, decimal? CIndex, string Size,
+        string? ProposedCLevel, string? ProposedGrade);
+
+    /// <summary>
+    /// Số đo dùng cho phiên bản sửa, theo đúng bộ quy tắc gắn với quyết định (kể cả bộ đã ngừng áp dụng cho Lô mới). Không cân lại thì
+    /// giữ nguyên đề xuất cũ; cân lại thì tính lại khoảng cân và chỉ số C. Cảm quan không đổi theo số cân.
+    /// </summary>
+    private async Task<Remeasure> RemeasureAsync(GradeDecision d, ReviseDecisionRequest req, CancellationToken ct)
+    {
+        var rules = await db.GradeRuleSets.AsNoTracking().Include(s => s.Rules).SingleAsync(s => s.GradingRuleId == d.RuleSetId, ct);
+        var weight = req.WeightG is { } w ? decimal.Round(w, 1) : d.WeightG;
+        var length = req.CarapaceLengthCm is { } l ? decimal.Round(l, 2) : d.CarapaceLengthCm;
+        if (weight is not { } grams)
+            throw new BusinessRuleException("grading.weight_required", "Quyết định chưa có khối lượng; cần cân con cua.");
+        if (weight == d.WeightG && length == d.CarapaceLengthCm)
+            return new(false, grams, length, d.CIndex, GradeEngine.SizeOf(rules.Rules, grams), d.ProposedCLevel, d.ProposedGrade);
+        var proposal = GradeEngine.Propose(rules.Rules, rules.NearThresholdPct,
+            new GradeInput(grams, length, d.EdgeBandMm, null, null, true, 0m));
+        if (proposal.HoldReasons.Contains(HoldReasons.CaliperRequired))
+            throw new BusinessRuleException("grading.caliper_required", "Cần đo chiều dài mai bằng thước kẹp khi cân lại (BR-226).");
+        return new(true, grams, length, proposal.CIndex, proposal.Size, proposal.CLevel, proposal.Grade ?? d.ProposedGrade);
+    }
+
+    /// <summary>Số cân lại ghi thành một bản đo mới của lượt đo gốc, không ghi đè số trước.</summary>
+    private void RecordRemeasure(GradeDecision d, ReviseDecisionRequest req, DateTimeOffset now)
+    {
+        void Add(string metric, decimal? value, string unit, string method)
+        {
+            if (value is not { } v) return;
+            db.MeasurementValues.Add(new MeasurementValue
+            {
+                MeasurementSessionId = d.MeasurementSessionId, Metric = metric, Value = decimal.Round(v, 2), Unit = unit, Method = method,
+                RecordedBy = me.UserId, RecordedAt = now,
+            });
+        }
+        Add("WeightG", req.WeightG, "g", "ManualScale");
+        Add("CarapaceLengthCm", req.CarapaceLengthCm, "cm", "Caliper");
     }
 
     // ---------- Phần dùng chung ----------
@@ -332,14 +396,9 @@ public sealed partial class GradingService
         Reason = reason is { Length: > 300 } ? reason[..300] : reason, CreatedAt = at,
     };
 
-    /// <summary>Thu hoạch xong hoặc tiêu huỷ thì con cua rời hộp (BR-150).</summary>
-    private async Task LeaveBoxAsync(CrabUnit crab, string reason, DateTimeOffset now, CancellationToken ct)
-    {
-        var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
-        if (box is null) return;
-        box.LeftAt = now;
-        box.LeaveReason = reason;
-    }
+    /// <summary>Tiêu huỷ, hoặc Lô không giữ cua sau phân hạng, thì con cua rời hộp (BR-150).</summary>
+    private Task LeaveBoxAsync(CrabUnit crab, string reason, DateTimeOffset now, CancellationToken ct)
+        => BoxLinks.CloseAsync(db, [crab.CrabUnitId], reason, now, ct);
 
     /// <summary>
     /// BR-152: mọi con cua đã nhận có quyết định đã chốt (duyệt hoặc loại) hoặc đã chết thì Lô chuyển Selling. Lô có lưu nuôi đi từ Harvesting;

@@ -538,8 +538,8 @@ public sealed class SimplifiedSupplierPayableTests : IClassFixture<SimplifiedPay
         var afterReport = await Br15Fixture.Body(await client.GetAsync($"/api/batches/{ctx.Code}/supplier-payables"));
         Assert.Equal(0L, afterReport.GetProperty("totalReportableRemainingVnd").GetInt64());
 
-        var queue = await Br15Fixture.Body(await admin.GetAsync("/api/admin/supplier-payments?status=PendingReview"));
-        var queueItem = queue.EnumerateArray().Single(q => q.GetProperty("itemKind").GetString() == "Report" && q.GetProperty("paymentId").GetInt64() == reportId);
+        var queue = await Br15Fixture.Body(await admin.GetAsync($"/api/admin/supplier-payments?status=PendingReview&q={ctx.Code}"));
+        var queueItem = queue.GetProperty("items").EnumerateArray().Single(q => q.GetProperty("itemKind").GetString() == "Report" && q.GetProperty("paymentId").GetInt64() == reportId);
         Assert.Equal(2, queueItem.GetProperty("allocations").GetArrayLength());
 
         // CN14: chặn duyệt riêng dòng con của báo trả tổng

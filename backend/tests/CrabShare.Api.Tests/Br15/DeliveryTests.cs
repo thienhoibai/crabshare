@@ -7,6 +7,7 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Settlement;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,7 +20,7 @@ namespace CrabShare.Api.Tests.Br15;
 /// Lô T không lưu nuôi: cua nhận xong đo bằng cân tay và thước kẹp rồi Nhân viên kiểm phẩm duyệt.
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
+public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
     // Cua thịt (bảng 3.2, 3.3): 320 g là size L; C = khối lượng ÷ CL³.
     private static readonly (decimal W, decimal Cl) LSpecial = (320m, 7.5m); // C = 0,7585 → FAT-L-G1
@@ -605,7 +606,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             }
             Assert.False(await ArrivalUnreadAsync()); // khách đã nhập số cân thì tin "xe đã tới" coi như xong
             var done = await Br15Fixture.Body(await ReplyAsync(new { agree = true, submittedAt = at }));
-            Assert.Equal("Accepted", done.GetProperty("status").GetString());
+            Assert.Equal("Dispatched", done.GetProperty("status").GetString()); // chưa trả tiền thì trại chưa giao cua
             var acceptance = done.GetProperty("acceptance");
             Assert.Equal("Confirmed", acceptance.GetProperty("status").GetString());
             Assert.False(acceptance.GetProperty("autoConfirmed").GetBoolean());
@@ -717,7 +718,9 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             Assert.Equal("Forfeited", await db.SalesOrders.Where(o => o.OrderNo == s.OrderNo).Select(o => o.Status).SingleAsync());
             return;
         }
-        Assert.Equal("Accepted", late.GetProperty("status").GetString());
+        // Hệ thống chốt thay trại: khách vẫn phải trả đủ mới nhận cua, hạn trả tính bằng giờ vì hai bên không còn đứng cạnh nhau.
+        Assert.Equal("Dispatched", late.GetProperty("status").GetString());
+        Assert.InRange(late.GetProperty("acceptance").GetProperty("balanceDueAt").GetDateTimeOffset(), DateTimeOffset.UtcNow.AddHours(23), DateTimeOffset.UtcNow.AddHours(25));
         Assert.True(Receipt(late).GetProperty("autoReplied").GetBoolean());
         Assert.Equal(1_431_000 - (long)order.DepositAmount, late.GetProperty("acceptance").GetProperty("balanceDue").GetInt64());
         Assert.Equal(1, await db.UserNotifications.CountAsync(n => n.UserId == order.CustomerId && n.Title == $"Số cân của đơn {s.OrderNo} đã được chốt"));
@@ -819,7 +822,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         // Khách đã nhập số cân nên trại đồng ý là chốt luôn, khách không phải xác nhận lần nữa.
         var accepted = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no}/buyer-receipt/reply",
             new { agree = true, submittedAt = review.GetProperty("submittedAt").GetDateTimeOffset() }));
-        Assert.Equal("Accepted", accepted.GetProperty("status").GetString());
+        Assert.Equal("Dispatched", accepted.GetProperty("status").GetString());
         // 1,93 × 450.000 + 0,75 × 380.000 = 868.500 + 285.000 = 1.153.500 đ; trừ cọc còn lại 322.800 (sau khi 3A hoàn 26.600 cho 1 con M-G1 thiếu) → còn 830.700 đ.
         var acceptance = accepted.GetProperty("acceptance");
         Assert.Equal(1_153_500, acceptance.GetProperty("goodsValue").GetInt64());
@@ -1133,8 +1136,10 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.Equal(SalesLedger.Money(deposit * 0.4m), accepted.GetProperty("depositApplied").GetInt64());
     }
 
-    [Fact]
-    public async Task Wholesale_order_split_in_two_deliveries_keeps_deposit_for_the_second_one()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // nhận số cân đợt 2 nhưng không trả tiền
+    public async Task Wholesale_order_split_in_two_deliveries_keeps_deposit_for_the_second_one(bool unpaidAtHandover)
     {
         var s = await OrderAsync(("FAT-M-G1", 10));
         await using (var db = f.OpenDb())
@@ -1201,7 +1206,21 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             new { scheduledAt = DateTimeOffset.UtcNow.AddHours(4) }));
         var no2 = second.GetProperty("shipmentNo").GetString()!;
         await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no2}/dispatch", new { lines = Lines(list[1], (2.56m, null), (1.28m, null)) }));
-        await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{no2}/acceptance/refuse", new { reason = "Đổi ý, không lấy đợt 2" }));
+        if (unpaidAtHandover)
+        {
+            var ids2 = list[1].GetProperty("lines").EnumerateArray().Select(l => l.GetProperty("lineId").GetInt64()).ToArray();
+            var sent2 = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{no2}/buyer-receipt", new { receipt = new { lines = new[]
+            {
+                new { lineId = ids2[0], receivedCrabs = 8, receivedKg = 2.56m, acceptedCrabs = 8, acceptedKg = 2.56m },
+                new { lineId = ids2[1], receivedCrabs = 4, receivedKg = 1.28m, acceptedCrabs = 4, acceptedKg = 1.28m },
+            } } }));
+            var agreed2 = await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/shipments/{no2}/buyer-receipt/reply",
+                new { agree = true, submittedAt = sent2.GetProperty("reviews").EnumerateArray().Single(r => r.GetProperty("stage").GetString() == "Receipt").GetProperty("submittedAt").GetDateTimeOffset() }));
+            Assert.Equal(deposit - applied, agreed2.GetProperty("acceptance").GetProperty("depositApplied").GetInt64());
+            await SetBalanceDueAsync(no2, DateTimeOffset.UtcNow.AddMinutes(-1));
+            await Br15Fixture.Body(await s.Farmer.PostAsync($"/api/shipments/{no2}/handover/take-back", null));
+        }
+        else await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/shipments/{no2}/acceptance/refuse", new { reason = "Đổi ý, không lấy đợt 2" }));
         await using (var db = f.OpenDb())
         {
             var revenue = await db.RevenueLines.Where(r => r.BatchId == s.Batch.BatchId).GroupBy(r => r.SourceType).ToDictionaryAsync(g => g.Key, g => g.Sum(r => r.Amount));
@@ -1407,6 +1426,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         // Tiền hàng = 3,200 kg * 450,000 = 1,440,000; không có phụ phí giao.
         Assert.Equal(1_440_000L, acceptance.GetProperty("goodsValue").GetInt64());
         Assert.Equal(1_440_000L - acceptance.GetProperty("depositApplied").GetInt64(), acceptance.GetProperty("balanceDue").GetInt64());
+        await Br15Scenario.PayAsync(f, confirmed.GetProperty("balance").GetProperty("referenceCode").GetString()!);
 
         using var form = new MultipartFormDataContent
         {
@@ -1433,11 +1453,9 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/claims/{claimNo}/respond", new { accept = true, response = "Đồng ý bù 0,2 kg" }));
         await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/claims/{claimNo}/customer-reply", new { agree = true }));
 
-        // Khách chưa trả phần còn lại nên 90.000 đ khiếu nại trừ thẳng vào khoản phải trả, mã chuyển khoản được cấp lại với số mới.
-        var reissued = (await Br15Fixture.Body(await buyer.GetAsync($"/api/shipments/{shipmentNo}"))).GetProperty("balance");
-        Assert.Equal(acceptance.GetProperty("balanceDue").GetInt64() - 90_000, reissued.GetProperty("amount").GetInt64());
-        // Trả phần còn lại và hết hạn đổi trả -> doanh thu Lô = 1,440,000 - 90,000 = 1,350,000
-        await Br15Scenario.PayAsync(f, reissued.GetProperty("referenceCode").GetString()!);
+        // Khách đã trả đủ mới nhận cua, nên 90.000 đ khiếu nại được hoàn lại; hết hạn đổi trả -> doanh thu Lô = 1,440,000 - 90,000 = 1,350,000
+        await using (var db = f.OpenDb())
+            Assert.Equal(90_000m, await db.PaymentInstructions.Where(p => p.InstructionType == "Refund" && db.SalesOrders.Any(o => o.OrderId == p.OrderId && o.OrderNo == orderNo)).Select(p => p.Amount).SingleAsync());
         await using (var db = f.OpenDb())
             await db.SalesOrders.Where(o => o.OrderNo == orderNo)
                 .ExecuteUpdateAsync(u => u.SetProperty(o => o.ReturnWindowEndsAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
@@ -1521,6 +1539,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         foreach (var c in codes) await GradeAsync(s, c, LSpecial);
         var no = await ShipAsync(s, 3.21m); // nghiệm thu 3,20 kg × 450.000 = 1.440.000 đ; cọc 405.000 đ → còn 1.035.000 đ
         var accepted = await Br15Fixture.Body(await s.Buyer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null));
+        await HandedOverBeforePaymentAsync(no);
         Assert.Equal(1_035_000, accepted.GetProperty("acceptance").GetProperty("balanceDue").GetInt64());
         var oldReference = accepted.GetProperty("balance").GetProperty("referenceCode").GetString()!;
 
@@ -1583,6 +1602,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
             await db.DeliveryTranches.Where(t => t.OrderId == orderId).ExecuteUpdateAsync(u => u.SetProperty(t => t.DeliveryFee, 50_000m));
         }
         var accepted = await Br15Fixture.Body(await s.Buyer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null));
+        await HandedOverBeforePaymentAsync(no);
         Assert.Equal(1_085_000, accepted.GetProperty("acceptance").GetProperty("balanceDue").GetInt64()); // + phụ phí giao xa 50.000 đ
         await using (var db = f.OpenDb())
             await db.DeliveryAcceptances.Where(a => a.OrderId == orderId)
@@ -1633,6 +1653,130 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         }
     }
 
+    /// <summary>Đơn chốt số cân trước 23/12/2026: cua đã giao ngay lúc chốt, khách có 24 giờ để trả nên quá hạn thì thành nợ.</summary>
+    private async Task HandedOverBeforePaymentAsync(string shipmentNo)
+    {
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
+        await db.InTransactionAsync(async () =>
+        {
+            var acceptance = await db.DeliveryAcceptances.SingleAsync(a => db.Shipments.Any(x => x.DeliveryRecordId == a.ShipmentId && x.ShipmentNo == shipmentNo));
+            var order = await db.SalesOrders.SingleAsync(o => o.OrderId == acceptance.OrderId);
+            var status = order.Status;
+            await scope.ServiceProvider.GetRequiredService<SalesLedger>().HandOverAsync(order, acceptance, DateTimeOffset.UtcNow, CancellationToken.None);
+            acceptance.BalancePaidAt = null;
+            order.Status = status;
+            order.DeliveredAt = order.ReturnWindowEndsAt = null;
+            await db.SaveChangesAsync();
+            await db.DeliveryTranches.Where(t => t.DeliveryRecordId == acceptance.TrancheId).ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Accepted"));
+        }, CancellationToken.None);
+    }
+
+    private async Task SetBalanceDueAsync(string shipmentNo, DateTimeOffset dueAt)
+    {
+        await using var db = f.OpenDb();
+        await db.DeliveryAcceptances.Where(a => db.Shipments.Any(x => x.DeliveryRecordId == a.ShipmentId && x.ShipmentNo == shipmentNo))
+            .ExecuteUpdateAsync(u => u.SetProperty(a => a.BalanceDueAt, dueAt));
+    }
+
+    [Fact]
+    public async Task Crabs_are_handed_over_only_when_the_balance_arrives_and_the_farm_may_wait_longer()
+    {
+        var s = await OrderAsync(("FAT-L-G1", 10));
+        foreach (var c in await ReceiveAsync(s.Batch, 10)) await GradeAsync(s, c, LSpecial);
+        var no = await ShipAsync(s, 3.21m); // 3,20 kg × 450.000 = 1.440.000 đ; cọc 405.000 đ → còn 1.035.000 đ
+        var url = $"/api/shipments/{no}";
+        var confirmed = await Br15Fixture.Body(await s.Buyer.PostAsync($"{url}/acceptance/confirm", null));
+        var reference = confirmed.GetProperty("balance").GetProperty("referenceCode").GetString()!;
+        Assert.Equal("Dispatched", confirmed.GetProperty("status").GetString());
+        Assert.InRange(confirmed.GetProperty("acceptance").GetProperty("balanceDueAt").GetDateTimeOffset(), DateTimeOffset.UtcNow.AddMinutes(28), DateTimeOffset.UtcNow.AddMinutes(31));
+        await using (var db = f.OpenDb())
+        {
+            Assert.Equal(10, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Shipped"));
+            Assert.False(await db.Invoices.AnyAsync(i => i.BatchId == s.Batch.BatchId));
+        }
+
+        // Còn hạn trả thì chưa mang cua về được; quá hạn thì chờ thêm, mã cũ dùng tiếp.
+        Assert.Equal("delivery.payment_not_due", await Br15Fixture.ErrorCode(await s.Farmer.PostAsync($"{url}/handover/take-back", null)));
+        Assert.Equal(HttpStatusCode.Forbidden, (await s.Buyer.PostAsync($"{url}/handover/wait", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await s.Buyer.PostAsync($"{url}/handover/take-back", null)).StatusCode);
+        await SetBalanceDueAsync(no, DateTimeOffset.UtcNow.AddMinutes(-1));
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            Assert.Equal(0, await scope.ServiceProvider.GetRequiredService<DeliveryJobService>().ForfeitOverdueBalancesAsync(CancellationToken.None));
+        await NoticesAsync(s.Batch.Farmer.UserId, s.OrderNo);
+        var waited = await Br15Fixture.Body(await s.Farmer.PostAsync($"{url}/handover/wait", null));
+        Assert.True(waited.GetProperty("acceptance").GetProperty("balanceDueAt").GetDateTimeOffset() > DateTimeOffset.UtcNow.AddMinutes(28));
+        Assert.Equal(reference, waited.GetProperty("balance").GetProperty("referenceCode").GetString());
+
+        // Khách trả trễ vài phút khi trại còn đứng chờ: tiền được nhận, không bị hoàn.
+        await SetBalanceDueAsync(no, DateTimeOffset.UtcNow.AddMinutes(-3));
+        await Br15Scenario.PayAsync(f, reference);
+        var done = await Br15Fixture.Body(await s.Farmer.GetAsync(url));
+        Assert.Equal("Accepted", done.GetProperty("status").GetString());
+        Assert.Equal("delivery.not_awaiting_payment", await Br15Fixture.ErrorCode(await s.Farmer.PostAsync($"{url}/handover/take-back", null)));
+        await NoticesAsync(s.Batch.Farmer.UserId, s.OrderNo);
+        await using (var db = f.OpenDb())
+        {
+            var order = await db.SalesOrders.SingleAsync(o => o.OrderNo == s.OrderNo);
+            Assert.Equal("Delivered", order.Status);
+            Assert.NotNull(order.ReturnWindowEndsAt);
+            Assert.Equal(10, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Delivered"));
+            Assert.Equal(1_440_000m, await db.Invoices.Where(i => i.OrderId == order.OrderId).Select(i => i.Amount).SingleAsync());
+            Assert.False(await db.PaymentInstructions.AnyAsync(p => p.OrderId == order.OrderId && p.InstructionType == "Refund"));
+            var farm = await db.UserNotifications.Where(n => n.UserId == s.Batch.Farmer.UserId && n.Title!.Contains(s.OrderNo)).Select(n => n.Title!).ToListAsync();
+            Assert.Single(farm, t => t.StartsWith("Khách chưa trả tiền"));
+            Assert.Single(farm, t => t.StartsWith("Đã nhận đủ tiền"));
+        }
+    }
+
+    /// <summary>Khách không trả tiền tại điểm hẹn: trại mang cua về hoặc bỏ quên quá 12 giờ thì khách chỉ mất cọc, không thành nợ.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Unpaid_crabs_go_back_to_the_farm_and_the_buyer_loses_only_the_deposit(bool forgotten)
+    {
+        var s = await OrderAsync(("FAT-L-G1", 10));
+        var codes = await ReceiveAsync(s.Batch, 10);
+        foreach (var c in codes) await GradeAsync(s, c, LSpecial);
+        await SetMaxEarlyHoursAsync(100_000);
+        var tranche = await TrancheAsync(s);
+        var no = (await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"/api/delivery-tranches/{tranche.GetProperty("trancheId").GetInt64()}/shipments",
+            new { scheduledAt = DateTimeOffset.UtcNow.AddHours(2) }))).GetProperty("shipmentNo").GetString()!;
+        var url = $"/api/shipments/{no}";
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"{url}/dispatch", new { lines = Lines(tranche, (3.21m, null)) }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"{url}/arrive", new { }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, $"{url}/receipt", new
+        {
+            lines = new[] { new { lineId = tranche.GetProperty("lines")[0].GetProperty("lineId").GetInt64(), receivedCrabs = 10, receivedKg = 3.20m, acceptedCrabs = 9, acceptedKg = 2.88m } },
+            rejectedCrabCodes = new[] { codes[0] }, discrepancyReason = "1 con chết",
+        }));
+        var reference = (await Br15Fixture.Body(await s.Buyer.PostAsync($"{url}/acceptance/confirm", null))).GetProperty("balance").GetProperty("referenceCode").GetString()!;
+        await SetBalanceDueAsync(no, DateTimeOffset.UtcNow.AddHours(forgotten ? -13 : 0).AddMinutes(-1));
+        if (forgotten)
+        {
+            await using var scope = f.Factory.Services.CreateAsyncScope();
+            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<DeliveryJobService>().ForfeitOverdueBalancesAsync(CancellationToken.None));
+        }
+        else await Br15Fixture.Body(await s.Farmer.PostAsync($"{url}/handover/take-back", null));
+
+        var closed = await Br15Fixture.Body(await s.Farmer.GetAsync(url));
+        Assert.Equal("Refused", closed.GetProperty("status").GetString());
+        Assert.Equal(new[] { codes[0] }, closed.GetProperty("unresolvedCrabCodes").EnumerateArray().Select(c => c.GetString()!)); // con chết chờ đối soát, không tự về tồn bán
+        var order = await Br15Fixture.Body(await s.Buyer.GetAsync($"/api/preorders/{s.OrderNo}"));
+        Assert.Equal("Forfeited", order.GetProperty("status").GetString());
+        Assert.Null(Value(order, "unpaidDebt"));
+        // Chuyển khoản sau khi trại đã mang cua về: tiền được hoàn, đơn không mở lại.
+        await Br15Scenario.PayAsync(f, reference);
+        await using var db = f.OpenDb();
+        var orderId = await db.SalesOrders.Where(o => o.OrderNo == s.OrderNo && o.Status == "Forfeited").Select(o => o.OrderId).SingleAsync();
+        Assert.Equal(9, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Graded"));
+        Assert.False(await db.Invoices.AnyAsync(i => i.OrderId == orderId));
+        var revenue = await db.RevenueLines.Where(r => r.OrderId == orderId).ToDictionaryAsync(r => r.SourceType, r => r.Amount);
+        Assert.Equal(405_000m, Assert.Single(revenue).Value);
+        Assert.True(revenue.ContainsKey("ForfeitedDeposit"));
+        Assert.Equal(891_000m, await db.PaymentInstructions.Where(p => p.OrderId == orderId && p.InstructionType == "Refund").Select(p => p.Amount).SingleAsync()); // 2,88 kg × 450.000 − 405.000
+    }
+
     /// <summary>Khách nhận 10 con (1.440.000 đ + phụ phí 50.000 đ, cọc 405.000 đ) rồi quá hạn trả 1.085.000 đ: đơn mất cọc, Lô bán xong chờ quyết toán.</summary>
     private async Task<(Setup S, string No, long OrderId, string OldCode)> OverdueDebtAsync(int? buyerCapitalPct = null)
     {
@@ -1643,6 +1787,7 @@ public sealed class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         var orderId = await db.SalesOrders.Where(o => o.OrderNo == s.OrderNo).Select(o => o.OrderId).SingleAsync();
         await db.DeliveryTranches.Where(t => t.OrderId == orderId).ExecuteUpdateAsync(u => u.SetProperty(t => t.DeliveryFee, 50_000m));
         var accepted = await Br15Fixture.Body(await s.Buyer.PostAsync($"/api/shipments/{no}/acceptance/confirm", null));
+        await HandedOverBeforePaymentAsync(no);
         // Còn hạn trả thì chưa phải nợ quá hạn: khách trả bằng mã đang có.
         Assert.Equal("delivery.no_debt", await Br15Fixture.ErrorCode(await s.Buyer.PostAsync($"/api/shipments/{no}/debt-payment", null)));
         await db.DeliveryAcceptances.Where(a => a.OrderId == orderId).ExecuteUpdateAsync(u => u.SetProperty(a => a.BalanceDueAt, DateTimeOffset.UtcNow.AddMinutes(-1)));

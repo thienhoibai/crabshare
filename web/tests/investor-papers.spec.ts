@@ -6,6 +6,7 @@ import {
   DONE, LEGAL_NOTICE, OPEN, PDF, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
   running, settlementDone, settlementPaid, viDateTime,
 } from './support/investor'
+import { contractListReply, settlementSummaryListReply } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -33,10 +34,10 @@ test.describe('biểu quyết', () => {
     await expect(current.getByText(decisionOpen.proposal)).toBeVisible()
     await expect(page.getByText('Bán phần dư')).toHaveCount(0)
 
-    await current.getByRole('button', { name: 'Không đồng ý' }).click()
-    await page.getByRole('dialog', { name: 'Biểu quyết: Không đồng ý' }).getByRole('button', { name: 'Gửi phiếu không đồng ý' }).click()
+    await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()
+    await page.getByRole('dialog', { name: 'Biểu quyết: Tiếp tục nuôi' }).getByRole('button', { name: 'Gửi phiếu tiếp tục nuôi' }).click()
     await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhận phiếu của bạn.' })).toBeVisible()
-    await expect(current.getByText('Bạn đã chọn: Không đồng ý')).toBeVisible()
+    await expect(current.getByText('Bạn đã chọn: Tiếp tục nuôi')).toBeVisible()
     await expect(current.getByText(`${vnd(50_000_000)}, 25%`)).toBeVisible()
     await expect(current.getByRole('button')).toHaveCount(0)
     await expect(openTab).toHaveText('Đang mở')
@@ -74,6 +75,22 @@ test.describe('biểu quyết', () => {
     await expect(card).toContainText('40%, 1 người')
   })
 
+  test('thanh lý sớm: cua thất thoát không được đếm là còn sống', async ({ page, api }) => {
+    const liquidation: DecisionResponse = {
+      ...decisionOpen,
+      facts: {
+        title: 'Lô thử', status: 'InProduction', crabType: 'MeatCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 50_000_000,
+        totalCrabs: 40, soldCrabs: 0, deadCrabs: 2, lostCrabs: 3, sellingStartedAt: null, salesCloseAt: null, adminReviewHours: 24, unsold: [],
+      },
+    }
+    api.get(`/api/batches/${RUN}/decisions`, () => [liquidation])
+    api.get('/api/specs', () => [])
+    await page.goto('/investor/decisions')
+    const card = panel(page, `Thanh lý sớm, Lô ${RUN}`)
+    await expect(card).toContainText('35/40 con')
+    await expect(card).toContainText('Cua thất thoát')
+  })
+
   test('một Lô không tải được biểu quyết thì báo số Lô lỗi; không có cuộc nào thì nói rõ', async ({ page, api }) => {
     api.get(`/api/batches/${RUN}/decisions`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
     await page.goto('/investor/decisions')
@@ -88,7 +105,7 @@ test.describe('hợp đồng', () => {
   test('mở sẵn hợp đồng đang chờ tôi ký; đồng ý rồi xác nhận ký thì danh sách và hợp đồng cùng chuyển sang đủ chữ ký', async ({ page, api }) => {
     let list: ContractSummary[] = contracts
     let detail: ContractResponse = contractDetail(contractToSign)
-    api.get('/api/me/contracts', () => list)
+    api.get('/api/me/contracts/paged', contractListReply(() => list, 'Investor'))
     api.get('/api/contracts/731', () => detail)
     api.post('/api/contracts/731/sign', () => {
       const signed: ContractSummary = { ...contractToSign, status: 'FullySigned', nextSigner: null, fullySignedAt: daysFromNow(0) }
@@ -158,7 +175,7 @@ test.describe('hợp đồng', () => {
   })
 
   test('chưa có hợp đồng nào thì dẫn sang Lô đang gọi vốn', async ({ page, api }) => {
-    api.get('/api/me/contracts', [])
+    api.get('/api/me/contracts/paged', contractListReply([], 'Investor'))
     await page.goto('/investor/contracts')
     await expect(page.getByText('Bạn chưa có hợp đồng nào')).toBeVisible()
     await expect(page.getByRole('main').getByRole('link', { name: 'Xem Lô đang gọi vốn' })).toHaveAttribute('href', '/investor/batches')
@@ -179,7 +196,7 @@ test.describe('quyết toán', () => {
   }
 
   test('danh sách bảng quyết toán đã công bố; bấm một dòng để mở bảng', async ({ page, api }) => {
-    api.get('/api/me/settlements', [proposedRow, settlementPaid])
+    api.get('/api/me/settlements/paged', settlementSummaryListReply([proposedRow, settlementPaid]))
     await page.goto('/investor/settlements')
     await expect(page.getByRole('heading', { name: 'Quyết toán', level: 1 })).toBeVisible()
     await expect(page.getByRole('columnheader')).toHaveText(['Lô', 'Trạng thái', 'Phần của tôi', 'Góp ý'])
@@ -200,7 +217,7 @@ test.describe('quyết toán', () => {
   })
 
   test('chưa có bảng nào được công bố', async ({ page, api }) => {
-    api.get('/api/me/settlements', [])
+    api.get('/api/me/settlements/paged', settlementSummaryListReply([]))
     await page.goto('/investor/settlements')
     await expect(page.getByText('Chưa có bảng quyết toán nào được công bố')).toBeVisible()
   })
@@ -289,7 +306,7 @@ test.describe('quyết toán', () => {
 
 test('Lô mới: đã ký mà chưa trả thì trang hợp đồng nói bước tiếp theo là chuyển khoản', async ({ page, api }) => {
   const mine: ContractSummary = { ...contractToSign, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
-  api.get('/api/me/contracts', [mine])
+  api.get('/api/me/contracts/paged', contractListReply([mine], 'Investor'))
   api.get(`/api/contracts/${mine.contractId}`, contractDetail(mine, {
     canSign: false,
     signatures: [{ role: 'Investor', order: 2, signerName: mine.investorName, signedAt: mine.createdAt, signedHash: 'b2'.repeat(32), providerReference: 'SIG-IV-1' }],

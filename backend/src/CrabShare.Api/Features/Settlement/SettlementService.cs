@@ -2,6 +2,7 @@ using System.Globalization;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Delivery;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Payments;
@@ -54,6 +55,8 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                             ? "Còn phiếu nhận mua chịu chưa ghi được chi phí thực tế từ biên bản QC hoặc đang có tranh chấp/cần đối soát công nợ vựa; hãy xử lý trước khi quyết toán."
                             : "Còn phiếu nhận mua chịu thiếu chứng từ bàn giao để ghi chi phí thực tế hoặc đang có tranh chấp công nợ vựa; hãy xử lý trước khi quyết toán.");
             }
+            // Quyết định 2A: chốt tiền chờ mốc giữa vụ xử lý xong.
+            await RequireMidCycleSettledAsync(db, batch, ct);
 
             var figures = await FiguresAsync(batch, ct);
             var shares = batch.BatchMode == "P"
@@ -184,6 +187,13 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }, now, ct);
             return (await DescribeAsync(settlement.SettlementRecordId, Viewer.Admin, ct), existing is null);
         }, ct);
+
+    /// <summary>Quyết định 2A: chưa xử lý xong mốc giữa vụ thì khoản đó chưa được chảy vào tiền quyết toán.</summary>
+    internal static async Task RequireMidCycleSettledAsync(AppDbContext db, Batch batch, CancellationToken ct)
+    {
+        if ((await MidCycleObligation.CheckAsync(db, batch, ct)).Reason is { } reason)
+            throw new BusinessRuleException("settlement.midcycle_unresolved", reason);
+    }
 
     internal sealed record Figures(long Revenue, IReadOnlyDictionary<string, long> RevenueByType, long SalesRevenue, long Refunds, decimal FeeRatePct,
         long StandardDeductible, long ActualCost, long ActualCostExceptSeed, long PurchaseCost, long Disbursed, long Deductible, int Received, int Dead,
@@ -434,9 +444,20 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
 
     // ---------- Xem ----------
 
-    public async Task<IReadOnlyList<AdminSettlementSummary>> ListForAdminAsync(CancellationToken ct)
-        => await db.Batches.AsNoTracking()
-            .Where(b => b.Status == "Selling" || b.Status == "ClosingNoStock" || b.Status == "Liquidating" || b.Status == "AwaitingSettlement" || b.Status == "Settling" || b.Status == "Closed")
+    public async Task<AdminSettlementPage> ListForAdminAsync(AdminSettlementQuery filter, PageQuery paging, CancellationToken ct)
+    {
+        string[] statuses = filter.Group switch
+        {
+            "Settling" => ["AwaitingSettlement", "Settling"],
+            "Selling" => ["Selling", "Liquidating"],
+            "Closed" => ["Closed"],
+            _ => ["Selling", "ClosingNoStock", "Liquidating", "AwaitingSettlement", "Settling", "Closed"],
+        };
+        var query = db.Batches.AsNoTracking().Where(b => statuses.Contains(b.Status));
+        if (filter.Term() is { } term)
+            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
+                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var page = await query
             .OrderBy(b => b.Status == "Settling" ? 0 : b.Status == "AwaitingSettlement" ? 1 : 2).ThenBy(b => b.BatchCode)
             .Select(b => new AdminSettlementSummary(
                 b.BatchCode, b.Title, b.Operator.LegalName, b.Status,
@@ -448,7 +469,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 b.Settlement == null ? null : b.Settlement.FeedbackDeadline,
                 b.Settlement == null ? 0 : b.Settlement.SettlementFeedbacks.Count(f => f.Status == "Open"),
                 b.Settlement == null ? null : b.Settlement.UpdatedAt))
-            .ToListAsync(ct);
+            .ToPagedAsync(paging, ct);
+        return new AdminSettlementPage(page.Items, page.Page, page.PageSize, page.Total,
+            await db.Batches.CountAsync(b => b.Status == "AwaitingSettlement" || b.Status == "Settling", ct));
+    }
 
     public Task<SettlementResponse> GetForAdminAsync(long settlementId, CancellationToken ct) => DescribeAsync(settlementId, Viewer.Admin, ct);
 
@@ -595,7 +619,10 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
                 .SumAsync(i => (decimal?)i.DeliveryFee, ct) ?? 0) - uncollectedFees),
             (long?)s.SeedBudgetVnd, (long?)s.ActualSeedObligationVnd, (long)s.SeedSavingsVnd, (long)s.SeedOverageVnd,
             (long?)s.BaseStandardCostDeductible, (long)s.SeedRecoveryRequiredVnd, (long)s.SeedRecoveryOffsetVnd,
-            (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus);
+            (long)s.SeedRecoveryPaidVnd, (long)s.SeedRecoveryOutstandingVnd, s.ReconciliationStatus,
+            // Thất thoát tách khỏi số chết; chưa vào công thức tỷ lệ sống nên phải hiện để đối soát.
+            await db.CrabUnits.CountAsync(c => c.BatchId == s.BatchId && c.InventoryStatus == "Lost", ct),
+            await db.HarvestIncidents.CountAsync(i => i.BatchId == s.BatchId && i.Resolution == "FoundAfterLost", ct));
         return new SettlementResponse(
             s.SettlementRecordId, s.Batch.BatchCode, s.Batch.Title, s.Batch.Operator.LegalName, s.Batch.Status, s.Status, s.RevisionNo,
             byType.GetValueOrDefault("PreOrderDelivered") + byType.GetValueOrDefault("InvoicedSale") + byType.GetValueOrDefault("FinalOrder"),

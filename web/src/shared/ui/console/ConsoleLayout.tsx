@@ -10,7 +10,6 @@ import { AccountAvatarMenu } from '../AccountAvatarMenu'
 import { PageTransition } from '../PageTransition'
 import { Logo, Shell } from '../kit/kit'
 import { InboxBell, useInboxPulse } from './inbox'
-import { InboxSpotlight } from './InboxSpotlight'
 import { AREAS, PROFILE_PATHS, type Area, type NavItem } from './nav'
 import './console.css'
 import './console-v15.css'
@@ -68,7 +67,7 @@ function NavLinks({ area, active, roles, badges, onPick }: {
 function useNavBadges(area: Area, roles: readonly string[], pathname: string, home: string, bellHref?: string): Record<string, number> | undefined {
   const me = useGet<{ status?: string | null }>(area === 'operator' ? '/api/operators/me' : null, undefined, { retry: false })
   const canOperate = area === 'operator' && (me.data?.status === 'Approved' || me.data?.status === 'Suspended')
-  const operatorAlerts = useGet<{ status: string }[]>(canOperate ? '/api/operators/me/alerts' : null, undefined, { refetchInterval: 60_000, retry: false })
+  const operatorAlerts = useGet<{ total: number }>(canOperate ? '/api/operators/me/alerts/paged' : null, { group: 'Open', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
 
   const isAdmin = area === 'admin' && roles.includes('PlatformAdmin') && !(pathname === '/admin/evidence' || pathname.startsWith('/admin/evidence/'))
   const escalated = useGet<{ totalCount: number }>(isAdmin ? '/api/admin/alerts?Status=Escalated' : null, { PageSize: 1 }, { refetchInterval: 60_000, retry: false })
@@ -78,7 +77,7 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
 
   if (area === 'operator') {
     const operatorDashboard = pathname.replace(/\/+$/, '') === home
-    const count = (operatorAlerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated').length
+    const count = operatorAlerts.data?.total ?? 0
     return !operatorDashboard && bellHref && count > 0 ? { [bellHref]: count } : undefined
   }
   if (isAdmin) {
@@ -133,7 +132,7 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
   const badges = useNavBadges(area, roles, location.pathname, config.home, config.bell)
 
   const { unread, spotlight, closeSpotlight } = useInboxPulse(user?.userId)
-  const bell = <InboxBell unread={unread} allHref={config.bell} onAllPage={location.pathname === config.bell} />
+  const bell = <InboxBell unread={unread} allHref={config.bell} onAllPage={location.pathname === config.bell} spotlight={spotlight} onSpotlightClose={closeSpotlight} />
   const card = area === 'operator' ? <OperatorCard current={navPath === '/operator/register'} /> : (
     <div className="o2-farm">
       <small>Cổng</small>
@@ -180,7 +179,6 @@ export default function ConsoleLayout({ area, children }: { area: Area; children
         </nav>
       </div>
 
-      {spotlight.length > 0 && <InboxSpotlight items={spotlight} onClose={closeSpotlight} />}
       <div ref={setDrawerHost} />
       <Dialog.Root open={menuOpen} onOpenChange={setMenuOpen}>
         <Dialog.Portal container={drawerHost ?? undefined}>

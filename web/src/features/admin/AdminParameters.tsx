@@ -34,6 +34,28 @@ function byKey(rows: ParameterValueResponse[]): KeyState[] {
     })
 }
 
+const SURVIVAL_KEYS = ['SurvivalVotePct1', 'SurvivalVotePct2', 'SurvivalVotePct3']
+
+/** Ba mốc tỷ lệ sống phải giảm dần tại ngày hiệu lực và ở mọi ngày đã hẹn đổi sau đó, đúng như máy chủ kiểm tra. */
+function survivalOutOfOrder(states: KeyState[], key: string, value: number, from: string): boolean {
+  if (!SURVIVAL_KEYS.includes(key)) return false
+  const at = Date.parse(from)
+  const rows = SURVIVAL_KEYS.map((k) => {
+    const s = states.find((x) => x.key === k)
+    const all = s ? [...(s.current ? [s.current] : []), ...s.scheduled, ...s.old] : []
+    return all.map((r) => ({ value: r.value, from: Date.parse(r.effectiveFrom) })).sort((a, b) => b.from - a.from)
+  })
+  const moments = [at, ...rows.flat().map((r) => r.from).filter((t) => t > at)]
+  return moments.some((moment) => {
+    const [first, second, third] = SURVIVAL_KEYS.map((k, i) => {
+      // Giá trị mới giữ hiệu lực tới lần đổi kế tiếp của chính khoá đó.
+      const replaced = rows[i].some((r) => r.from > at && r.from <= moment)
+      return k === key && !replaced ? value : rows[i].find((r) => r.from <= moment)?.value
+    })
+    return first !== undefined && second !== undefined && third !== undefined && !(first > second && second > third)
+  })
+}
+
 export default function AdminParameters() {
   const list = useGet<ParameterValueResponse[]>('/api/admin/parameters', { history: true })
   const [group, setGroup] = useState(PARAMETER_GROUPS[0])
@@ -92,12 +114,12 @@ export default function AdminParameters() {
         }}
       </QueryView>
 
-      {editing && <ParameterDialog state={editing} onClose={() => setEditing(null)} />}
+      {editing && <ParameterDialog state={editing} states={byKey(list.data ?? [])} onClose={() => setEditing(null)} />}
     </>
   )
 }
 
-function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => void }) {
+function ParameterDialog({ state, states, onClose }: { state: KeyState; states: KeyState[]; onClose: () => void }) {
   const meta = PARAMETER_META[state.key]
   const [value, setValue] = useState<number | null>(state.current?.value ?? null)
   const [immediately, setImmediately] = useState(true)
@@ -111,11 +133,14 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
   const invalidInteger = value !== null && !!meta?.integer && !Number.isInteger(value)
   const when = immediately ? new Date().toISOString() : localToIso(effectiveFrom)
   const range = meta ? `Từ ${formatNumber(meta.min)} đến ${formatNumber(meta.max)}${meta.unit ? ` ${meta.unit}` : ''}${meta.integer ? ' (số nguyên)' : ''}` : undefined
+  const outOfOrder = value !== null && !!when && survivalOutOfOrder(states, state.key, value, when)
   const valueError = invalidInteger
     ? 'Chỉ nhận số nguyên.'
     : outOfRange
       ? meta?.outOfRange?.(formatNumber(value)) ?? `Ngoài khoảng cho phép. ${range ?? ''}`
-      : undefined
+      : outOfOrder
+        ? 'Ba mốc tỷ lệ sống phải giảm dần: mốc 1 > mốc 2 > mốc 3.'
+        : undefined
 
   return (
     <OpConfirm
@@ -124,7 +149,7 @@ function ParameterDialog({ state, onClose }: { state: KeyState; onClose: () => v
       confirmLabel="Lưu giá trị mới"
       pending={save.isPending}
       error={save.error}
-      disabled={value === null || outOfRange || invalidInteger || !when}
+      disabled={value === null || outOfRange || invalidInteger || outOfOrder || !when}
       onConfirm={() => { if (value !== null && when) save.mutate({ key: state.key, value, effectiveFrom: when, note: note.trim() || null }) }}
       onClose={onClose}
     >

@@ -30,6 +30,7 @@ FakeApi _investorApi() => FakeApi()
   ..get('/api/batches/CS-P1/money-summary', moneySummary())
   ..get('/api/batches/CS-P1/progress', progressJson())
   ..get('/api/batches/CS-P1/decisions', [decisionJson(no: 'QD0000', status: 'Rejected', canVote: false), decisionJson()])
+  ..get('/api/batches/CS-P1/survival-status', survivalStatusJson())
   ..get('/api/batches/CS-P1/settlement-readiness', readinessJson())
   ..get('/api/batches/CS-P1/water-readings', [])
   ..get('/api/batches/CS-P1/device-images', [deviceImageJson(3, '1702'), deviceImageJson(2, '1701'), deviceImageJson(1, '1701')])
@@ -204,6 +205,14 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('lost crabs are shown apart from dead ones', (tester) async {
+    final api = _investorApi()..get('/api/batches/CS-P1/progress', {...progressJson(), 'lostCrabs': 3});
+    await pumpInvestor(tester, api, location: Routes.portfolioBatch('CS-P1'));
+
+    expect(find.textContaining('con thất thoát'), findsOneWidget);
+    expect(find.textContaining('con chết'), findsOneWidget);
+  });
+
   testWidgets('voting asks for confirmation, posts the choice and shows my recorded vote', (tester) async {
     final api = _investorApi()
       ..routes['POST /api/decisions/QD0001/votes'] = ((request) {
@@ -213,18 +222,18 @@ void main() {
     await pumpInvestor(tester, api, location: InvestorRoutes.portfolioTab('CS-P1', 'bieu-quyet'));
 
     expect(find.byType(DecisionCard), findsNWidgets(2));
-    expect(find.text('Đồng ý'), findsNWidgets(3)); // hai nhãn thanh vốn và một nút
-    await tapVisible(tester, find.widgetWithText(FilledButton, 'Đồng ý'));
-    expect(find.text('Biểu quyết: Đồng ý'), findsOneWidget);
+    expect(find.text('Đồng ý thanh lý sớm'), findsNWidgets(3)); // hai nhãn thanh vốn và một nút
+    await tapVisible(tester, find.widgetWithText(FilledButton, 'Đồng ý thanh lý sớm'));
+    expect(find.text('Biểu quyết: Đồng ý thanh lý sớm'), findsOneWidget);
     expect(find.textContaining('không đổi lại được'), findsOneWidget);
     expect(api.paths('POST'), isEmpty);
 
-    await tester.tap(find.text('Gửi phiếu đồng ý'));
+    await tester.tap(find.text('Gửi phiếu đồng ý thanh lý sớm'));
     await settle(tester);
     expect(api.paths('POST'), ['/api/decisions/QD0001/votes']);
     expect(find.text('Đã ghi nhận phiếu của bạn.'), findsOneWidget);
-    expect(find.textContaining('Bạn đã chọn: Đồng ý'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Đồng ý'), findsNothing);
+    expect(find.textContaining('Bạn đã chọn: Đồng ý thanh lý sớm'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Đồng ý thanh lý sớm'), findsNothing);
     expect(find.text('Thông qua'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -233,11 +242,11 @@ void main() {
     final api = _investorApi()
       ..routes['POST /api/decisions/QD0001/votes'] = ((_) => jsonResponse({'detail': 'Cuộc biểu quyết đã kết thúc.'}, 422));
     await pumpInvestor(tester, api, location: InvestorRoutes.portfolioTab('CS-P1', 'bieu-quyet'));
-    await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Không đồng ý'));
-    await tester.tap(find.text('Gửi phiếu không đồng ý'));
+    await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Tiếp tục nuôi'));
+    await tester.tap(find.text('Gửi phiếu tiếp tục nuôi'));
     await settle(tester);
     expect(find.text('Cuộc biểu quyết đã kết thúc.'), findsOneWidget);
-    expect(find.widgetWithText(FilledButton, 'Đồng ý'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, 'Đồng ý thanh lý sớm'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

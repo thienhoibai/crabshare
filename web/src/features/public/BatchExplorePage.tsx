@@ -1,21 +1,22 @@
-/* /batches — Lô đang mở, lọc được Lô đang gọi vốn (GET /api/batches, WF-03).
+/* /batches — Lô đang mở, lọc được Lô đang gọi vốn, tìm và chuyển trang ở máy chủ (GET /api/batches, WF-03).
    Tài khoản có địa điểm nhận hàng đã ghim thì tự lọc theo bán kính giao (BR-084).
    Mua trước cua là quyền của nhà đầu tư trong Lô, làm ở /investor/offtake. */
 import { useState } from 'react'
-import { useSearchParams } from 'react-router'
 import { CalendarClock, MapPin } from '../../shared/ui/icons'
 import type { ExploreBatchResponse, PagedResultOfExploreBatchResponse, PartySiteResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import SiteShell from '../../shared/layout/SiteShell'
 import {
-  OpBadge, OpBtn, OpCard, OpEmpty, OpFundingMeter, OpLoading, OpNote, OpTabs, QueryView, Select, StatusBadge,
-  crabImg, formatDate, label, options, useGet,
+  OpBadge, OpBtn, OpCard, OpEmpty, OpFundingMeter, OpLoading, OpNote, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge,
+  crabImg, formatDate, label, options, useGet, useUrlFilters,
 } from '../../shared/ui/console'
 import './public-catalogue.css'
 import '../../shared/layout/public-scroll.css'
 import { isFunding, priceRange } from './batchView'
 
 type Filter = 'all' | 'funding'
+/** Chia hết cho 2, 3 và 4 nên lưới Lô không bị hụt hàng cuối. */
+const PAGE_SIZE = 24
 
 function BatchCard({ b }: { b: ExploreBatchResponse }) {
   const funding = isFunding(b)
@@ -50,16 +51,10 @@ export default function BatchExplorePage() {
   const user = useAuthStore((s) => s.user)
   const useCustomerPin = !!user?.roles.includes('Customer')
 
-  const [searchParams, setSearchParams] = useSearchParams()
-  const requested = searchParams.get('filter')
-  const filter: Filter = requested === 'funding' ? requested : 'all'
-  function setFilter(next: Filter) {
-    const params = new URLSearchParams(searchParams)
-    if (next === 'all') params.delete('filter')
-    else params.set('filter', next)
-    setSearchParams(params, { preventScrollReset: true })
-  }
-  const [crabType, setCrabType] = useState('')
+  const filters = useUrlFilters()
+  const filter: Filter = filters.get('filter') === 'funding' ? 'funding' : 'all'
+  const crabType = filters.get('crabType')
+  const q = filters.get('q')
   const [showAllBatches, setShowAllBatches] = useState(false)
 
   const sites = useGet<PartySiteResponse[]>(useCustomerPin ? '/api/me/sites' : null, { siteType: 'DeliveryAddress' })
@@ -72,15 +67,17 @@ export default function BatchExplorePage() {
   const batches = useGet<PagedResultOfExploreBatchResponse>(
     useCustomerPin && sites.isPending ? null : '/api/batches',
     {
-      scope: 'open',
+      scope: filter === 'funding' ? 'funding' : 'open',
       crabType,
-      pageSize: 60,
+      q,
+      page: filters.page,
+      pageSize: PAGE_SIZE,
       ...(filterByPin ? { latitude: defaultPinSite.latitude!, longitude: defaultPinSite.longitude! } : {}),
     },
   )
 
   const crabFilter = (
-    <Select value={crabType} onChange={(e) => setCrabType(e.target.value)} aria-label="Loại cua">
+    <Select value={crabType} onChange={(e) => filters.set({ crabType: e.target.value })} aria-label="Loại cua">
       <option value="">Mọi loại cua</option>
       {options('crabType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
     </Select>
@@ -113,9 +110,10 @@ export default function BatchExplorePage() {
       <div className="lot-toolbar">
         <OpTabs<Filter>
           value={filter}
-          onChange={setFilter}
+          onChange={(key) => filters.set({ filter: key === 'all' ? null : key })}
           items={[{ key: 'all', label: 'Tất cả' }, { key: 'funding', label: 'Đang gọi vốn' }]}
         />
+        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
         <label className="lot-toolbar__type">Loại cua {crabFilter}</label>
       </div>
       {pinToolbar}
@@ -124,8 +122,7 @@ export default function BatchExplorePage() {
       ) : (
         <QueryView query={batches}>
           {(page) => {
-            const rows = page.items.filter((b) => filter !== 'funding' || isFunding(b))
-            if (rows.length === 0) {
+            if (page.items.length === 0) {
               return (
                 <OpEmpty title="Chưa có Lô nào khớp bộ lọc">
                   {filterByPin && (
@@ -134,10 +131,11 @@ export default function BatchExplorePage() {
                 </OpEmpty>
               )
             }
-            const cards = rows.map((b) => <BatchCard key={b.batchCode} b={b} />)
+            const cards = page.items.map((b) => <BatchCard key={b.batchCode} b={b} />)
             return <>
-              <h2 className="lot-results" aria-live="polite">{rows.length} lô{filter === 'funding' ? ' đang gọi vốn' : ' đang mở'}</h2>
+              <h2 className="lot-results" aria-live="polite">{page.total} lô{filter === 'funding' ? ' đang gọi vốn' : ' đang mở'}</h2>
               <div className="op-cards lot-grid">{cards}</div>
+              <Pager page={page.page} pageSize={page.pageSize} total={page.total} unit="Lô" onChange={(to) => filters.set({ page: to })} />
             </>
           }}
         </QueryView>

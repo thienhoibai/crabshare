@@ -13,6 +13,14 @@ public sealed class MeasurementValuesRequest : IValidatableObject
     [Range(typeof(decimal), "4", "28", ErrorMessage = "Chiều rộng mai phải từ 4 đến 28 cm.")] public decimal? CarapaceWidthCm { get; set; }
     [Range(typeof(decimal), "0", "20", ErrorMessage = "Dải mép phải từ 0 đến 20 mm.")] public decimal? EdgeBandMm { get; set; }
 
+    /// <summary>
+    /// Mã quyết định của đề xuất đang xem khi nhập. Bắt buộc (cùng <see cref="ExpectedVersionNo"/>) khi con cua đã có đề xuất;
+    /// bỏ trống cả hai chỉ ở lần ghi đầu. Lệch bản hiện hành thì máy chủ trả 409 và không ghi gì.
+    /// </summary>
+    public string? ExpectedDecisionNo { get; set; }
+    /// <summary>Số phiên bản (versionNo) của đề xuất đang xem khi nhập.</summary>
+    public int? ExpectedVersionNo { get; set; }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
         if (CarapaceWidthCm is { } w && CarapaceLengthCm is { } l && w <= l)
@@ -47,7 +55,14 @@ public sealed class RejectDecisionRequest
 
 public sealed class ReviseDecisionRequest
 {
-    [Required, RegularExpression("^(M|L|XL|XXL|OUT)$")] public string FinalSize { get; set; } = "";
+    /// <summary>
+    /// Không còn là lựa chọn: khoảng cân tính từ số gram. Client cũ còn gửi thì chỉ nhận đúng khoảng tính lại, khác thì từ chối.
+    /// </summary>
+    [RegularExpression("^(M|L|XL|XXL|OUT)$")] public string? FinalSize { get; set; }
+    /// <summary>Số cân lại (g). Có giá trị khác số đang lưu thì khoảng cân và đề xuất được tính lại.</summary>
+    [Range(typeof(decimal), "30", "1500", ErrorMessage = "Khối lượng phải từ 30 đến 1.500 g.")] public decimal? WeightG { get; set; }
+    /// <summary>Chiều dài mai đo lại bằng thước kẹp; bỏ trống thì dùng số đã đo.</summary>
+    [Range(typeof(decimal), "3", "20", ErrorMessage = "Chiều dài mai phải từ 3 đến 20 cm.")] public decimal? CarapaceLengthCm { get; set; }
     [Required, RegularExpression("^(G1|BELOW)$", ErrorMessage = "Hạng chỉ còn Đạt (G1) hoặc Chưa đạt (BELOW).")] public string FinalGrade { get; set; } = "";
     /// <summary>Phán quyết gạch của QC (None, Low, High); bỏ trống thì giữ nguyên giá trị của phiên bản trước.</summary>
     [RegularExpression("^(None|Low|High)$")] public string? RoeAssessment { get; set; }
@@ -69,7 +84,9 @@ public sealed record GradeDecisionResponse(string DecisionNo, string BatchCode, 
     string? SpecCode, bool IsSubstandard, string? LiveStatus, string? FoodSafety, string? RoeAssessment, string? SensoryNote, string? Reason, bool HasPhoto,
     long? DecidedBy, DateTimeOffset? DecidedAt, long? HeldBy, long? SecondQcId, DateTimeOffset? SecondConfirmedAt, DateTimeOffset CreatedAt, long CrabUnitId,
     /// <summary>Mốc chỉ số C để Đạt (chắc thịt) theo bộ quy tắc của quyết định: C dưới mốc này là Chưa đạt. Null nếu bộ quy tắc không dùng C.</summary>
-    decimal? CPassMark = null);
+    decimal? CPassMark = null,
+    /// <summary>Hộp RAS đang giữ con cua (quyết định 4A). Null khi cua không ở hộp nào.</summary>
+    string? BoxCode = null);
 
 public sealed record SessionMeasurementsResponse(SessionResponse Session, IReadOnlyList<MeasurementValueResponse> Values,
     IReadOnlyList<AiInferenceResponse> Inferences, GradeDecisionResponse? Decision);
@@ -79,8 +96,13 @@ public sealed record SpecCount(string SpecCode, string Size, string Grade, int C
 /// <summary>Tổng hợp phân hạng của Lô: số con đã nhận, chờ đo, chờ duyệt, đã duyệt theo quy cách, loại bỏ, dưới chuẩn.</summary>
 public sealed record BatchGradingSummary(string BatchCode, string BatchStatus, string CrabType, int? RuleSetVersion, int Received, int NotMeasured,
     int Draft, int Hold, int Approved, int Rejected, int Substandard, IReadOnlyList<SpecCount> BySpec, long? AssignedQcUserId,
+    /// <summary>Lô có lưu nuôi: cua chờ cân đang ở hộp (Holding); không lưu nuôi thì vừa nhận (Received). Không suy được từ trạng thái Lô,
+    /// vì Lô thanh lý sớm (Liquidating) thuộc cả hai loại.</summary>
+    bool HasHolding,
     /// <summary>Người cân phân hạng: Unassigned (chưa phân), Assigned (đã phân, chưa tới trại), OnSite (đã điểm danh), Done (xong việc).</summary>
-    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null);
+    string QcStage = "Unassigned", DateTimeOffset? QcArrivedAt = null,
+    /// <summary>Cua đang xác minh hộp trống và cua đã kết luận thất thoát; không nằm trong số chờ cân hay số loại.</summary>
+    int Verifying = 0, int Lost = 0);
 
 public sealed class GradeRuleRequest
 {

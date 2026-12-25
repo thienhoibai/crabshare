@@ -1,6 +1,7 @@
 import { PNG, dateFromNow, expect, file, photo, reply, signIn, test, vnd } from './support/app'
 import { CODE, batchOf, crabOf, fact, mockOperator, noDevReload } from './support/operator'
 import { mockAdmin } from './support/admin'
+import { adjustmentListReply, inReviewStatus, listReply, supplierPaymentListReply } from './support/lists'
 
 const PAYABLES_API = `/api/batches/${CODE}/supplier-payables`
 
@@ -239,11 +240,11 @@ test('Admin: duyệt chứng từ trả vựa và duyệt ngoại lệ cua chế
     payablePrincipalVnd: 950_000, payableRemainingVnd: 950_000, amountVnd: 950_000,
     paidAt: '2026-12-10T09:00:00Z', paymentMethod: 'BankTransfer', paymentReference: 'FT-01',
     proofKind: 'OperatorBankSlip', proofLabel: 'Uỷ nhiệm chi', isOperatorAdvance: false,
-    reviewStatus: 'PendingReview', reviewNote: null, submittedByName: 'Chủ trại', rowVersion: 2,
+    reviewStatus: 'PendingReview', reviewNote: null, note: null, submittedByName: 'Chủ trại', rowVersion: 2,
     createdAt: '2026-12-10T09:00:00Z', documentId: 12, documentUrl: '/api/supplier-documents/12/file',
   }]
-  api.get('/api/admin/supplier-payments', () => payments)
-  api.get('/api/admin/supplier-adjustments', [])
+  api.get('/api/admin/supplier-payments', supplierPaymentListReply(() => payments))
+  api.get('/api/admin/supplier-adjustments', adjustmentListReply([]))
   api.get('/api/supplier-documents/12/file', file(PNG, 'image/png'))
   api.post('/api/admin/supplier-payments/77/review', () => {
     payments = []
@@ -257,7 +258,7 @@ test('Admin: duyệt chứng từ trả vựa và duyệt ngoại lệ cua chế
     submittedBy: 102, submittedByName: 'Chủ trại', reviewedBy: null, reviewedByName: null, reviewedAt: null,
     rowVersion: 1, createdAt: '2026-12-10T08:16:00Z',
   }]
-  api.get('/api/admin/intake-exceptions', () => exceptions)
+  api.get('/api/admin/intake-exceptions', listReply(() => exceptions, { where: inReviewStatus }))
   api.get('/api/operators/me/evidence/88/image', file(PNG, 'image/png'))
   api.post('/api/admin/intake-exceptions/55/review', () => {
     exceptions = []
@@ -288,7 +289,6 @@ test('CostTab và MoneyTab trên lô CreditA1: chặn nhập tay Seed và giải
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction', sourcingPolicy: 'CreditA1', allowRestock: false, settlementBasis: 'ActualCost' }))
   api.get(`/api/batches/${CODE}/site-visits`, [])
   api.get(`/api/batches/${CODE}/decisions`, [])
-  api.get('/api/operator/settlements', [])
   await noDevReload(page)
   await signIn(page, 'OperatorMember')
 

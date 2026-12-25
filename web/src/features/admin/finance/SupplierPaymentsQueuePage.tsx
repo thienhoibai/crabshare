@@ -2,21 +2,21 @@
 import { useState } from 'react'
 import { CheckCircle2, Download, XCircle } from '../../../shared/ui/icons'
 import type {
+  AdminPayableAdjustmentPage,
   AdminPayableAdjustmentQueueItem,
+  AdminSupplierPaymentPage,
   AdminSupplierPaymentQueueItem,
   ReviewPayableAdjustmentRequest,
   ReviewSupplierPaymentRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, QueryView, TextArea, errorMessage,
-  formatDate, formatDateTime, formatVnd, http, toast, useGet, useSend,
+  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpFacts, OpHeading, OpNote, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, TextArea,
+  errorMessage, formatDate, formatDateTime, formatVnd, http, toast, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { adjustmentKindLabel, paymentReviewStatusLabel, proofKindLabel } from '../../operator/opA'
 import { Cell } from '../quality/shared'
 
 type Tab = 'payments' | 'adjustments'
-type StatusFilter = 'PendingReview' | 'Verified' | 'Rejected' | ''
-type AdjFilter = 'PendingReview' | 'Approved' | 'Rejected' | ''
 
 async function openProofDownload(url: string, fallback: string) {
   const res = await http.get<Blob>(url, { responseType: 'blob' })
@@ -166,20 +166,18 @@ function AdjustmentReviewDialog({ item, decision, onClose }: {
 }
 
 export default function SupplierPaymentsQueuePage() {
-  const [tab, setTab] = useState<Tab>('payments')
-  const [payFilter, setPayFilter] = useState<StatusFilter>('PendingReview')
-  const [adjFilter, setAdjFilter] = useState<AdjFilter>('PendingReview')
+  const filters = useUrlFilters()
+  const tab: Tab = filters.get('tab') === 'adjustments' ? 'adjustments' : 'payments'
+  const q = filters.get('q')
+  const status = filters.get('status') || 'PendingReview'
+  const setStatus = (value: string) => filters.set({ status: value === 'PendingReview' ? null : value })
   const [payReview, setPayReview] = useState<{ item: AdminSupplierPaymentQueueItem; decision: 'Verify' | 'Reject' } | null>(null)
   const [adjReview, setAdjReview] = useState<{ item: AdminPayableAdjustmentQueueItem; decision: 'Approve' | 'Reject' } | null>(null)
 
-  const payments = useGet<AdminSupplierPaymentQueueItem[]>(
-    '/api/admin/supplier-payments',
-    payFilter ? { status: payFilter } : undefined,
-  )
-  const adjustments = useGet<AdminPayableAdjustmentQueueItem[]>(
-    '/api/admin/supplier-adjustments',
-    adjFilter ? { status: adjFilter } : undefined,
-  )
+  // Tab không mở chỉ cần số hồ sơ đang chờ để hiện trên tab.
+  const list = { q, status, page: filters.page, pageSize: 20 }
+  const payments = useGet<AdminSupplierPaymentPage>('/api/admin/supplier-payments', tab === 'payments' ? list : { pageSize: 1 })
+  const adjustments = useGet<AdminPayableAdjustmentPage>('/api/admin/supplier-adjustments', tab === 'adjustments' ? list : { pageSize: 1 })
 
   return (
     <>
@@ -191,35 +189,36 @@ export default function SupplierPaymentsQueuePage() {
 
       <OpTabs
         value={tab}
-        onChange={setTab}
+        onChange={(key) => filters.set({ tab: key === 'payments' ? null : key, q: null, status: null })}
         items={[
-          { key: 'payments', label: 'Chứng từ trả vựa', count: payments.data?.filter((x) => x.reviewStatus === 'PendingReview').length || undefined },
-          { key: 'adjustments', label: 'Điều chỉnh công nợ', count: adjustments.data?.filter((x) => x.reviewStatus === 'PendingReview').length || undefined },
+          { key: 'payments', label: 'Chứng từ trả vựa', count: payments.data?.pendingCount || undefined },
+          { key: 'adjustments', label: 'Điều chỉnh công nợ', count: adjustments.data?.pendingCount || undefined },
         ]}
       />
 
       {tab === 'payments' ? (
         <>
-          <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-            <OpBtn sm variant={payFilter === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setPayFilter('PendingReview')}>Chờ kiểm tra</OpBtn>
-            <OpBtn sm variant={payFilter === 'Verified' ? 'selected' : 'outline'} onClick={() => setPayFilter('Verified')}>Đã xác nhận</OpBtn>
-            <OpBtn sm variant={payFilter === 'Rejected' ? 'selected' : 'outline'} onClick={() => setPayFilter('Rejected')}>Đã từ chối</OpBtn>
-            <OpBtn sm variant={payFilter === '' ? 'selected' : 'outline'} onClick={() => setPayFilter('')}>Tất cả</OpBtn>
+          <div className="op-toolbar">
+            <SearchBox key="payments" label="Tìm chứng từ trả vựa" placeholder="Mã chứng từ, mã giao dịch, mã Lô, vựa hoặc số tiền" value={q} onSearch={(term) => filters.set({ q: term })} />
+            <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ kiểm tra</OpBtn>
+            <OpBtn sm variant={status === 'Verified' ? 'selected' : 'outline'} onClick={() => setStatus('Verified')}>Đã xác nhận</OpBtn>
+            <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Đã từ chối</OpBtn>
+            <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
           </div>
           <QueryView query={payments}>
-            {(rows) => (
+            {(page) => (
               <div className="op-stack">
-                {payFilter === 'PendingReview' && rows.length > 0 && (
+                {status === 'PendingReview' && page.pendingCount > 0 && (
                   <OpFacts items={[
-                    { label: 'Chứng từ chờ kiểm tra', value: rows.length, tone: 'warn' },
-                    { label: 'Tổng tiền chờ xác nhận', value: formatVnd(rows.reduce((s, r) => s + r.amountVnd, 0)) },
+                    { label: 'Chứng từ chờ kiểm tra', value: page.pendingCount, tone: 'warn' },
+                    { label: 'Tổng tiền chờ xác nhận', value: formatVnd(page.pendingAmount) },
                   ]} />
                 )}
                 <OpPanel>
                   <OpTable
-                    rows={rows}
+                    rows={page.items}
                     rowKey={(r) => `${r.itemKind ?? 'LegacyPayment'}-${r.paymentId}`}
-                    empty="Không có chứng từ trả vựa nào"
+                    empty={q ? 'Không có chứng từ nào khớp' : 'Không có chứng từ trả vựa nào'}
                     columns={[
                       {
                         key: 'no',
@@ -255,6 +254,7 @@ export default function SupplierPaymentsQueuePage() {
                       },
                     ]}
                   />
+                  <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
                 </OpPanel>
               </div>
             )}
@@ -262,19 +262,20 @@ export default function SupplierPaymentsQueuePage() {
         </>
       ) : (
         <>
-          <div className="op-toolbar" style={{ flexWrap: 'wrap', gap: 6 }}>
-            <OpBtn sm variant={adjFilter === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setAdjFilter('PendingReview')}>Chờ duyệt</OpBtn>
-            <OpBtn sm variant={adjFilter === 'Approved' ? 'selected' : 'outline'} onClick={() => setAdjFilter('Approved')}>Đã duyệt</OpBtn>
-            <OpBtn sm variant={adjFilter === 'Rejected' ? 'selected' : 'outline'} onClick={() => setAdjFilter('Rejected')}>Từ chối</OpBtn>
-            <OpBtn sm variant={adjFilter === '' ? 'selected' : 'outline'} onClick={() => setAdjFilter('')}>Tất cả</OpBtn>
+          <div className="op-toolbar">
+            <SearchBox key="adjustments" label="Tìm điều chỉnh công nợ" placeholder="Mã đề nghị, mã công nợ, mã Lô hoặc vựa" value={q} onSearch={(term) => filters.set({ q: term })} />
+            <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
+            <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
+            <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
+            <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
           </div>
           <QueryView query={adjustments}>
-            {(rows) => (
+            {(page) => (
               <OpPanel>
                 <OpTable
-                  rows={rows}
+                  rows={page.items}
                   rowKey={(r) => r.adjustmentId}
-                  empty="Không có đề nghị điều chỉnh công nợ nào"
+                  empty={q ? 'Không có đề nghị nào khớp' : 'Không có đề nghị điều chỉnh công nợ nào'}
                   columns={[
                     { key: 'no', header: 'Lô & Vựa', cell: (r) => <Cell main={<><b>{r.batchCode}</b> · <span className="op-mono">{r.payableNo}</span></>} sub={r.supplierName} /> },
                     { key: 'kind', header: 'Đề nghị', cell: (r) => <Cell main={adjustmentKindLabel(r.adjustmentKind)} sub={r.reason} /> },
@@ -294,6 +295,7 @@ export default function SupplierPaymentsQueuePage() {
                     },
                   ]}
                 />
+                <Pager page={page.page} pageSize={page.pageSize} total={page.total} onChange={(n) => filters.set({ page: n })} />
               </OpPanel>
             )}
           </QueryView>

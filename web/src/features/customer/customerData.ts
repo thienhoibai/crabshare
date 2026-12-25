@@ -2,7 +2,8 @@
    và ghi nhớ trên máy những mã mà API chưa có danh sách (mã khiếu nại, đánh giá đã gửi). */
 import { useQueries } from '@tanstack/react-query'
 import type {
-  OrderDeliveriesResponse, OrderRatingResponse, PagedResultOfPreorderResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
+  CustomerOrderPage,
+  OrderDeliveriesResponse, OrderRatingResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { http, useGet } from '../../shared/ui/console'
@@ -25,9 +26,6 @@ export const fmtKm = (km: number) => `${kgFormat.format(km)} km`
 
 /** Số lượng của một dòng theo đúng đơn vị khách đã đặt. */
 export const lineQty = (l: Pick<PreorderLineResponse, 'mode' | 'qtyCrabs' | 'qtyKg'>) => (l.mode === 'ByKg' ? fmtKg(l.qtyKg) : `${l.qtyCrabs ?? 0} con`)
-
-/** Đơn còn đang chạy (chưa kết thúc, chưa huỷ). */
-export const OPEN_ORDER = ['PendingPayment', 'Paid', 'PendingDeposit', 'Deposited', 'Confirmed', 'Delivering', 'Delivered', 'CancelRequested']
 
 /** Đơn có thể đã có chuyến giao cần khách theo dõi. */
 export const DELIVERY_ORDER = ['Confirmed', 'Delivering', 'Delivered']
@@ -82,8 +80,17 @@ export type ShipmentStage = 'weigh' | 'accept' | 'pay' | 'reweigh' | 'awaitFarm'
 /** Bước khách phải tự làm: nhập số cân, xác nhận biên bản, cân lại hoặc trả tiền. */
 export const needsBuyer = (s: ShipmentResponse) => ['weigh', 'accept', 'pay', 'reweigh'].includes(shipmentStage(s))
 
+/** Đã chốt số cân mà khách chưa trả đủ: trại còn giữ cua, trả xong mới giao. Đơn cũ đã giao rồi thì chuyến là Accepted. */
+export const awaitingHandover = (s: ShipmentResponse) =>
+  s.status === 'Dispatched' && s.acceptance?.status === 'Confirmed' && (s.acceptance.balanceDue ?? 0) > 0 && !s.acceptance.balancePaidAt
+
+/** Tiền dự kiến trả khi nhận, theo số kg trại đã xuất. */
+export const expectedPayment = (s: ShipmentResponse, credit: number) =>
+  Math.max(0, s.lines.reduce((sum, l) => sum + Math.round((l.dispatchedKg ?? 0) * l.pricePerKg), 0) - credit)
+
 export function shipmentStage(s: ShipmentResponse): ShipmentStage {
   if (s.status === 'Dispatched') {
+    if (awaitingHandover(s)) return 'pay'
     const receipt = s.reviews?.find(r => r.stage === 'Receipt')
     if (receipt?.status === 'Disputed' || receipt?.status === 'ReturnDenied') return 'reweigh'
     if (receipt?.status === 'Pending' || receipt?.status === 'Escalated') return 'awaitFarm'
@@ -99,22 +106,25 @@ export function shipmentStage(s: ShipmentResponse): ShipmentStage {
 }
 
 /** Chuyến đã nhận mà quá hạn trả phần còn lại. debtPayable có giá trị là đơn đã đóng vì quá hạn. */
-export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay'
+export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay' && !awaitingHandover(s)
   && (s.acceptance?.debtPayable != null || (!!s.acceptance?.balanceDueAt && Date.parse(s.acceptance.balanceDueAt) <= Date.now()))
 
 /** Chuyến đã nghiệm thu và còn trong hạn đổi trả (BR-172). */
 export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
-/** Đơn của tôi, mới nhất trước (GET /api/preorders, tối đa 100 đơn mỗi trang). Người vừa là nhà đầu tư vừa là khách
+/** Đơn của tôi, mới nhất trước (GET /api/preorders); máy chủ lọc theo mục, Lô và từ khoá. Người vừa là nhà đầu tư vừa là khách
     thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua sỉ và mua trực tiếp. */
-export function useMyOrders(page = 1) {
+export function useMyOrders(filter: { state?: 'Open' | 'Closed' | ''; batchCode?: string; q?: string; page?: number; pageSize?: number }) {
   const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const kind = inInvestorPortal() ? 'Offtake' : investor ? 'Direct' : undefined
-  return useGet<PagedResultOfPreorderResponse>('/api/preorders', { page, pageSize: 100, ...(kind ? { kind } : {}) }, {
+  return useGet<CustomerOrderPage>('/api/preorders', { page: 1, pageSize: 20, ...filter, ...(kind ? { kind } : {}) }, {
     refetchInterval: q => q.state.data?.items.some(o => o.isPrepaidResale && o.status === 'PendingPayment') ? 5000 : false,
   })
 }
+
+/** Mọi đơn đang xử lý, để dựng việc cần làm và danh sách chuyến giao. */
+export const useOpenOrders = (batchCode?: string) => useMyOrders({ state: 'Open', batchCode, pageSize: 100 })
 
 const deliveriesUrl = (orderNo: string) => `/api/preorders/${encodeURIComponent(orderNo)}/deliveries`
 

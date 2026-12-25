@@ -21,18 +21,18 @@ const CASES: { name: string; lot: Partial<BatchResponse>; badge: string; tabs: s
   { name: 'Lô có lưu nuôi đang mua nguồn', lot: { status: 'Sourcing' }, badge: 'Đang mua nguồn', tabs: [T.overview, T.cost, T.sourcing, T.holding, T.delivery, T.money] },
   {
     name: 'Lô T không lưu nuôi đang mua nguồn', lot: { status: 'Sourcing', batchMode: 'T', hasHolding: false, holdingDays: null }, badge: 'Đang mua nguồn',
-    tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.sales, T.money],
+    tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.money],
   },
   {
     name: 'Lô đang lưu nuôi', lot: { status: 'InProduction' }, badge: 'Đang lưu nuôi',
     tabs: [T.overview, T.cost, T.sourcing, T.holding, T.log, T.devices, T.harvest, T.delivery, T.money],
   },
-  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch & phân hạng', tabs: Object.values(T) },
+  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch & phân hạng', tabs: Object.values(T).filter((t) => t !== T.sales) },
   {
     name: 'Lô A không lưu nuôi đang bán', lot: { status: 'Selling', batchMode: 'A', hasHolding: false, holdingDays: null }, badge: 'Đã phân hạng · Đang bán',
-    tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.sales, T.money],
+    tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.money],
   },
-  { name: 'Lô đã đóng', lot: { status: 'Closed' }, badge: 'Đã đóng', tabs: Object.values(T) },
+  { name: 'Lô đã đóng', lot: { status: 'Closed' }, badge: 'Đã đóng', tabs: Object.values(T).filter((t) => t !== T.sales) },
   { name: 'Lô đã huỷ', lot: { status: 'Cancelled', cancelReason: 'Không gọi đủ vốn tối thiểu' }, badge: 'Đã huỷ', tabs: [T.overview, T.cost] },
 ]
 
@@ -47,6 +47,21 @@ for (const c of CASES) {
     await expect(page.locator('.op-heading').getByText(c.badge, { exact: true })).toBeVisible()
   })
 }
+
+test('mục Bán có hoá đơn chỉ hiện khi Lô có cua để bán theo cách này; mở thẳng đường dẫn vẫn vào được', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling' }))
+  await page.goto(HOME)
+  await expect(batchTabs(page).getByRole('link', { name: T.delivery })).toBeVisible()
+  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toHaveCount(0)
+
+  await page.goto(`${HOME}/sales`)
+  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toHaveAttribute('aria-current', 'page')
+
+  // Có cua dưới chuẩn đã duyệt thì mục hiện ở hàng mục như thường.
+  api.get(`/api/batches/${CODE}/sellable-crabs`, [{ crabCode: 'C-000101', specCode: 'RC-L-G1', finalSize: 'L', finalGrade: 'BELOW', isSubstandard: true, weightG: 400, inventoryStatus: 'Graded', fixedPricePerKg: 382_500 }])
+  await page.goto(HOME)
+  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toBeVisible()
+})
 
 test('đầu trang ghi mã Lô, loại cua, phương thức và trạng thái', async ({ page }) => {
   await page.goto(HOME)

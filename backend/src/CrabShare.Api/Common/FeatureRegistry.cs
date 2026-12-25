@@ -134,6 +134,11 @@ public static class FeatureRegistry
         services.AddHostedService<PreorderHoldExpiryJob>(); // tắt bằng Sales:HoldExpiryJob:Enabled = false
         services.AddScoped<BatchAccess>();
         services.AddScoped<CrabShare.Api.Features.Quality.QcAssignmentService>(); // G3 phân ngẫu nhiên QC (BR-017)
+        services.AddScoped<CrabShare.Api.Features.Quality.HarvestOutbox>();       // WF-03 lịch QC thu hoạch, điểm danh, sự cố
+        services.AddScoped<CrabShare.Api.Features.Quality.HarvestPlanner>();
+        services.AddScoped<CrabShare.Api.Features.Quality.HarvestVisitService>();
+        services.AddScoped<CrabShare.Api.Features.Quality.HarvestSweepService>();
+        services.AddHostedService<CrabShare.Api.Features.Quality.HarvestQcJob>(); // tắt bằng Quality:HarvestQcJob:Enabled = false
         services.AddScoped<CrabShare.Api.Features.Sourcing.SupplierPayableService>(); // WF-04 công nợ nhà cung cấp mua chịu
         services.AddScoped<CrabShare.Api.Features.Sourcing.IntakeExceptionService>(); // Hồ sơ ngoại lệ thiếu ảnh thả
         services.AddScoped<CrabShare.Api.Features.Sourcing.AutoProcurementOrderService>(); // WF-04 V2 tự động tạo PO chờ lịch khi chốt vốn

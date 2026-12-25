@@ -1,13 +1,12 @@
-/* /operator/batches — Lô của hộ nuôi (GET /api/operators/me/batches?status=&batchMode=&page=&pageSize=).
+/* /operator/batches — Lô của hộ nuôi (GET /api/operators/me/batches?q=&phase=&batchMode=&page=&pageSize=).
    Mỗi dòng mở trang làm việc của Lô. Người nuôi tạo Lô P; Lô T và Lô A do Admin tạo rồi giao cho trại vận hành. */
-import { useState } from 'react'
 import { LayoutGrid, Plus } from '../../shared/ui/icons'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../shared/api/api.gen'
 import {
-  OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, OpTabs, QueryView, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,
+  OpBadge, OpEmpty, OpHeading, OpPanel, OpRow, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge, crabImg, formatDate, label, tone, useGet,
+  useUrlFilters,
 } from '../../shared/ui/console'
 import { num } from './opA'
-import Pager from './Pager'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 
 /** Giai đoạn của Lô — mỗi giai đoạn gộp nhiều trạng thái (BatchListQuery.Phase). */
@@ -19,16 +18,16 @@ const PHASES = [
   { key: 'Selling', label: 'Bán & quyết toán' },
   { key: 'Done', label: 'Đã kết thúc' },
 ] as const
-type Phase = (typeof PHASES)[number]['key']
 const PAGE_SIZE = 20
 
 export default function OperatorBatches() {
-  const [phase, setPhase] = useState<Phase>('')
-  const [batchMode, setBatchMode] = useState('')
-  const [page, setPage] = useState(1)
+  const filters = useUrlFilters()
+  const q = filters.get('q')
+  const phase = PHASES.find((p) => p.key === filters.get('phase'))?.key ?? ''
+  const batchMode = filters.get('batchMode')
   const operator = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
-  const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { phase, batchMode, page, pageSize: PAGE_SIZE })
-  const filtered = !!phase || !!batchMode
+  const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { q, phase, batchMode, page: filters.page, pageSize: PAGE_SIZE })
+  const filtered = !!q || !!phase || !!batchMode
   const suspended = operator.data?.status === 'Suspended'
 
   return (
@@ -42,8 +41,9 @@ export default function OperatorBatches() {
       {suspended && operator.data && <SuspendedOperatorBanner operator={operator.data} />}
 
       <div className="op-toolbar">
-        <OpTabs items={PHASES} value={phase} onChange={(k) => { setPhase(k); setPage(1) }} label="Lọc theo giai đoạn" />
-        <Select value={batchMode} onChange={(e) => { setBatchMode(e.target.value); setPage(1) }} aria-label="Lọc theo phương thức">
+        <OpTabs items={PHASES} value={phase} onChange={(k) => filters.set({ phase: k })} label="Lọc theo giai đoạn" />
+        <SearchBox label="Tìm Lô" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select value={batchMode} onChange={(e) => filters.set({ batchMode: e.target.value })} aria-label="Lọc theo phương thức">
           <option value="">Mọi phương thức</option>
           {['P', 'T', 'A'].map((m) => <option key={m} value={m}>{label('batchMode', m)}</option>)}
         </Select>
@@ -82,7 +82,7 @@ export default function OperatorBatches() {
                 }
               />
             ))}
-            <Pager page={data.page} pageSize={PAGE_SIZE} total={data.total} unit="Lô" onChange={setPage} />
+            <Pager page={data.page} pageSize={PAGE_SIZE} total={data.total} unit="Lô" onChange={(to) => filters.set({ page: to })} />
           </OpPanel>
         )}
       </QueryView>

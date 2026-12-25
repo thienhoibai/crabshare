@@ -40,7 +40,7 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
     [HttpGet("api/qc/batches/{batchCode}/devices/{code}/work")]
     public async Task<IActionResult> Read(string code, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        var owner = await weigher.StationUserAsync(batchCode, ct, allowPaused: true);
         var device = await Station(code, owner, ct);
         if (device.WorkId.HasValue && (device.WorkOperatorId ?? device.OperatorId) != owner)
             return Ok(new { busy = true });
@@ -65,11 +65,15 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
     [HttpPut("api/qc/batches/{batchCode}/devices/{code}/work")]
     public async Task<IActionResult> Change(string code, StationWorkChange req, CancellationToken ct, [FromRoute] string? batchCode = null)
     {
-        var owner = await weigher.StationUserAsync(batchCode, ct);
+        // Đang tạm dừng vẫn trả trạm được; chọn việc mới thì không.
+        var release = req.Mode is null;
+        var owner = await weigher.StationUserAsync(batchCode, ct, release);
         try
         {
             return await db.InTransactionAsync(async () =>
             {
+                // Kiểm lại trong giao dịch: người vừa bị thay không đổi được trạm.
+                if (batchCode is not null) await weigher.StationUserAsync(batchCode, ct, release);
                 var device = await db.Devices.FromSqlInterpolated($"SELECT * FROM dbo.device WITH (UPDLOCK,HOLDLOCK) WHERE device_code = {code}")
                     .AvailableTo(db, owner).SingleOrDefaultAsync(d => d.DeviceType == "Station" && d.Status != "Removed", ct)
                     ?? throw new NotFoundException("device.not_found", "Không tìm thấy trạm.");
@@ -89,8 +93,9 @@ public sealed class StationWorkController(AppDbContext db, ICurrentUser me, Grad
                     throw new ConflictException("device.work_busy", "Hoàn tất con hiện tại và nhấc cua khỏi cân trước khi đổi lượt.");
                 if (req.Mode == "Intake" && (device.Source != "Real" || !await Receipts(device, owner).Select(r => r.ReceiptNo).ContainsAsync(req.Reference!, ct)))
                     throw new BusinessRuleException("device.invalid_receipt", "Chọn phiếu đang kiểm đầu vào trên trạm thật của trại.");
+                // Thanh lý sớm vẫn còn cua phải cân, cùng điều kiện với lúc mở lượt đo.
                 if (req.Mode == "Grading" && !await db.Batches.AnyAsync(b => b.OperatorId == owner && b.BatchCode == req.Reference &&
-                    (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling" || b.Status == "GradingTest"), ct))
+                    (b.Status == "Liquidating" || (b.HasHolding ? b.Status == "Harvesting" : b.Status == "Sourcing" || b.Status == "Selling" || b.Status == "GradingTest")), ct))
                     throw new BusinessRuleException("device.invalid_batch", "Lô chưa sẵn sàng để phân hạng.");
                 device.WorkId = req.Mode is null ? null : Guid.NewGuid();
                 device.WorkOperatorId = req.Mode is null ? null : owner;

@@ -201,9 +201,14 @@ public sealed partial class SourcingService
     {
         var hasOpenReceipt = await db.GoodsReceipts.AsNoTracking().AnyAsync(r =>
             r.BatchId == batch.BatchId && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"), ct);
-        var hasPendingArrival = po.ScheduleIncidentNote?.StartsWith("[GoodsArrivedQcAbsent", StringComparison.Ordinal) == true;
         var hasActiveRestriction = await db.OperatorCreationRestrictions.AsNoTracking()
             .AnyAsync(r => r.OperatorId == batch.OperatorId && r.Status == "Active", ct);
+        return EvaluatePo(batch, po, now, hasOpenReceipt, hasActiveRestriction);
+    }
+
+    private static ProcurementEvaluation EvaluatePo(Batch batch, ProcurementOrder po, DateTimeOffset now, bool hasOpenReceipt, bool hasActiveRestriction)
+    {
+        var hasPendingArrival = po.ScheduleIncidentNote?.StartsWith("[GoodsArrivedQcAbsent", StringComparison.Ordinal) == true;
         return InitialProcurement.Evaluate(batch, po, now, hasOpenReceipt, hasPendingArrival, hasActiveRestriction);
     }
 
@@ -285,10 +290,18 @@ public sealed partial class SourcingService
                           orderby p.ProcurementCaseAt, p.InitialDeliveryDueAt, p.SupplyRecordId
                           select new { Po = p, Batch = b }).ToListAsync(ct);
 
+        var batchIds = rows.Select(r => r.Batch.BatchId).Distinct().ToList();
+        var operatorIds = rows.Select(r => r.Batch.OperatorId).Distinct().ToList();
+        var openReceipts = (await db.GoodsReceipts.AsNoTracking()
+            .Where(r => batchIds.Contains(r.BatchId) && (r.Status == "Inspecting" || r.Status == "PendingVerification" || r.Status == "Flagged"))
+            .Select(r => r.BatchId).Distinct().ToListAsync(ct)).ToHashSet();
+        var restricted = (await db.OperatorCreationRestrictions.AsNoTracking()
+            .Where(r => operatorIds.Contains(r.OperatorId) && r.Status == "Active").Select(r => r.OperatorId).Distinct().ToListAsync(ct)).ToHashSet();
+
         var result = new List<ProcurementCaseSummaryDto>(rows.Count);
         foreach (var r in rows)
         {
-            var eval = await EvaluatePoAsync(r.Batch, r.Po, now, ct);
+            var eval = EvaluatePo(r.Batch, r.Po, now, openReceipts.Contains(r.Batch.BatchId), restricted.Contains(r.Batch.OperatorId));
             if (overdueOnly && !eval.ScheduleOverdue && !eval.DeliveryOverdue && r.Po.ProcurementCaseStatus is not ("DeliveryOverdue" or "Reconciliation" or "ManualReview" or "SchedulingOverdue"))
                 continue;
             result.Add(ToCaseSummary(r.Batch.BatchCode, r.Po, eval));
