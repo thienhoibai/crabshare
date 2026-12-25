@@ -16,6 +16,9 @@ class InputWeightBracket {
   final int midpointG;
 
   String get label => '$minG – ${maxG}g';
+
+  /// Số kg lấy mức giữa của khoảng cỡ, nên có thể lệch nửa khoảng: cỡ 200 – 250g là ±11%.
+  int get tolerancePct => ((maxG - minG) * 50 / midpointG).round();
 }
 
 const _adultBrackets = [

@@ -1164,6 +1164,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             await db.SaveChangesAsync(ct);
             var after = await ResponseAsync(batch, ct);
             await audit.WriteAsync("batch", batch.BatchId, "submit", before, after, ct);
+            if (!string.IsNullOrWhiteSpace(req?.ContractReadVersion))
+                await audit.WriteAsync("batch", batch.BatchId, "contract_read", null,
+                    new { templateVersion = req.ContractReadVersion.Trim(), costPlanVersion = cost.VersionNo }, ct);
             return after;
         }, ct);
 

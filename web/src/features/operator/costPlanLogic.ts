@@ -4,6 +4,7 @@ import {
   inputWeightBracketById,
   minViableCrabsFor,
   nearestInputWeightBracket,
+  seedWeightTolerancePct,
   type CostNormConfig,
   type InputWeightBracketId,
 } from './rasBatchModel.ts'
@@ -169,6 +170,16 @@ export function computeCostPlanMetrics(
   const grams = qty * bracket.midpointG
   const totalSeedKg = grams / 1000
   const seedAmount = roundAmount(totalSeedKg, price)
+  // Cân thật của đàn có thể nằm bất cứ đâu trong khoảng cỡ đã chọn.
+  const minSeedKg = (qty * bracket.minG) / 1000
+  const maxSeedKg = (qty * bracket.maxG) / 1000
+  const seedRange = {
+    tolerancePct: seedWeightTolerancePct(bracket),
+    minKg: minSeedKg,
+    maxKg: maxSeedKg,
+    minAmount: roundAmount(minSeedKg, price),
+    maxAmount: roundAmount(maxSeedKg, price),
+  }
   const perCrab = qty ? Math.floor(seedAmount / qty) : roundAmount(bracket.midpointG / 1000, price)
   const seedError = !price ? 'Nhập giá mua cua đầu vào.'
     : perCrab < MIN_SEED_PER_CRAB ? `Nhập từ ${fmt(Math.ceil(MIN_SEED_PER_CRAB * 1000 / bracket.midpointG))} đ/kg cho cỡ này.`
@@ -199,6 +210,8 @@ export function computeCostPlanMetrics(
     effectiveDays: effectiveFeedDays,
     isCustomKg,
     pctPerDay: feedPct,
+    /** Sai số của số kg gợi ý: lấy đúng mức lệch Quản trị coi là bình thường. */
+    tolerancePct: norms?.deviationYellowPct ?? 0,
     days: fundedDays,
     amount: feedAmount,
     perCrabPerDay: qty > 0 && effectiveFeedDays > 0 ? Math.round(feedAmount / (qty * effectiveFeedDays)) : 0,
@@ -206,9 +219,8 @@ export function computeCostPlanMetrics(
     error: feedPriceError(draft.feedPricePerKg, feedAmount, norms),
   }
   const utilitiesAmount = draft.utilitiesAmount ?? 0
-  const utilitiesBase = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
+  const utilities = assess(utilitiesAmount, boxDays * (norms?.utilitiesRateDefaultVnd ?? 0),
     boxDays * (norms?.utilitiesRateHardMaxVnd ?? 0), draft.utilitiesBasis, norms)
-  const utilities = { ...utilitiesBase, chillerReference: boxDays * 800 }
   const errors = [seedError, feed.error, feed.kgError, utilities.error, utilities.basisError].filter(Boolean)
   // Vẫn hiển thị vốn tối thiểu/tối đa ngay cả khi có cảnh báo lệch định mức điện nước chưa ghi lý do.
   const amountErrors = [seedError, feed.error, feed.kgError, utilities.error].filter(Boolean)
@@ -235,6 +247,7 @@ export function computeCostPlanMetrics(
     inputBracket: bracket,
     totalSeedKg,
     seedAmount,
+    seedRange,
     seedError,
     feed,
     utilities,

@@ -49,6 +49,10 @@ void main() {
       expect(metrics(draft(), n: norms(pct: 10, investorSaleDays: 0)).feed.kg, 67.5);
     });
 
+    test('sai số của số kg cua là nửa khoảng cỡ so với mức giữa', () {
+      expect([for (final b in inputBracketsFor('FatteningMudCrab')) b.tolerancePct], [14, 11, 9, 8]);
+    });
+
     test('giá vượt mức tối đa thì chặn, mức tối đa lấy từ cấu hình', () {
       expect(metrics(draft(feed: null)).feed.error, 'Nhập giá một kg thức ăn.');
       expect(

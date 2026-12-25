@@ -23,6 +23,8 @@ type ZoomLevel = (typeof ZOOM_LEVELS)[number]
 
 export interface BatchContractPreviewProps {
   batch: BatchResponse
+  /** Gọi khi người tạo lô đã kéo tới cuối một trang, ở khung nhỏ hoặc cửa sổ lớn. */
+  onPageRead: (page: number, total: number, templateVersion: string) => void
 }
 
 function renderRuns(runs: InlineRun[]) {
@@ -184,15 +186,37 @@ function SheetsStack({
   highlight,
   zoom,
   idPrefix,
+  onPageRead,
 }: {
   data: ContractPreviewContentResponse
   sheets: ContractSheet[]
   highlight: boolean
   zoom: ZoomLevel
   idPrefix: string
+  onPageRead: BatchContractPreviewProps['onPageRead']
 }) {
+  const stackRef = useRef<HTMLDivElement | null>(null)
+  const onPageReadRef = useRef(onPageRead)
+  useEffect(() => {
+    onPageReadRef.current = onPageRead
+  })
+
+  // Một trang tính là đã đọc khi chân trang của nó thật sự hiện trên màn hình.
+  useEffect(() => {
+    const feet = stackRef.current?.querySelectorAll<HTMLElement>('.cp-sheet__foot') ?? []
+    const observer = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        const page = Number(entry.target.closest('[data-sheet-page]')?.getAttribute('data-sheet-page'))
+        if (entry.isIntersecting && page > 0) onPageReadRef.current(page, sheets.length, data.templateVersion)
+      }
+    })
+    for (const foot of feet) observer.observe(foot)
+    return () => observer.disconnect()
+  }, [sheets, data.templateVersion])
+
   return (
     <div
+      ref={stackRef}
       className={`cp-stack ${highlight ? 'cp-paper--highlight' : ''}`}
       style={{ '--cp-scale': String(zoom / 100) } as React.CSSProperties}
     >
@@ -230,6 +254,7 @@ function BatchContractModal({
   onToggleHighlight,
   onZoomChange,
   onDownloadPdf,
+  onPageRead,
   onClose,
 }: {
   data: ContractPreviewContentResponse
@@ -239,6 +264,7 @@ function BatchContractModal({
   onToggleHighlight: () => void
   onZoomChange: (next: ZoomLevel) => void
   onDownloadPdf: () => void
+  onPageRead: BatchContractPreviewProps['onPageRead']
   onClose: () => void
 }) {
   const trayRef = useRef<HTMLDivElement | null>(null)
@@ -253,7 +279,7 @@ function BatchContractModal({
   return (
     <OpModal
       title="Hợp đồng điện tử"
-      sub={`Lô ${data.batchCode} · Mẫu ${data.templateVersion} · Bản xem trước tự sinh cho nhà đầu tư`}
+      sub={`Lô ${data.batchCode} · Mẫu ${data.templateVersion} · Bản xem trước`}
       onClose={onClose}
       wide
     >
@@ -314,7 +340,7 @@ function BatchContractModal({
 
           <div ref={trayRef} className="cp-tray cp-tray--modal">
             <div className="cp-page-pill" aria-live="polite">{activePage} / {parsed.sheets.length}</div>
-            <SheetsStack data={data} sheets={parsed.sheets} highlight={highlight} zoom={zoom} idPrefix="modal" />
+            <SheetsStack data={data} sheets={parsed.sheets} highlight={highlight} zoom={zoom} idPrefix="modal" onPageRead={onPageRead} />
           </div>
         </div>
       </div>
@@ -322,7 +348,7 @@ function BatchContractModal({
   )
 }
 
-export default function BatchContractPreview({ batch }: BatchContractPreviewProps) {
+export default function BatchContractPreview({ batch, onPageRead }: BatchContractPreviewProps) {
   const plan = batch.costPlan
   const [highlight, setHighlight] = useState(true)
   const [zoom, setZoom] = useState<ZoomLevel>(100)
@@ -437,7 +463,6 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
           <FileText size={16} />
           <strong>Hợp đồng điện tử</strong>
           <span className="cp-pill">Mẫu {data.templateVersion}</span>
-          <span className="cp-pill cp-pill--soft">Tự sinh cho nhà đầu tư</span>
         </div>
 
         <div className="cp-bar__actions">
@@ -527,7 +552,7 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
 
       <div ref={trayRef} className="cp-tray">
         <div className="cp-page-pill" aria-live="polite">{activePage} / {parsed.sheets.length}</div>
-        <SheetsStack data={data} sheets={parsed.sheets} highlight={highlight} zoom={zoom} idPrefix="inline" />
+        <SheetsStack data={data} sheets={parsed.sheets} highlight={highlight} zoom={zoom} idPrefix="inline" onPageRead={onPageRead} />
       </div>
 
       {fullscreen && (
@@ -539,6 +564,7 @@ export default function BatchContractPreview({ batch }: BatchContractPreviewProp
           onToggleHighlight={() => setHighlight((v) => !v)}
           onZoomChange={setZoom}
           onDownloadPdf={downloadPdf}
+          onPageRead={onPageRead}
           onClose={() => setFullscreen(false)}
         />
       )}

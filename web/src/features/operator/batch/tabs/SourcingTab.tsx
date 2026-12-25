@@ -18,6 +18,7 @@ import {
 } from '../../../../shared/ui/console'
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
+import { seedWeightTolerancePct } from '../../rasBatchModel'
 import type { BatchTabProps } from '../types'
 import ProcurementCaseForm from './ProcurementCaseForm'
 import SupplierPayablesSection from './SupplierPayablesSection'
@@ -1339,7 +1340,11 @@ function SingleSupplierConfirmCard({
               : preview.inputWeightBracketId ?? '—',
           },
           { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
-          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
+          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg${
+            preview.minWeightG && preview.maxWeightG && preview.representativeWeightG
+              ? ` (±${seedWeightTolerancePct({ minG: preview.minWeightG, maxG: preview.maxWeightG, midpointG: preview.representativeWeightG })}%)`
+              : ''
+          }` },
           { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">

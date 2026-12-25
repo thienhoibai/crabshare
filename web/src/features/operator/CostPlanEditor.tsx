@@ -60,14 +60,13 @@ export default function CostPlanEditor({
   const patch = (part: Partial<RasCostPlanDraft>) => onChange({ ...value, ...part })
   const seedError = showMissing || touched.seed ? metrics.seedError : undefined
   const brackets = inputWeightBracketsForCrabType(crabType)
-  const { feed, operatorOwnCost: own } = metrics
+  const { feed, seedRange, operatorOwnCost: own } = metrics
   const feedError = showMissing || touched.feed ? feed.error : undefined
   const showUtilities = showMissing || touched.utilities
   const utilitiesError = showUtilities ? metrics.utilities.error : undefined
   const utilitiesBasisError = showMissing ? metrics.utilities.basisError : undefined
   const daysText = `${feed.days} ngày${investorSaleDays > 0 ? ` (${feed.days - investorSaleDays} ngày nuôi và ${investorSaleDays} ngày bán đầu)` : ''}`
-  const feedDaysText = `${feed.effectiveDays.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} ngày quy đổi`
-  const chillerChip = 'Chạy máy làm mát (chiller) 24/7'
+  const feedDaysText = `trong ${feed.days - investorSaleDays} ngày nuôi${investorSaleDays > 0 ? `, ${investorSaleDays} ngày bán đầu ăn một nửa` : ''}`
   const presetKg = (pct: number) =>
     feed.suggestedKg > 0 && feed.pctPerDay > 0
       ? Math.max(0.5, Math.round((feed.suggestedKg * pct / feed.pctPerDay) * 10) / 10)
@@ -96,8 +95,14 @@ export default function CostPlanEditor({
             onBlur={() => setTouched({ ...touched, seed: true })} />
         </Field>
         <div className="bf-seed-computed">
-          <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ước tính ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg`}</span>
+          <span>Tiền mua cua{metrics.totalSeedKg > 0 && ` · ước tính ${metrics.totalSeedKg.toLocaleString('vi-VN')} kg (±${seedRange.tolerancePct}%)`}</span>
           <strong>{metrics.seedAmount > 0 && !metrics.seedError ? formatVnd(metrics.seedAmount) : '—'}</strong>
+          {metrics.seedAmount > 0 && !metrics.seedError && (
+            <small>
+              Cân thật có thể từ {seedRange.minKg.toLocaleString('vi-VN')} đến {seedRange.maxKg.toLocaleString('vi-VN')} kg,
+              tức {formatVnd(seedRange.minAmount)} đến {formatVnd(seedRange.maxAmount)}.
+            </small>
+          )}
         </div>
       </div>
 
@@ -119,7 +124,7 @@ export default function CostPlanEditor({
           </div>
           <div className="bf-seed-computed" aria-label="Tiền thức ăn máy tính">
             <span>
-              Tiền thức ăn{feed.kg > 0 && ` · ${feed.isCustomKg ? 'tự chỉnh' : 'ước tính'} ${feed.kg.toLocaleString('vi-VN')} kg`}
+              Tiền thức ăn{feed.kg > 0 && ` · ${feed.isCustomKg ? 'tự chỉnh' : 'ước tính'} ${feed.kg.toLocaleString('vi-VN')} kg${feed.isCustomKg ? '' : ` (±${feed.tolerancePct}%)`}`}
               {feed.suggestedKg > 0 && !editingFeedKg && (
                 <>
                   {' '}
@@ -133,8 +138,8 @@ export default function CostPlanEditor({
             {feed.kg > 0 && (
               <small>
                 {feed.isCustomKg
-                  ? `Gợi ý mặc định ${feed.suggestedKg.toLocaleString('vi-VN')} kg (${feed.pctPerDay.toLocaleString('vi-VN')}%/ngày × ${feedDaysText})`
-                  : `${feed.pctPerDay.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày × ${daysText}`}
+                  ? `Gợi ý mặc định ${feed.suggestedKg.toLocaleString('vi-VN')} kg (${feed.pctPerDay.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày ${feedDaysText})`
+                  : `${feed.pctPerDay.toLocaleString('vi-VN')}% khối lượng cua mỗi ngày ${feedDaysText}`}
                 {feed.perCrabPerDay > 0 && !feed.error && !feed.kgError && `. Khoảng ${feed.perCrabPerDay.toLocaleString('vi-VN')} đ/con/ngày`}
               </small>
             )}
@@ -178,30 +183,6 @@ export default function CostPlanEditor({
               onBlur={() => setTouched({ ...touched, utilities: true })}
               aria-invalid={!!utilitiesError} aria-describedby={utilitiesError ? 'utilities-error' : undefined} />
           </Field>
-          {metrics.utilities.reference > 0 && (
-            <div className="bf-reason-chips" role="group" aria-label="Chọn nhanh mức điện, nước RAS">
-              <button
-                type="button"
-                className={value.utilitiesAmount === metrics.utilities.reference ? 'is-active' : ''}
-                onClick={() => patch({
-                  utilitiesAmount: metrics.utilities.reference,
-                  utilitiesBasis: value.utilitiesBasis === chillerChip ? '' : value.utilitiesBasis,
-                })}
-              >
-                RAS thường ({formatVnd(metrics.utilities.reference)})
-              </button>
-              <button
-                type="button"
-                className={value.utilitiesAmount === metrics.utilities.chillerReference ? 'is-active' : ''}
-                onClick={() => patch({
-                  utilitiesAmount: metrics.utilities.chillerReference,
-                  utilitiesBasis: value.utilitiesBasis || chillerChip,
-                })}
-              >
-                Có chiller ({formatVnd(metrics.utilities.chillerReference)})
-              </button>
-            </div>
-          )}
           {showUtilities && metrics.utilities.note && !metrics.utilities.requiresBasis && (
             <span className="bf-warning">{metrics.utilities.note}</span>
           )}
@@ -234,9 +215,13 @@ export default function CostPlanEditor({
 
         {own && (
           <OpNote tone="info">
-            Vốn góp trả thức ăn và điện, nước tới hết ngày bán thứ {own.fromDay - 1}. Từ ngày bán thứ {own.fromDay} bạn tự trả:
-            khoảng <b>{formatVnd(own.total)}</b> cho {own.days} ngày ({formatVnd(own.feed)} thức ăn và {formatVnd(own.utilities)} điện,
-            nước) nếu chưa bán được con nào. Nếu phải bán thêm {DISCOUNT_ROUND_DAYS} ngày giảm giá thì khoảng <b>{formatVnd(own.withDiscountRound)}</b>.
+            Vốn góp trả tiền thức ăn, điện, nước đến hết ngày bán thứ {own.fromDay - 1}. Sau đó còn cua chưa bán thì bạn tự trả
+            tiền nuôi, khoảng <b>{formatVnd(own.total)}</b> cho {own.days} ngày.{' '}
+            <InfoTip
+              align="end"
+              label="Giải thích khoản người nuôi tự trả"
+              text={`Gồm ${formatVnd(own.feed)} thức ăn và ${formatVnd(own.utilities)} điện, nước khi chưa bán được con nào. Bán bớt cua thì số này giảm. Nếu bán giảm giá thêm ${DISCOUNT_ROUND_DAYS} ngày thì tổng khoảng ${formatVnd(own.withDiscountRound)}.`}
+            />
           </OpNote>
         )}
       </div>

@@ -537,8 +537,14 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
         var updatedPending = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}",
             BatchDraftBody(pendingSup, planned: 40, bracketId: "350-450"), Br15Fixture.Json));
         var vPending = updatedPending.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
-        var submitPending = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = vPending, supplierTermsConfirmed = true });
+        var submitPending = await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new { termsVersion = vPending, supplierTermsConfirmed = true, contractReadVersion = "CT-2026-07" });
         Assert.Equal(HttpStatusCode.OK, submitPending.StatusCode);
+
+        // Nhật ký giữ lại người tạo Lô đã đọc phiên bản hợp đồng nào trước khi gửi.
+        await using var db = f.OpenDb();
+        var batchId = await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync();
+        var read = await db.AuditLogs.SingleAsync(a => a.EntityType == "batch" && a.EntityId == batchId && a.ActionType == "contract_read");
+        Assert.Contains("CT-2026-07", read.NewValue!);
     }
 
     [Fact]

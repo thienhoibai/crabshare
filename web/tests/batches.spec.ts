@@ -10,6 +10,7 @@ const toDmy = (iso: string) => {
 const NEW_URL = '/operator/batches/new'
 const DRAFT = batchDraft.batchCode
 const EDIT_URL = `/operator/batches/${DRAFT}/edit`
+const CONFIRM_LABEL = /^Tôi đã đọc hợp đồng, thông tin lô là đúng và đồng ý gửi duyệt/
 
 const FAT_SIZE_SPECS: SpecResponse[] = [
   { specId: 1, weightFromG: 250, weightToG: 300, weightBoundary: 'LowerInclusive', conversionWeightG: 275, specCode: 'FAT-M-G1', crabType: 'FatteningMudCrab', sizeCode: 'M', gradeCode: 'G1', liveCondition: 'Live', name: 'Cua thịt · Size M · Cấp 1', refMinPricePerKg: 340_000, refMaxPricePerKg: 400_000 },
@@ -145,9 +146,11 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   const feedTotal = page.getByLabel('Tiền thức ăn máy tính')
   await expect(feedTotal).toContainText('11,5 kg')
   await expect(feedTotal).toContainText(new RegExp(vndPattern(345_000)))
-  await expect(feedTotal).toContainText('32 ngày (25 ngày nuôi và 7 ngày bán đầu)')
+  await expect(feedTotal).toContainText('4,5% khối lượng cua mỗi ngày trong 25 ngày nuôi, 7 ngày bán đầu ăn một nửa')
+  // Không còn nút gợi ý sẵn mức điện, nước.
+  await expect(page.getByRole('button', { name: /RAS thường|Có chiller/ })).toHaveCount(0)
   // Báo trước phần người nuôi tự trả từ ngày bán thứ 8.
-  await expect(page.getByText(/Từ ngày bán thứ 8 bạn tự trả/)).toContainText(new RegExp(vndPattern(183_000)))
+  await expect(page.getByText(/Sau đó còn cua chưa bán thì bạn tự trả\s+tiền nuôi/)).toContainText(new RegExp(vndPattern(183_000)))
   // Dấu (?) nêu nguồn FAO và Đại học Cần Thơ kèm liên kết bấm được.
   const feedTipBtn = page.getByRole('button', { name: 'Giải thích cách tính tiền thức ăn' })
   await feedTipBtn.click()
@@ -169,9 +172,11 @@ test('tạo lô nuôi bằng giá một kg thức ăn, giá theo cỡ và tỷ l
   await expect(crab.getByRole('row', { name: /^Cua đầu vào/ })).toContainText(new RegExp(vndPattern(72_000)))
   await expect(crab.getByRole('row', { name: /^Thức ăn/ })).toContainText(new RegExp(vndPattern(8_625)))
   await expect(crab.getByRole('row', { name: /^Điện, nước RAS/ })).toContainText(new RegExp(vndPattern(11_200)))
-  // Nhãn khối lượng có chữ "ước tính".
-  await expect(page.getByText(/Tiền mua cua · ước tính 9 kg/)).toBeVisible()
-  await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText(/ước tính 11,5 kg/)
+  // Số kg là ước tính nên luôn kèm sai số: cỡ 200 – 250g lệch ±11%, thức ăn ±20%.
+  const seedTotal = page.locator('.bf-seed-computed').first()
+  await expect(seedTotal).toContainText('Tiền mua cua · ước tính 9 kg (±11%)')
+  await expect(seedTotal).toContainText('Cân thật có thể từ 8 đến 10 kg')
+  await expect(page.getByLabel('Tiền thức ăn máy tính')).toContainText('ước tính 11,5 kg (±20%)')
   // Hạn góp vốn: chặn trước 7 ngày và quá 14 ngày, cho chọn ngày trong tương lai (vd: 10 ngày tới).
   const fundingDeadline = page.getByRole('textbox', { name: 'Hạn góp vốn' })
   await fundingDeadline.fill(toDmy(dateFromNow(0)))
@@ -348,7 +353,7 @@ test('sửa Lô nháp cũ: tham số ?buoc=chi-phi và ?buoc=gia-ban tự về B
 test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so sánh với các lô đã duyệt (link cũ ?step=disbursement tự về bước xem lại)', async ({ page, api }) => {
   const feedPlan = {
     quantityKg: 58.3, unitPriceVnd: 30_000, perCrabPerDayVnd: 473, dailyPct: 7, fundedDays: 37, investorSaleDays: 7,
-    peerMedianPriceVnd: 31_000, peerBatchCount: 6,
+    peerMedianPriceVnd: 31_000, peerBatchCount: 6, estimateTolerancePct: 20,
   }
   const capitalPlanSummary = {
     policyId: 1,
@@ -363,7 +368,6 @@ test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so s
       { code: 'M1', title: 'Đợt 1 · Nhận cua & đầu vụ', costBehavior: 'Mixed', targetAmount: 160_000_000, minViableAmount: 128_000_000, beneficiaryLabel: 'Người nuôi', drawdownMode: 'Single', drawdownModeLabel: 'Một lần', evidenceRequirements: [], protectionNote: '', unusedFundsRule: '' },
       { code: 'M2', title: 'Đợt 2 · Giữa vụ', costBehavior: 'Variable', targetAmount: 20_000_000, minViableAmount: 16_000_000, beneficiaryLabel: 'Người nuôi', drawdownMode: 'Single', drawdownModeLabel: 'Một lần', evidenceRequirements: [], protectionNote: '', unusedFundsRule: '' },
     ],
-    supplierCreditDays: 7,
     sourcingPlans: [],
     warnings: [],
     offtakeDepositRule: '',
@@ -376,18 +380,16 @@ test('kế hoạch vốn hiện số kg, giá một kg thức ăn và mốc so s
   await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối thiểu 80%/)
   await expect(page.getByRole('group', { name: 'Chọn kịch bản quy mô vốn' })).toContainText(/Tối đa 100%/)
   const feed = page.locator('.cps-feed')
-  await expect(feed).toContainText(/58,3 kg × 30\.000\sđ\/kg/)
-  await expect(feed).toContainText(/473\sđ\/con\/ngày/)
-  await expect(feed).toContainText(/7%\/ngày × 37 ngày/)
-  await expect(feed).toContainText(/trung vị 31\.000\sđ\/kg/)
+  await expect(feed).toContainText(/ước tính 58,3 kg \(±20%\) × 30\.000\sđ\/kg/)
+  await expect(feed).toContainText(/Mỗi ngày 7% khối lượng cua, khoảng 473\sđ\/con, trong 30 ngày nuôi, 7 ngày bán đầu ăn một nửa\./)
+  await expect(feed).toContainText(/Giá thường gặp ở các lô khác: 31\.000\sđ\/kg/)
 
-  // Công nợ cua đầu vào đứng trước đúng hai đợt giải ngân.
+  // Chỉ có hai đợt giải ngân, không còn dòng mua chịu cua.
   const steps = page.locator('.cps-timeline .cps-step')
-  await expect(steps).toHaveCount(3)
-  await expect(steps.nth(0)).toContainText('Người nuôi mua chịu của nhà cung cấp, trả trong 7 ngày từ khi nhận đủ cua')
-  await expect(steps.nth(0)).toContainText(new RegExp(vndPattern(140_000_000)))
-  await expect(steps.nth(1)).toContainText('Đợt 1')
-  await expect(steps.nth(2)).toContainText('Đợt 2')
+  await expect(steps).toHaveCount(2)
+  await expect(steps.nth(0)).toContainText('Đợt 1')
+  await expect(steps.nth(1)).toContainText('Đợt 2')
+  await expect(page.getByText(/mua chịu|công nợ/i)).toHaveCount(0)
 })
 
 test('Lô bị trả về: phần Admin chỉ ra sai tô đỏ, bấm góp ý ở bước nào cũng nhảy tới đúng phần', async ({ page, api }) => {
@@ -425,7 +427,7 @@ test('Bước 2 chặn cứng khi thiếu hoặc chưa xác minh Tài khoản nh
   await expect(cta).toBeVisible()
   await expect(cta).toHaveAttribute('href', '/operator/payout-account')
 
-  await expect(page.getByLabel('Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).')).toBeDisabled()
+  await expect(page.getByLabel(CONFIRM_LABEL)).toBeDisabled()
   await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
   expect(api.writes()).toEqual([])
 })
@@ -448,18 +450,36 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
     new RegExp(`Dự toán & mở lô.*${vndPattern(150_000_000)}.*${vndPattern(180_000_000)}`),
   ])
 
-  await page.getByRole('tab', { name: 'Hợp đồng điện tử' }).click()
+  // Chưa đọc hợp đồng thì ô xác nhận còn khoá, kể cả khi đủ mọi điều kiện khác.
+  const confirm = page.getByLabel(CONFIRM_LABEL)
+  await expect(confirm).toBeDisabled()
+  await page.getByRole('button', { name: 'Đọc hợp đồng' }).click()
   const preview = page.getByRole('region', { name: 'Bản xem trước hợp đồng điện tử' })
   await expect(preview).toContainText(batchDraft.title)
+  await expect(preview).not.toContainText('Tự sinh cho nhà đầu tư')
   await expect(preview).toContainText('(điền khi nhà đầu tư giữ chỗ)')
   const trayText = (await preview.locator('.cp-tray').textContent()) ?? ''
   expect(trayText).not.toContain('{{')
   expect(trayText).not.toContain('**')
 
+  // Nhảy thẳng tới trang cuối chưa tính là đọc hết; phải xem đủ từng trang.
+  const feet = preview.locator('.cp-sheet__foot')
+  const pages = await feet.count()
+  expect(pages).toBeGreaterThan(1)
+  await preview.locator('.cp-tray').evaluate((tray) => { tray.style.scrollBehavior = 'auto' })
+  await feet.last().scrollIntoViewIfNeeded()
+  await expect(page.getByText(new RegExp(`Đã xem \\d+/${pages} trang`))).toBeVisible()
+  await expect(confirm).toBeDisabled()
+  for (let i = 0; i < pages; i++) {
+    await feet.nth(i).scrollIntoViewIfNeeded()
+    await expect(page.getByText(new RegExp(`Đã xem (hết ${pages}|\\d+/${pages}) trang`))).toBeVisible()
+  }
+  await expect(page.getByText(`Đã xem hết ${pages} trang hợp đồng`)).toBeVisible()
+
   // Chưa tích xác nhận thì nút Gửi Admin duyệt vẫn bị khoá.
   const submitBtn = page.getByRole('button', { name: 'Gửi Admin duyệt' })
   await expect(submitBtn).toBeDisabled()
-  await page.getByLabel('Tôi xác nhận thông tin Lô và hợp đồng xem trước là chính xác (khoá khi Admin duyệt).').check()
+  await confirm.check()
   await expect(submitBtn).toBeEnabled()
 
   await submitBtn.click()
@@ -468,7 +488,7 @@ test('gửi Lô nháp cho Admin duyệt sau khi Tài khoản nhận tiền Bên 
   await dialog.getByRole('button', { name: 'Gửi duyệt' }).click()
 
   await expect(page.getByRole('status').filter({ hasText: 'Đã gửi Lô cho Admin duyệt.' })).toBeVisible()
-  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([{ termsVersion: 1, supplierTermsConfirmed: true }])
+  expect(api.sent('POST', `/api/batches/${DRAFT}/submit`).map((c) => c.body)).toEqual([{ termsVersion: 1, supplierTermsConfirmed: true, contractReadVersion: expect.stringMatching(/^CT-/) }])
   // Gửi xong về trang làm việc của Lô, Lô chuyển sang chờ duyệt.
   await expect(page).toHaveURL(new RegExp(`/operator/batches/${DRAFT}$`))
   await expect(page.getByRole('heading', { name: 'Chờ Admin duyệt' })).toBeVisible()

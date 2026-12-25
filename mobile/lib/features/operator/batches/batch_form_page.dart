@@ -47,6 +47,8 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   bool _termsOpen = false;
   bool _loadingPreview = false;
   bool _confirmed = false;
+  /// Đã mở toàn văn hợp đồng của đúng bản đang xem; chưa mở thì chưa cho xác nhận.
+  bool _contractOpened = false;
   bool _uploadingProof = false;
   String? _conflictNote;
   Map<String, dynamic>? _activeRestriction;
@@ -68,7 +70,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   Uint8List? _proofBytes;
   String? _proofName;
   int _replacementHours = 24;
-  int _creditDays = 7;
   final Map<String, int> _offers = {};
   late CostDraft _cost = CostDraft(bracketId: defaultBracketId(_crabType));
   final _touched = <String>{};
@@ -133,7 +134,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         _norms = norms;
         _freeBoxes = boxes;
         _replacementHours = params['SupplierReplacementWindowHours']?.round() ?? _replacementHours;
-        _creditDays = params['SupplierCreditDays']?.round() ?? _creditDays;
         _activeRestriction = restrictions.cast<Map<String, dynamic>?>().firstWhere(
           (r) => r != null && r['status'] == 'Active',
           orElse: () => null,
@@ -189,7 +189,6 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     }
     _agreementNote.text = st?.agreementNote ?? '';
     _replacementHours = st?.replacementWindowHours ?? _replacementHours;
-    _creditDays = st?.creditDays ?? _creditDays;
     _offers
       ..clear()
       ..addEntries(b.offers.map((o) => MapEntry(o.specCode, o.pricePerKg)));
@@ -386,6 +385,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         _conflictNote = null;
         _saving = false;
         _confirmed = false;
+        _contractOpened = false;
         _preview = null;
         _step = 1;
       });
@@ -432,6 +432,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         _batch = updated;
         _uploadingProof = false;
         _confirmed = false;
+        _contractOpened = false;
         _conflictNote = null;
       });
       showAppToast(context, 'Đã tải chứng từ thoả thuận nhà cung cấp.');
@@ -474,6 +475,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
         batch.batchCode,
         termsVersion: batch.isSingleSupplierV2 ? batch.supplierTerms?.termsVersion : null,
         supplierTermsConfirmed: batch.isSingleSupplierV2 ? _confirmed : null,
+        contractReadVersion: batch.isSingleSupplierV2 ? _preview?.templateVersion : null,
       );
       ref.invalidate(operatorBatchesProvider);
       if (!mounted) return;
@@ -488,6 +490,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
           setState(() {
             _batch = refreshed;
             _confirmed = false;
+            _contractOpened = false;
             _saving = false;
             _conflictNote = 'Điều khoản nhà cung cấp hoặc chi phí đã thay đổi — hệ thống vừa tải lại bản mới nhất để bạn kiểm tra.';
           });
@@ -841,7 +844,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                'Giao bù trong $_replacementHours giờ · Hạn công nợ $_creditDays ngày · Vượt ngân sách đầu vào do hộ nuôi tự bù.',
+                'Giao bù trong $_replacementHours giờ · Vượt ngân sách đầu vào do hộ nuôi tự bù.',
                 style: muted,
               ),
             ],
@@ -888,9 +891,17 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             ),
             const SizedBox(height: 6),
             _ComputedRow(
-              label: 'Tiền mua cua${m.totalSeedKg > 0 ? ' · ${formatCount(m.totalSeedKg)} kg' : ''}',
+              label: 'Tiền mua cua${m.totalSeedKg > 0 ? ' · ước tính ${formatCount(m.totalSeedKg)} kg (±${m.bracket.tolerancePct}%)' : ''}',
               value: m.seedAmount > 0 && m.seedError == null ? formatVnd(m.seedAmount) : '—',
             ),
+            if (m.seedAmount > 0 && m.seedError == null) ...[
+              const SizedBox(height: 4),
+              Text(
+                'Cân thật có thể từ ${formatCount((_plannedQty ?? 0) * m.bracket.minG / 1000)} '
+                'đến ${formatCount((_plannedQty ?? 0) * m.bracket.maxG / 1000)} kg.',
+                style: muted,
+              ),
+            ],
             const SizedBox(height: 12),
             TextField(
               key: const Key('feed-price'),
@@ -921,13 +932,13 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             ),
             const SizedBox(height: 6),
             _ComputedRow(
-              label: 'Tiền thức ăn${m.feed.kg > 0 ? ' · ${formatCount(m.feed.kg)} kg' : ''}',
+              label: 'Tiền thức ăn${m.feed.kg > 0 ? ' · ước tính ${formatCount(m.feed.kg)} kg (±${formatCount(_norms?.deviationYellowPct ?? 0)}%)' : ''}',
               value: m.feed.amount > 0 && m.feed.error == null ? formatVnd(m.feed.amount) : '—',
             ),
             if (m.feed.kg > 0) ...[
               const SizedBox(height: 4),
               Text(
-                '${formatCount(m.feed.pctPerDay)}% khối lượng cua mỗi ngày × ${_fundedDaysText(m)}'
+                '${formatCount(m.feed.pctPerDay)}% khối lượng cua mỗi ngày trong ${_feedDaysText(m)}'
                 '${m.feed.perCrabPerDay > 0 && m.feed.error == null ? '. Khoảng ${formatCount(m.feed.perCrabPerDay)} đ/con/ngày' : ''}',
                 style: muted,
               ),
@@ -950,10 +961,9 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             if (m.operatorOwnCost case final own?) ...[
               const SizedBox(height: 10),
               _Notice(
-                text: 'Vốn góp trả thức ăn và điện, nước tới hết ngày bán thứ ${own.fromDay - 1}. '
-                    'Từ ngày bán thứ ${own.fromDay} bạn tự trả: khoảng ${formatVnd(own.total)} cho ${own.days} ngày '
-                    '(${formatVnd(own.feed)} thức ăn và ${formatVnd(own.utilities)} điện, nước) nếu chưa bán được con nào. '
-                    'Nếu phải bán thêm $discountRoundDays ngày giảm giá thì khoảng ${formatVnd(own.withDiscountRound)}.',
+                text: 'Vốn góp trả tiền thức ăn, điện, nước đến hết ngày bán thứ ${own.fromDay - 1}. '
+                    'Sau đó còn cua chưa bán thì bạn tự trả tiền nuôi, khoảng ${formatVnd(own.total)} cho ${own.days} ngày. '
+                    'Bán giảm giá thêm $discountRoundDays ngày thì tổng khoảng ${formatVnd(own.withDiscountRound)}.',
               ),
             ],
             const SizedBox(height: 14),
@@ -1097,6 +1107,12 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
   String _fundedDaysText(CostMetrics m) {
     final sale = _norms?.investorSaleDays ?? 0;
     return '${m.feed.days} ngày${sale > 0 ? ' (${m.feed.days - sale} ngày nuôi và $sale ngày bán đầu)' : ''}';
+  }
+
+  /// Các ngày bán đầu cua chỉ ăn duy trì nên số kg tính bằng nửa ngày nuôi.
+  String _feedDaysText(CostMetrics m) {
+    final sale = _norms?.investorSaleDays ?? 0;
+    return '${m.feed.days - sale} ngày nuôi${sale > 0 ? ', $sale ngày bán đầu ăn một nửa' : ''}';
   }
 
   List<Widget> _expense({
@@ -1383,6 +1399,10 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                 Theme(
                   data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
                   child: ExpansionTile(
+                    key: ValueKey('contract-${st?.termsVersion}-${plan?.versionNo}'),
+                    onExpansionChanged: (open) {
+                      if (open && !_contractOpened) setState(() => _contractOpened = true);
+                    },
                     tilePadding: EdgeInsets.zero,
                     childrenPadding: const EdgeInsets.only(bottom: 8),
                     title: const Text('Xem toàn văn hợp đồng', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
@@ -1411,16 +1431,20 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
             const SizedBox(height: 6),
             Text(
               isV2
-                  ? 'Đã đối chiếu nhà cung cấp, chứng từ thoả thuận, giao bù ${st?.replacementWindowHours ?? _replacementHours} giờ · hạn công nợ ${st?.creditDays ?? _creditDays} ngày. Các điều khoản sẽ khoá sau khi Admin duyệt Lô.'
+                  ? 'Đã đối chiếu nhà cung cấp, chứng từ thoả thuận, giao bù ${st?.replacementWindowHours ?? _replacementHours} giờ. Các điều khoản sẽ khoá sau khi Admin duyệt Lô.'
                   : 'Các điều khoản sẽ khoá sau khi Admin duyệt Lô.',
               style: TextStyle(fontSize: 12.5, color: palette.inkMuted),
             ),
             CheckboxListTile(
               contentPadding: EdgeInsets.zero,
               value: _confirmed,
-              onChanged: ready ? (v) => setState(() => _confirmed = v ?? false) : null,
-              title: const Text('Tôi xác nhận thông tin Lô và bản xem trước hợp đồng là chính xác',
+              onChanged: ready && _contractOpened ? (v) => setState(() => _confirmed = v ?? false) : null,
+              title: const Text('Tôi đã đọc hợp đồng, thông tin lô là đúng và đồng ý gửi duyệt',
                   style: TextStyle(fontSize: 13.5)),
+              subtitle: _contractOpened
+                  ? null
+                  : const Text('Mở “Xem toàn văn hợp đồng” ở trên và đọc hết rồi mới xác nhận được.',
+                      style: TextStyle(fontSize: 12.5)),
             ),
             if (batch.canSubmit)
               BrandPillButton(

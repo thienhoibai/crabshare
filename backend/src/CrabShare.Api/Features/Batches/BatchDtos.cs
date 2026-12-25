@@ -211,7 +211,9 @@ public sealed record FeedPlanSummaryResponse(
     int FundedDays,
     int InvestorSaleDays,
     long? PeerMedianPriceVnd,
-    int PeerBatchCount);
+    int PeerBatchCount,
+    /// <summary>Sai số của số kg thức ăn ước tính, tính bằng %.</summary>
+    decimal EstimateTolerancePct);
 
 public sealed record CapitalPlanSummaryResponse(
     long PolicyId,
@@ -227,9 +229,7 @@ public sealed record CapitalPlanSummaryResponse(
     IReadOnlyList<CapitalPlanWarningResponse> Warnings,
     string OfftakeDepositRule,
     string OperatorSkinInGameNote,
-    FeedPlanSummaryResponse? FeedPlan = null,
-    /// <summary>Số ngày người nuôi được nợ tiền cua đầu vào, tính từ khi nhận đủ cua. Trống khi Lô trả thẳng nhà cung cấp.</summary>
-    int? SupplierCreditDays = null);
+    FeedPlanSummaryResponse? FeedPlan = null);
 
 public sealed class CostItemRequest : IValidatableObject
 {
@@ -361,6 +361,8 @@ public sealed class SubmitBatchRequest
 {
     public int? TermsVersion { get; set; }
     public bool? SupplierTermsConfirmed { get; set; }
+    /// <summary>Phiên bản mẫu hợp đồng mà người tạo Lô đã đọc hết trước khi gửi duyệt; ghi vào nhật ký.</summary>
+    [StringLength(40)] public string? ContractReadVersion { get; set; }
 }
 
 public sealed class UploadSupplierAgreementRequest

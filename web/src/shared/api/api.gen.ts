@@ -852,7 +852,6 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummaryResponse | null
-  supplierCreditDays?: number | null
 }
 
 export interface CapitalPlanWarningResponse {
@@ -1626,6 +1625,7 @@ export interface FeedPlanSummaryResponse {
   investorSaleDays: number
   peerMedianPriceVnd: number | null
   peerBatchCount: number
+  estimateTolerancePct: number
 }
 
 export interface FinalOrderRequest {
@@ -4759,6 +4759,7 @@ export interface StatusCount {
 export interface SubmitBatchRequest {
   termsVersion?: number | null
   supplierTermsConfirmed?: boolean | null
+  contractReadVersion?: string | null
 }
 
 export interface SubmitRemoteReceiptRequest {

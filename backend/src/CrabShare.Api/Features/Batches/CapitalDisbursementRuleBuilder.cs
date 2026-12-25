@@ -89,7 +89,7 @@ public static class CapitalDisbursementRuleBuilder
                 MinViableAmount: minSeed + opsM1Min,
                 BeneficiaryLabel: isDirectSupplier
                     ? "Nhà cung cấp cua nhận tiền cua; hộ nuôi nhận tiền thức ăn, điện nước"
-                    : "Hộ nuôi (tài khoản chính chủ), dùng để trả công nợ cua đầu vào và mua thức ăn, đóng điện nước",
+                    : "Hộ nuôi (tài khoản chính chủ), dùng để trả tiền cua cho nhà cung cấp, mua thức ăn và đóng điện nước",
                 DrawdownMode: "PerQcDelivery",
                 DrawdownModeLabel: $"100% tiền cua và {opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC cân kiểm xong và cua đã vào hộp",
                 EvidenceRequirements:
@@ -115,7 +115,7 @@ public static class CapitalDisbursementRuleBuilder
                     "Đạt tối thiểu 50% số ngày nuôi",
                     "Đủ nhật ký chăm sóc hằng ngày và ảnh hộp 7 ngày gần nhất",
                     "Biên bản thăm trại của QC được phân ngẫu nhiên",
-                    "Không có công nợ nhà cung cấp quá hạn",
+                    "Đã trả đủ tiền cua đến hạn cho nhà cung cấp",
                 ],
                 ProtectionNote: "Chỉ mở khi đàn cua đang sống thực tế và QC độc lập xác nhận trực tiếp tại trại.",
                 UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."),
@@ -191,8 +191,7 @@ public static class CapitalDisbursementRuleBuilder
             Warnings: warnings,
             OfftakeDepositRule: OfftakeDepositRuleText,
             OperatorSkinInGameNote: OperatorSkinInGameText,
-            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers),
-            SupplierCreditDays: isDirectSupplier ? null : batch.SupplierCreditDays ?? 7);
+            FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers));
     }
 
     /// <summary>Chỉ có với Lô nhập giá theo kg; Lô cũ nhập tổng tiền không đủ dữ liệu để tách.</summary>
@@ -201,16 +200,18 @@ public static class CapitalDisbursementRuleBuilder
     {
         var feed = items.Where(i => i.Category == "Feed").ToList();
         if (feed.Count != 1 || !CostNormEvaluator.IsKg(feed[0].Unit) || batch.SeedQuantity <= 0) return null;
-        var days = CostNormEvaluator.FundedDays(batch, norms);
+        // Các ngày bán đầu cua chỉ ăn duy trì, nên chia theo số ngày quy đổi thì mới khớp mức %/ngày lúc soạn Lô.
+        var feedDays = CostNormEvaluator.EffectiveFeedDays(batch, norms);
         var herdKg = items.Where(i => i.Category == "Seed" && CostNormEvaluator.IsKg(i.Unit)).Sum(i => i.Quantity);
         return new(
             feed[0].Quantity,
             (long)feed[0].UnitPrice,
-            (long)decimal.Round((decimal)feedAmount / (batch.SeedQuantity * days), 0, MidpointRounding.AwayFromZero),
-            herdKg > 0 ? decimal.Round(feed[0].Quantity * 100m / (herdKg * days), 1) : norms.FeedPctDefaultPerDay,
-            days,
+            (long)decimal.Round((decimal)feedAmount / (batch.SeedQuantity * feedDays), 0, MidpointRounding.AwayFromZero),
+            herdKg > 0 ? decimal.Round(feed[0].Quantity * 100m / (herdKg * feedDays), 1) : norms.FeedPctDefaultPerDay,
+            CostNormEvaluator.FundedDays(batch, norms),
             norms.InvestorSaleDays,
             peers?.MedianVnd,
-            peers?.BatchCount ?? 0);
+            peers?.BatchCount ?? 0,
+            norms.DeviationYellowPct);
     }
 }

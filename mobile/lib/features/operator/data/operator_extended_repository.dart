@@ -273,6 +273,7 @@ abstract interface class OperatorExtendedRepository {
     String batchCode, {
     int? termsVersion,
     bool? supplierTermsConfirmed,
+    String? contractReadVersion,
   });
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason);
   Future<ContractPreviewContent> contractPreviewContent(String batchCode);
@@ -1158,11 +1159,16 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     String batchCode, {
     int? termsVersion,
     bool? supplierTermsConfirmed,
+    String? contractReadVersion,
   }) async => BatchDetailModel.fromJson(
     await dio.postJson(
       '${_b(batchCode)}/submit',
       data: termsVersion != null || supplierTermsConfirmed != null
-          ? {'termsVersion': ?termsVersion, 'supplierTermsConfirmed': ?supplierTermsConfirmed}
+          ? {
+              'termsVersion': ?termsVersion,
+              'supplierTermsConfirmed': ?supplierTermsConfirmed,
+              'contractReadVersion': ?contractReadVersion,
+            }
           : null,
     ),
   );

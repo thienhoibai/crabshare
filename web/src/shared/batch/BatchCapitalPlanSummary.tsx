@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronDown, Handshake, Lock } from '../ui/icons'
+import { ChevronDown, Lock } from '../ui/icons'
 import { OpNote, formatVnd } from '../ui/console'
 import { MIN_FEED_PRICE_PEERS, type CapitalPlanSummaryResponse } from './capitalPlanTypes'
 import './batchCapitalPlan.css'
@@ -103,29 +103,19 @@ export function BatchCapitalPlanSummary({
         </ul>
         {feed && (
           <p className="cps-feed">
-            <b>Thức ăn:</b> {feedKg.toLocaleString('vi-VN')} kg × {formatVnd(feed.unitPriceVnd)}/kg (~
-            {formatVnd(feed.perCrabPerDayVnd)}/con/ngày · {feed.dailyPct.toLocaleString('vi-VN')}%/ngày ×{' '}
-            {feed.fundedDays} ngày
+            <b>Thức ăn:</b> ước tính {feedKg.toLocaleString('vi-VN')} kg (±{feed.estimateTolerancePct.toLocaleString('vi-VN')}%) ×{' '}
+            {formatVnd(feed.unitPriceVnd)}/kg.
+            Mỗi ngày {feed.dailyPct.toLocaleString('vi-VN')}% khối lượng cua, khoảng {formatVnd(feed.perCrabPerDayVnd)}/con, trong{' '}
+            {feed.fundedDays - feed.investorSaleDays} ngày nuôi
+            {feed.investorSaleDays > 0 && <>, {feed.investorSaleDays} ngày bán đầu ăn một nửa</>}.
             {feed.peerMedianPriceVnd != null && feed.peerBatchCount >= MIN_FEED_PRICE_PEERS && (
-              <> · trung vị {formatVnd(feed.peerMedianPriceVnd)}/kg</>
-            )}).
+              <> Giá thường gặp ở các lô khác: {formatVnd(feed.peerMedianPriceVnd)}/kg.</>
+            )}
           </p>
         )}
       </div>
 
       <div className="cps-timeline" aria-label="Các mốc giải ngân">
-        {summary.supplierCreditDays != null && active.seedAmount > 0 && (
-          <div className="cps-step is-debt">
-            <div className="cps-step__row">
-              <span className="cps-step__badge is-debt" aria-hidden="true"><Handshake size={14} /></span>
-              <span className="cps-step__meta">
-                <b>Công nợ cua đầu vào</b>
-                <small>Người nuôi mua chịu của nhà cung cấp, trả trong {summary.supplierCreditDays} ngày từ khi nhận đủ cua</small>
-              </span>
-              <span className="cps-step__right"><strong>{formatVnd(active.seedAmount)}</strong></span>
-            </div>
-          </div>
-        )}
         {summary.disbursementRules.map((rule, idx) => {
           const amount = scenario === 'min' ? rule.minViableAmount : rule.targetAmount
           const isReserve = rule.code === 'CONTINGENCY'

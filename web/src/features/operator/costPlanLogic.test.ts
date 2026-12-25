@@ -127,7 +127,18 @@ describe('Chi phí cả vụ', () => {
     assert.equal(highUtil.errors.length, 1)
     assert.equal(highUtil.utilities.requiresBasis, true)
     assert.equal(metricsOf(empty).utilities.reference, 448_000)
-    assert.equal(metricsOf(empty).utilities.chillerReference, 1_024_000)
+  })
+
+  it('shows how far the real crab weight can be from the estimate', () => {
+    // 50 con cỡ 200 – 250g: ước tính 11,25 kg, thật ra từ 10 đến 12,5 kg.
+    const batch50 = metricsOf({ ...draft, seedBracketId: '200-250' as const, seedPricePerKg: 200_000 }, 50, 25)
+    assert.equal(batch50.totalSeedKg, 11.25)
+    assert.deepEqual(batch50.seedRange, { tolerancePct: 11, minKg: 10, maxKg: 12.5, minAmount: 2_000_000, maxAmount: 2_500_000 })
+    assert.deepEqual(
+      (['150-200', '200-250', '250-300', '300-350'] as const).map((seedBracketId) => metricsOf({ ...draft, seedBracketId }).seedRange.tolerancePct),
+      [14, 11, 9, 8],
+    )
+    assert.equal(batch50.feed.tolerancePct, 20)
   })
 
   it('validates seed costs and rounds fractional kg to the đồng', () => {
