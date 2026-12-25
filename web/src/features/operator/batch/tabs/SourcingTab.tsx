@@ -1339,7 +1339,9 @@ function SingleSupplierConfirmCard({
               : preview.inputWeightBracketId ?? '—',
           },
           { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
-          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
+          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg${
+            preview.seedWeightTolerancePct != null ? ` (±${num(preview.seedWeightTolerancePct)}%)` : ''
+          }` },
           { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">

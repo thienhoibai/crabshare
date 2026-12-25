@@ -205,7 +205,7 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
                 .OrderBy(sp => sp.SequenceNo)
                 .ToListAsync(ct);
             capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
-                b, cost.StandardCostItems.ToList(), sourcingPlans, policy, maskSupplierContact: true, normCfg, feedPeers);
+                b, cost.StandardCostItems.ToList(), sourcingPlans, policy, maskSupplierContact: true, normCfg, feedPeers, cost.SeedWeightTolerancePct);
         }
         var target = (long)b.TargetCapital;
         return new ExploreBatchResponse(b.BatchCode, b.BatchMode, b.Status, b.Title, b.CrabType,

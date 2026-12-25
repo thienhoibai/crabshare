@@ -749,6 +749,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 throw new BusinessRuleException("batch.cost_locked", "Kế hoạch chi phí đã khoá, không sửa được (BR-054).");
             var now = clock.GetUtcNow();
             var prevPrice = cost?.SupplierPricePerKg;
+            var prevTolerance = cost?.SeedWeightTolerancePct;
             if (cost is null || cost.Status != "Draft")
             {
                 // BR-036: sửa sau khi bị yêu cầu sửa thì tạo phiên bản mới; phiên bản cũ chuyển Superseded.
@@ -838,6 +839,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 cost.InputRepresentativeWeightG = v2Bracket.RepresentativeG;
                 cost.SupplierPartyId = batch.SupplierPartyId;
                 cost.SupplierPricePerKg = seedPrice;
+                cost.SeedWeightTolerancePct = req.SeedWeightTolerancePct is { } tolerance ? decimal.Round(tolerance, 1) : prevTolerance;
                 cost.SupplierReplacementWindowHours = v2RepWindow;
                 cost.SupplierCreditDays = v2CreditDays;
                 cost.SupplierPriceValidUntil = batch.SupplierPriceValidUntil;
@@ -1145,6 +1147,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 if (req?.SupplierTermsConfirmed == false)
                     throw new BusinessRuleException("batch.supplier_terms_confirmation_required",
                         "Vui lòng xác nhận thông tin Lô và bản xem trước hợp đồng trước khi gửi duyệt.");
+                // Chỉ chặn lúc gửi: Lô đã gửi trước khi có ô này vẫn được Admin duyệt.
+                if (cost.SeedWeightTolerancePct is null)
+                    throw new BusinessRuleException("batch.seed_tolerance_required",
+                        "Vui lòng nhập sai số khối lượng cua (±%) ở phần chi phí rồi lưu lại Lô. Số này được ghi vào hợp đồng để nhà đầu tư xem trước khi ký.");
             }
             await ValidateForReviewAsync(batch, cost, ct);
             if (cost.StandardCostItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
@@ -1164,6 +1170,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             await db.SaveChangesAsync(ct);
             var after = await ResponseAsync(batch, ct);
             await audit.WriteAsync("batch", batch.BatchId, "submit", before, after, ct);
+            if (!string.IsNullOrWhiteSpace(req?.ContractReadVersion))
+                await audit.WriteAsync("batch", batch.BatchId, "contract_read", null,
+                    new { templateVersion = req.ContractReadVersion.Trim(), costPlanVersion = cost.VersionNo }, ct);
             return after;
         }, ct);
 
@@ -1802,7 +1811,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     p.MilestoneName ?? $"Mốc {p.TrancheNo}", p.Pct ?? 0, p.UnlockCondition,
                     v2Amounts is not null && idx < v2Amounts.Length ? v2Amounts[idx]
                         : p.Pct is { } pct ? MilestoneAmount(pct, perCrab, funded) : null)).ToList(),
-                cost.LockedAt, b.BatchMode == "P" && b.HasHolding ? planAssessment : null);
+                cost.LockedAt, b.BatchMode == "P" && b.HasHolding ? planAssessment : null, cost.SeedWeightTolerancePct);
             if (b.BatchMode == "P" && b.HasHolding)
             {
                 var sourcingPlans = await db.BatchSourcingPlans.AsNoTracking()
@@ -1810,7 +1819,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     .OrderBy(sp => sp.SequenceNo)
                     .ToListAsync(ct);
                 capitalPlanSummary = CapitalDisbursementRuleBuilder.Build(
-                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false, costNorms, feedPeers);
+                    b, cost.StandardCostItems.ToList(), sourcingPlans, v2Policy, maskSupplierContact: false, costNorms, feedPeers, cost.SeedWeightTolerancePct);
             }
         }
         SupplierTermsSummaryResponse? supplierTerms = null;

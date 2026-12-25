@@ -240,7 +240,10 @@
 .bf-sticky .rd-btn { flex: 1; white-space: nowrap; min-height: 44px; height: auto; padding-inline: 10px; font-size: 14px; }
 
 .bf-submit-layout { grid-template-columns: minmax(0, 1fr) minmax(300px, 340px); }
-.bf-submit-doc { min-width: 0; }
+.bf-submit-doc { min-width: 0; scroll-margin-top: 28px; }
+.bf-read { display: grid; gap: 10px; }
+.bf-read p, p.bf-read { margin: 0; font-size: 13.5px; line-height: 1.5; color: var(--fg); }
+p.bf-read.is-done { display: flex; align-items: center; gap: 8px; font-weight: 600; color: var(--cs-ok-ink); }
 .bf-checks-collapse {
   border-radius: 8px;
   border: 1px solid var(--line);

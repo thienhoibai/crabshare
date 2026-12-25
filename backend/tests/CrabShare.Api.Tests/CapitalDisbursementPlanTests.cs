@@ -86,16 +86,14 @@ public sealed class CapitalDisbursementPlanTests
         Assert.Equal([28_500_000L, 3_500_000L, 3_000_000L], investorView.DisbursementRules.Select(r => r.TargetAmount));
         Assert.Equal(investorView.TargetScenario.TotalCapital, investorView.DisbursementRules.Sum(r => r.TargetAmount));
         Assert.Equal(investorView.MinViableScenario.TotalCapital, investorView.DisbursementRules.Sum(r => r.MinViableAmount));
-        Assert.Equal(7, investorView.SupplierCreditDays);
+        // Lịch giải ngân không nói tới chuyện mua chịu cua.
+        Assert.DoesNotContain(investorView.DisbursementRules, r => r.BeneficiaryLabel.Contains("công nợ") || r.EvidenceRequirements.Any(e => e.Contains("công nợ")));
         Assert.DoesNotContain(investorView.Warnings, w => w.Code == "single_wave_liquidity");
         Assert.Contains(investorView.Warnings, w => w.Code == "contingency_ring_fenced");
 
         var operatorView = CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: false);
         Assert.Equal("0912345678", operatorView.SourcingPlans[0].SupplierPhone);
 
-        // Lô trả thẳng nhà cung cấp thì người nuôi không nợ tiền cua.
-        batch.SeedPayoutMode = "DirectToSupplier";
-        Assert.Null(CapitalDisbursementRuleBuilder.Build(batch, items, sourcing, policy, maskSupplierContact: true).SupplierCreditDays);
     }
 
     [Fact]

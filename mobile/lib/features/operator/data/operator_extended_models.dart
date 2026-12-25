@@ -1523,6 +1523,7 @@ class BatchCostPlanModel {
     required this.items,
     required this.milestones,
     this.lockedAt,
+    this.seedWeightTolerancePct,
   });
 
   final int versionNo;
@@ -1534,6 +1535,9 @@ class BatchCostPlanModel {
   final List<CostMilestoneModel> milestones;
   final DateTime? lockedAt;
 
+  /// Sai số khối lượng cua (±%) người nuôi đã khai; lô cũ không có.
+  final double? seedWeightTolerancePct;
+
   factory BatchCostPlanModel.fromJson(Json j) => BatchCostPlanModel(
     versionNo: intOf(j, 'versionNo', 1),
     status: str(j, 'status', 'Draft'),
@@ -1541,6 +1545,7 @@ class BatchCostPlanModel {
     costPerCrab: intOf(j, 'costPerCrab'),
     lockedTotal: intOf(j, 'lockedTotal'),
     lockedAt: dateOrNull(j, 'lockedAt'),
+    seedWeightTolerancePct: doubleOrNull(j, 'seedWeightTolerancePct'),
     items: [for (final i in asJsonList(j['items'])) CostPlanItemModel.fromJson(i)],
     milestones: [for (final m in asJsonList(j['milestones'])) CostMilestoneModel.fromJson(m)],
   );
@@ -1831,6 +1836,7 @@ class SourcingConfirmPreviewModel {
     this.minWeightG,
     this.maxWeightG,
     this.representativeWeightG,
+    this.seedWeightTolerancePct,
     required this.pricePerKgVnd,
     required this.estimatedWeightKg,
     required this.seedBudgetVnd,
@@ -1886,6 +1892,7 @@ class SourcingConfirmPreviewModel {
   final int? minWeightG;
   final int? maxWeightG;
   final int? representativeWeightG;
+  final double? seedWeightTolerancePct;
   final int pricePerKgVnd;
   final double estimatedWeightKg;
   final int seedBudgetVnd;
@@ -1941,6 +1948,7 @@ class SourcingConfirmPreviewModel {
     minWeightG: intOrNull(j, 'minWeightG'),
     maxWeightG: intOrNull(j, 'maxWeightG'),
     representativeWeightG: intOrNull(j, 'representativeWeightG'),
+    seedWeightTolerancePct: doubleOrNull(j, 'seedWeightTolerancePct'),
     pricePerKgVnd: intOf(j, 'pricePerKgVnd'),
     estimatedWeightKg: doubleOf(j, 'estimatedWeightKg'),
     seedBudgetVnd: intOf(j, 'seedBudgetVnd'),

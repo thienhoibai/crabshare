@@ -143,6 +143,8 @@ public sealed class CostPlanRequest
     public List<MilestoneRequest>? Milestones { get; set; }
     /// <summary>Lô P V2: mã khoảng cỡ cua đầu vào (server tự tính kg dự toán theo N × gram đại diện).</summary>
     [StringLength(20)] public string? InputWeightBracketId { get; set; }
+    /// <summary>Lô P V2: sai số khối lượng cua đầu vào (±%) do người nuôi tự khai, ghi vào hợp đồng. Bắt buộc trước khi gửi duyệt.</summary>
+    [Range(typeof(decimal), "0.1", "50", ErrorMessage = "Sai số khối lượng cua phải từ 0,1% đến 50%.")] public decimal? SeedWeightTolerancePct { get; set; }
     /// <summary>Quỹ dự phòng sự cố đã bỏ: chỉ nhận null hoặc 0, lớn hơn 0 thì báo lỗi.</summary>
     [Range(typeof(long), "0", "999999999999999999")] public long? ContingencyAmountVnd { get; set; }
     /// <summary>Lô P (V091): cơ chế chi tiền mua cua đầu vào.</summary>
@@ -211,7 +213,12 @@ public sealed record FeedPlanSummaryResponse(
     int FundedDays,
     int InvestorSaleDays,
     long? PeerMedianPriceVnd,
-    int PeerBatchCount);
+    int PeerBatchCount,
+    /// <summary>Sai số của số kg thức ăn ước tính, tính bằng %.</summary>
+    decimal EstimateTolerancePct);
+
+/// <summary>Khối lượng cua đầu vào theo kế hoạch và sai số người nuôi tự khai.</summary>
+public sealed record SeedPlanSummaryResponse(decimal QuantityKg, long UnitPriceVnd, decimal TolerancePct);
 
 public sealed record CapitalPlanSummaryResponse(
     long PolicyId,
@@ -228,8 +235,7 @@ public sealed record CapitalPlanSummaryResponse(
     string OfftakeDepositRule,
     string OperatorSkinInGameNote,
     FeedPlanSummaryResponse? FeedPlan = null,
-    /// <summary>Số ngày người nuôi được nợ tiền cua đầu vào, tính từ khi nhận đủ cua. Trống khi Lô trả thẳng nhà cung cấp.</summary>
-    int? SupplierCreditDays = null);
+    SeedPlanSummaryResponse? SeedPlan = null);
 
 public sealed class CostItemRequest : IValidatableObject
 {
@@ -352,7 +358,7 @@ public sealed record CostItemResponse(long CostItemId, string Category, string D
 public sealed record MilestoneResponse(byte No, string Kind, string Name, decimal Pct, string UnlockCondition, long? PlannedAmount);
 public sealed record CostPlanResponse(short VersionNo, string Status, long Total, long CostPerCrab, long LockedTotal,
     IReadOnlyList<CostItemResponse> Items, IReadOnlyList<MilestoneResponse> Milestones, DateTimeOffset? LockedAt,
-    CostPlanAssessmentResponse? Assessment = null);
+    CostPlanAssessmentResponse? Assessment = null, decimal? SeedWeightTolerancePct = null);
 public sealed record PartyRefResponse(long PartyId, string PartyCode, string LegalName);
 public sealed record SupplierRefResponse(long PartyId, string PartyCode, string LegalName, string? Phone, string VerificationStatus);
 public sealed record SiteRefResponse(long SiteId, string SiteCode, string Name, string AddressLine, decimal? Latitude, decimal? Longitude);
@@ -361,6 +367,8 @@ public sealed class SubmitBatchRequest
 {
     public int? TermsVersion { get; set; }
     public bool? SupplierTermsConfirmed { get; set; }
+    /// <summary>Phiên bản mẫu hợp đồng mà người tạo Lô đã đọc hết trước khi gửi duyệt; ghi vào nhật ký.</summary>
+    [StringLength(40)] public string? ContractReadVersion { get; set; }
 }
 
 public sealed class UploadSupplierAgreementRequest

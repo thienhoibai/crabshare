@@ -88,12 +88,6 @@
   white-space: nowrap;
 }
 
-.cp-pill--soft {
-  background: color-mix(in srgb, var(--accent) 10%, var(--surface));
-  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
-  color: var(--cs-accent-hover, var(--accent));
-}
-
 .cp-bar__actions {
   display: flex;
   flex-wrap: wrap;

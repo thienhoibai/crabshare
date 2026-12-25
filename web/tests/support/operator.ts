@@ -120,7 +120,7 @@ export const batchFunding = batchOf({
 /** Lô P nháp đã đủ điều kiện gửi duyệt. */
 export const batchDraft = batchOf({
   batchCode: 'P-2612-01', status: 'Draft', title: 'Cua gạch Năm Căn vụ Tết', fundedQuantity: null, expectedReceiptDate: dateFromNow(30),
-  fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
+  fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null, seedWeightTolerancePct: 5 },
   plannedSupplier: { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', phone: '0912345678', verificationStatus: 'Verified' },
   canEdit: true, canSubmit: true, canCancel: true,
   sourcingTermsVersion: 2,
@@ -611,7 +611,10 @@ const viNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n)
 export function contractPreviewOf(b: BatchResponse): ContractPreviewContentResponse {
   const plan = b.costPlan ?? costPlan
   const costRows = plan.items
-    .map((it, idx) => `| ${idx + 1} | ${it.description} | ${viNum(it.quantity)} | ${it.unit} | ${viNum(it.unitPrice)} | ${viNum(it.amount)} |`)
+    .map((it, idx) => `| ${idx + 1} | ${it.description} | ${viNum(it.quantity)} | ${it.unit} | ${viNum(it.unitPrice)} | ${viNum(it.amount)} |`
+      + (it.category === 'Seed' && plan.seedWeightTolerancePct != null
+        ? `\n| | Sai số khối lượng cua do Bên A khai: cân thật khi nhận có thể từ 128,25 đến 141,75 kg. Vốn góp của Bên B không đổi; cua nặng hơn kế hoạch thì Bên A tự trả phần tiền thêm. | ±${plan.seedWeightTolerancePct}% | | | |`
+        : ''))
     .join('\n')
   const milestoneRows = plan.milestones
     .map((m) => `| ${m.no} | ${m.name} | ${m.unlockCondition} | ${m.pct.toFixed(2).replace('.', ',')}% | ${viNum(m.plannedAmount)} | Theo tiến độ Lô |`)

@@ -123,7 +123,7 @@
   color: var(--muted);
 }
 
-.cps-feed {
+.cps-seed, .cps-feed {
   margin: 0;
   padding-top: 8px;
   border-top: 1px solid var(--line);
@@ -132,7 +132,7 @@
   color: var(--muted);
 }
 
-.cps-feed b {
+.cps-seed b, .cps-feed b {
   color: var(--fg);
 }
 
@@ -159,11 +159,7 @@
   background: color-mix(in srgb, var(--cs-info-bg, #eef4ff) 40%, var(--surface));
 }
 
-.cps-step.is-debt {
-  background: color-mix(in srgb, var(--cs-warn, #b7791f) 7%, var(--surface));
-}
-
-.cps-step.is-debt .cps-step__row {
+.cps-step__row {
   cursor: default;
 }
 

@@ -194,7 +194,6 @@ export interface RasCycleBounds {
 export interface CaMauCrabArchetype extends RasCycleBounds {
   value: 'FatteningMudCrab' | 'RoeCrab' | 'YoungFemaleCrab'
   label: string
-  sub: string
   defaultInputWeightG: number
 }
 
@@ -230,7 +229,6 @@ export const CA_MAU_CRAB_ARCHETYPES: readonly CaMauCrabArchetype[] = [
   {
     value: 'FatteningMudCrab',
     label: 'Cua thịt',
-    sub: 'Vỗ béo cua Y / cua ốp',
     defaultDays: 25,
     minDays: 15,
     maxDays: 45,
@@ -239,7 +237,6 @@ export const CA_MAU_CRAB_ARCHETYPES: readonly CaMauCrabArchetype[] = [
   {
     value: 'RoeCrab',
     label: 'Cua gạch',
-    sub: 'Nuôi đầy gạch son',
     defaultDays: 22,
     minDays: 12,
     maxDays: 35,
@@ -248,7 +245,6 @@ export const CA_MAU_CRAB_ARCHETYPES: readonly CaMauCrabArchetype[] = [
   {
     value: 'YoungFemaleCrab',
     label: 'Cua cốm',
-    sub: 'Canh cua hai da',
     defaultDays: 18,
     minDays: 12,
     maxDays: 35,
@@ -258,7 +254,6 @@ export const CA_MAU_CRAB_ARCHETYPES: readonly CaMauCrabArchetype[] = [
 
 const LEGACY_OIL_ROE_META = {
   label: 'Cua gạch dầu',
-  sub: 'Nuôi cua gạch dầu',
   defaultDays: 22,
   minDays: 12,
   maxDays: 35,
@@ -267,7 +262,6 @@ const LEGACY_OIL_ROE_META = {
 
 export function crabArchetypeMeta(crabType: string): {
   label: string
-  sub: string
   defaultDays: number
   minDays: number
   maxDays: number

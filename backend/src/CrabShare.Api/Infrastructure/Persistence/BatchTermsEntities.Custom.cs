@@ -93,6 +93,8 @@ public partial class StandardCostVersion
     [Column("supplier_credit_days")] public int? SupplierCreditDays { get; set; }
     [Column("supplier_price_valid_until")] public DateOnly? SupplierPriceValidUntil { get; set; }
     [Column("supplier_agreement_doc_id")] public long? SupplierAgreementDocId { get; set; }
+    /// <summary>V116: sai số khối lượng cua đầu vào (±%) người nuôi tự khai, in vào hợp đồng; Lô cũ là null.</summary>
+    [Column("seed_weight_tolerance_pct"), Precision(4, 1)] public decimal? SeedWeightTolerancePct { get; set; }
 }
 
 public partial class StandardCostItem
