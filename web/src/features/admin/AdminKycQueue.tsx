@@ -2,7 +2,7 @@
    Backend mặc định lọc kết quả "Không đạt"; muốn xem mọi kết quả phải gửi result rỗng (result=). */
 import type { PagedResultOfAdminKycResponse } from '../../shared/api/api.gen'
 import { OpPanel, Pager, QueryView, SearchBox, Select, options, useGet, useUrlFilters } from '../../shared/ui/console'
-import { KYC_TYPE_OPTIONS } from './adminPartA'
+import { KYC_TYPE_OPTIONS, useAccountSearch } from './adminPartA'
 import AdminIdNumberLookup from './AdminIdNumberLookup'
 import AdminKycTable from './AdminKycTable'
 
@@ -10,7 +10,7 @@ export default function AdminKycQueue() {
   const filters = useUrlFilters()
   const result = filters.get('result') || 'Failed'
   const checkType = filters.get('checkType')
-  const q = filters.get('q')
+  const { q, search, note } = useAccountSearch(filters, 'Bấm Tìm theo số CCCD để tra.')
   const all = result === 'all'
   const list = useGet<PagedResultOfAdminKycResponse>(
     all ? '/api/admin/kyc-checks?result=' : '/api/admin/kyc-checks',
@@ -20,7 +20,7 @@ export default function AdminKycQueue() {
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên, email hoặc mã tài khoản" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên, email hoặc mã tài khoản" value={q} onSearch={search} />
         <Select aria-label="Kết quả" value={result} onChange={(e) => filters.set({ result: e.target.value === 'Failed' ? null : e.target.value })}>
           {options('kyc').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           <option value="all">Mọi kết quả</option>
@@ -31,6 +31,7 @@ export default function AdminKycQueue() {
         </Select>
         <AdminIdNumberLookup />
       </div>
+      {note}
 
       <OpPanel>
         <QueryView query={list}>

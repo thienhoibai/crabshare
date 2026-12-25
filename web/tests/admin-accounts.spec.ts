@@ -70,6 +70,51 @@ test.describe('Quản trị', () => {
     expect(api.sent('GET', USERS).at(-1)!.query.q).toBe('không có ai tên này')
   })
 
+  for (const { name, path, list, box, hint } of [
+    { name: 'người dùng', path: '/admin/users', list: USERS, box: 'Tìm người dùng', hint: 'Ô này không tìm theo số CCCD. Sang mục Kiểm tra eKYC rồi bấm Tìm theo số CCCD.' },
+    { name: 'kiểm tra eKYC', path: '/admin/users?tab=kyc', list: KYC, box: 'Tìm lần kiểm tra', hint: 'Ô này không tìm theo số CCCD. Bấm Tìm theo số CCCD để tra.' },
+  ]) {
+    test(`ô tìm ${name}: dán số CCCD thì không gửi đi, không lên địa chỉ, chỉ nhắc chỗ tra đúng`, async ({ page, api }) => {
+      const digits = (text: string) => decodeURIComponent(text).replace(/\D/g, '')
+      await page.goto(path)
+      const input = page.getByLabel(box)
+      await input.fill('Nguyễn')
+      await input.press('Enter')
+      await expect.poll(() => api.sent('GET', list).at(-1)!.query.q).toBe('Nguyễn')
+      await expect(page).toHaveURL(/q=Nguy/)
+      const before = api.sent('GET', list).length
+      for (const typed of [ID_NUMBER, ' 001 099 001 234 ', '001.099.001.234', '001-099-001-234', `Nguyễn An ${ID_NUMBER}`]) {
+        await input.fill(typed)
+        await input.press('Enter')
+        await expect(page.getByText(hint)).toBeVisible()
+        await input.fill('Nguyễn')
+        await input.press('Enter')
+        await expect(page.getByText(hint)).toHaveCount(0)
+      }
+      // Không bấm Enter thì ô tự tìm sau một nhịp gõ (chỉ ở hàng eKYC) cũng không được gửi số.
+      await input.fill(ID_NUMBER)
+      if (list === KYC) await expect(page.getByText(hint)).toBeVisible()
+      expect(api.sent('GET', list)).toHaveLength(before)
+      expect(api.calls.filter((c) => digits(c.path + JSON.stringify(c.query)).includes(ID_NUMBER))).toEqual([])
+      expect(digits(page.url().split('?')[1])).toBe('')
+
+      // Số điện thoại 10 chữ số vẫn tìm như thường.
+      await input.fill('0912 345 678')
+      await input.press('Enter')
+      await expect.poll(() => api.sent('GET', list).at(-1)!.query.q).toBe('0912 345 678')
+    })
+
+    test(`địa chỉ mở sẵn có số CCCD ở danh sách ${name}: bỏ khỏi địa chỉ và không gửi đi`, async ({ page, api }) => {
+      await page.goto(`${path}${path.includes('?') ? '&' : '?'}q=001+099+001+234`)
+      await expect(page).not.toHaveURL(/q=/)
+      await expect(page.getByText(hint)).toBeVisible()
+      await expect(page.getByLabel(box)).toHaveValue('')
+      await expect(page.getByRole('row').filter({ hasText: investorUser.email }).first()).toBeVisible()
+      expect(api.sent('GET', list).map((c) => c.query.q)).toEqual(api.sent('GET', list).map(() => undefined))
+      if (path.includes('tab=kyc')) await expect(page).toHaveURL(/tab=kyc/)
+    })
+  }
+
   test('khoá rồi mở khoá tài khoản: bắt buộc lý do, trạng thái hiện theo máy chủ', async ({ page, api }) => {
     const user = serveUser(api)
     for (const action of ['lock', 'unlock'] as const) {

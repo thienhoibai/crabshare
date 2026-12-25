@@ -1,7 +1,8 @@
 /* Phần dùng chung của nhóm trang quản trị A: đối tác, hộ nuôi, người dùng, kiểm phẩm, Lô, gọi vốn, tham số, nhật ký kiểm toán.
    Nhãn ở đây là các mã chưa có trong shared/ui/console/status.ts. */
+import { useEffect, useState } from 'react'
 import type { AdminBatchResponse } from '../../shared/api/api.gen'
-import { Field, Input, OpBadge, TextArea, type Tone } from '../../shared/ui/console'
+import { Field, Input, OpBadge, OpNote, TextArea, useUrlFilters, type Tone } from '../../shared/ui/console'
 
 /** Ô lý do trong hộp xác nhận. API giới hạn 300 ký tự. */
 export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true, autoFocus = true }: {
@@ -22,6 +23,33 @@ export function ReasonField({ value, onChange, label = 'Lý do', hint, required 
 
 /** Cùng dạng máy chủ nhận: đúng 12 chữ số, bỏ khoảng trắng hai đầu. */
 export const isIdNumber = (value: string) => /^[0-9]{12}$/.test(value.trim())
+
+/** Chuỗi có chứa số CCCD, kể cả khi viết cách quãng bằng khoảng trắng, dấu chấm hay gạch nối. */
+const hasIdNumber = (value: string) => /[0-9]{12}/.test(value.replace(/[\s.\-\u2010-\u2015]/g, ''))
+
+/**
+ * Từ khoá `q` của danh sách người dùng và hàng eKYC. Từ khoá nằm trên thanh địa chỉ (lịch sử trình duyệt, nhật ký máy chủ) nên số CCCD
+ * không bao giờ được vào đây: gõ hoặc dán số thì không tìm, chỉ hiện `note`; mở đường dẫn có sẵn số thì bỏ nó khỏi địa chỉ.
+ */
+export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>, where: string) {
+  const q = get('q')
+  const leaked = hasIdNumber(q)
+  const [refused, setRefused] = useState(leaked)
+  useEffect(() => {
+    if (leaked) set({ q: null })
+    // chỉ chạy khi địa chỉ vừa có số CCCD
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [leaked])
+  return {
+    q: leaked ? '' : q,
+    search: (term: string) => {
+      const refuse = hasIdNumber(term)
+      setRefused(refuse)
+      if (!refuse) set({ q: term })
+    },
+    note: refused ? <OpNote tone="info">Ô này không tìm theo số CCCD. {where}</OpNote> : null,
+  }
+}
 
 /** Ô số CCCD trong hộp của Quản trị. Số chỉ gửi trong thân yêu cầu; nơi dùng xoá ô khi đóng hộp. */
 export function IdNumberField({ value, onChange, hint }: { value: string; onChange: (value: string) => void; hint: string }) {
