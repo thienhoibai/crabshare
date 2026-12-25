@@ -5,6 +5,7 @@ import { AlertTriangle, Camera, NotebookPen, Shell } from '../../../../shared/ui
 import type { TimelineItem, TimelinePage } from '../../../../shared/api/api.gen'
 import { OpBadge, OpEmpty, OpIcon, OpPanel, QueryView, Select, StatusBadge, formatDate, label, tone, useGet } from '../../../../shared/ui/console'
 import { crabEventLabel, crabEventTone, hourMinute, num, plausibilityLabel } from '../../opA'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 function Entry({ item }: { item: TimelineItem }) {
   const time = hourMinute(item.occurredAt)
@@ -27,7 +28,7 @@ function Entry({ item }: { item: TimelineItem }) {
       <div className="op-tile">
         <OpIcon tone={crabEventTone(e.eventType)} round><Shell size={18} /></OpIcon>
         <span>
-          <b>{crabEventLabel(e.eventType)} · {e.crabCode}</b>
+          <b>{crabEventLabel(e.eventType)} · {shortCode(e.crabCode)}</b>
           <small>{[time, e.slotCode ? `hộp ${e.slotCode}` : '', e.reason ?? ''].filter(Boolean).join(' · ')}</small>
         </span>
       </div>

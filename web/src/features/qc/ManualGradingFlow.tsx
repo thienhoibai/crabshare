@@ -23,6 +23,7 @@ import {
 } from './manualGrading'
 import { BatchOutcome, useArmed } from './parts'
 import { ruleSetOf } from './qc'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export type ManualRole = 'session' | 'second' | 'holder' | 'none'
 
@@ -74,7 +75,7 @@ const useUnfinished = (batchCode: string) => useQuery({
   refetchInterval: 15_000,
 })
 
-const crabTitle = (crabCode: string, slotCode: string | null) => (slotCode ? `Hộp ${slotCode} · ${crabCode}` : crabCode)
+const crabTitle = (crabCode: string, slotCode: string | null) => (slotCode ? `Hộp ${slotCode} · ${shortCode(crabCode)}` : shortCode(crabCode))
 
 /** Đưa tiêu điểm tới mã cua ở đầu thẻ (Enter hay máy quét không rơi vào nút nào) và cuộn vừa đủ để thấy cả thẻ lẫn nút chính. */
 function showCard(title: HTMLHeadingElement | null) {
@@ -265,7 +266,7 @@ function PickCard({ batchCode, candidates, switcher, reload, summary, decisions,
       )}
       {station && (
         <OpNote tone="warn">
-          Con {crab.crabCode} đang có lượt đo ở trạm {station.stationCode ?? ''}. Bấm nút dưới để huỷ lượt đó và cân tay.
+          Con {shortCode(crab.crabCode)} đang có lượt đo ở trạm {station.stationCode ?? ''}. Bấm nút dưới để huỷ lượt đó và cân tay.
         </OpNote>
       )}
       {phase === 'checking' && <OpNote tone="info">Mất phản hồi, đang đọc lại từ máy chủ…</OpNote>}

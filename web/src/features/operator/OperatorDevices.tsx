@@ -24,6 +24,8 @@ import { StationGrading } from './devices/StationGrading'
 import { StationCompletion } from './devices/StationCompletion'
 import { StationRemeasure } from './devices/StationRemeasure'
 import './devices/devices.css'
+import { LotName, lotLabel } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 /** Người nuôi chỉ tự cân lô thử trạm; lô bán do nhân viên kiểm phẩm cân ở cổng của họ. */
 const isTestBatch = (b: BatchResponse) => b.status === 'GradingTest'
@@ -87,7 +89,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
   }</QueryView></>
   const ownStation = station && !station.borrowed ? station : undefined
   const testBatchTool = <OpMore label="Lô thử nghiệm GradeAI">
-    {testBatch ? <p>{testBatch.title} · {testBatch.batchCode}</p> :
+    {testBatch ? <p>{testBatch.title}</p> :
       <OpBtn disabled={createTest.isPending} onClick={() => createTest.mutate({})}>Tạo lô thử nghiệm</OpBtn>}
     <p>Chọn Phân hạng cua, rồi chọn lô thử để kiểm tra trạm. Cua trong lô thử không đem bán.</p>
   </OpMore>
@@ -96,7 +98,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       {testBatchTool}
       {idle && station && <OpMore label="Lịch sử cân theo lô"><Field label="Chọn lô để xem">
         <Select value="" onChange={e => setParams({ batch: e.target.value })}><option value="">Chọn lô</option>
-          {allBatches.map(b => <option key={b.batchCode}>{b.batchCode}</option>)}
+          {allBatches.map(b => <option key={b.batchCode} value={b.batchCode}>{b.title}</option>)}
         </Select></Field></OpMore>}
       {idle && ownStation && <OpMore label={`Đổi Wi-Fi của thiết bị · Trạm ${ownStation.deviceCode}`}>
         <StationWifi code={ownStation.deviceCode} embedded />
@@ -165,10 +167,10 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 
   const stationControls = station && <>
     <div className="ga-start-top">
-      <h2>{batch.data && !isTestBatch(batch.data) ? 'Theo dõi lượt đo' : 'Bắt đầu lượt đo'} · {activeBatchCode}</h2>
+      <h2>{batch.data && !isTestBatch(batch.data) ? 'Theo dõi lượt đo' : 'Bắt đầu lượt đo'} · <LotName code={activeBatchCode} /></h2>
       {latestWeighed?.weightG != null && (
         <span className="ga-tag ga-tag--good">
-          Gần nhất: {latestWeighed.gradeAiTag ?? latestWeighed.crabCode} ·{' '}
+          Gần nhất: {shortCode(latestWeighed.gradeAiTag) ?? shortCode(latestWeighed.crabCode)} ·{' '}
           {latestWeighed.weightG.toLocaleString('vi-VN', { maximumFractionDigits: 1 })} g
         </span>
       )}
@@ -179,7 +181,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
         !readyBatch ? (
           <OpNote>
             {grading && !isTestBatch(value) ? 'Nhân viên kiểm phẩm đang cân lô này. Bạn xem được tiến trình và kết quả từng con.'
-              : grading && !stationReady ? 'Chờ trạm xác nhận lô trước khi mở lượt phân hạng.' : `Xem lịch sử cân của lô ${value.batchCode}.`}
+              : grading && !stationReady ? 'Chờ trạm xác nhận lô trước khi mở lượt phân hạng.' : `Xem lịch sử cân của ${lotLabel(value.title)}.`}
           </OpNote>
         ) : (
           <GradeAiOpenSessionForm
@@ -217,7 +219,7 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
       <div className="ga-active-batch-bar">
         <div className="ga-active-batch-info">
           <span>{grading ? 'Phân hạng cua · Lô' : 'Lịch sử cân · Lô'}</span>
-          <b>{activeBatchCode}</b>
+          <b><LotName code={activeBatchCode} bare /></b>
           {batch.data && (
             <>
               <span>· {label('crabType', batch.data.crabType)}</span>

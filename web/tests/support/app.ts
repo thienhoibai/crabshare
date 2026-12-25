@@ -112,7 +112,7 @@ function parseMultipart(buffer: Buffer | null): Record<string, string | string[]
 }
 
 export class Api {
-  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông: chuông có ở mọi trang nên không thuộc trang nào. */
+  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông và bảng tên Lô: hai thứ này có ở mọi trang nên không thuộc trang nào. */
   readonly calls: Call[] = []
   private readonly bellCalls: Call[] = []
   /** Lời gọi không có dữ liệu giả lập: "GET /api/…". Test hỏng nếu danh sách này khác rỗng. */
@@ -125,6 +125,8 @@ export class Api {
     // Chuông của khung cổng hỏi máy chủ ở mọi trang; mặc định chưa có thông báo nào.
     this.get('/api/me/inbox/pulse', { latestId: 0, unread: 0 })
     this.get('/api/me/inbox', { items: [], hasMore: false })
+    // Tên Lô cũng được hỏi ở mọi trang; mặc định chưa biết tên nào nên màn hình hiện tạm mã.
+    this.get('/api/batches/names', [])
     await this.page.route((url) => url.pathname.startsWith('/api/'), (route) => this.handle(route))
   }
 
@@ -167,7 +169,7 @@ export class Api {
       auth: request.headers()['authorization'],
       multipart,
     }
-    if (call.method === 'GET' && call.path.startsWith('/api/me/inbox')) this.bellCalls.push(call)
+    if (call.method === 'GET' && (call.path.startsWith('/api/me/inbox') || call.path === '/api/batches/names')) this.bellCalls.push(call)
     else this.calls.push(call)
     const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path))
     if (!found) {

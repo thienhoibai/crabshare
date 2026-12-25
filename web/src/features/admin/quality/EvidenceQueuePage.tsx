@@ -5,6 +5,7 @@ import { Search } from '../../../shared/ui/icons'
 import type { PagedResultOfReviewEvidenceSummary } from '../../../shared/api/api.gen'
 import { Input, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
 import { Cell, extraLabel, riskText } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20
@@ -33,7 +34,7 @@ export default function EvidenceQueuePage() {
             { key: 'all', label: 'Tất cả' },
           ]}
         />
-        <Input className="op-toolbar__grow" type="search" aria-label="Tìm bằng chứng" placeholder="Tìm mã, Lô, trại" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
+        <Input className="op-toolbar__grow" type="search" aria-label="Tìm bằng chứng" placeholder="Tên Lô, trại hoặc số hộp" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="rd-iconbtn" aria-label="Tìm"><Search size={17} /></button>
       </form>
       <QueryView query={queue}>
@@ -45,7 +46,7 @@ export default function EvidenceQueuePage() {
               empty={tab === 'Flagged' && !q ? 'Không còn bằng chứng nào chờ thẩm định' : 'Không có bằng chứng nào khớp'}
               columns={[
                 { key: 'id', header: 'Bằng chứng', cell: (e) => <Cell main={<b>#{e.id}</b>} sub={`${extraLabel('mediaType', e.mediaType)}${e.slotCode ? ` · hộp ${e.slotCode}` : ''}`} /> },
-                { key: 'batch', header: 'Lô', cell: (e) => <Cell main={e.batchCode} sub={e.farmName} /> },
+                { key: 'batch', header: 'Lô', cell: (e) => <Cell main={<LotName code={e.batchCode} bare />} sub={e.farmName} /> },
                 { key: 'risk', header: 'Điểm rủi ro', num: true, cell: (e) => riskText(e.riskScore) },
                 { key: 'received', header: 'Nhận lúc', cell: (e) => formatDateTime(e.receivedAt) },
                 { key: 'status', header: 'Trạng thái', cell: (e) => <StatusBadge kind="evidence" value={e.reviewStatus} /> },

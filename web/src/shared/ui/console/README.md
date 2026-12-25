@@ -67,7 +67,7 @@ const q = filters.get('q')
 const list = useGet<ClaimPage>('/api/admin/claims', { q, page: filters.page, pageSize: 20 })
 
 <div className="op-toolbar">
-  <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, mã đơn, Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+  <SearchBox label="Tìm khiếu nại" placeholder="Tìm theo tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
 </div>
 <QueryView query={list}>{(page) => <>
   <OpTable … rows={page.items} />
@@ -152,5 +152,8 @@ Người dùng là người nuôi, khách hàng, nhà đầu tư, không phải 
   thì dùng số đã có thật: đã góp, đã giải ngân, còn giữ, doanh thu đã ghi nhận, phần được chia theo bảng quyết toán.
 - Gọi đúng tên: Lô (viết hoa), Lô P / T / A, người nuôi, Nhân viên kiểm phẩm, đợt giao, nghiệm thu, quy cách, đặt trước, đặt cọc,
   mốc giải ngân, biểu quyết, quyết toán, chuẩn phân hạng (chuẩn nội bộ tham chiếu, không phải chứng nhận).
+- Gọi Lô bằng tên, không in mã Lô ra màn hình: `<LotName code={x.batchCode} />` (`shared/lots/lots.tsx`), cần chuỗi thì `useLotNames().lot(code)`.
+  Mã ngẫu nhiên khác (cua, đơn, phiếu nhận…) hiện qua `shortCode()` (`shared/lib/shortCode.ts`) và luôn kèm danh từ: `Đơn #XA4T`, `Con #9QXZ`. Giữ nguyên mã phải chép:
+  nội dung chuyển khoản, số hợp đồng, mã truy xuất. Gợi ý ô tìm kiếm bằng tên, không bảo người dùng nhớ mã. `tests/no-return-promises.spec.ts` soát mã Lô ở các trang trong danh sách `*_PAGES`; trang mới thì thêm vào đó.
 - QR gắn theo đơn và theo Lô. Không có tem hay mã QR cho từng con cua.
 - Không dựng dữ liệu giả trong trang. Chưa có dữ liệu thì hiện `OpEmpty` với một câu chỉ việc cần làm tiếp.

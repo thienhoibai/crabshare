@@ -9,6 +9,7 @@ import {
   Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, Pager, QueryView, SearchBox, StatusBadge, openFile, useGet,
   useUrlFilters,
 } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
 
@@ -35,7 +36,7 @@ export default function ContractsPage() {
         ) : (
           <>
             <div className="op-toolbar">
-              <SearchBox label="Tìm hợp đồng" placeholder="Số hợp đồng, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm hợp đồng" placeholder="Tên Lô hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
             </div>
             <OpPanel>
               <OpTable
@@ -43,7 +44,7 @@ export default function ContractsPage() {
                 rowKey={(r) => r.contractId}
                 empty="Không có hợp đồng nào khớp"
                 columns={[
-                  { key: 'no', header: 'Hợp đồng', cell: (r) => <><b className="op-mono">{r.contractNo}</b><br /><small className="rd-muted">Lô {r.batchCode}</small></> },
+                  { key: 'no', header: 'Hợp đồng', cell: (r) => <><b className="op-mono">{r.contractNo}</b><br /><small className="rd-muted"><LotName code={r.batchCode} /></small></> },
                   { key: 'amount', header: 'Vốn góp', num: true, cell: (r) => <Money value={r.amount} /> },
                   {
                     key: 'status', header: 'Trạng thái', cell: (r) => (scanPending(r)

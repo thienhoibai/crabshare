@@ -17,6 +17,8 @@ import { MilestoneFlow } from '../../sales/MilestoneFlow'
 import { dueText, enc, fmtNum, useIsOwner, type MilestoneTranche } from '../../sales/common'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 const LIQUIDATION_STAGES = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 /** Giai đoạn mà sáu điều kiện chờ quyết toán là việc cần theo dõi. */
@@ -113,7 +115,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
             rows={visits.data ?? []}
             rowKey={(v) => v.reportNo}
             columns={[
-              { key: 'no', header: 'Biên bản', cell: (v) => <><b>{formatDateTime(v.visitedAt)}</b><span className="os-sub op-mono">{v.reportNo}{v.distanceToFarmM === null ? '' : ` · cách trại ${fmtNum(v.distanceToFarmM)} m`}</span></> },
+              { key: 'no', header: 'Biên bản', cell: (v) => <><b>{formatDateTime(v.visitedAt)}</b><span className="os-sub op-mono">{shortCode(v.reportNo)}{v.distanceToFarmM === null ? '' : ` · cách trại ${fmtNum(v.distanceToFarmM)} m`}</span></> },
               { key: 'boxes', header: 'Hộp đã xem', cell: (v) => <span className="op-mono">{v.boxCodes.join(', ')}</span> },
               { key: 'seen', header: 'Số cua', num: true, cell: (v) => v.crabsSeen },
               { key: 'findings', header: 'Ghi nhận', cell: (v) => v.findings },
@@ -191,7 +193,7 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [openedAt] = useState(() => new Date().toISOString())
   const send = useSend<DecisionResponse, ProposeDecisionRequest>('post', `/api/batches/${enc(code)}/decisions`, {
-    success: (d) => `Đã mở biểu quyết ${d.decisionNo}.`,
+    success: (d) => `Đã mở biểu quyết ${shortCode(d.decisionNo)}.`,
     quietError: true,
     onSuccess: onClose,
   })
@@ -211,7 +213,7 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
   return (
     <OpConfirm
       title="Mở biểu quyết"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Mở biểu quyết"
       variant={kind === 'EarlyLiquidation' ? 'danger' : 'primary'}
       pending={send.isPending}
@@ -232,7 +234,7 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
         <OpKv items={[
           { label: 'Còn sống', value: `${survival.alive}/${survival.baseCount} con (${percent(survival.survivalPct)}%)` },
           ...(deadAtClose != null && survival.dead !== null ? [{ label: 'Chết thêm từ lần chốt trước', value: `${Math.max(0, survival.dead - deadAtClose)} con` }] : []),
-          ...(last ? [{ label: 'Lần biểu quyết trước', value: `${last.decisionNo}, ${label('decision', last.status)}, ${formatDateTime(last.decidedAt ?? last.closesAt)}` }] : []),
+          ...(last ? [{ label: 'Lần biểu quyết trước', value: `${shortCode(last.decisionNo)}, ${label('decision', last.status)}, ${formatDateTime(last.decidedAt ?? last.closesAt)}` }] : []),
           { label: 'Thời điểm đề nghị', value: formatDateTime(openedAt) },
         ]} />
       )}

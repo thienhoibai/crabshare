@@ -17,6 +17,8 @@ import { ArrivePanel, DispatchForm, ExcludedCrabsForm, HandoverPanel } from './S
 import { AllocatedCrabs, crabsOf } from './AllocatedCrabs'
 import { batchHref, dispatchDelay, shipmentBadge, unpaidReturn, dueText, enc, fmtKg, fmtNum } from './common'
 import './sales.css'
+import { shortCode } from '../../../shared/lib/shortCode'
+import { LotName } from '../../../shared/lots/lots'
 
 export default function ShipmentPage() {
   const { shipmentNo = '' } = useParams()
@@ -108,8 +110,8 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/deliveries"><ArrowLeft size={16} /> Giao hàng</OpBack>}
-        eyebrow={`Đơn ${s.orderNo} · đợt ${s.trancheSeq}`}
-        title={tranche?.recipientName ? `Giao cho ${tranche.recipientName}` : `Chuyến giao ${s.shipmentNo}`}
+        eyebrow={`Đơn ${shortCode(s.orderNo)} · đợt ${s.trancheSeq}`}
+        title={tranche?.recipientName ? `Giao cho ${tranche.recipientName}` : `Chuyến giao ${shortCode(s.shipmentNo)}`}
         action={
           <>
             <StatusBadge kind="shipment" value={shipmentBadge(takenBack ? 'UnpaidReturn' : s.status, s.arrivedAt, held)} />
@@ -189,12 +191,12 @@ function ShipmentView({ s }: { s: ShipmentResponse }) {
           ))}</dl>}
           {s.traceCode && (
             <div className="os-qr">
-              <QRCodeSVG value={`${window.location.origin}/trace/${enc(s.traceCode)}`} size={168} level="M" marginSize={2} title={`Mã QR của đơn ${s.orderNo}`} />
+              <QRCodeSVG value={`${window.location.origin}/trace/${enc(s.traceCode)}`} size={168} level="M" marginSize={2} title={`Mã QR của đơn ${shortCode(s.orderNo)}`} />
               <small>Mã QR của đơn</small>
               <a className="op-link os-noprint" href={`/trace/${enc(s.traceCode)}`} target="_blank" rel="noreferrer">Mở trang truy xuất</a>
             </div>
           )}
-          {code && <a className="op-link os-noprint" href={batchHref(code, 'deliveries')}>Lô {code}</a>}
+          {code && <a className="op-link os-noprint" href={batchHref(code, 'deliveries')}><LotName code={code} /></a>}
         </OpAside>
       </div>
     </>

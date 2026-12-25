@@ -153,6 +153,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/capital-policies` | crabType |  |  | Chính sách giải ngân và định mức theo từng loại cua (BR-218, V091) |
 | GET | `/api/batches/cost-norms` |  |  | CostNormConfigResponse | Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217) |
+| GET | `/api/batches/names` |  |  | LotNameResponse[] | Tên các Lô người gọi được biết, để màn hình gọi Lô bằng tên thay cho mã |
 | GET | `/api/batches/{code}/supplier-agreement-proof/{docId}/file` |  |  |  | Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin) |
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
 | GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Q, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |

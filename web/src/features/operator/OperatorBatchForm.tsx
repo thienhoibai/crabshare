@@ -33,6 +33,7 @@ import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
 import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
+import { LotName } from '../../shared/lots/lots'
 
 const STEPS: { key: WizardStep; shortLabel: string }[] = [
   { key: 'setup', shortLabel: 'Thiết lập & Dự toán' },
@@ -244,7 +245,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
         {conflictNote && <OpNote tone="warn">{conflictNote}</OpNote>}
         {activeRestriction && (
           <OpNote tone="danger">
-            Trại đang bị tạm khoá tạo lô mới (lô {activeRestriction.batchCode}): {activeRestriction.reason}. Lô hiện tại vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
+            Trại đang bị tạm khoá tạo lô mới (<LotName code={activeRestriction.batchCode} />): {activeRestriction.reason}. Lô hiện tại vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
           </OpNote>
         )}
         {payout.isSuccess && !payoutReady && (
@@ -385,7 +386,7 @@ export default function OperatorBatchForm() {
         <div className="bf-header">{heading}<StepNav step={step} canJump={false} /></div>
         {createActiveRestriction && (
           <OpNote tone="danger">
-            Trại đang bị tạm khoá tạo lô mới (lô {createActiveRestriction.batchCode}): {createActiveRestriction.reason}. Lô đang chạy vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
+            Trại đang bị tạm khoá tạo lô mới (<LotName code={createActiveRestriction.batchCode} />): {createActiveRestriction.reason}. Lô đang chạy vẫn vận hành bình thường; liên hệ Admin để xem xét mở lại.
           </OpNote>
         )}
         <BatchTermsForm

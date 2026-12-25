@@ -9,6 +9,8 @@ import { useSpecName } from '../../../shared/api/useSizeName'
 import { AllocatedCrabs, crabsOf } from './AllocatedCrabs'
 import { batchHref, dispatchDelay, shipmentBadge, enc, fmtNum, toLocalInput } from './common'
 import './sales.css'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 export type TrancheRow = TrancheStatusResponse & { batchCode: string; noStock?: boolean }
 
@@ -73,8 +75,8 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
                 {timing(t, now) === 'today' && <span className="os-timing os-timing--today">{timingLabels.today}</span>}
                 {t.proposedAt ? <small className="os-sub">Chờ người mua xác nhận lịch</small> : isOpen(t) && t.promisedAt && Date.parse(t.promisedAt) >= now && Date.parse(t.promisedAt) - now <= 48 * 3600000 && <small className="os-sub">Kiểm tra khả năng giao đúng hẹn</small>}
                 <span className="os-sub">Đặt lúc {formatDateTime(t.placedAt)}</span>
-                <span className="os-sub os-order-ref"><button type="button" className="os-order-link" aria-label={`Xem đơn ${t.orderNo}, đợt ${t.seq}`}
-                  onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>{t.orderNo}</button><br />Đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'deliveries')} onClick={e => e.stopPropagation()}>Lô {t.batchCode}</a></>}</span>
+                <span className="os-sub os-order-ref"><button type="button" className="os-order-link" aria-label={`Xem đơn ${shortCode(t.orderNo)}, đợt ${t.seq}`}
+                  onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>Đơn {shortCode(t.orderNo)}</button><br />Đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'deliveries')} onClick={e => e.stopPropagation()}><LotName code={t.batchCode} /></a></>}</span>
               </>
             ),
           },
@@ -131,7 +133,7 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
   const invalid = !day || !slot || Date.parse(when + ':00+07:00') < soonest
   const change = useSend<void,{ proposedAt: string; reason: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule`, { success: 'Đã gửi đề nghị tới người mua.', onSuccess: onClose })
   return (
-    <OpModal title={`Đơn ${t.orderNo}`} sub={`Lô ${t.batchCode} · Đợt ${t.seq} · Hạn giao ${formatDate(t.dueDate)}`} onClose={onClose} wide>
+    <OpModal title={`Đơn ${shortCode(t.orderNo)}`} sub={<><LotName code={t.batchCode} /> · Đợt {t.seq} · Hạn giao {formatDate(t.dueDate)}</>} onClose={onClose} wide>
       {isOpen(t) && t.proposedAt && <section className="os-proposal">
         <div className="os-proposal__head"><strong>Đề nghị đổi lịch giao</strong><OpBadge tone="warn">Chờ người mua trả lời</OpBadge></div>
         <OpKv items={[
@@ -190,7 +192,7 @@ function CreateShipmentDialog({ tranche, onClose }: { tranche: TrancheRow; onClo
   const [transport, setTransport] = useState('')
   const [substitute, setSubstitute] = useState(true)
   const create = useSend<ShipmentResponse, CreateShipmentRequest>('post', `/api/delivery-tranches/${tranche.trancheId}/shipments`, {
-    success: (s) => `Đã lập chuyến giao ${s.shipmentNo}.`,
+    success: (s) => `Đã lập chuyến giao ${shortCode(s.shipmentNo)}.`,
     quietError: true,
     onSuccess: (s) => navigate(`/operator/deliveries/${enc(s.shipmentNo)}`),
   })
@@ -235,7 +237,7 @@ function CancelTrancheDialog({ tranche, onClose }: { tranche: TrancheRow; onClos
   return (
     <OpConfirm
       title="Huỷ đợt giao vì thiếu cua"
-      sub={`Đơn ${tranche.orderNo} · đợt ${tranche.seq}`}
+      sub={`Đơn ${shortCode(tranche.orderNo)} · đợt ${tranche.seq}`}
       confirmLabel="Huỷ đợt giao"
       variant="danger"
       pending={cancel.isPending}

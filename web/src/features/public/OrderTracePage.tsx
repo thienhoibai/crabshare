@@ -21,7 +21,7 @@ export default function OrderTracePage() {
             <div className="op-cover">
               <img src={crabImg(t.crabType, 1200)} alt="" />
               <div className="op-cover__text">
-                <small>{t.batchCode} · {label('crabType', t.crabType)}</small>
+                <small>{label('crabType', t.crabType)}</small>
                 <b>{t.batchTitle}</b>
               </div>
             </div>
@@ -29,7 +29,7 @@ export default function OrderTracePage() {
             <OpPanel>
               <div className="op-tile">
                 <OpIcon tone="ok"><Sprout size={20} /></OpIcon>
-                <span><b>{t.farmName}</b><small>Trại thực hiện Lô {t.batchCode}</small></span>
+                <span><b>{t.farmName}</b><small>Trại thực hiện Lô</small></span>
               </div>
               <OpFacts items={[
                 { label: 'Số đợt đã giao', value: t.deliveries.length },

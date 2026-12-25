@@ -1,4 +1,5 @@
 /* Cổng khách hàng: danh sách đơn (/customer) và chi tiết một đơn (/customer/orders/:orderNo) với đặt cọc, nghiệm thu, từ chối nhận, huỷ đơn. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import type { CancelPreorderRequest, PreorderResponse, RefuseDeliveryRequest, ShipmentResponse, SplitTranchesRequest } from '../src/shared/api/api.gen'
 import { aside, dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, type Api, type Page } from './support/app'
 import {
@@ -62,7 +63,7 @@ test.describe('/customer', () => {
     api.get('/api/preorders/ML-PAID/deliveries', { ...deliveriesToAccept, shipments: [] })
     await signIn(page, 'Customer')
     await page.goto('/customer')
-    const row = (orderNo: string) => page.getByRole('link', { name: new RegExp('Xem đơn ' + orderNo) })
+    const row = (orderNo: string) => page.getByRole('link', { name: new RegExp('Xem đơn ' + shortCode(orderNo)) })
     await expect(row(orderDelivering.orderNo)).toContainText('Bao tiêu')
     await expect(row(orderDelivering.orderNo)).toContainText('Đã cọc')
     await expect(row(pending.orderNo)).toContainText('Chờ thanh toán')
@@ -192,11 +193,11 @@ test.describe('/customer', () => {
     const task = panel(page, 'Việc cần làm').getByRole('link', { name: `Trả nợ chuyến ${SHIP}` })
     await expect(task).toHaveAttribute('href', `/customer/orders/${inDebt.orderNo}#shipment-${SHIP}`)
     await expect(task).toContainText(`${vnd(1_368_000)}, đã quá hạn`)
-    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${inDebt.orderNo}`) })).toContainText(`Còn nợ${vnd(1_368_000)}`)
+    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(inDebt.orderNo)}`) })).toContainText(`Còn nợ${vnd(1_368_000)}`)
     // Trả xong thì sang mục đã xong; cọc đã trừ vào tiền hàng nên không ghi là mất.
-    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${settled.orderNo}`) })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(settled.orderNo)}`) })).toHaveCount(0)
     await page.getByRole('tab', { name: /Đã xong/ }).click()
-    const done = page.getByRole('link', { name: `Xem đơn ${settled.orderNo}, Đã trả nợ` })
+    const done = page.getByRole('link', { name: `Xem đơn ${shortCode(settled.orderNo)}, Đã trả nợ` })
     await expect(done.locator('dl')).toContainText(`Tiền cọc${vnd(settled.depositAmount)}`)
     await expect(done.locator('dl')).toContainText('Lịch giaoĐã giao')
   })
@@ -204,7 +205,7 @@ test.describe('/customer', () => {
   test('đọc được trạng thái và đợt giao của đơn trên điện thoại mà không cần cuộn ngang', async ({ page, api }) => {
     await page.setViewportSize({ width: 390, height: 844 })
     await open(page, api, '/customer')
-    const order = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
+    const order = page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(orderDelivering.orderNo)}`) })
     await expect(order).toContainText('Đang giao theo đợt')
     await expect(order).toContainText('Giao đợt 1')
     const geometry = await order.evaluate((element) => ({ width: element.clientWidth, content: element.scrollWidth }))
@@ -220,12 +221,12 @@ test.describe('/customer', () => {
     await page.goto('/customer/notifications')
     await expect(page.getByRole('heading', { name: 'Thông báo', exact: true })).toBeVisible()
     await expect(page.getByRole('link', { name: `Nghiệm thu chuyến ${SHIP}` })).toHaveAttribute('href', `/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}`)
-    await expect(page.getByRole('link', { name: `Đặt cọc đơn ${orderPending.orderNo}` })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: `Đặt cọc đơn ${shortCode(orderPending.orderNo)}` })).toHaveCount(0)
     const header = await page.getByRole('banner').boundingBox()
     expect(header!.height).toBeLessThan(76)
     expect(api.sent('GET', '/api/me/notifications')).toEqual([])
     await page.goto('/customer')
-    await expect(page.getByRole('link', { name: `Xem đơn ${orderPending.orderNo}, Hết hạn đặt cọc` })).toBeVisible()
+    await expect(page.getByRole('link', { name: `Xem đơn ${shortCode(orderPending.orderNo)}, Hết hạn đặt cọc` })).toBeVisible()
   })
 
   test('đầu trang là việc cần làm, bên dưới là các đơn đang chạy', async ({ page, api }) => {
@@ -233,28 +234,28 @@ test.describe('/customer', () => {
     await expect(page.getByRole('heading', { name: 'Đơn của tôi' })).toBeVisible()
 
     const todo = panel(page, 'Việc cần làm')
-    const pay = todo.getByRole('link', { name: `Đặt cọc đơn ${orderPending.orderNo}` })
+    const pay = todo.getByRole('link', { name: `Đặt cọc đơn ${shortCode(orderPending.orderNo)}` })
     await expect(pay).toHaveAttribute('href', `/customer/orders/${orderPending.orderNo}#deposit`)
     await expect(pay).toContainText(vnd(2_685_600))
     const accept = todo.getByRole('link', { name: `Nghiệm thu chuyến ${SHIP}` })
     await expect(accept).toHaveAttribute('href', `/customer/orders/${orderDelivering.orderNo}#shipment-${SHIP}`)
-    await expect(accept).toContainText(`Đơn ${orderDelivering.orderNo}, đợt 1`)
+    await expect(accept).toContainText(`Đơn ${shortCode(orderDelivering.orderNo)}, đợt 1`)
 
     await expect(page.getByRole('tab', { name: /Đang xử lý/ })).toHaveAttribute('aria-selected', 'true')
 
     // Dòng đầu mỗi đơn là hàng đã mua và số lượng đúng như khách đặt (theo con hoặc theo kg); mã Lô, mã đơn để dòng nhỏ.
-    const pending = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderPending.orderNo}`) })
+    const pending = page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(orderPending.orderNo)}`) })
     const goods = pending.locator('.customer-order-row__goods li')
     await expect(goods).toHaveText(['Cua gạch L hạng A30 con', 'Cua gạch M hạng A5 kg'])
     await expect(pending).toContainText(`Lô ${orderPending.batchTitle}`)
     await expect(pending).toContainText(`Giao tới ${orderPending.deliveryAddress}`)
-    await expect(pending).toContainText(`Mã đơn ${orderPending.orderNo}`)
+    await expect(pending).toContainText(`Mã đơn ${shortCode(orderPending.orderNo)}`)
     await expect(pending).not.toContainText(orderPending.batchCode)
     await expect(pending).toContainText(`Tạm tính${vnd(8_952_000)}`)
     await expect(pending).toContainText('Cần chuyển cọc')
     await expect(pending).toContainText('Chờ đặt cọc')
     await expect(pending).toContainText('Giao đợt 1')
-    const delivering = page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })
+    const delivering = page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(orderDelivering.orderNo)}`) })
     await expect(delivering.locator('.customer-order-row__goods li')).toHaveText(['Cua thịt L hạng A60 con'])
     await expect(delivering).toContainText('Đã cọc')
     await expect(delivering).toContainText('Giao đợt 1')
@@ -298,8 +299,8 @@ test.describe('/customer/orders/:orderNo', () => {
       return shipmentHeld
     })
 
-    await expect(page.getByRole('heading', { name: `Đơn ${orderDelivering.orderNo}` })).toBeVisible()
-    await expect(page.getByText('Lô T-2611-02 · Cua thịt Ngọc Hiển đợt 2')).toBeVisible()
+    await expect(page.getByRole('heading', { name: `Đơn ${shortCode(orderDelivering.orderNo)}` })).toBeVisible()
+    await expect(page.getByText(/· Lô Cua thịt Ngọc Hiển đợt 2$/)).toBeVisible()
     await expect(page.getByRole('link', { name: 'Xem Lô T-2611-02' })).toHaveAttribute('href', '/batches/T-2611-02')
     await expect(page.locator('header.op-heading')).toContainText('Đang giao theo đợt')
 
@@ -331,7 +332,7 @@ test.describe('/customer/orders/:orderNo', () => {
 
     // QR gắn theo đơn: dẫn tới trang truy xuất của đơn.
     await expect(aside(page).getByRole('link', { name: /QR truy xuất của đơn/ })).toHaveAttribute('href', `/trace/${trace.traceCode}`)
-    await expect(aside(page).getByRole('img', { name: `Mã QR truy xuất của đơn ${orderDelivering.orderNo}` })).toBeVisible()
+    await expect(aside(page).getByRole('img', { name: `Mã QR truy xuất của đơn ${shortCode(orderDelivering.orderNo)}` })).toBeVisible()
     await expect(aside(page)).toContainText('Nhà hàng Biển Xanh, 12 Lê Lợi, Quận 1')
     await expect(aside(page)).toContainText('298 km')
 
@@ -511,7 +512,7 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(page.locator('main dl.op-facts').last()).toContainText('Giữ đơn tới')
 
     await aside(page).getByRole('button', { name: 'Huỷ đơn' }).click()
-    const dialog = page.getByRole('dialog', { name: `Huỷ đơn ${orderPending.orderNo}` })
+    const dialog = page.getByRole('dialog', { name: `Huỷ đơn ${shortCode(orderPending.orderNo)}` })
     await expect(dialog).toContainText('Đơn chưa cọc nên huỷ không mất gì.')
     await dialog.getByRole('button', { name: 'Huỷ đơn' }).click()
     await expect(dialog).toContainText('Đơn đang được xử lý, thử lại sau.')
@@ -537,7 +538,7 @@ test.describe('/customer/orders/:orderNo', () => {
     api.post(`/api/preorders/${orderPending.orderNo}/cancel`, () => { done = true; return refunded })
     await page.reload()
     await aside(page).getByRole('button', { name: 'Huỷ đơn' }).click()
-    const dialog = page.getByRole('dialog', { name: `Huỷ đơn ${orderPending.orderNo}` })
+    const dialog = page.getByRole('dialog', { name: `Huỷ đơn ${shortCode(orderPending.orderNo)}` })
     await expect(dialog).toContainText(`Lô chưa mở nên bạn được hoàn đủ tiền cọc ${vnd(orderPending.depositAmount)}.`)
     await dialog.getByRole('button', { name: 'Huỷ đơn và nhận lại cọc' }).click()
     await expect(page.getByRole('status').filter({ hasText: `Tiền cọc ${vnd(orderPending.depositAmount)} đang chờ hoàn lại cho bạn.` })).toBeVisible()

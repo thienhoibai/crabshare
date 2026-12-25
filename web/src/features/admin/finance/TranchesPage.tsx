@@ -9,6 +9,7 @@ import {
 } from '../../../shared/ui/console'
 import { Cell, isPast } from '../quality/shared'
 import { BANK_POLL_MS, awaitingBank, canSend, type DisbursementTranche, type DisbursementTranchePage } from './financeModel'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'pending' | 'Released' | 'Blocked' | 'Planned' | 'Stopped'
 type Action = 'release' | 'need-explanation' | 'block'
@@ -40,7 +41,7 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
     <OpConfirm
       wide
       title={`${spec.title} · mốc ${tranche.trancheNo}`}
-      sub={`${tranche.batchCode} · ${tranche.operatorName}`}
+      sub={<><LotName code={tranche.batchCode} /> · {tranche.operatorName}</>}
       confirmLabel={spec.confirm}
       variant={spec.variant}
       pending={release.isPending || decide.isPending}
@@ -127,7 +128,7 @@ export default function TranchesPage() {
         ]} />
       )}
       <div className="op-toolbar">
-        <SearchBox label="Tìm mốc giải ngân" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm mốc giải ngân" placeholder="Tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>
       <QueryView query={tranches}>
         {(page) => (
@@ -137,7 +138,7 @@ export default function TranchesPage() {
               rowKey={(t) => t.trancheId}
               empty={q ? 'Không có mốc giải ngân nào khớp' : EMPTY[tab]}
               columns={[
-                { key: 'batch', header: 'Lô', cell: (t) => <Cell main={<b>{t.batchCode}</b>} sub={t.operatorName} /> },
+                { key: 'batch', header: 'Lô', cell: (t) => <Cell main={<b><LotName code={t.batchCode} bare /></b>} sub={t.operatorName} /> },
                 {
                   key: 'no',
                   header: 'Mốc',

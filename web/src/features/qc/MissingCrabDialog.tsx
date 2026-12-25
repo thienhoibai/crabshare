@@ -3,6 +3,8 @@
 import { useState } from 'react'
 import type { CrabUnitResponse, HarvestIncidentView } from '../../shared/api/api.gen'
 import { Field, OpConfirm, OpNote, OpPhoto, Select, TextArea, useGet, useSend } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onReported }: {
   batchCode: string
@@ -27,7 +29,7 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
   return (
     <OpConfirm
       title="Báo không tìm thấy cua"
-      sub={crabCode ? `${slotCode ? `Hộp ${slotCode} · ` : ''}${crabCode}` : `Lô ${batchCode}`}
+      sub={crabCode ? `${slotCode ? `Hộp ${slotCode} · ` : ''}${shortCode(crabCode)}` : <LotName code={batchCode} />}
       confirmLabel="Gửi báo cáo"
       variant="danger"
       pending={report.isPending}
@@ -41,7 +43,7 @@ export function MissingCrabDialog({ batchCode, crabCode, slotCode, onClose, onRe
         <Field label="Con cua" required>
           <Select value={picked} onChange={(e) => setPicked(e.target.value)}>
             <option value="">Chọn theo mã hộp</option>
-            {options.map((c) => <option key={c.crabCode} value={c.crabCode}>Hộp {c.currentSlotCode} · {c.crabCode}</option>)}
+            {options.map((c) => <option key={c.crabCode} value={c.crabCode}>Hộp {c.currentSlotCode} · {shortCode(c.crabCode)}</option>)}
           </Select>
         </Field>
       )}

@@ -29,7 +29,7 @@ export default function AdminBatches() {
         action={<a className="rd-btn rd-btn--primary" href="/admin/batches/new"><Plus size={17} /> Tạo Lô T hoặc A</a>}
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
         <Select aria-label="Trạng thái" value={status} onChange={(e) => filters.set({ status: e.target.value })}>
           <option value="">Mọi trạng thái</option>
           {BATCH_STATUS_FILTERS.map((s) => <option key={s} value={s}>{label('batch', s)}</option>)}
@@ -50,7 +50,7 @@ export default function AdminBatches() {
                 empty={status === 'PendingApproval' && !q ? 'Không có Lô nào chờ duyệt' : 'Không có Lô nào khớp'}
                 onRowClick={(r) => navigate(`/admin/batches/${encodeURIComponent(r.batch.batchCode)}`)}
                 columns={[
-                  { key: 'code', header: 'Lô', cell: (r) => <><b>{r.batch.title}</b><br /><small className="rd-muted"><span className="op-mono">{r.batch.batchCode}</span> · {label('crabType', r.batch.crabType)} · {r.operatorName}</small></> },
+                  { key: 'code', header: 'Lô', cell: (r) => <><b>{r.batch.title}</b><br /><small className="rd-muted">{label('crabType', r.batch.crabType)} · {r.operatorName}</small></> },
                   { key: 'mode', header: 'Phương thức', cell: ({ batch: b }) => <StatusBadge kind="batchMode" value={b.batchMode} /> },
                   { key: 'status', header: 'Trạng thái', cell: ({ batch: b }) => <StatusBadge kind="batch" value={b.status} /> },
                   {

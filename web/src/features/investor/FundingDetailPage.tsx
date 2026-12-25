@@ -37,7 +37,7 @@ export default function FundingDetailPage() {
           <>
             <OpHeading
               crumb={<OpBack href="/investor/batches"><ArrowLeft size={16} /> Lô đang gọi vốn</OpBack>}
-              description={`${f.batchCode}, ${label('crabType', f.crabType)}, ${f.operatorName}`}
+              description={`${label('crabType', f.crabType)}, ${f.operatorName}`}
               title={f.title}
               action={<StatusBadge kind="batch" value={f.status} />}
             />

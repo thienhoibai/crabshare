@@ -61,7 +61,7 @@ function FeaturedLot({ batch: b }: { batch: LandingBatch }) {
           {left !== null && <span className="lis2-chip lis2-chip--time"><Hourglass aria-hidden="true" />Còn {number(left)} ngày</span>}
         </span>
         <span className="lis2-feat__title">
-          <small>{[b.batchCode, place].filter(Boolean).join(' · ')}</small>
+          {place && <small>{place}</small>}
           <b>{b.title}</b>
         </span>
       </a>

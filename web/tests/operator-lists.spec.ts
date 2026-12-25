@@ -52,27 +52,61 @@ test.describe('Lô của tôi', () => {
   const URL = '/operator/batches'
   const LIST = '/api/operators/me/batches'
 
-  test('mỗi Lô một dòng: mã, loại cua, phương thức, số con, trạng thái; bấm dòng mở trang làm việc', async ({ page, api }) => {
+  test('mỗi Lô một dòng: loại cua, số con, phương thức, giai đoạn, trạng thái; bấm dòng mở trang làm việc', async ({ page, api }) => {
     await page.goto(URL)
     await expect(page.getByRole('heading', { name: 'Lô của tôi', level: 1 })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Tạo Lô P' })).toHaveAttribute('href', '/operator/batches/new')
 
     const row = (title: string) => page.getByRole('link').filter({ hasText: title })
-    await expect(row(batch.title)).toContainText(`${CODE} · Cua gạch`)
-    await expect(row(batch.title)).toContainText('Lô P')
+    await expect(row(batch.title)).toContainText('Lô P · góp vốn')
     // Lô đã chốt vốn hiện số con được cấp vốn thay cho số con kế hoạch.
-    await expect(row(batch.title)).toContainText('560 con · nuôi 30 ngày')
+    await expect(row(batch.title)).toContainText('Cua gạch, 560 con, nuôi 30 ngày')
     await expect(row(batch.title)).toContainText('Đang thu hoạch & phân hạng')
-    await expect(row(batchRaising.title)).toContainText('Lô T')
-    await expect(row(batchRaising.title)).toContainText('400 con · nuôi 21 ngày')
+    await expect(row(batch.title).getByRole('img', { name: 'Giai đoạn 3/4: Nuôi & thu hoạch' })).toBeVisible()
+    await expect(row(batchRaising.title)).toContainText('Lô T · thương mại')
+    await expect(row(batchRaising.title)).toContainText('400 con, nuôi 21 ngày')
     await expect(row(batchRaising.title)).toContainText('Đang lưu nuôi')
     await expect(row(batchFunding.title)).toContainText(`Hạn góp vốn ${vnDay(batchFunding.fundingDeadline!)}`)
+    await expect(row(batchFunding.title)).toContainText(`Nhận cua ${vnDay(batchFunding.expectedReceiptDate!)}`)
     await expect(row(batchDraft.title)).toContainText('Bản nháp')
+    await expect(row(batchDraft.title).getByRole('img', { name: 'Giai đoạn 1/4: Chuẩn bị' })).toBeVisible()
+    // Mã Lô chỉ nằm trong đường dẫn, không hiện cho người nuôi đọc.
+    for (const b of batches) await expect(page.getByRole('main')).not.toContainText(b.batchCode)
     expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])
 
     await row(batch.title).click()
     await expect(page).toHaveURL(new RegExp(`/operator/batches/${CODE}$`))
     await expect(page.getByRole('heading', { name: batch.title, level: 1 })).toBeVisible()
+  })
+
+  test('Lô đã đóng, đã huỷ và Lô thử nghiệm: giai đoạn đúng thực tế, không hiện mã hay chữ viết tắt', async ({ page, api }) => {
+    const lots = [
+      batchOf({ batchCode: 'B-3f612f3f612f3f612f', status: 'Closed', title: 'Lô đã đóng' }),
+      batchOf({ batchCode: 'B-3f801e3f801e3f801e', status: 'Cancelled', title: 'Lô đã huỷ' }),
+      batchOf({ batchCode: 'GT-7K2M9QXA', status: 'GradingTest', batchMode: 'X', title: 'Lô thử phân hạng', hasHolding: false, holdingDays: null, expectedReceiptDate: null }),
+    ]
+    api.get(LIST, { items: lots, page: 1, pageSize: 20, total: lots.length })
+    await page.goto(URL)
+    const row = (title: string) => page.getByRole('link').filter({ hasText: title })
+    await expect(row('Lô đã đóng').getByRole('img', { name: 'Đã qua cả 4 giai đoạn' })).toBeVisible()
+    // Lô huỷ không nhận cua nữa nên không ghi ngày nhận.
+    await expect(row('Lô đã huỷ')).not.toContainText('Nhận cua')
+    await expect(row('Lô đã huỷ').getByRole('img', { name: /giai đoạn/i })).toHaveCount(0)
+    await expect(row('Lô thử phân hạng')).toContainText('Lô thử nghiệm')
+    await expect(row('Lô thử phân hạng').getByRole('img', { name: /giai đoạn/i })).toHaveCount(0)
+    for (const b of lots) await expect(page.getByRole('main')).not.toContainText(b.batchCode)
+    await expect(page.getByRole('main')).not.toContainText('Lô X')
+  })
+
+  test('điện thoại: danh sách vừa màn hình, dùng được ô tìm và bộ lọc phương thức', async ({ page }) => {
+    await page.setViewportSize({ width: 375, height: 812 })
+    await page.goto(URL)
+    await expect(page.getByText(batch.title)).toBeVisible()
+    for (const part of [page.getByLabel('Tìm Lô'), page.getByLabel('Lọc theo phương thức'), page.getByRole('link').filter({ hasText: batch.title })]) {
+      const box = (await part.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(0)
+      expect(box.x + box.width).toBeLessThanOrEqual(375)
+    }
   })
 
   test('lọc theo giai đoạn và phương thức do máy chủ làm', async ({ page, api }) => {

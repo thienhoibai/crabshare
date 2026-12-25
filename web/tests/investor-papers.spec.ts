@@ -203,7 +203,7 @@ test.describe('quyết toán', () => {
 
     const rows = page.getByRole('row').filter({ has: page.getByRole('cell') })
     await expect(rows).toHaveCount(2)
-    await expect(rows.nth(0)).toContainText(RUN)
+    await expect(rows.nth(0)).toContainText(running.batch.title)
     await expect(rows.nth(0)).toContainText('Đang lấy góp ý')
     await expect(rows.nth(0)).toContainText(vnd(31_140_000))
     await expect(rows.nth(0)).toContainText(`Tới ${viDateTime(proposedRow.feedbackDeadline!)}`)
@@ -225,7 +225,7 @@ test.describe('quyết toán', () => {
   test('sao kê đã chi trả: bốn số của tôi, các bước tính của Lô và dòng của tôi; hết hạn thì không còn góp ý', async ({ page, api }) => {
     await page.goto('/investor/settlements/31')
     await expect(page.getByRole('heading', { name: closed.batch.title, level: 1 })).toBeVisible()
-    await expect(page.getByText(`${DONE}, lần tính 1`)).toBeVisible()
+    await expect(page.getByText('Lần tính 1', { exact: true })).toBeVisible()
     await expect(page.getByRole('main').getByText('Đã chi trả', { exact: true })).toBeVisible()
 
     await expect(fact(page, 'Vốn hoàn')).toContainText(vnd(20_000_000))

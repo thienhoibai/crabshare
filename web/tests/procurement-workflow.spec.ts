@@ -25,7 +25,7 @@ test.describe('WF-02 v2.0 Procurement Workflow', { tag: '@procurement' }, () => 
     await signIn(page, 'OperatorMember')
 
     await page.goto('/operator/batches/new')
-    await expect(page.getByText(/Trại đang bị tạm khoá tạo lô mới \(lô CS-2612-P1\)/)).toBeVisible()
+    await expect(page.getByText(/Trại đang bị tạm khoá tạo lô mới \(Lô CS-2612-P1\)/)).toBeVisible()
     await expect(page.getByText(/Trại không nhận cua dù vựa giao đúng hẹn/)).toBeVisible()
   })
 

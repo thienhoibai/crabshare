@@ -7,6 +7,7 @@ import {
 import { useSpecName } from '../../../shared/api/useSizeName'
 import EscalatedReturns from './EscalatedReturns'
 import { Cell, formatKg, isPast, needsAdmin } from './shared'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 type Tab = 'waiting' | 'running' | 'closed' | 'all'
 
@@ -42,7 +43,7 @@ export default function ClaimsPage() {
         ]}
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, đơn, chuyến giao, Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm khiếu nại" placeholder="Tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>
       <QueryView query={claims}>
         {(page) => (
@@ -52,8 +53,8 @@ export default function ClaimsPage() {
               rowKey={(c) => c.claimNo}
               empty={q ? 'Không có khiếu nại nào khớp' : EMPTY[tab]}
               columns={[
-                { key: 'no', header: 'Khiếu nại', cell: (c) => <Cell main={<b>{label('issueType', c.issueType)}</b>} sub={`${label('claimType', c.claimType)} · ${c.claimNo}`} /> },
-                { key: 'order', header: 'Đơn', cell: (c) => <Cell main={c.orderNo} sub={specName(c.specCode)} /> },
+                { key: 'no', header: 'Khiếu nại', cell: (c) => <Cell main={<b>{label('issueType', c.issueType)}</b>} sub={`${label('claimType', c.claimType)} · ${shortCode(c.claimNo)}`} /> },
+                { key: 'order', header: 'Đơn', cell: (c) => <Cell main={shortCode(c.orderNo)} sub={specName(c.specCode)} /> },
                 {
                   key: 'affected', header: 'Bị ảnh hưởng', num: true,
                   cell: (c) => [c.affectedCrabs !== null ? `${c.affectedCrabs} con` : null, c.affectedKg !== null ? formatKg(c.affectedKg) : null].filter(Boolean).join(' · '),

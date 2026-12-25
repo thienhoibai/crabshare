@@ -9,12 +9,8 @@ import {
   StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
 import { isPoScheduleTask, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
-
-/** "Lô CS-… · tên Lô" cho dòng phụ của một hàng. */
-function BatchName({ code }: { code: string }) {
-  const head = useBatchHead(code)
-  return <>Lô {code}{head.data ? ` · ${head.data.title}` : ''}</>
-}
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export function ScheduleRow({ task }: { task: QcTaskResponse }) {
   const queryClient = useQueryClient()
@@ -56,8 +52,8 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       setDeclining(false)
       setReason('')
       toast(res.decision === 'Accept'
-        ? (isReschedule ? `Đã xác nhận lịch đổi mới cho đơn ${res.poNo}.` : `Đã nhận lịch kiểm đơn ${res.poNo}.`)
-        : (isReschedule ? `Đã từ chối đề nghị đổi lịch đơn ${res.poNo}; lịch cũ vẫn giữ nguyên.` : `Đã từ chối lịch kiểm đơn ${res.poNo}; hệ thống đã chuyển bố trí QC khác.`))
+        ? (isReschedule ? `Đã xác nhận lịch đổi mới cho đơn ${shortCode(res.poNo)}.` : `Đã nhận lịch kiểm đơn ${shortCode(res.poNo)}.`)
+        : (isReschedule ? `Đã từ chối đề nghị đổi lịch đơn ${shortCode(res.poNo)}; lịch cũ vẫn giữ nguyên.` : `Đã từ chối lịch kiểm đơn ${shortCode(res.poNo)}; hệ thống đã chuyển bố trí QC khác.`))
       void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
     },
     onError: (err) => {
@@ -103,7 +99,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
             {task.supplierName && <span className="rd-muted">{task.supplierName}</span>}
           </div>
           <div>
-            Lô {task.batchCode}{head.data ? ` · ${head.data.title}` : ''}
+            <LotName code={task.batchCode} title={head.data?.title} />
           </div>
           {dueIso && (task.responseStatus ?? 'Pending') === 'Pending' && (
             <small className={isExpired ? 'op-danger' : 'rd-muted'}>
@@ -168,7 +164,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       {declining && (
         <OpConfirm
           title={isReschedule ? 'Từ chối đề nghị đổi lịch' : 'Từ chối lịch kiểm đầu vào'}
-          sub={`${task.poNo ?? task.batchCode}${slotSummary ? ` · ${slotSummary}` : ''}`}
+          sub={<><LotName code={task.batchCode} title={head.data?.title} />{slotSummary && ` · ${slotSummary}`}</>}
           confirmLabel="Xác nhận từ chối"
           variant="danger"
           pending={respond.isPending}
@@ -205,7 +201,7 @@ function IncomingRow({ row }: { row: ReceiptTask }) {
         onClick={() => toast('Chưa tra được số phiếu của việc này. Tải lại trang.', 'info')}
         media={<ClipboardCheck size={24} />}
         title="Phiếu nhận hàng"
-        sub={<BatchName code={task.batchCode} />}
+        sub={<LotName code={task.batchCode} />}
       />
     )
   const done = receipt.acceptedCount + receipt.rejectedCount
@@ -214,8 +210,8 @@ function IncomingRow({ row }: { row: ReceiptTask }) {
     <OpRow
       href={receiptHref(receipt.receiptNo, task.batchCode)}
       media={<ClipboardCheck size={24} />}
-      title={<>{receipt.receiptNo} {isRemote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}</>}
-      sub={<BatchName code={task.batchCode} />}
+      title={<>Phiếu {shortCode(receipt.receiptNo)} {isRemote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}</>}
+      sub={<LotName code={task.batchCode} />}
       mid={isRemote
         ? <StatusBadge kind="receipt" value={receipt.status} />
         : <OpMeter label="Đã kiểm" value={done} max={receipt.declaredCount} display={`${done} / ${receipt.declaredCount} con`} />}
@@ -234,9 +230,9 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
     <OpRow
       href={`/qc/grading/${encodeURIComponent(task.batchCode)}`}
       media={second ? <ShieldCheck size={24} /> : <Ruler size={24} />}
-      title={task.batchCode}
-      sub={[head.data?.title, !second && !task.arrivedAt && task.scheduledDate
-        ? `Hẹn ${formatDate(task.scheduledDate)}${task.scheduledSlotLabel ? ` ${task.scheduledSlotLabel}` : ''}` : null].filter(Boolean).join(' · ')}
+      title={<LotName code={task.batchCode} title={head.data?.title} bare />}
+      sub={!second && !task.arrivedAt && task.scheduledDate
+        ? `Hẹn ${formatDate(task.scheduledDate)}${task.scheduledSlotLabel ? ` ${task.scheduledSlotLabel}` : ''}` : undefined}
       mid={s ? <small>{label('crabType', s.crabType)} · {s.notMeasured} chưa đo · {s.approved} đã duyệt</small> : null}
       end={second
         ? <OpBadge tone="danger">{count} con chờ xác nhận</OpBadge>
@@ -254,8 +250,7 @@ function VisitRow({ task }: { task: QcTaskResponse }) {
     <OpRow
       href={`/qc/site-visits/${task.assignmentId}`}
       media={<MapPin size={24} />}
-      title={task.batchCode}
-      sub={head.data?.title}
+      title={<LotName code={task.batchCode} title={head.data?.title} bare />}
       mid={parts.length > 0 ? <small>{parts.join(' · ')}</small> : null}
     />
   )

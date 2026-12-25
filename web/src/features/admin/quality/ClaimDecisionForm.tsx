@@ -5,6 +5,7 @@ import { Gavel } from '../../../shared/ui/icons'
 import type { AdminClaimDecisionRequest, ClaimResponse, ShipmentLineResponse } from '../../../shared/api/api.gen'
 import { DecimalInput, Field, OpAside, OpBtn, OpConfirm, OpDl, OpNote, RadioCards, TextArea, formatVnd, useSend } from '../../../shared/ui/console'
 import { formatKg } from './shared'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 /** Ước tính theo đúng cách máy chủ tính; con số chính thức là số máy chủ trả về sau khi quyết định. */
 function estimate(claim: ClaimResponse, line: ShipmentLineResponse, refundKg: number | null) {
@@ -67,7 +68,7 @@ export default function ClaimDecisionForm({ claim, line, flow, children }: {
       {confirming && choice && (
         <OpConfirm
           title={accept ? 'Chấp nhận khiếu nại' : 'Không chấp nhận khiếu nại'}
-          sub={`Khiếu nại ${claim.claimNo}`}
+          sub={`Khiếu nại ${shortCode(claim.claimNo)}`}
           confirmLabel={accept ? 'Chấp nhận và hoàn tiền' : 'Chốt không chấp nhận'}
           variant={accept ? 'primary' : 'danger'}
           pending={decide.isPending}

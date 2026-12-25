@@ -12,6 +12,7 @@ import {
 } from '../../../shared/ui/console'
 import { awaitsSignature } from '../../../shared/contracts/contractsApi'
 import './sales.css'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'mine' | 'investor' | 'done' | 'all'
 
@@ -54,7 +55,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                 label="Lọc hợp đồng"
               />
               <div className="op-toolbar">
-                <SearchBox label="Tìm hợp đồng" placeholder="Số hợp đồng, nhà đầu tư, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm hợp đồng" placeholder="Nhà đầu tư, tên Lô hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
               </div>
               <OpPanel>
                 <OpTable
@@ -64,7 +65,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                   onRowClick={(c) => onOpen(c.contractId)}
                   columns={[
                     { key: 'investor', header: 'Nhà đầu tư', cell: (c) => <><b>{c.investorName}</b><span className="os-sub op-mono">{c.contractNo}</span>{c.status === 'InvestorSigned' && <span className="os-sub">Đã ký, chờ bạn ký</span>}</> },
-                    { key: 'batch', header: 'Lô', cell: (c) => c.batchCode },
+                    { key: 'batch', header: 'Lô', cell: (c) => c.batchTitle },
                     { key: 'amount', header: 'Vốn góp', num: true, cell: (c) => <Money value={c.amount} /> },
                     { key: 'status', header: 'Trạng thái', cell: (c) => <StatusBadge kind="contract" value={c.status} /> },
                     { key: 'open', header: '', cell: (c) => <OpBtn sm variant="ghost" onClick={(e) => { e.stopPropagation(); onOpen(c.contractId) }}>{awaitsSignature(c, 'Operator') ? 'Xem và ký' : 'Xem'}</OpBtn> },
@@ -111,7 +112,7 @@ function ContractView({ c, crumb }: { c: ContractResponse; crumb: ReactNode }) {
     <>
       <OpHeading
         crumb={crumb}
-        eyebrow={`Lô ${c.batchCode} · ${c.contractNo}`}
+        eyebrow={<><LotName code={c.batchCode} /> · {c.contractNo}</>}
         title={`Hợp đồng với ${c.investorName}`}
         action={<StatusBadge kind="contract" value={c.status} />}
       />

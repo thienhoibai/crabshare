@@ -7,6 +7,7 @@ import { Checkbox, DecimalInput, Field, OpBtn, OpConfirm, OpDl, OpError, OpLoadi
 import { errorMessage } from '../../shared/api/http'
 import './customer-shopping.css'
 import { fmtKg } from './customerData'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type BuyerReceipt = { receipt: ReceiptRequest; refuseTranche: boolean }
 type Crab = { crabCode: string; lineId: number; weightG: number | null }
@@ -104,9 +105,9 @@ export function BuyerReceiptForm({ s, credit, prepaid, specName }: { s: Shipment
           <div className="receipt-crabs" role="group" aria-label="Đánh dấu từng con">
             {crabs.data.crabs.map((c) => (
               <div key={c.crabCode}>
-                <span><b className="op-mono">{c.crabCode}</b>{c.weightG != null && <small>{c.weightG.toLocaleString('vi-VN')} g</small>}</span>
-                <Checkbox checked={marks[c.crabCode] === 'rejected'} onChange={(on) => mark(c.crabCode, 'rejected', on)}><span className="sr-only">{c.crabCode} </span>Trả lại</Checkbox>
-                <Checkbox checked={marks[c.crabCode] === 'missing'} onChange={(on) => mark(c.crabCode, 'missing', on)}><span className="sr-only">{c.crabCode} </span>Thiếu</Checkbox>
+                <span>Con <b className="op-mono">{shortCode(c.crabCode)}</b>{c.weightG != null && <small>{c.weightG.toLocaleString('vi-VN')} g</small>}</span>
+                <Checkbox checked={marks[c.crabCode] === 'rejected'} onChange={(on) => mark(c.crabCode, 'rejected', on)}><span className="sr-only">Con {shortCode(c.crabCode)} </span>Trả lại</Checkbox>
+                <Checkbox checked={marks[c.crabCode] === 'missing'} onChange={(on) => mark(c.crabCode, 'missing', on)}><span className="sr-only">Con {shortCode(c.crabCode)} </span>Thiếu</Checkbox>
               </div>
             ))}
           </div>

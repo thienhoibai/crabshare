@@ -1,4 +1,5 @@
 /* /investor/offtake — nhà đầu tư đặt mua trước (bao tiêu) cua của Lô mình đã góp vốn, tới bước chuyển cọc qua VietQR. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import { confirmDeliveryPin } from './support/deliveryPin'
 /* /investor/offtake/:code — khách đặt trước theo quy cách ở một Lô, tới bước chuyển cọc qua VietQR. */
 import type { PreorderRequest, SimulatePaymentRequest, WebhookResult } from '../src/shared/api/api.gen'
@@ -101,12 +102,12 @@ test('Bao tiêu nằm trong trang Lô đã góp: không còn mục riêng ở me
   await expect(page.getByText('Bao tiêu là tuỳ chọn')).toBeVisible()
   await expect(page.getByText('Còn đặt được')).toBeVisible()
   expect(api.sent('GET', '/api/preorders')[0].query).toMatchObject({ kind: 'Offtake' })
-  await expect(page.getByRole('link', { name: new RegExp(orderPending.orderNo) }).first()).toHaveAttribute('href', new RegExp(`^/investor/offtake/orders/${orderPending.orderNo}`))
+  await expect(page.getByRole('link', { name: new RegExp(shortCode(orderPending.orderNo)) }).first()).toHaveAttribute('href', new RegExp(`^/investor/offtake/orders/${orderPending.orderNo}`))
 
   await page.getByRole('link', { name: 'Đặt bao tiêu' }).click()
   await expect(page).toHaveURL(new RegExp(`${URL}$`))
   await expect(menu.getByRole('link', { name: 'Lô tôi đã góp' })).toHaveAttribute('aria-current', 'page')
-  await expect(page.getByRole('link', { name: `Về Lô ${batchP.batchCode}` })).toHaveAttribute('href', LOT_TAB)
+  await expect(page.getByRole('link', { name: `Về Lô ${batchP.title}` })).toHaveAttribute('href', LOT_TAB)
   await expect(page.getByText('Bạn đã góp 20.000.000 đ vào Lô này. Bao tiêu là tuỳ chọn.')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Quy cách và số lượng' })).toBeVisible()
   await expect(aside(page)).toContainText('Huỷ trước khi Lô mở thì được hoàn đủ cọc')
@@ -133,6 +134,7 @@ test('chưa góp vốn vào Lô nào thì mở thẳng form cũng không đặt 
 test('cổng khách hàng không còn phần đặt trước, đường dẫn cũ chuyển sang chỗ mới', async ({ page, api }) => {
   mockOfftake(api)
   api.get('/api/customer/resales', [])
+  api.get('/api/customer/resales/mine', [])
   await signIn(page, 'Customer')
   await page.goto('/customer')
   const menu = page.getByRole('navigation', { name: 'Menu Khách hàng' })
@@ -211,7 +213,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   api.get(`/api/preorders/${orderPending.orderNo}`, () => (paid ? orderDeposited : orderPending))
   api.get(`/api/preorders/${orderPending.orderNo}/deliveries`, noDeliveries(orderDeposited))
 
-  await expect(page.getByText('P-2611-01 · Cua gạch')).toBeVisible()
+  await expect(page.getByText('Cua gạch', { exact: true })).toBeVisible()
   await expect(page.getByLabel('Bạn mua cho')).toHaveCount(0)
   await expect(page.getByLabel(/Đơn vị đặt/)).toHaveCount(0)
   await expect(page.getByText('Ước tính', { exact: true })).toHaveCount(0)
@@ -260,7 +262,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
 
   // Bước chuyển cọc: mã QR của đơn, số tiền, nội dung chuyển khoản.
   await expect(page.getByRole('heading', { name: 'Chuyển cọc để giữ đơn' })).toBeVisible()
-  await expect(page.getByText(`Đơn ${orderPending.orderNo}`)).toBeVisible()
+  await expect(page.getByText(`Đơn ${shortCode(orderPending.orderNo)}`)).toBeVisible()
   await expect(page.getByRole('img', { name: `Mã VietQR chuyển ${vnd(2_685_600)}, nội dung CSD4M8T2` })).toBeVisible()
   await expect(page.getByText('Nội dung chuyển khoản', { exact: true })).toBeVisible()
   await expect(page.getByText('CSD4M8T2', { exact: true }).first()).toBeVisible()
@@ -280,7 +282,7 @@ test('đặt theo số con, chọn nơi nhận, gửi đơn, quét QR đặt c�
   await expect(page).toHaveURL(new RegExp(`/investor/offtake/orders/${orderPending.orderNo}$`))
   expect(api.sent('POST', '/api/dev/payments/simulate').map((c) => c.body)).toEqual([simulate])
   await expect(page.getByRole('status').filter({ hasText: 'Đã nhận tiền cọc.' })).toBeVisible()
-  await expect(page.getByRole('heading', { name: `Đơn ${orderPending.orderNo}` })).toBeVisible()
+  await expect(page.getByRole('heading', { name: `Đơn ${shortCode(orderPending.orderNo)}` })).toBeVisible()
   await expect(page.getByText('Đã đặt cọc', { exact: true })).toBeVisible()
   expect(api.writes()).toEqual(['POST /api/preorders', 'POST /api/dev/payments/simulate'])
 })

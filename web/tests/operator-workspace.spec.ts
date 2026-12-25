@@ -66,7 +66,7 @@ test('mục Bán có hoá đơn chỉ hiện khi Lô có cua để bán theo cá
 test('đầu trang ghi mã Lô, loại cua, phương thức và trạng thái', async ({ page }) => {
   await page.goto(HOME)
   const heading = page.locator('.op-heading')
-  await expect(heading.getByText(`${CODE} · Cua gạch`)).toBeVisible()
+  await expect(heading.getByText('Cua gạch', { exact: true })).toBeVisible()
   await expect(heading.getByText('Lô P · góp vốn')).toBeVisible()
   await expect(heading.getByText('Đang thu hoạch')).toBeVisible()
   await expect(heading.getByRole('link', { name: 'Lô của tôi' })).toHaveAttribute('href', '/operator/batches')

@@ -19,7 +19,7 @@ export default function AdminKycQueue() {
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên, email hoặc mã tài khoản" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên hoặc email" value={q} onSearch={(term) => filters.set({ q: term })} />
         <Select aria-label="Kết quả" value={result} onChange={(e) => filters.set({ result: e.target.value === 'Failed' ? null : e.target.value })}>
           {options('kyc').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           <option value="all">Mọi kết quả</option>

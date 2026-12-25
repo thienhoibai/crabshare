@@ -35,9 +35,9 @@ export function OpHeading({
   action,
   crumb,
 }: {
-  eyebrow?: string
-  title: string
-  description?: string
+  eyebrow?: ReactNode
+  title: ReactNode
+  description?: ReactNode
   action?: ReactNode
   crumb?: ReactNode
 }) {
@@ -290,7 +290,7 @@ export function OpAside({ children, className = '' }: { children: ReactNode; cla
   return <aside className={`op-aside ${className}`}>{children}</aside>
 }
 
-export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: string; sub?: string; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
+export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: ReactNode; sub?: ReactNode; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
   const contentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {

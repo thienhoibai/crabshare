@@ -76,7 +76,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
 
   return <>
     <OpPanel title="Đơn của bạn">
-      <h3>{lot.title}</h3><small>Lô {lot.batchCode}</small>
+      <h3>{lot.title}</h3>
       {known.map(l => <div key={l.item.specCode} className="resale-row">
         <div><b>{nameOf(l.item)}</b> {l.item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
           <p><small>{formatVnd(l.item.pricePerKg)}/kg · khoảng {l.item.averageWeightG} g mỗi con</small></p></div>

@@ -7,6 +7,7 @@ import {
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'Escalated' | 'Open' | 'Acknowledged' | 'Resolved' | 'all'
 const PAGE_SIZE = 20
@@ -27,7 +28,7 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
   return (
     <OpConfirm
       title={`Đóng cảnh báo #${alert.id}`}
-      sub={`${alert.batchCode} · ${label('alertType', alert.type)}`}
+      sub={<><LotName code={alert.batchCode} /> · {label('alertType', alert.type)}</>}
       confirmLabel="Đóng cảnh báo"
       cancelLabel="Huỷ"
       pending={resolve.isPending}
@@ -114,7 +115,7 @@ export default function AlertsPage() {
                     />
                   ),
                 },
-                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={<span style={{ whiteSpace: 'nowrap' }}>{a.batchCode}</span>} sub={a.farmName} /> },
+                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={<span style={{ whiteSpace: 'nowrap' }}><LotName code={a.batchCode} bare /></span>} sub={a.farmName} /> },
                 {
                   key: 'time', header: 'Phát sinh',
                   cell: (a) => <Cell main={formatDateTime(a.raisedAt)} sub={a.escalatedAt ? `Chuyển cấp ${formatDateTime(a.escalatedAt)}` : `Hạn ${formatDateTime(a.ackDeadline)}`} />,

@@ -28,10 +28,10 @@ export default function PreordersPage() {
               { label: 'Giá trị ước tính', value: formatVnd(summary.holdingValue) },
             ]} />
             <div className="op-toolbar">
-              <SearchBox label="Tìm đơn đặt trước" placeholder="Mã đơn, người nhận, số điện thoại hoặc mã Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm đơn đặt trước" placeholder="Người nhận, số điện thoại hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
               <Select value={batchCode} onChange={(e) => filters.set({ batchCode: e.target.value })} aria-label="Lọc theo Lô">
                 <option value="">Tất cả Lô</option>
-                {(batches.data?.items ?? []).filter((b) => isOpened(b.status)).map((b) => <option key={b.batchCode} value={b.batchCode}>{b.batchCode} · {b.title}</option>)}
+                {(batches.data?.items ?? []).filter((b) => isOpened(b.status)).map((b) => <option key={b.batchCode} value={b.batchCode}>{b.title}</option>)}
               </Select>
               <Select value={status} onChange={(e) => filters.set({ status: e.target.value })} aria-label="Lọc theo trạng thái đơn">
                 <option value="">Mọi trạng thái</option>

@@ -12,6 +12,7 @@ import {
   type Todo,
 } from '../../shared/ui/console'
 import { MoneyStat, OfftakeBadge, batchApi, contributeHref, isFrozen, portfolioHref, ratioText, sumFigures, useGetMany, usePortfolio } from './investorShared'
+import { useLotNames } from '../../shared/lots/lots'
 
 export default function OverviewPage() {
   const user = useAuthStore((s) => s.user)
@@ -25,6 +26,7 @@ export default function OverviewPage() {
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions', undefined, { retry: false })
   const kyc = useGet<KycStatusResponse>('/api/me/kyc', undefined, { retry: false })
 
+  const lots = useLotNames()
   const mine = money.flatMap((q) => (!q.isError && q.data?.mine ? [q.data.mine] : []))
   const moneyMissing = money.filter((q) => q.isError).length
   const waiting = items.filter((p) => !isFrozen(p)).reduce((sum, p) => sum + p.confirmedAmount, 0)
@@ -38,17 +40,17 @@ export default function OverviewPage() {
       : []),
     ...(contributions.data ?? [])
       .filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
-      .map((c) => ({ title: `Chuyển khoản cho Lô ${c.batchCode}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
+      .map((c) => ({ title: `Chuyển khoản cho ${lots.lot(c.batchCode)}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
     ...(contracts.data ?? [])
       .filter((c) => awaitsSignature(c, 'Investor'))
-      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
+      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `${lots.lot(c.batchCode)}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
     ...decisions
       .flatMap((q) => q.data ?? [])
       .filter((d) => d.canVote)
-      .map((d) => ({ title: `Biểu quyết ${d.decisionNo}: ${label('decisionKind', d.kind)}`, sub: `Lô ${d.batchCode}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'decisions'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
+      .map((d) => ({ title: `Biểu quyết: ${label('decisionKind', d.kind)}`, sub: `${lots.lot(d.batchCode)}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'decisions'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
     ...(settlements.data ?? [])
       .filter((s) => s.feedbackOpen)
-      .map((s) => ({ title: `Xem bảng quyết toán Lô ${s.batchCode}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/investor/settlements/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
+      .map((s) => ({ title: `Xem bảng quyết toán ${lots.lot(s.batchCode)}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/investor/settlements/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
   ]
   todos.sort((a, b) => (a.deadline ?? Number.MAX_SAFE_INTEGER) - (b.deadline ?? Number.MAX_SAFE_INTEGER))
 
@@ -101,7 +103,7 @@ export default function OverviewPage() {
                       href={portfolioHref(p.batch.code)}
                       media={crabImg(p.batch.crabType)}
                       title={p.batch.title}
-                      sub={p.batch.code}
+                      sub={p.batch.operatorName}
                       mid={
                         <span className="op-inline">
                           <StatusBadge kind="batch" value={p.batch.status} />

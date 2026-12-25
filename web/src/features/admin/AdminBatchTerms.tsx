@@ -12,6 +12,8 @@ import {
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const partyLink = (party: { partyId: number; legalName: string } | null) =>
   party ? <a className="op-link" href={`/admin/parties/${party.partyId}`}>{party.legalName}</a> : null
@@ -80,7 +82,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             header: 'Mã đơn & Vựa',
             cell: (o) => (
               <>
-                <b className="op-mono">{o.poNo}</b>
+                Đơn mua <b className="op-mono">{shortCode(o.poNo)}</b>
                 {o.isInitialDeliveryDateExpired && <> <OpBadge tone="danger">Quá hạn ngày giao dự kiến</OpBadge></>}
                 <br /><small className="rd-muted">{o.supplierName}</small>
               </>
@@ -134,7 +136,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
       {resolving && (
         <OpConfirm
           title={resolving.decision === 'ApproveLateDelivery' ? 'Chấp thuận giao bù trễ' : 'Xác nhận vựa không thể bù đủ'}
-          sub={resolving.poNo}
+          sub={shortCode(resolving.poNo)}
           confirmLabel="Xác nhận"
           variant={resolving.decision === 'EscalateInfeasible' ? 'danger' : 'primary'}
           pending={resolve.isPending}
@@ -184,7 +186,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
       {reschedulingPo && (
         <OpConfirm
           title="Đặt lại ngày giao dự kiến ban đầu"
-          sub={reschedulingPo.poNo}
+          sub={shortCode(reschedulingPo.poNo)}
           confirmLabel="Lưu ngày giao mới"
           pending={rescheduleInitial.isPending}
           error={rescheduleInitial.error}
@@ -500,7 +502,7 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
                   cell: (c) => (
                     <>
                       <a className="op-link" href={`/admin/batches/${encodeURIComponent(c.batchCode)}?tab=cost`}>
-                        <b>{c.batchCode}</b>
+                        <b><LotName code={c.batchCode} bare /></b>
                       </a>
                       <br />
                       <small className="rd-muted">{c.title}</small>

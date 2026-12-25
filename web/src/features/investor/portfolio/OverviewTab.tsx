@@ -6,6 +6,7 @@ import {
   OpBadge, OpDl, OpError, OpPanel, OpSkeleton, OpTable, StatusBadge, formatDate, formatVnd, label, useGet, type Column,
 } from '../../../shared/ui/console'
 import { enc, portfolioHref, ratioText } from '../investorShared'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 const kg = (n: number) => `${n.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} kg`
 const crabs = (n: number) => `${n.toLocaleString('vi-VN')} con`
@@ -88,7 +89,7 @@ function stages(o: PortfolioOverview, code: string): Stage[] {
 }
 
 const SALES: Column<OverviewSale>[] = [
-  { key: 'buyer', header: 'Người mua', cell: (s) => <span className="inv-story__buyer"><b>{buyer(s)}</b>{s.orderNo && <a className="op-link op-mono" href={`/investor/offtake/orders/${enc(s.orderNo)}`}>{s.orderNo}</a>}</span> },
+  { key: 'buyer', header: 'Người mua', cell: (s) => <span className="inv-story__buyer"><b>{buyer(s)}</b>{s.orderNo && <a className="op-link op-mono" href={`/investor/offtake/orders/${enc(s.orderNo)}`}>Đơn {shortCode(s.orderNo)}</a>}</span> },
   { key: 'qty', header: 'Số lượng', cell: (s) => `${crabs(s.crabs)}, ${s.delivered ? '' : 'khoảng '}${kg(s.kg)}` },
   { key: 'date', header: 'Ngày', cell: (s) => (s.deliveredAt ? `Giao ${formatDate(s.deliveredAt)}` : `Đặt ${formatDate(s.placedAt)}`) },
   { key: 'status', header: 'Trạng thái', cell: (s) => <StatusBadge kind="order" value={s.status} /> },

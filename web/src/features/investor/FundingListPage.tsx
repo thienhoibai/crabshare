@@ -5,6 +5,7 @@ import {
   OpBadge, OpCard, OpEmpty, OpFundingMeter, OpHeading, OpNote, QueryView, crabImg, formatDate, formatDateTime, formatVnd, label, useGet,
 } from '../../shared/ui/console'
 import { contributeHref, fundingHref } from './investorShared'
+import { LotName } from '../../shared/lots/lots'
 
 export default function FundingListPage() {
   const batches = useGet<FundingBatchSummary[]>('/api/funding/batches')
@@ -17,7 +18,7 @@ export default function FundingListPage() {
 
       {reserved && (
         <OpNote>
-          Đang giữ chỗ <b>{formatVnd(reserved.amount)}</b> ở Lô {reserved.batchCode} tới {formatDateTime(reserved.expiresAt)}.{' '}
+          Đang giữ chỗ <b>{formatVnd(reserved.amount)}</b> ở <LotName code={reserved.batchCode} /> tới {formatDateTime(reserved.expiresAt)}.{' '}
           <a className="op-link" href={contributeHref(reserved.batchCode)}>Chuyển khoản</a>
         </OpNote>
       )}
@@ -34,7 +35,7 @@ export default function FundingListPage() {
                 image={crabImg(b.crabType, 640)}
                 badge={<OpBadge tone="gold">Còn nhận {formatVnd(b.remainingCapacity)}</OpBadge>}
                 title={b.title}
-                sub={`${b.batchCode}, ${label('crabType', b.crabType)}, ${b.operatorName}`}
+                sub={`${label('crabType', b.crabType)}, ${b.operatorName}`}
                 foot={
                   <>
                     <span>Góp từ <b className="rd-num">{formatVnd(b.minContribution)}</b></span>

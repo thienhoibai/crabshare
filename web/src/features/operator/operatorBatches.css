@@ -1,0 +1,30 @@
+/* Trang "Lô của tôi" (/operator/batches). Tiền tố ob-. */
+
+/* Tab giai đoạn đứng riêng một hàng để đủ chỗ cho cả sáu tab; ô tìm và phương thức ở hàng dưới. */
+.ob-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
+
+/* Mỗi dòng là một lưới riêng nên cột phải có bề rộng cố định thì các dòng mới thẳng hàng. */
+.ob-list { grid-template-columns: minmax(0, 1fr); }
+.ob-list .op-row { grid-template-columns: 64px minmax(0, 1fr) 210px 172px 20px; }
+.ob-list .op-row__name { gap: 2px; }
+.ob-list .op-row__name b { line-height: 1.35; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ob-list .op-row__name small { display: grid; line-height: 1.5; }
+.ob-list .op-row__mid { gap: 8px; justify-items: start; }
+.ob-list .op-row__end small { font-size: 13px; }
+.ob-list .op-row__end .op-warn { color: var(--cs-warn-ink); font-weight: 600; }
+.ob-list .op-row__end b { font-weight: 600; color: var(--fg); }
+
+/* Bốn chặng: đã qua, đang ở, chưa tới. Chỉ việc cần chú ý mới đổi màu chặng đang ở. */
+.ob-track { --now: var(--accent); display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; width: 100%; }
+.ob-track--warn { --now: var(--warn); }
+.ob-track--danger { --now: var(--danger); }
+.ob-track > i { height: 6px; border-radius: 2px; background: var(--surface-2); }
+.ob-track > .is-done { background: color-mix(in srgb, var(--accent) 42%, var(--surface)); }
+.ob-track > .is-now { background: var(--now); }
+
+@media (max-width: 760px) {
+  .ob-list .op-row { grid-template-columns: 52px minmax(0, 1fr); }
+  .ob-list .op-row__media { align-self: start; }
+  .ob-list .op-row__end { justify-content: flex-start; gap: 2px 16px; }
+  .ob-filters .op-toolbar > :is(.op-input, .op-select) { flex: 1 1 100%; max-width: none; }
+}

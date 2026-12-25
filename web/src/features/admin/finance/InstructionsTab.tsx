@@ -9,6 +9,7 @@ import {
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
 import { BANK_POLL_MS, awaitingBank, canSend } from './financeModel'
+import { LotName } from '../../../shared/lots/lots'
 
 /** Người nhận khi máy chủ không gắn tên: phí và hoa hồng về nền tảng, khoản còn lại xem ở ghi chú của lệnh. */
 const beneficiary = (i: PaymentInstructionResponse) =>
@@ -27,7 +28,7 @@ function SendDialog({ instruction, onClose }: { instruction: PaymentInstructionR
   return (
     <OpConfirm
       title={`Gửi lệnh chi số ${instruction.instructionId}`}
-      sub={`${label('instructionType', instruction.type)} · ${instruction.batchCode}`}
+      sub={<>{label('instructionType', instruction.type)} · <LotName code={instruction.batchCode} /></>}
       confirmLabel={instruction.status === 'Failed' ? 'Gửi lại' : 'Gửi lệnh chi'}
       pending={send.isPending}
       error={send.error}
@@ -58,7 +59,7 @@ export default function InstructionsTab() {
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm lệnh chi" placeholder="Số lệnh, mã Lô, người nhận hoặc ghi chú" value={q || batch} onSearch={(term) => filters.set({ q: term, batch: null })} />
+        <SearchBox label="Tìm lệnh chi" placeholder="Tên Lô, người nhận hoặc ghi chú" value={q || batch} onSearch={(term) => filters.set({ q: term, batch: null })} />
         <Select aria-label="Lọc theo loại lệnh chi" value={type} onChange={(e) => filters.set({ type: e.target.value })}>
           <option value="">Mọi loại lệnh</option>
           {options('instructionType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -88,7 +89,7 @@ export default function InstructionsTab() {
                     key: 'type', header: 'Lệnh chi',
                     cell: (i) => <Cell main={<StatusBadge kind="instructionType" value={i.type} />} sub={`Số ${i.instructionId}${i.trancheNo !== null ? ` · mốc ${i.trancheNo}` : ''}`} />,
                   },
-                  { key: 'batch', header: 'Lô', cell: (i) => i.batchCode },
+                  { key: 'batch', header: 'Lô', cell: (i) => <LotName code={i.batchCode} bare /> },
                   { key: 'to', header: 'Người nhận', cell: (i) => <Cell main={beneficiary(i)} sub={i.note} /> },
                   { key: 'amount', header: 'Số tiền', num: true, cell: (i) => <Money value={i.amount} /> },
                   {

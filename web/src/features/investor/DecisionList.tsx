@@ -9,6 +9,7 @@ import { OpBadge, OpBtn, OpConfirm, OpFacts, OpMeter, OpNote, OpPanel, StatusBad
 import { useSizeName } from '../../shared/api/useSizeName'
 import { fmtKg as formatKg } from '../operator/sales/common'
 import { enc, portfolioHref } from './investorShared'
+import { LotName, useLotNames } from '../../shared/lots/lots'
 
 const EFFECT: Record<string, string> = {
   EarlyLiquidation: 'Nếu thông qua: Lô thanh lý sớm, các mốc chưa giải ngân dừng lại, cua còn lại được bán rồi quyết toán.',
@@ -110,6 +111,7 @@ function DecisionContext({ kind, facts, stockBelow, mineBelow }: { kind: string;
 type Pending = { decision: DecisionResponse; choice: 'Yes' | 'No' }
 
 export function DecisionList({ decisions, showBatch = false }: { decisions: DecisionResponse[]; showBatch?: boolean }) {
+  const lots = useLotNames()
   const [pending, setPending] = useState<Pending | null>(null)
   const vote = useSend<DecisionResponse, CastVoteRequest & { decisionNo: string }>(
     'post',
@@ -132,7 +134,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
           <OpPanel
             key={d.decisionNo}
             accent={d.canVote}
-            title={`${titleOf(d)}${showBatch ? `, Lô ${d.batchCode}` : ''}`}
+            title={`${titleOf(d)}${showBatch ? `, ${lots.lot(d.batchCode)}` : ''}`}
             action={<StatusBadge kind="decision" value={d.status} />}
           >
             <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{d.proposal}</p>
@@ -177,7 +179,7 @@ export function DecisionList({ decisions, showBatch = false }: { decisions: Deci
       {pending && (
         <OpConfirm
           title={`Biểu quyết: ${choiceLabels(pending.decision.kind)[pending.choice]}`}
-          sub={`${titleOf(pending.decision)}, Lô ${pending.decision.batchCode}, ${pending.decision.decisionNo}`}
+          sub={<>{titleOf(pending.decision)}, <LotName code={pending.decision.batchCode} /></>}
           confirmLabel={`Gửi phiếu ${choiceLabels(pending.decision.kind)[pending.choice].toLowerCase()}`}
           // Nút đỏ cho lựa chọn làm Lô dừng: phiếu thanh lý là "Đồng ý", phiếu khác là "Không đồng ý".
           variant={(pending.choice === 'Yes') === (pending.decision.kind === 'EarlyLiquidation') ? 'danger' : 'primary'}
