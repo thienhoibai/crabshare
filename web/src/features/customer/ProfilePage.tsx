@@ -11,6 +11,7 @@ import {
 } from '../../shared/ui/console'
 import { AccountEditModal, ChangePasswordModal, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
 import { ProfileShell, type ProfilePillar } from '../accounts/ProfileShell'
+import { BuyerApprovalNote } from './BuyerApproval'
 import { SiteForm } from './SiteForm'
 
 const is10DigitTax = (value: string) => /^[0-9]{10}$/.test(value.trim())
@@ -37,8 +38,12 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
   const effectivePartyType = crossRoleLocked ? party.partyType : partyType
   const organisation = effectivePartyType !== 'Individual'
   const trimmedTax = registrationNo.trim()
+  // Hồ sơ đã khai mã số thuế thì không bỏ trống lại được; khách cũ chưa khai thì vẫn tuỳ chọn.
+  const taxRequired = !!party.registrationNo
+  const reviewAgain = party.verificationStatus === 'Verified' && !crossRoleLocked
+    && (legalName.trim() !== party.legalName || effectivePartyType !== party.partyType || trimmedTax !== (party.registrationNo ?? ''))
   const taxError = crossRoleLocked || !trimmedTax
-    ? ''
+    ? (taxRequired && !crossRoleLocked ? 'Vui lòng nhập mã số thuế.' : '')
     : effectivePartyType === 'Company'
       ? (is10DigitTax(trimmedTax) ? '' : 'Mã số thuế doanh nghiệp phải gồm đúng 10 chữ số.')
       : (is12DigitTax(trimmedTax) ? '' : 'Mã số thuế hộ kinh doanh / cá nhân theo quy định 2026 là số định danh cá nhân gồm 12 chữ số.')
@@ -85,7 +90,7 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
         {!crossRoleLocked && (
           <Field label="Hình thức đơn vị mua">
             <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
-              {options('customerPartyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+              {options('customerPartyType').filter((o) => o.value !== 'Individual' || party.partyType === 'Individual').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
         )}
@@ -100,21 +105,23 @@ export function EditForm({ party, onClose }: { party: PartyResponse; onClose: ()
       </div>
       {!crossRoleLocked && (
         <Field
-          label="Mã số thuế VAT (không bắt buộc)"
+          label={taxRequired ? 'Mã số thuế' : 'Mã số thuế (không bắt buộc)'}
+          required={taxRequired}
           hint={effectivePartyType === 'Company'
-            ? 'Doanh nghiệp nhập 10 chữ số nếu cần xuất hóa đơn VAT.'
-            : 'Hộ kinh doanh / cá nhân nhập 12 chữ số (CCCD) theo quy định 2026 nếu cần xuất hóa đơn.'}
+            ? 'Doanh nghiệp nhập 10 chữ số.'
+            : 'Hộ kinh doanh / cá nhân nhập 12 chữ số (CCCD) theo quy định 2026.'}
           error={taxError || undefined}
         >
           <Input
             value={registrationNo}
             inputMode="numeric"
             maxLength={12}
-            placeholder="Để trống nếu chưa cần xuất hóa đơn VAT"
+            placeholder={taxRequired ? undefined : 'Để trống nếu chưa cần xuất hóa đơn VAT'}
             onChange={(e) => setRegistrationNo(e.target.value.replace(/\D/g, ''))}
           />
         </Field>
       )}
+      {reviewAgain && <OpNote tone="warn">Đổi tên, hình thức hoặc mã số thuế thì Admin phải duyệt lại, trong lúc chờ có thể chưa đặt mua được.</OpNote>}
     </OpConfirm>
   )
 }
@@ -177,6 +184,7 @@ export default function ProfilePage() {
                   title={p.legalName}
                   action={<OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>}
                 >
+                  {p.canBuyWholesale === false && <BuyerApprovalNote party={p} />}
                   {crossRoleLocked && (
                     <OpNote tone="info">
                       {isInvestor
@@ -188,7 +196,7 @@ export default function ProfilePage() {
                     { label: 'Hình thức mua sỉ', value: label('customerPartyType', p.partyType) },
                     { label: 'Số điện thoại', value: p.phone ?? user?.phone ?? 'Chưa cập nhật' },
                     ...(p.representative ? [{ label: p.partyType !== 'Individual' ? 'Người đại diện' : 'Người liên hệ', value: p.representative }] : []),
-                    { label: 'Mã số thuế VAT', value: p.registrationNo ? <span className="op-mono">{p.registrationNo}</span> : 'Chưa bổ sung (không bắt buộc)' },
+                    { label: 'Mã số thuế', value: p.registrationNo ? <span className="op-mono">{p.registrationNo}</span> : 'Chưa bổ sung (không bắt buộc)' },
                   ]} />
                   <div className="op-inline">
                     {p.roles.map((r) => (
@@ -292,7 +300,9 @@ export default function ProfilePage() {
                   subtitle={user?.email}
                   badges={(
                     <>
-                      <OpBadge tone="ok">Sẵn sàng đặt mua B2B</OpBadge>
+                      {p.canBuyWholesale === false
+                        ? <OpBadge tone="warn">Chưa đặt mua được</OpBadge>
+                        : <OpBadge tone="ok">Sẵn sàng đặt mua B2B</OpBadge>}
                       <OpBadge tone="info">{label('customerPartyType', p.partyType)}</OpBadge>
                     </>
                   )}

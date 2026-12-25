@@ -119,6 +119,7 @@ html:has(.setup-workspace), body:has(.setup-workspace) { overflow-x: clip; }
 .setup-preview { display: grid; gap: .75rem; margin: 0; padding: 0; border: 0; min-width: 0; pointer-events: none; }
 .setup-preview legend { margin-bottom: .5rem; }
 .setup-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; }
+.setup-card .op-reg__doc-bar .rd-btn { border-radius: var(--radius-sm, 8px); }
 .setup-workspace .rd-btn--primary { background: var(--setup-action); color: var(--setup-on-bar); box-shadow: none; border-radius: var(--radius-sm, 8px); transition: background-color var(--dur-fast, 150ms) var(--ease-out); }
 .setup-workspace .rd-btn--primary:hover:not(:disabled) { background: var(--setup-action-hover); }
 .setup-workspace :is(button, input, select, a, summary):focus-visible { outline: 2px solid var(--setup-focus); outline-offset: 3px; }

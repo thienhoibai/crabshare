@@ -86,7 +86,7 @@ test('khách hàng B2B xem hồ sơ, điểm nhận hàng, cập nhật tài kho
   await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Sẵn sàng đặt mua B2B')).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Nhà hàng Hải Sản Biển Xanh' })).toBeVisible()
-  await expect(page.getByText('Mã số thuế VAT')).toBeVisible()
+  await expect(page.getByText('Mã số thuế', { exact: true })).toBeVisible()
   await expect(page.getByText('Xác minh danh tính eKYC')).toHaveCount(0)
   await expect(page.locator('input[type="file"]')).toHaveCount(0)
   await expect(page.getByText('Nhà hàng Quận 1')).toBeVisible()
