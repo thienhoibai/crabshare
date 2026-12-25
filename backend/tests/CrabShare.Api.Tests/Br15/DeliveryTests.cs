@@ -312,6 +312,8 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
             .Where(p => p.GetProperty("code").GetString() == old.OrderNo).ToList();
         Assert.Equal(2, packs.Count);
         Assert.All(packs, p => Assert.Equal(5, p.GetProperty("count").GetInt32()));
+        // Bán lại đúng giá đã chốt của đơn cũ (450.000 đ/kg), không giảm.
+        Assert.All(packs, p => Assert.Equal((long)(p.GetProperty("kg").GetDecimal() * 450_000m), p.GetProperty("total").GetInt64()));
         var total = packs.Sum(p => p.GetProperty("total").GetInt64());
         var buy = new { siteId = customer.SiteId, acceptFreshnessRisk = true, expectedTotal = total,
             packages = packs.Select((p, i) => new { trancheId = p.GetProperty("trancheId").GetInt64(), receiveAt = new DateTimeOffset(p.GetProperty("earliestDispatchDate").GetDateTime().AddDays(1 + i), TimeSpan.Zero) }) };
@@ -364,7 +366,10 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
         await Br15Fixture.Body(await Br15Fixture.PostJson(old.Farmer, claimPath + "/respond", new { accept = true, response = "Đồng ý hoàn 0,20 kg" }));
         var reply = await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, claimPath + "/customer-reply", new { agree = true }));
         var refund = reply.GetProperty("refundAmount").GetInt64();
-        Assert.Equal(72_000L, refund); // 0,20 kg × 450.000 đ/kg × 80%
+        Assert.Equal(90_000L, refund); // 0,20 kg × 450.000 đ/kg
+        // Cọc bị mất của đơn cũ vẫn là một khoản doanh thu riêng, cộng thêm vào tiền bán lại.
+        var deposit = await db.SalesOrders.Where(o => o.OrderNo == old.OrderNo).Select(o => o.DepositAmount).SingleAsync();
+        Assert.Equal((long)deposit!.Value, (await calculator.FiguresAsync(batch, default)).RevenueByType["ForfeitedDeposit"]);
         Assert.Equal(total, await InvoicedRevenue()); // còn chờ ngân hàng
         using var admin = f.Admin();
         var instruction = await db.PaymentInstructions.AsNoTracking().SingleAsync(i => i.OrderId == id && i.RefundsResaleGoods);

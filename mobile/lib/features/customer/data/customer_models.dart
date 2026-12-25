@@ -462,7 +462,7 @@ class DeliveryAreaInfo {
   );
 }
 
-/// Gói cua mất cọc bán lại giảm 20% (`GET /api/customer/resales`).
+/// Gói cua mất cọc bán lại đúng giá gốc (`GET /api/customer/resales`).
 class ResalePack {
   const ResalePack({
     required this.code,
@@ -472,7 +472,6 @@ class ResalePack {
     required this.title,
     required this.count,
     required this.kg,
-    required this.original,
     required this.total,
     this.earliestDispatchDate,
   });
@@ -484,7 +483,6 @@ class ResalePack {
   final String title;
   final int count;
   final double kg;
-  final int original;
   final int total;
   final DateTime? earliestDispatchDate;
 
@@ -496,7 +494,6 @@ class ResalePack {
     title: str(j, 'title'),
     count: intOf(j, 'count'),
     kg: doubleOf(j, 'kg'),
-    original: intOf(j, 'original'),
     total: intOf(j, 'total'),
     earliestDispatchDate: dateOrNull(j, 'earliestDispatchDate'),
   );

@@ -56,7 +56,7 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           </div>
         </div>
         <dl className="customer-order-row__facts">
-          <div><dt>{direct ? 'Giá sau giảm 20%' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
+          <div><dt>{direct ? 'Tổng tiền' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
           {direct ? (
             <div><dt>Thanh toán</dt><dd>{resalePaymentLabel(order)}</dd></div>
           ) : (

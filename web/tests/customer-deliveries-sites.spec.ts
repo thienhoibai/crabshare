@@ -10,7 +10,7 @@ for (const width of [390, 1195, 2193]) {
     await page.setViewportSize({ width, height: 1207 })
     mockCustomer(api)
     api.get('/api/customer/resales', [{ code: 'BANLAI', seq: 1, trancheId: 8, batchCode: orderPending.batchCode,
-      title: 'Cua thịt Long Bình', count: 10, kg: 3.3, original: 1419000, total: 1135200, earliestDispatchDate: null }])
+      title: 'Cua thịt Long Bình', count: 10, kg: 3.3, original: 1419000, total: 1419000, earliestDispatchDate: null }])
     api.get('/api/customer/resales/mine', [])
     await signIn(page, 'Customer')
     await page.goto('/customer/direct-sales')

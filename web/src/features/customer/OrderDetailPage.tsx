@@ -202,7 +202,7 @@ export default function OrderDetailPage() {
 
   const facts: Fact[] = [
     { label: 'Số lượng', value: `${o.convertedCrabs} con` },
-    { label: o.isPrepaidResale ? 'Giá sau giảm 20%' : 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
+    { label: o.isPrepaidResale ? 'Tổng tiền' : 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
     ...(o.isPrepaidResale ? [{ label: 'Thanh toán', value: resalePaymentLabel(o) }] : [{ label: `Tiền cọc ${o.depositRatePct}%`, value: formatVnd(o.depositAmount) }]),
     ...(refundPending > 0 ? [{ label: 'Tiền chờ hoàn', value: formatVnd(refundPending) }] : []),
     ...(refundPaid > 0 ? [{ label: 'Tiền đã hoàn', value: formatVnd(refundPaid) }] : []),
@@ -274,7 +274,7 @@ export default function OrderDetailPage() {
           <PageTransition key={tab}>
             {tab === 'order' && (
               <>
-                <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá gói mua trực tiếp đã giảm 20%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
+                <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá trọn gói, đã trả trước 100%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
                   <OpTable
                     rows={o.lines}
                     rowKey={(l) => l.lineId}
