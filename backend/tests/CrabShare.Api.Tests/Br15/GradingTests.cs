@@ -536,7 +536,7 @@ public sealed partial class GradingTests(GradingFixture f) : IClassFixture<Gradi
     public async Task Qc_assesses_roe_levels_on_roe_crab_batch_and_enforces_scientific_grade_caps()
     {
         await f.CreateUserAsync("Kiểm phẩm Gạch", Roles.QcInspector);
-        var set = await Br15Scenario.CrabsAsync(f, 3);
+        var set = await Br15Scenario.CrabsAsync(f, 4); // con thứ tư chưa cân nên buổi kiểm còn mở khi sửa hạng
         await using (var db = f.OpenDb())
         {
             await db.Batches.Where(b => b.BatchId == set.Batch.BatchId)

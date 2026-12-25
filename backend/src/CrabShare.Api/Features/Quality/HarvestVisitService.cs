@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Infrastructure.Storage;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
@@ -14,7 +15,8 @@ namespace CrabShare.Api.Features.Quality;
 
 /// <summary>Buổi QC thu hoạch nhìn từ người dùng: xem lịch, nhận việc, điểm danh, báo và xử lý sự cố.</summary>
 public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
-    HarvestPlanner planner, HarvestOutbox outbox, EvidenceImageProcessor images, IFileStorage files, GradingService grading)
+    HarvestPlanner planner, HarvestOutbox outbox, EvidenceImageProcessor images, IFileStorage files, GradingService grading,
+    HoldingService holding)
 {
     private enum Viewer { Admin, Farmer, Qc }
 
@@ -141,9 +143,11 @@ public sealed partial class HarvestVisitService(AppDbContext db, ICurrentUser me
             var decided = decisions.Select(d => d.CrabUnitId).ToHashSet();
             var crabs = allCrabs[id].ToList();
             var verifying = allVerifying[id].ToHashSet();
+            // Con đang chờ kết luận chỉ tính ở mục đó, kể cả khi đã có đề xuất hay đã duyệt hạng.
+            var settled = decisions.Where(d => !verifying.Contains(d.CrabUnitId)).ToList();
             var waiting = crabs.Count(c => c.InventoryStatus != "Lost" && !decided.Contains(c.CrabUnitId) && !verifying.Contains(c.CrabUnitId));
             return new HarvestProgress(decided.Union(crabs.Select(c => c.CrabUnitId)).Count(),
-                decisions.Count(d => d.Status is "Approved" or "Rejected"), decisions.Count(d => d.Status is "Draft" or "Hold"),
+                settled.Count(d => d.Status is "Approved" or "Rejected"), settled.Count(d => d.Status is "Draft" or "Hold"),
                 secondReviews.GetValueOrDefault(id), waiting, allMeasuring[id].Count(crab => !decided.Contains(crab)), verifying.Count,
                 crabs.Count(c => c.InventoryStatus == "Lost"));
         });

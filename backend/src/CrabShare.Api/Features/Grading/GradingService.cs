@@ -82,6 +82,8 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             session.Status = "Measured";
             session.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
+            // Con cua được xác nhận chết trong lúc chờ kết quả trạm: giữ số đo làm lịch sử, không đề xuất hạng cho cua đã ra khỏi tồn.
+            if (await db.CrabUnits.AnyAsync(c => c.CrabUnitId == session.CrabUnitId && c.InventoryStatus == "Dead", ct)) return null;
             var (decision, assignedQc) = await ProposeAsync(session, now, ct);
             await audit.WriteAsync("measurement_session", sessionId, "measure", new { status = "Received" },
                 new { session.Status, decision.DecisionNo, decisionStatus = decision.Status, decision.HoldReasons, ai = result.ModelName, result.Simulated }, ct);
@@ -146,6 +148,7 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == session.CrabUnitId, ct);
             if (crab.InventoryStatus is not ("Received" or "Holding"))
                 throw new BusinessRuleException("grading.crab_closed", "Con cua không còn chờ phân hạng.");
+            await HarvestQcGate.RequireSettledAsync(db, crab.CrabUnitId, MeasurementSessionService.UnderVerification, ct);
             MeasurementSessionService.RequireReadyToWeigh(batch, crab);
             var matches = current is null
                 ? expected is null
@@ -385,21 +388,27 @@ public sealed partial class GradingService(AppDbContext db, ICurrentUser me, Tim
             throw new ForbiddenException("grading.qc_only", "Chỉ Nhân viên kiểm phẩm được duyệt hạng (BR-155).");
         if (HoldReasons.Parse(d.HoldReasons).Contains(HoldReasons.QcHold))
             await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.SecondReview, "CrabUnit", d.CrabUnitId, ct);
-        else
-        {
-            var assignment = await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.GradingSession, "Batch", d.BatchId, ct);
-            var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == d.BatchId, ct);
-            if (HarvestQcGate.Applies(batch))
-                await HarvestQcGate.RequireWriteAsync(db, batch, assignment, clock.GetUtcNow(), allowPaused: false, ct);
-        }
+        else await RequireSessionHolderAsync(d.BatchId, ct);
     }
 
-    /// <summary>Sửa quyết định đã duyệt: Nhân viên kiểm phẩm không có quan hệ với Lô (BR-017, BR-157).</summary>
+    /// <summary>
+    /// Sửa hoặc loại con đã duyệt: vẫn phải là người đang giữ buổi kiểm của Lô, đã điểm danh, buổi không tạm dừng, và không có quan hệ với Lô
+    /// (BR-017, BR-157). Buổi kiểm xong hoặc đã bàn giao thì phân công kết thúc, người cũ hết quyền đổi kết quả.
+    /// </summary>
     private async Task RequireReviserAsync(GradeDecision d, CancellationToken ct)
     {
         if (!me.IsInRole(Roles.QcInspector))
             throw new ForbiddenException("grading.qc_only", "Chỉ Nhân viên kiểm phẩm được sửa quyết định phân hạng (BR-157).");
+        await RequireSessionHolderAsync(d.BatchId, ct);
         if (!(await qc.EligibleAsync(d.BatchId, null, ct)).Contains(me.UserId))
             throw new ForbiddenException("qc.not_eligible", "Bạn có quan hệ với Lô này nên không được kiểm (BR-017).");
+    }
+
+    private async Task RequireSessionHolderAsync(long batchId, CancellationToken ct)
+    {
+        var assignment = await qc.RequireAssignedAsync(me.UserId, QcAssignmentKinds.GradingSession, "Batch", batchId, ct);
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == batchId, ct);
+        if (HarvestQcGate.Applies(batch))
+            await HarvestQcGate.RequireWriteAsync(db, batch, assignment, clock.GetUtcNow(), allowPaused: false, ct);
     }
 }

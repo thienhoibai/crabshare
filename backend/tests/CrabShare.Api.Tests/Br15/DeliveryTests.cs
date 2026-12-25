@@ -1283,13 +1283,13 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
     public async Task Revising_an_allocated_crab_releases_it_and_refills_the_line_from_stock()
     {
         var s = await OrderAsync(("FAT-L-G1", 10));
-        var codes = await ReceiveAsync(s.Batch, 12);
-        for (var i = 0; i < 12; i++) await GradeAsync(s, codes[i], LSpecial); // 10 con phân bổ, 2 con dư trong tồn
+        // 10 con phân bổ, 2 con dư trong tồn; con thứ 13 chưa cân nên buổi kiểm còn mở và người kiểm của Lô còn quyền sửa.
+        var codes = await ReceiveAsync(s.Batch, 13);
+        for (var i = 0; i < 12; i++) await GradeAsync(s, codes[i], LSpecial);
         await using (var db = f.OpenDb())
             Assert.Equal(2, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Graded"));
         var decision = (await Br15Fixture.Body(await s.Farmer.GetAsync($"/api/crab-units/{codes[0]}/grade-decisions")))[0].GetProperty("decisionNo").GetString()!;
-        var reviser = await f.CreateUserAsync("Kiểm phẩm sửa hạng", Roles.QcInspector);
-        using var qc = f.Client(reviser, Roles.QcInspector);
+        using var qc = await Br15Scenario.WeigherAsync(f, s.Batch.Code);
         var form = new MultipartFormDataContent { { new StringContent("L"), "FinalSize" }, { new StringContent("BELOW"), "FinalGrade" }, { new StringContent("Ấn mai thấy lún, chưa chắc thịt"), "Reason" } };
         var photo = new ByteArrayContent(Br15Scenario.Jpeg("crack"));
         photo.Headers.ContentType = new MediaTypeHeaderValue("image/jpeg");

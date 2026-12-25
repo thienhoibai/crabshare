@@ -75,6 +75,9 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 if (tranche is not null && tranche.Status is ("Blocked" or "Stopped"))
                     throw new BusinessRuleException("payment.tranche_stopped",
                         $"Mốc giải ngân đang ở trạng thái {tranche.Status}; không thể gửi lệnh chi.");
+                if (tranche?.MilestoneKind == "MidCycle" && batch.StockDepletedAt is not null)
+                    throw new BusinessRuleException("payment.batch_stopped",
+                        "Lô đã dừng nuôi vì không còn cua sống; không gửi lệnh mốc giữa vụ chưa chuyển. Admin đối soát rồi kết luận ở màn Duyệt giải ngân.");
 
                 if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
                 {
@@ -98,16 +101,9 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                                 throw new BusinessRuleException("payment.m1_not_succeeded",
                                     "Chưa thể gửi lệnh mốc 2 vì lệnh giải ngân mốc 1 chưa xác nhận chuyển tiền thành công.");
 
-                            var stockEvIds = await db.BoxAssignments.AsNoTracking()
-                                .Where(a => a.BatchId == batch.BatchId && a.Reason == "Stock" && a.LeaveReason != "Returned" && a.EvidenceId != null)
-                                .Select(a => a.EvidenceId!.Value).Distinct().ToListAsync(ct);
-                            var badM1Ev = await db.Evidences.AsNoTracking().AnyAsync(e =>
-                                e.BatchId == batch.BatchId
-                                && (e.ReviewStatus == "Rejected" || e.ReviewStatus == "Flagged")
-                                && (e.ReleasedForTrancheId == receiptTranche.PaymentRecordId || stockEvIds.Contains(e.EvidenceRecordId)), ct);
-                            if (badM1Ev)
+                            if ((await DisbursementService.BadM1EvidenceAsync(db, batch.BatchId, receiptTranche.PaymentRecordId, tranche.PaymentRecordId, ct)).Count > 0)
                                 throw new BusinessRuleException("payment.m1_evidence_rejected",
-                                    "Bằng chứng ảnh thả của mốc 1 bị từ chối hoặc gắn cờ; cần Admin đối soát trước khi gửi lệnh mốc 2.");
+                                    "Bằng chứng ảnh thả của mốc 1 bị từ chối hoặc gắn cờ; Admin kết luận ở màn Duyệt giải ngân trước khi gửi lệnh mốc 2.");
                         }
 
                         var payables = await SupplierPayableService.EvaluateBatchPayablesAsync(db, batch.BatchId, sendNow, ct);
@@ -199,7 +195,8 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
     /// bên ngoài). Chạy trong một transaction có khoá chuỗi audit. Chống trùng theo <c>provider_txn_id</c>: báo lặp lại không ghi gì.
     /// - Succeeded: lệnh sang Succeeded, ghi đúng một giao dịch chiều Out, rồi làm các việc theo sau như khi sandbox xác nhận ngay
     ///   (khoản góp Refunded, đóng quyết toán và Lô, email). Ngân hàng là nơi tiền thật sự đi, nên lệnh đang Failed hoặc Created
-    ///   (lần gửi bị đứt giữa chừng) mà ngân hàng báo đã chi thì vẫn ghi nhận.
+    ///   (lần gửi bị đứt giữa chừng) mà ngân hàng báo đã chi thì vẫn ghi nhận. Lệnh giải ngân đã huỷ vì mốc dừng cũng vậy: tiền đã đi thật,
+    ///   ghi đúng một lần để quyết toán không tính khoản đó là còn trong tài khoản Lô.
     /// - Failed: chỉ áp cho lệnh đang Sent và đúng lần gửi hiện tại (<c>attempt</c> = sent_at); lệnh sang Failed, gửi lại được (BR-208).
     /// </summary>
     public async Task<PayoutWebhookResult> ConfirmFromBankAsync(PayoutResultNotification n, CancellationToken ct)
@@ -244,7 +241,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 return new PayoutWebhookResult(PayoutWebhookResult.Rejected, instruction.PaymentRecordId, instruction.Status, null);
             }
 
-            if (instruction.Status is not ("Sent" or "Failed" or "Created"))
+            if (instruction.Status is not ("Sent" or "Failed" or "Created") && instruction is not { Status: "Cancelled", InstructionType: "Disbursement" })
                 return new PayoutWebhookResult(PayoutWebhookResult.Ignored, instruction.PaymentRecordId, instruction.Status, null);
             instruction.Status = "Succeeded";
             instruction.SentAt ??= now;

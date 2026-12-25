@@ -45,9 +45,21 @@ public sealed record TrancheResponse(
     string? BlockerCode = null, string? BlockerOwner = null, long? OverduePayableVnd = null, int? OverduePayableCount = null,
     bool? HasPendingPayableProof = null, DateTimeOffset? ExplanationRequestedAt = null, DateTimeOffset? ExplanationSubmittedAt = null,
     string? ExplanationNote = null, long? ExplanationEvidenceId = null, bool? ExplanationExpired = null, string? M1InstructionStatus = null,
-    MidCycleDossierSummary? Dossier = null);
+    MidCycleDossierSummary? Dossier = null, TrancheConclusionCase? Conclusion = null, IReadOnlyList<TrancheHistoryStep>? History = null);
 
-/// <summary>Bộ lọc hàng đợi giải ngân. Status để trống là các đợt đang chờ xử lý. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
+/// <summary>Mốc giữa vụ bị vướng và chờ Admin kết luận.</summary>
+/// <param name="Issues">Các chỗ vướng của hồ sơ. Trống khi hồ sơ sạch mà mốc chỉ bị dừng chi hoặc quá hạn giải trình.</param>
+/// <param name="CannotAccept">Điều kiện khác chưa đạt nên chưa kết luận "đủ căn cứ" được; vẫn kết luận dừng hẳn được.</param>
+/// <param name="EvidenceRequired">Kết luận "đủ căn cứ" phải kèm tệp chứng cứ.</param>
+public sealed record TrancheConclusionCase(IReadOnlyList<string> Issues, string? CannotAccept, bool EvidenceRequired);
+
+/// <param name="Action">request, need_explanation, resubmit_explanation, explanation_expired, block, conclude, release.</param>
+/// <param name="Accepted">Chỉ có ở bước conclude: true là đủ căn cứ, false là dừng hẳn.</param>
+/// <param name="ByName">Chỉ Admin thấy.</param>
+/// <param name="FileUrl">Tệp chứng cứ của kết luận; chỉ Admin thấy.</param>
+public sealed record TrancheHistoryStep(string Action, DateTimeOffset At, string? Reason, bool? Accepted, string? ByName, string? FileUrl);
+
+/// <summary>Bộ lọc hàng đợi giải ngân. Status để trống là các đợt đang chờ xử lý, gồm mốc giữa vụ chờ kết luận. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
 public sealed class TrancheListQuery : SearchQuery
 {
     [AllowedValues(null, "Planned", "Requested", "NeedsExplanation", "Released", "Blocked", "Stopped")]
@@ -55,7 +67,8 @@ public sealed class TrancheListQuery : SearchQuery
 }
 
 /// <summary>Việc còn lại của cả hàng đợi, không theo bộ lọc đang chọn.</summary>
-public sealed record TrancheSummary(int RequestedCount, long RequestedAmount, int ExplanationCount);
+/// <param name="ConcludeCount">Mốc giữa vụ chờ kết luận, không kể đợt đang chờ duyệt hoặc chờ giải trình.</param>
+public sealed record TrancheSummary(int RequestedCount, long RequestedAmount, int ExplanationCount, int ConcludeCount);
 public sealed record TranchePage(IReadOnlyList<TrancheResponse> Items, int Page, int PageSize, int Total, TrancheSummary Summary);
 
 /// <summary>Lý do khi admin yêu cầu giải trình hoặc dừng chi.</summary>
@@ -63,6 +76,17 @@ public sealed class TrancheDecisionRequest
 {
     [Required, StringLength(300, MinimumLength = 5, ErrorMessage = "Lý do cần từ 5 đến 300 ký tự.")]
     public string Reason { get; set; } = "";
+}
+
+/// <summary>Kết luận của Admin cho mốc giữa vụ bị vướng (multipart/form-data).</summary>
+public sealed class ConcludeTrancheRequest
+{
+    /// <summary>true: đủ căn cứ, trở về hàng chờ duyệt. false: dừng hẳn.</summary>
+    [Required] public bool? Accepted { get; set; }
+    [Required, StringLength(300, MinimumLength = 5, ErrorMessage = "Lý do cần từ 5 đến 300 ký tự.")]
+    public string Reason { get; set; } = "";
+    /// <summary>Ảnh hoặc PDF đối soát, tối đa 5 MB. Bắt buộc khi kết luận đủ căn cứ cho hồ sơ còn chỗ vướng.</summary>
+    public IFormFile? File { get; set; }
 }
 
 /// <summary>Giao dịch tiền vào chưa khớp hoặc đến trễ, chờ admin đối soát (UC40, TL-10 §5).</summary>

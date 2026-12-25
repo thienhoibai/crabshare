@@ -8,8 +8,10 @@ using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Features.Settlement;
+using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -57,9 +59,9 @@ public sealed record BoxHistoryResponse(string SlotCode, DateTimeOffset Assigned
 public sealed record CrabUnitResponse(string CrabCode, string BatchCode, string? LotCode, string? OriginRegion, DateOnly? HarvestedOn, string Species, string Sex,
     string Maturity, decimal? ReceivedWeightG, string Condition, string InventoryStatus, string? CurrentSlotCode, string? ReplacesCrabCode,
     DateTimeOffset ReceivedAt, IReadOnlyList<BoxHistoryResponse> Boxes, IReadOnlyList<InventoryEventResponse> Events,
-    string? GradeAiTag = null, string? GradeAiPrefix = null, string? SupplierName = null, bool OriginNeedsReview = false);
+    string? GradeAiTag = null, string? GradeAiPrefix = null, string? SupplierName = null, bool OriginNeedsReview = false, string? PendingCheck = null);
 public sealed record BoxStateResponse(string SlotCode, string SlotStatus, short? RackNo, short? TierNo, short? ColumnNo, string? CrabCode, string? CrabCondition,
-    DateTimeOffset? AssignedAt, string? RowCode = null, long? EvidenceId = null, string? CrabStatus = null);
+    DateTimeOffset? AssignedAt, string? RowCode = null, long? EvidenceId = null, string? CrabStatus = null, string? PendingCheck = null);
 public sealed record HoldingResponse(string HoldingCode, string BatchCode, string Method, DateTimeOffset StockedAt, DateOnly ExpectedEndDate,
     DateTimeOffset? ActualEndAt, string Status, int Boxed, int Dead, int Restocked, int MaxRestock, int Received, bool AllowRestock = true);
 
@@ -69,7 +71,7 @@ public sealed record HoldingResponse(string HoldingCode, string BatchCode, strin
 /// </summary>
 public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     SourcingService sourcing, PlatformParameters parameters, IAlertRaiser alerts, AllocationService allocations,
-    MortalityVoteService mortality, ILogger<HoldingService> logger, CrabShare.Api.Features.Grading.GradingService grading)
+    MortalityVoteService mortality, ILogger<HoldingService> logger, CrabShare.Api.Features.Grading.GradingService grading, HarvestOutbox outbox)
 {
     private static readonly TimeSpan PhotoFreshness = TimeSpan.FromHours(6);
 
@@ -243,8 +245,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             var kept = BoxLinks.KeptAfterGrading(batch) && crab.InventoryStatus is "Graded" or "Allocated";
             if (!kept && crab.InventoryStatus is not ("Holding" or "PendingVerification"))
                 throw new BusinessRuleException("holding.crab_not_in_box", "Con cua không ở hộp nào.");
-            if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, crab.BatchId).ContainsAsync(crab.CrabUnitId, ct))
-                throw UnderVerification();
+            await HarvestQcGate.RequireSettledAsync(db, crab.CrabUnitId, UnderVerification, ct);
             var current = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             if (current is null)
             {
@@ -294,7 +295,10 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         return await CrabAsync(crabCode, ct);
     }
 
-    /// <summary>Sự kiện của một con: chết (kèm ảnh hộp, BR-120, BR-127), lột xác, ăn khác thường, kiểm tra.</summary>
+    /// <summary>
+    /// Sự kiện của một con: chết (kèm ảnh hộp, BR-120, BR-127), lột xác, ăn khác thường, kiểm tra. Đang có buổi kiểm thu hoạch thì báo chết
+    /// chỉ mở một báo cáo chờ người kiểm kết luận.
+    /// </summary>
     public async Task<CrabUnitResponse> RecordAsync(string crabCode, CrabEventRequest req, CancellationToken ct)
     {
         BatchService.Validate(req);
@@ -304,6 +308,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         var notifyOperator = (OperatorId: 0L, BatchCode: "");
         await db.InTransactionAsync(async () =>
         {
+            outbox.Clear();
             await audit.LockAsync(ct);
             var crab = await db.CrabUnits.SingleOrDefaultAsync(c => c.CrabCode == crabCode, ct)
                        ?? throw new NotFoundException("holding.crab_not_found", "Không tìm thấy con cua.");
@@ -311,20 +316,22 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             batchId = batch.BatchId;
             await access.RequireOperatorAsync(batch, ct);
 
-            // Gửi lặp cùng ảnh sau rớt mạng cho sự kiện chết đã ghi nhận: trả về idempotent.
-            if (req.EventType == "Died" && crab.InventoryStatus == "Dead" && req.EvidenceId is { } retryEvidenceId &&
-                await db.InventoryEvents.AsNoTracking().AnyAsync(e =>
-                    e.CrabUnitId == crab.CrabUnitId && e.EventType == "Died" && e.EvidenceId == retryEvidenceId, ct))
+            // Gửi lặp cùng ảnh sau rớt mạng cho sự kiện chết đã ghi nhận, hoặc báo cáo đã gửi người kiểm: trả về idempotent.
+            if (req.EventType == "Died" && req.EvidenceId is { } retryEvidenceId &&
+                (crab.InventoryStatus == "Dead" && await db.InventoryEvents.AsNoTracking().AnyAsync(e =>
+                    e.CrabUnitId == crab.CrabUnitId && e.EventType == "Died" && e.EvidenceId == retryEvidenceId, ct) ||
+                 await db.HarvestIncidents.AnyAsync(i => i.CrabUnitId == crab.CrabUnitId && i.Kind == HarvestIncidentKinds.DeathReport &&
+                    i.EvidenceId == retryEvidenceId, ct)))
             {
                 return;
             }
 
             if (crab.InventoryStatus is "Dead" or "Destroyed" or "Shipped" or "Delivered" or "Sold" or "Returned" or "Lost")
                 throw new BusinessRuleException("holding.crab_closed", "Con cua đã ra khỏi tồn.");
-            // Đang xác minh hộp trống thì không tự ghi gì; Admin chuyển sang chờ ghi chết mới được ghi cua chết.
-            var verifying = await db.HarvestIncidents.SingleOrDefaultAsync(i => i.CrabUnitId == crab.CrabUnitId && i.Kind == "MissingCrab" &&
-                (i.Status == "Open" || i.Status == "AwaitingDeathRecord"), ct);
-            if (verifying is not null && (verifying.Status != "AwaitingDeathRecord" || req.EventType != "Died")) throw UnderVerification();
+            // Đang chờ kết luận thì không tự ghi gì; hộp trống được Admin chuyển sang chờ ghi chết mới được ghi cua chết.
+            var verifying = await HarvestQcGate.UnderVerification(db).SingleOrDefaultAsync(i => i.CrabUnitId == crab.CrabUnitId, ct);
+            if (verifying is not null && (verifying.Status != "AwaitingDeathRecord" || req.EventType != "Died"))
+                throw new BusinessRuleException(UnderVerification, HarvestQcGate.PendingMessage(verifying.Kind));
             var now = clock.GetUtcNow();
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
             DateTimeOffset at;
@@ -348,38 +355,32 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 if (req.EvidenceId is not { } evidenceId)
                     throw new BusinessRuleException("holding.photo_required", "Sự kiện chết phải kèm ảnh chụp trực tiếp của hộp (BR-127).");
                 await RequireUnusedMortalityEvidenceAsync(evidenceId, batch.BatchId, box?.SlotId, crab.CrabUnitId, now, ct);
-                crab.InventoryStatus = "Dead";
-                crab.Condition = "Dead";
-                if (box is not null)
+                if (verifying is null && await HarvestQcGate.SessionOpenAsync(db, batch, ct))
                 {
-                    box.LeftAt = at;
-                    box.LeaveReason = "Died";
+                    await ReportDeathAsync(batch, crab, box, evidenceId, at, req.Note, now, ct);
+                    return;
                 }
-                await db.Evidences.Where(e => e.EvidenceRecordId == evidenceId)
-                    .ExecuteUpdateAsync(s => s
-                        .SetProperty(e => e.CrabUnitId, crab.CrabUnitId)
-                        .SetProperty(e => e.EvidenceKind, "Mortality")
-                        .SetProperty(e => e.BoxAssignmentId, box != null ? box.InventoryRecordId : (long?)null), ct);
+                await WriteDeathAsync(crab, box, evidenceId, at, req.Note, "App", now, ct);
                 massMortalityCheck = true;
             }
-            else if (req.EventType == "Molted")
+            else
             {
-                crab.Condition = "Molting";
+                if (req.EventType == "Molted") crab.Condition = "Molting";
+                crab.UpdatedAt = now;
+                db.InventoryEvents.Add(Event(crab, req.EventType, at, box?.SlotId, req.EvidenceId, req.Note));
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
             }
-            crab.UpdatedAt = now;
-            db.InventoryEvents.Add(Event(crab, req.EventType, at, box?.SlotId, req.EvidenceId, req.Note));
-            await db.SaveChangesAsync(ct);
-            if (req.EventType == "Died") await allocations.OnDiedAsync(crab.CrabUnitId, ct);
-            await audit.WriteAsync("crab_unit", crab.CrabUnitId, req.EventType.ToLowerInvariant(), null, new { crab.CrabCode, req.EvidenceId, at, req.Note }, ct);
             startedSelling = false;
             if (verifying is not null)
             {
-                CrabShare.Api.Features.Quality.HarvestPlanner.Close(verifying, "Dead", me.UserId, verifying.ResolutionNote, null, now);
+                HarvestPlanner.Close(verifying, "Dead", me.UserId, verifying.ResolutionNote, null, now);
                 await db.SaveChangesAsync(ct);
                 startedSelling = await grading.EvaluateCompletionAsync(batch, now, ct);
                 notifyOperator = (batch.OperatorId, batch.BatchCode);
             }
         }, ct, IsolationLevel.Serializable);
+        await outbox.FlushAsync(ct);
         if (startedSelling) await grading.NotifyStartedSellingAsync(notifyOperator.OperatorId, notifyOperator.BatchCode, ct);
         if (massMortalityCheck)
         {
@@ -387,6 +388,104 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             await EvaluateSurvivalAsync(batchId, ct);
         }
         return await CrabAsync(crabCode, ct);
+    }
+
+    /// <summary>Buổi kiểm thu hoạch đang diễn ra: chỉ mở báo cáo chờ người kiểm. Tồn, hộp và phân bổ giữ nguyên tới khi có kết luận.</summary>
+    private async Task ReportDeathAsync(Batch batch, CrabUnit crab, BoxAssignment? box, long evidenceId, DateTimeOffset at, string? note,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        await TagMortalityPhotoAsync(evidenceId, crab, box, ct);
+        var photo = await db.Evidences.Where(e => e.EvidenceRecordId == evidenceId).Select(e => e.FileUri).SingleAsync(ct);
+        var inspector = await HarvestQcGate.CurrentAsync(db, batch.BatchId, ct);
+        var version = await db.HarvestVisits.Where(v => v.BatchId == batch.BatchId).Select(v => (int?)v.ScheduleVersion).SingleOrDefaultAsync(ct);
+        var report = new HarvestIncident
+        {
+            BatchId = batch.BatchId, Kind = HarvestIncidentKinds.DeathReport, Status = "Open", Severity = "Normal", OpenedAt = now,
+            AssignmentId = inspector?.QcRecordId, ScheduleVersion = version ?? 0, CrabUnitId = crab.CrabUnitId, BoxAssignmentId = box?.InventoryRecordId,
+            ReportedBy = me.UserId, ReporterRole = "Farmer", Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim(), EvidenceId = evidenceId,
+            OccurredAt = at, PhotoUri = photo, UpdatedAt = now,
+            PhotoType = Path.GetExtension(photo).ToLowerInvariant() switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" },
+        };
+        db.HarvestIncidents.Add(report);
+        await db.SaveChangesAsync(ct);
+        if (inspector is not null)
+            outbox.ToQc(inspector.QcUserId, batch.BatchCode, $"Người nuôi báo cua chết · Lô {batch.BatchCode}",
+                $"Cua {crab.CrabCode} đang chờ bạn xác nhận. Các con khác vẫn cân bình thường.", $"harvest:death:{report.HarvestIncidentId}",
+                EmailTone.Warning, mail: false);
+        await audit.WriteAsync("harvest_incident", report.HarvestIncidentId, "report_death", null,
+            new { batch.BatchCode, crab.CrabCode, evidenceId, at, report.Note }, ct);
+    }
+
+    /// <summary>
+    /// Ghi một con chết: ra khỏi tồn, rời hộp, sự kiện Died kèm ảnh, nhả phân bổ. Gọi trong giao dịch đã khoá kiểm toán, sau khi đã kiểm ảnh.
+    /// </summary>
+    private async Task WriteDeathAsync(CrabUnit crab, BoxAssignment? box, long evidenceId, DateTimeOffset at, string? note, string source,
+        DateTimeOffset now, CancellationToken ct)
+    {
+        crab.InventoryStatus = "Dead";
+        crab.Condition = "Dead";
+        crab.UpdatedAt = now;
+        if (box is not null)
+        {
+            box.LeftAt = at;
+            box.LeaveReason = "Died";
+        }
+        await TagMortalityPhotoAsync(evidenceId, crab, box, ct);
+        var died = Event(crab, "Died", at, box?.SlotId, evidenceId, note);
+        died.Source = source;
+        db.InventoryEvents.Add(died);
+        await db.SaveChangesAsync(ct);
+        await allocations.OnDiedAsync(crab.CrabUnitId, ct);
+        await audit.WriteAsync("crab_unit", crab.CrabUnitId, "died", null, new { crab.CrabCode, EvidenceId = evidenceId, at, Note = note }, ct);
+    }
+
+    private Task TagMortalityPhotoAsync(long evidenceId, CrabUnit crab, BoxAssignment? box, CancellationToken ct)
+    {
+        var boxId = box?.InventoryRecordId;
+        return db.Evidences.Where(e => e.EvidenceRecordId == evidenceId)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(e => e.CrabUnitId, crab.CrabUnitId)
+                .SetProperty(e => e.EvidenceKind, "Mortality")
+                .SetProperty(e => e.BoxAssignmentId, boxId), ct);
+    }
+
+    /// <summary>Lô vừa mở bán nhờ kết luận này hay không, và thư báo Lô hết cua sống nếu có. Gửi sau khi giao dịch đã ghi xong.</summary>
+    internal sealed record ConfirmedDeath(bool StartedSelling, VoteNotice? Notice);
+
+    /// <summary>
+    /// Người kiểm xác nhận báo cáo cua chết: trừ tồn, đóng hộp, đóng kết quả phân hạng của con đó rồi xét hoàn tất Lô. Gọi trong giao dịch đã
+    /// khoá kiểm toán và dòng Lô, sau khi đã đóng báo cáo.
+    /// </summary>
+    internal async Task<ConfirmedDeath> ConfirmDeathAsync(Batch batch, HarvestIncident report, DateTimeOffset now, CancellationToken ct)
+    {
+        var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == report.CrabUnitId, ct);
+        if (crab.InventoryStatus is not ("Received" or "Holding" or "Graded" or "Allocated"))
+            throw new ConflictException("harvest.crab_changed", "Trạng thái con cua đã đổi. Tải lại trang rồi đối chiếu trước khi kết luận.");
+        var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.LeftAt == null, ct);
+        await WriteDeathAsync(crab, box, report.EvidenceId!.Value, report.OccurredAt!.Value, report.Note, "Qc", now, ct);
+        await grading.CloseForDeathAsync(batch, crab, report, now, ct);
+        // Chết hết cua thì Lô dừng nuôi để đối soát (StockDepletion), không đóng như Lô bị người kiểm loại hết.
+        var (_, notice) = await mortality.EvaluateLockedAsync(batch, now, ct);
+        return new ConfirmedDeath(await grading.EvaluateCompletionAsync(batch, now, ct), notice);
+    }
+
+    /// <summary>
+    /// Người kiểm bác báo cáo: con cua về bước cũ rồi xét hoàn tất Lô. Lúc chờ nó không được bù vào đơn nào, nên con đã duyệt mà chưa có đơn
+    /// thì xét lại các đợt giao còn thiếu. Trả về Lô vừa mở bán hay không.
+    /// </summary>
+    internal async Task<bool> RefuseDeathAsync(Batch batch, HarvestIncident report, DateTimeOffset now, CancellationToken ct)
+    {
+        if (await db.GradeDecisions.SingleOrDefaultAsync(d => d.CrabUnitId == report.CrabUnitId && d.IsCurrent && d.Status == "Approved" &&
+                db.CrabUnits.Any(c => c.CrabUnitId == d.CrabUnitId && c.InventoryStatus == "Graded"), ct) is { } approved)
+            await allocations.OnApprovedAsync(approved, ct);
+        return await grading.EvaluateCompletionAsync(batch, now, ct);
+    }
+
+    /// <summary>Phần làm sau khi kết luận đã ghi xong: thư báo Lô hết cua sống và cảnh báo chết hàng loạt.</summary>
+    internal async Task AfterConfirmedDeathAsync(long batchId, ConfirmedDeath death, CancellationToken ct)
+    {
+        await mortality.NotifyAsync(death.Notice, ct);
+        await CheckMassMortalityAsync(batchId, ct);
     }
 
     /// <summary>WF3: đánh giá ngay sau khi đã ghi; lỗi ở đây không làm mất sự kiện, việc định kỳ sẽ đánh giá lại.</summary>
@@ -529,6 +628,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             .ToDictionaryAsync(s => s.SlotId, s => s.SlotCode, ct);
         var replacedIds = crabs.Where(c => c.ReplacesCrabUnitId != null).Select(c => c.ReplacesCrabUnitId!.Value).Distinct().ToList();
         var replaced = replacedIds.Count == 0 ? [] : await db.CrabUnits.Where(c => EF.Parameter(replacedIds).Contains(c.CrabUnitId)).ToDictionaryAsync(c => c.CrabUnitId, c => c.CrabCode, ct);
+        var pending = await PendingChecksAsync(batch.BatchId, ct);
         return crabs.Select(crab =>
         {
             var lot = crab.IsGradingTest ? null : lots[crab.SupplyLotId!.Value];
@@ -540,9 +640,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                 crab.ReplacesCrabUnitId is { } r ? replaced[r] : null, crab.ReceivedAt,
                 boxes.Select(b => new BoxHistoryResponse(slots.GetValueOrDefault(b.SlotId, ""), b.AssignedAt, b.LeftAt, b.Reason, b.LeaveReason, b.EvidenceId)).ToList(),
                 eventsOf[crab.CrabUnitId].Select(e => new InventoryEventResponse(e.EventType, e.OccurredAt, e.SlotId is { } s ? slots.GetValueOrDefault(s) : null, e.WeightG,
-                    e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false);
+                    e.Reason, e.Source, e.EvidenceId)).ToList(), crab.GradeAiTag, batch.GradeAiPrefix, supplierName, lot?.OriginNeedsReview ?? false,
+                pending.GetValueOrDefault(crab.CrabUnitId));
         }).ToList();
     }
+
+    /// <summary>Con cua đang chờ kết luận gì: DeathReport (người kiểm) hoặc MissingCrab (Quản trị viên).</summary>
+    private Task<Dictionary<long, string>> PendingChecksAsync(long batchId, CancellationToken ct)
+        => HarvestQcGate.UnderVerification(db).AsNoTracking().Where(i => i.BatchId == batchId).ToDictionaryAsync(i => i.CrabUnitId!.Value, i => i.Kind, ct);
 
     public async Task<IReadOnlyList<CrabUnitResponse>> CrabsAsync(string code, string? status, CancellationToken ct)
     {
@@ -560,14 +665,16 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var slotIds = await db.SlotAllocations.Where(a => a.BatchId == batch.BatchId && a.ReleasedAt == null).Select(a => a.SlotId).ToListAsync(ct);
         var open = await db.BoxAssignments.AsNoTracking().Where(a => a.BatchId == batch.BatchId && a.LeftAt == null)
-            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, c.CrabCode, c.Condition, c.InventoryStatus, a.AssignedAt, a.EvidenceId })
+            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new { a.SlotId, a.CrabUnitId, c.CrabCode, c.Condition, c.InventoryStatus, a.AssignedAt, a.EvidenceId })
             .ToDictionaryAsync(x => x.SlotId, ct);
+        var pending = await PendingChecksAsync(batch.BatchId, ct);
         var slots = await db.PhysicalSlots.AsNoTracking().Where(s => slotIds.Contains(s.SlotId)).OrderBy(s => s.SlotCode)
             .Select(s => new { s.SlotId, s.SlotCode, s.Status, s.RowCode, s.RackNo, s.TierNo, s.ColumnNo }).ToListAsync(ct);
         return slots.Select(s =>
         {
             var crab = open.GetValueOrDefault(s.SlotId);
-            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode, crab?.EvidenceId, crab?.InventoryStatus);
+            return new BoxStateResponse(s.SlotCode, s.Status, s.RackNo, s.TierNo, s.ColumnNo, crab?.CrabCode, crab?.Condition, crab?.AssignedAt, s.RowCode, crab?.EvidenceId, crab?.InventoryStatus,
+                crab is null ? null : pending.GetValueOrDefault(crab.CrabUnitId));
         }).ToList();
     }
 
@@ -773,8 +880,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             throw new BusinessRuleException("holding.photo_stale", "Ảnh chụp đã quá cũ; hãy chụp lại.");
     }
 
-    private static BusinessRuleException UnderVerification()
-        => new("holding.crab_under_verification", "Con cua đang được xác minh hộp trống. Gửi giải trình trên trang Lô và chờ Quản trị viên kết luận.");
+    private const string UnderVerification = "holding.crab_under_verification";
 
     private InventoryEvent Event(CrabUnit crab, string type, DateTimeOffset at, long? slotId, long? evidenceId, string? reason) => new()
     {

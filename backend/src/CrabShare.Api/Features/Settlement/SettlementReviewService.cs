@@ -30,6 +30,7 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
                 throw new BusinessRuleException("settlement.not_draft", "Chỉ công bố được bảng nháp. Muốn đổi số liệu thì tính lại rồi công bố lại.");
             await SettlementService.RequireMidCycleSettledAsync(db, s.Batch, ct);
             await SettlementService.RequireCurrentRevenueAsync(db, s, ct);
+            await settlements.RequireCurrentMidCycleAsync(s.Batch, s, ct);
             var now = Now();
             await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);
             s.Status = "Proposed";

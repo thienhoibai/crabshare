@@ -11,7 +11,7 @@ public sealed class ProductionLogRequest : IValidatableObject
     [Required, Range(typeof(decimal), "0", "999.9")] public decimal? SalinityPpt { get; set; }
     [Required, Range(typeof(decimal), "0", "999999999.999")] public decimal? FeedKg { get; set; }
     [StringLength(500)] public string? Note { get; set; }
-    /// <summary>Null = hôm nay. Ngày quá khứ chỉ được ghi bù khi có cảnh báo thiếu nhật ký chưa đóng.</summary>
+    /// <summary>Null = hôm nay. Ngày đã qua là ghi bù: từ ngày thả cua, chưa có nhật ký và chưa chốt trong hồ sơ mốc giữa vụ.</summary>
     public DateOnly? LogDate { get; set; }
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
@@ -53,9 +53,15 @@ public sealed class ProductionLogFilter : IValidatableObject
 
 public sealed record ProductionThresholdResponse(long Id, int VersionNo, decimal PhMin, decimal PhMax,
     decimal WaterTempMinC, decimal WaterTempMaxC, decimal SalinityMinPpt, decimal SalinityMaxPpt, long CreatedBy, DateTimeOffset CreatedAt);
-public sealed record ProductionThresholdState(DateOnly BusinessDate, bool CanConfigure, bool CanRecord, ProductionThresholdResponse? Current);
+/// <param name="BackfillDays">Các ngày đã qua còn thiếu nhật ký mà người đang xem còn ghi bù được, cũ trước.</param>
+public sealed record ProductionThresholdState(DateOnly BusinessDate, bool CanConfigure, bool CanRecord, ProductionThresholdResponse? Current,
+    IReadOnlyList<DateOnly> BackfillDays);
+/// <param name="LogDate">Ngày chăm sóc. Giờ nhập thật là <paramref name="CreatedAt"/>, người nhập là <paramref name="RecordedBy"/>.</param>
+/// <param name="Backfilled">Ghi tay sau ngày chăm sóc.</param>
 public sealed record ProductionLogResponse(long Id, string BatchCode, DateOnly LogDate, decimal? Ph, decimal? WaterTempC,
     decimal? SalinityPpt, decimal? FeedKg, string? Note, string Source, string PlausibilityFlag, long? RecordedBy,
-    DateTimeOffset CreatedAt, int? ThresholdVersion, ProductionThresholdResponse? ThresholdsApplied);
+    DateTimeOffset CreatedAt, int? ThresholdVersion, ProductionThresholdResponse? ThresholdsApplied, bool Backfilled);
+/// <param name="BackfillDays">Các ngày đã qua còn thiếu nhật ký và còn ghi bù được, cũ trước.</param>
 public sealed record ProductionBatchResponse(string BatchCode, string Title, string CrabType, string Status, short CycleDays,
-    int SeedQuantity, int AliveCount, int? DayOfCycle, ProductionLogResponse? LatestLog, bool LoggedToday, bool CanRecord, DateOnly BusinessDate);
+    int SeedQuantity, int AliveCount, int? DayOfCycle, ProductionLogResponse? LatestLog, bool LoggedToday, bool CanRecord, DateOnly BusinessDate,
+    IReadOnlyList<DateOnly> BackfillDays);

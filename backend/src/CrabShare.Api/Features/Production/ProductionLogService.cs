@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.Data.SqlClient;
@@ -15,10 +16,12 @@ namespace CrabShare.Api.Features.Production;
 public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit)
 {
     private static readonly TimeSpan VietnamOffset = TimeSpan.FromHours(7);
-    private DateOnly Today() => DateOnly.FromDateTime(clock.GetUtcNow().ToOffset(VietnamOffset).DateTime);
+    private static DateOnly VietnamDate(DateTimeOffset at) => DateOnly.FromDateTime(at.ToOffset(VietnamOffset).DateTime);
+    private DateOnly Today() => VietnamDate(clock.GetUtcNow());
     private static bool IsRecordingState(string status) => status is "InProduction" or "Harvesting";
     private static bool IsConfigurationState(string status) => status is "Draft" or "PendingApproval" or "Funding" or "Stocked" or "InProduction" or "Harvesting";
-    private static ConflictException Duplicate() => new("production.log_exists", "Lô này đã có nhật ký thủ công cho hôm nay.");
+    private static ConflictException Duplicate(DateOnly? day) => new("production.log_exists",
+        $"Lô này đã có nhật ký thủ công cho {(day is { } d ? $"ngày {d:dd/MM/yyyy}" : "hôm nay")}.");
     private static ForbiddenException Denied() => new("production.access_denied", "Bạn không có quyền truy cập dữ liệu nuôi của lô này.");
 
     public Task<ProductionThresholdResponse> ConfigureAsync(string code, ProductionThresholdRequest request, CancellationToken ct)
@@ -70,21 +73,20 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
             {
                 var member = await MemberAsync(false, ct);
                 var (batch, _) = await LockBatchAsync(code, member.OperatorId, ct);
-                if (!IsRecordingState(batch.Status))
-                    throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi hoặc đang thu hoạch.");
                 var now = clock.GetUtcNow();
-                var today = DateOnly.FromDateTime(now.ToOffset(VietnamOffset).DateTime);
+                var today = VietnamDate(now);
                 var day = request.LogDate ?? today;
+                if (!IsRecordingState(batch.Status))
+                    throw new BusinessRuleException("production.invalid_state", day < today
+                        ? "Lô không còn ở giai đoạn ghi nhật ký nên không ghi bù được. Hồ sơ còn thiếu ngày thì giải trình ở mốc giữa vụ."
+                        : "Chỉ ghi nhật ký cho lô đang nuôi hoặc đang thu hoạch.");
                 if (day > today)
                     throw new BusinessRuleException("production.invalid_log_date", "Không ghi nhật ký cho ngày trong tương lai.");
+                if (await db.ProductionLogs.AnyAsync(l => l.BatchId == batch.BatchId && l.LogDate == day && l.Source == "Manual", ct))
+                    throw Duplicate(request.LogDate);
+                if (day < today) await RequireBackfillableAsync(batch, day, ct);
                 var dayStart = new DateTimeOffset(day.ToDateTime(TimeOnly.MinValue), VietnamOffset);
                 var dayEnd = dayStart.AddDays(1);
-                // Ghi bù chỉ cho ngày hệ thống đã cảnh báo thiếu nhật ký (chủ dự án quyết định 2026-12-04).
-                if (day < today && !await db.Alerts.AnyAsync(a => a.BatchId == batch.BatchId && a.AlertType == "DataSilence"
-                        && a.Status != "Resolved" && a.RaisedAt >= dayStart && a.RaisedAt < dayEnd, ct))
-                    throw new BusinessRuleException("production.backfill_not_allowed", "Chỉ ghi bù được cho ngày có cảnh báo thiếu nhật ký chưa đóng.");
-                if (await db.ProductionLogs.AnyAsync(l => l.BatchId == batch.BatchId && l.LogDate == day && l.Source == "Manual", ct))
-                    throw Duplicate();
                 // BR-115 (v1.5): chỉ số nước chỉ vẽ biểu đồ, chưa đặt ngưỡng và không cảnh báo theo ngưỡng.
                 // Ngưỡng cũ (nếu lô đã cấu hình) chỉ còn dùng để gắn cờ OutOfRange cho dễ đọc, không tạo cảnh báo.
                 var threshold = await CurrentThresholdAsync(batch.BatchId, ct);
@@ -111,7 +113,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
                 // DB chặn nhật ký trùng ngày; chỉ tạo cảnh báo sau khi lưu nhật ký thành công.
                 await db.SaveChangesAsync(ct);
                 var result = LogResponse(log);
-                await audit.WriteAsync("production_log", log.CareRecordId, "record", null, result, now, ct);
+                await audit.WriteAsync("production_log", log.CareRecordId, result.Backfilled ? "backfill" : "record", null, result, now, ct);
                 // Ghi nhật ký cho ngày D thì cảnh báo thiếu nhật ký của ngày D tự đóng (không cần Admin).
                 var silent = await db.Alerts.Where(a => a.BatchId == batch.BatchId && a.AlertType == "DataSilence"
                     && a.Status != "Resolved" && a.RaisedAt >= dayStart && a.RaisedAt < dayEnd).ToListAsync(ct);
@@ -129,8 +131,40 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         catch (DbUpdateException ex) when (ex.InnerException is SqlException { Number: 2601 or 2627 } sql
             && sql.Message.Contains("ux_production_log_day", StringComparison.OrdinalIgnoreCase))
         {
-            throw Duplicate();
+            throw Duplicate(request.LogDate);
         }
+    }
+
+    /// <summary>
+    /// Ghi bù theo thời gian nuôi thật của Lô: từ ngày thả cua, trừ kỳ đã chốt trong hồ sơ mốc giữa vụ. Không xét cảnh báo thiếu nhật ký,
+    /// vì cảnh báo có thể đã đóng, bị gộp vào ngày trước hoặc không được tạo.
+    /// </summary>
+    private async Task RequireBackfillableAsync(Batch batch, DateOnly day, CancellationToken ct)
+    {
+        if (batch.StockedAt is not { } stockedAt)
+            throw new BusinessRuleException("production.backfill_not_allowed", "Lô chưa ghi nhận ngày thả cua nên chưa ghi bù được.");
+        if (day < VietnamDate(stockedAt))
+            throw new BusinessRuleException("production.backfill_not_allowed", $"Lô thả cua ngày {VietnamDate(stockedAt):dd/MM/yyyy}; không ghi nhật ký cho ngày trước đó.");
+        if ((await MidCycleJournal.ClosedThroughAsync(db, [batch.BatchId], ct)).TryGetValue(batch.BatchId, out var closed) && day <= closed)
+            throw new BusinessRuleException("production.backfill_not_allowed",
+                $"Nhật ký tới ngày {closed:dd/MM/yyyy} đã chốt trong hồ sơ mốc giữa vụ nên không ghi thêm được. Hồ sơ còn thiếu thì giải trình ở mốc giữa vụ.");
+    }
+
+    /// <summary>Các ngày còn thiếu và còn ghi bù được của từng Lô, cùng quy tắc với <see cref="RequireBackfillableAsync"/>.</summary>
+    private async Task<Dictionary<long, List<DateOnly>>> BackfillDaysAsync(IEnumerable<Batch> batches, DateOnly today, CancellationToken ct)
+    {
+        var open = batches.Where(b => IsRecordingState(b.Status) && b.StockedAt is not null).ToList();
+        if (open.Count == 0) return [];
+        var ids = open.Select(b => b.BatchId).ToList();
+        var logged = (await db.ProductionLogs.AsNoTracking().Where(l => ids.Contains(l.BatchId) && l.Source == "Manual")
+            .Select(l => new { l.BatchId, l.LogDate }).ToListAsync(ct)).ToLookup(l => l.BatchId, l => l.LogDate);
+        var closed = await MidCycleJournal.ClosedThroughAsync(db, ids, ct);
+        return open.ToDictionary(b => b.BatchId, b =>
+        {
+            var from = VietnamDate(b.StockedAt!.Value);
+            if (closed.TryGetValue(b.BatchId, out var last) && last >= from) from = last.AddDays(1);
+            return MidCycleJournal.Missing(from, today.AddDays(-1), logged[b.BatchId].ToHashSet());
+        });
     }
 
     private static object AlertState(Alert a, string? resolutionNote) => new { a.BatchId, a.AlertType, a.Severity, a.Message, a.Status,
@@ -203,5 +237,6 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
     private static ProductionLogResponse LogResponse(ProductionLog l)
         => new(l.CareRecordId, l.Batch.BatchCode, l.LogDate, l.Ph, l.WaterTempC, l.SalinityPpt, l.FeedKg, l.Note, l.Source,
             l.PlausibilityFlag, l.RecordedBy, l.CreatedAt, l.ThresholdVersion?.VersionNo,
-            l.ThresholdVersion is null ? null : ThresholdResponse(l.ThresholdVersion));
+            l.ThresholdVersion is null ? null : ThresholdResponse(l.ThresholdVersion),
+            l.Source == "Manual" && VietnamDate(l.CreatedAt) > l.LogDate);
 }

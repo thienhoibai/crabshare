@@ -27,7 +27,7 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
 
     [HttpGet("admin/tranches")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ (Requested, NeedsExplanation)")]
+    [EndpointSummary("Đợt giải ngân cho admin theo trang, tìm bằng q; mặc định các đợt đang chờ duyệt, chờ giải trình và mốc giữa vụ chờ kết luận")]
     public async Task<ActionResult<TranchePage>> AdminTranches([FromQuery] TrancheListQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await disbursements.ListForAdminAsync(filter, paging, ct));
 
@@ -47,4 +47,20 @@ public sealed class DisbursementsController(DisbursementService disbursements) :
     [EndpointSummary("Dừng chi đợt này")]
     public async Task<ActionResult<TrancheResponse>> Block(long id, TrancheDecisionRequest req, CancellationToken ct)
         => Ok(await disbursements.BlockAsync(id, req.Reason, ct));
+
+    [HttpPost("admin/tranches/{id:long}/conclude")]
+    [Authorize(Policy = Policies.Admin)]
+    [Consumes("multipart/form-data")]
+    [EndpointSummary("Kết luận mốc giữa vụ bị vướng: đủ căn cứ thì về hàng chờ duyệt, không đạt thì dừng hẳn")]
+    public async Task<ActionResult<TrancheResponse>> Conclude(long id, [FromForm] ConcludeTrancheRequest req, CancellationToken ct)
+        => Ok(await disbursements.ConcludeAsync(id, req, ct));
+
+    [HttpGet("admin/tranches/{id:long}/conclusions/{auditId:long}/file")]
+    [Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Tệp chứng cứ của một lần kết luận mốc giữa vụ")]
+    public async Task<IActionResult> ConclusionFile(long id, long auditId, CancellationToken ct)
+    {
+        var (content, contentType) = await disbursements.ConclusionFileAsync(id, auditId, ct);
+        return File(content, contentType);
+    }
 }

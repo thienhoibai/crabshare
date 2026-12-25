@@ -192,7 +192,8 @@ public sealed record BoxLayoutItemResponse(
     DateTimeOffset? AssignedAt,
     string? DeadCrabCode,
     BoxEvidenceResponse? LatestEvidence,
-    string? RackName = null);
+    string? RackName = null,
+    string? PendingCheck = null);
 
 public sealed record BoxLayoutResponse(
     int ApprovedSlotCapacity,

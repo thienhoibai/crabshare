@@ -333,7 +333,11 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         Assert.Equal((2, 0), (progress.GetProperty("lostCrabs").GetInt32(), progress.GetProperty("deadCrabs").GetInt32()));
 
         await using (var db = f.OpenDb())
+        {
             await db.Batches.Where(b => b.BatchId == p.BatchId).ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, "AwaitingSettlement"));
+            // Mất hết cua ở đầu ra không thay cho kết luận mốc giữa vụ: Lô chỉ quyết toán khi mốc này đã xong.
+            await db.DisbursementTranches.Where(t => t.BatchId == p.BatchId && t.MilestoneKind == "MidCycle").ExecuteUpdateAsync(s => s.SetProperty(t => t.Status, "Stopped"));
+        }
         var sheet = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{p.Code}/settlements", new { }));
         var breakdown = sheet.GetProperty("breakdown");
         Assert.Equal((2, 1, 0), (breakdown.GetProperty("lostCount").GetInt32(), breakdown.GetProperty("lostFoundCount").GetInt32(),

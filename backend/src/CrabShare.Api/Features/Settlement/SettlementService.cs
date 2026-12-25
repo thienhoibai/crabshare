@@ -395,6 +395,11 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
             }
         }
 
+        // Mốc giữa vụ đã kết luận dừng: phần chưa chi ở lại cho Lô, không trả hộ nuôi qua khoản "chưa giải ngân".
+        if (batch is { BatchMode: "P", HasHolding: true, LiquidationStartedAt: null, StockDepletedAt: null }
+            && await StoppedMidCycleAsync(batch.BatchId, ct) is > 0 and var stopped)
+            deductible = batch.SettlementBasis == "ActualCost" ? Math.Min(deductible, Math.Max(0L, standard - stopped)) : Math.Max(0L, deductible - stopped);
+
         // Lô chết hết cua ngừng nuôi giữa chừng cũng tính như thanh lý sớm: vốn chưa giải ngân không phải chi phí đã dùng.
         if (batch.LiquidationStartedAt is not null || batch.StockDepletedAt is not null)
         {
@@ -416,6 +421,29 @@ public sealed class SettlementService(AppDbContext db, ICurrentUser me, IAuditLo
         return new Figures(revenue, byType, revenue - byType.GetValueOrDefault("ForfeitedDeposit"), refunds, batch.PlatformFeeRatePct ?? 0, standard, actual,
             actualExceptSeed, purchase, disbursed, deductible, received, dead, survival, rate, overdueCost, overdueDays,
             applies4B, seedPendingData, seedBudget, actualSeedObligation, seedSavings, seedOverage, baseStandardDeductible);
+    }
+
+    /// <summary>Phần chưa chi của mốc giữa vụ đã dừng. Lệnh đã huỷ mà ngân hàng báo thành công muộn thì tính là đã chi.</summary>
+    private async Task<long> StoppedMidCycleAsync(long batchId, CancellationToken ct)
+        => (await db.DisbursementTranches.AsNoTracking()
+                .Where(t => t.BatchId == batchId && t.MilestoneKind == "MidCycle" && t.Status == "Stopped")
+                .Select(t => new { t.PlannedAmount, Paid = t.PaymentInstructions.Where(i => i.Status == "Succeeded").Sum(i => (decimal?)i.Amount) ?? 0 })
+                .ToListAsync(ct))
+            .Sum(t => Math.Max(0L, (long)(t.PlannedAmount - t.Paid)));
+
+    /// <summary>
+    /// Mốc giữa vụ bị kết luận dừng, hoặc ngân hàng báo chi muộn, sau lần tính này: bảng cũ còn ghi khoản đó cho hộ nuôi nên phải tính lại.
+    /// Thanh lý sớm và chết hết cua dừng mốc trước khi có bảng nên không xét ở đây.
+    /// </summary>
+    internal async Task RequireCurrentMidCycleAsync(Batch batch, SettlementEntity s, CancellationToken ct)
+    {
+        if (s.SettlementMode != "P" || MidCycleObligation.FarmStopped(batch)
+            || !await db.DisbursementTranches.AnyAsync(t => t.BatchId == batch.BatchId && t.MilestoneKind == "MidCycle" && t.Status == "Stopped", ct))
+            return;
+        var figures = await FiguresAsync(batch, ct);
+        if (figures.Deductible != (long)s.LockedStandardCost || figures.Disbursed != (long)s.DisbursedTotal)
+            throw new BusinessRuleException("settlement.midcycle_changed",
+                "Mốc giải ngân giữa vụ đã đổi sau lần tính này. Mở Thao tác khác, bấm Tính lại rồi làm tiếp.");
     }
 
     private static readonly string[] RunningCostCategories = ["Feed", "Utilities", "Labour"];

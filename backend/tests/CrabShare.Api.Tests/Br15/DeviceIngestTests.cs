@@ -368,6 +368,138 @@ public sealed class DeviceIngestTests(DeviceFixture f) : IClassFixture<DeviceFix
         Assert.Equal(prefix + "-002", open.GetProperty("crabTag").GetString());
     }
 
+    /// <summary>Lô do hệ thống tạo (mã 20 ký tự) đang thu hoạch, người kiểm đã giữ <paramref name="stations"/> trạm cho Lô.</summary>
+    private async Task<(Br15Scenario.CrabSet Set, HttpClient Weigher, (string Code, string Key)[] Stations)> StationLotAsync(int crabs, int stations = 1)
+    {
+        var set = await Br15Scenario.CrabsAsync(f, crabs);
+        Assert.Equal(20, set.Batch.Code.Length);
+        using var farmer = set.Batch.Farmer.Client(f);
+        await Br15Scenario.ArriveInspectorAsync(f, set.Batch.Code);
+        await Br15Fixture.Body(await farmer.PostAsync($"/api/batches/{set.Batch.Code}/start-harvest", null));
+        var weigher = await Br15Scenario.WeigherAsync(f, set.Batch.Code);
+        var held = new (string Code, string Key)[stations];
+        for (var i = 0; i < stations; i++)
+        {
+            held[i] = await RegisterAsync(new { deviceCode = $"ST-{f.Next()}", deviceType = "Station",
+                operatorId = set.Batch.Farmer.OperatorId, siteId = await QcStationSiteAsync(set.Batch.Farmer), cameraHeightMm = 370 });
+            await Br15Fixture.Body(await weigher.PutAsJsonAsync($"/api/qc/batches/{set.Batch.Code}/devices/{held[i].Code}/work",
+                new { mode = "Grading", reference = set.Batch.Code }));
+        }
+        return (set, weigher, held);
+    }
+
+    private static Task<HttpResponseMessage> OpenAsync(HttpClient weigher, Br15Scenario.CrabSet set, string station, int number, string? crabCode = null)
+        => Br15Fixture.PostJson(weigher, "/api/measurement-sessions",
+            new { crabCode, batchCode = set.Batch.Code, crabNumber = number, stationCode = station, procedure = "Station" });
+
+    private static object Weighed(string station, JsonElement session, decimal weightG, string? tag = null) => new
+    {
+        messageId = Guid.NewGuid(), deviceCode = station, sessionNo = session.GetProperty("sessionNo").GetString(),
+        crabTag = tag ?? session.GetProperty("gradeAiTag").GetString(), capturedAt = DateTimeOffset.UtcNow, doorClosed = true,
+        lastCalibratedAt = DateTimeOffset.UtcNow, weightG, weightSamples = 10, weightRangeG = 0.12m, tofMm = 318, cameraHeightMm = 370,
+    };
+
+    private static string PrefixOf(JsonElement session, int number)
+    {
+        var tag = session.GetProperty("gradeAiTag").GetString()!;
+        Assert.Matches($"^[A-Z][A-Z0-9-]{{0,15}}-{number:D3}$", tag);
+        return tag[..^4];
+    }
+
+    // Ca 04: mã lô dài không lọt vào mã trạm; mã trạm ngắn, khác nhau giữa hai Lô và không đổi qua các lần mở lượt.
+    [Fact]
+    public async Task Two_lots_with_long_codes_get_short_stable_station_codes_and_keep_each_weight_on_its_own_crab()
+    {
+        var (a, weigherA, stationsA) = await StationLotAsync(3);
+        var (b, weigherB, stationsB) = await StationLotAsync(1);
+        var station = stationsA[0].Code;
+        using var pi = Device(stationsA[0].Key);
+        Task<HttpResponseMessage> Upload(object meta) => pi.PostAsync("/api/devices/ingest/measurements",
+            Multipart(meta, ("white", Br15Scenario.Jpeg("w")), ("red", Br15Scenario.Jpeg("r"))));
+
+        var first = await Br15Fixture.Body(await OpenAsync(weigherA, a, station, 1, a.CrabCodes[0]));
+        var prefix = PrefixOf(first, 1);
+        Assert.NotEqual(a.Batch.Code.ToUpperInvariant(), prefix);
+        // Trang tải lại: danh sách cua đã mang mã trạm để giao diện dùng tiếp.
+        var listed = await Br15Fixture.Body(await weigherA.GetAsync($"/api/batches/{a.Batch.Code}/crab-units"));
+        Assert.All(listed.EnumerateArray(), c => Assert.Equal(prefix, c.GetProperty("gradeAiPrefix").GetString()));
+
+        // Huỷ rồi mở lại, có hay không kèm mã cua: vẫn đúng con và đúng mã đã cấp.
+        await Br15Fixture.Body(await weigherA.PostAsync($"/api/measurement-sessions/{first.GetProperty("sessionNo").GetString()}/cancel", null));
+        var again = await Br15Fixture.Body(await OpenAsync(weigherA, a, station, 1));
+        Assert.Equal(a.CrabCodes[0], again.GetProperty("crabCode").GetString());
+        Assert.Equal(prefix, PrefixOf(again, 1));
+        Assert.Equal(HttpStatusCode.Accepted, (await Upload(Weighed(station, again, 412.3m))).StatusCode);
+
+        var second = await Br15Fixture.Body(await OpenAsync(weigherA, a, station, 2, a.CrabCodes[1]));
+        Assert.Equal(prefix, PrefixOf(second, 2));
+        Assert.Equal("device.session_mismatch", await Br15Fixture.ErrorCode(await Upload(Weighed(station, second, 500m, $"{prefix}-001"))));
+        Assert.Equal(HttpStatusCode.Accepted, (await Upload(Weighed(station, second, 388.1m))).StatusCode);
+
+        // Con cuối chuyển sang cân tay.
+        var manual = await Br15Fixture.Body(await Br15Fixture.PostJson(weigherA, "/api/measurement-sessions",
+            new { crabCode = a.CrabCodes[2], procedure = "Manual" }));
+        await Br15Fixture.Body(await Br15Fixture.PostJson(weigherA, $"/api/measurement-sessions/{manual.GetProperty("sessionNo").GetString()}/values",
+            new { weightG = 401m, carapaceLengthCm = 8.3m }));
+
+        var other = await Br15Fixture.Body(await OpenAsync(weigherB, b, stationsB[0].Code, 1, b.CrabCodes[0]));
+        Assert.NotEqual(prefix, PrefixOf(other, 1));
+
+        await using var db = f.OpenDb();
+        var weights = await db.GradeDecisions.Where(d => d.BatchId == a.Batch.BatchId && d.IsCurrent)
+            .Join(db.CrabUnits, d => d.CrabUnitId, c => c.CrabUnitId, (d, c) => new { c.CrabCode, d.WeightG })
+            .ToDictionaryAsync(x => x.CrabCode, x => x.WeightG);
+        Assert.Equal([412.3m, 388.1m, 401m], a.CrabCodes.Select(c => weights[c]!.Value));
+        Assert.Equal(prefix, await db.Batches.Where(x => x.BatchCode == a.Batch.Code).Select(x => x.GradeAiPrefix).SingleAsync());
+    }
+
+    [Fact]
+    public async Task Two_stations_opening_at_the_same_time_share_one_station_code()
+    {
+        var (set, weigher, stations) = await StationLotAsync(3, stations: 2);
+
+        var opened = await Task.WhenAll(
+            OpenAsync(weigher, set, stations[0].Code, 1, set.CrabCodes[0]),
+            OpenAsync(weigher, set, stations[1].Code, 2, set.CrabCodes[1]));
+        var first = await Br15Fixture.Body(opened[0]);
+        var second = await Br15Fixture.Body(opened[1]);
+        Assert.Equal(PrefixOf(first, 1), PrefixOf(second, 2));
+        foreach (var session in new[] { first, second })
+            await Br15Fixture.Body(await weigher.PostAsync($"/api/measurement-sessions/{session.GetProperty("sessionNo").GetString()}/cancel", null));
+
+        // Hai người cùng mở một con với hai số khác nhau: chỉ một lượt mở và con cua giữ một mã.
+        var race = await Task.WhenAll(
+            OpenAsync(weigher, set, stations[0].Code, 3, set.CrabCodes[2]),
+            OpenAsync(weigher, set, stations[1].Code, 4, set.CrabCodes[2]));
+        Assert.Single(race, r => r.IsSuccessStatusCode);
+        Assert.Equal("grading.crab_session_open", await Br15Fixture.ErrorCode(race.Single(r => !r.IsSuccessStatusCode)));
+        var tag = (await Br15Fixture.Body(race.Single(r => r.IsSuccessStatusCode))).GetProperty("gradeAiTag").GetString();
+        await using var db = f.OpenDb();
+        Assert.Equal(tag, await db.CrabUnits.Where(c => c.CrabCode == set.CrabCodes[2]).Select(c => c.GradeAiTag).SingleAsync());
+        Assert.Equal(3, await db.CrabUnits.CountAsync(c => c.BatchId == set.Batch.BatchId && c.GradeAiTag != null));
+    }
+
+    [Fact]
+    public async Task Labels_without_a_station_code_use_the_one_kept_by_the_lot()
+    {
+        var (set, weigher, stations) = await StationLotAsync(2);
+        // Lô khác đã tự đặt đúng mã mà hệ thống định cấp: vẫn phải có mã riêng, không trùng.
+        var taken = await Br15Scenario.CrabsAsync(f, 1);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == taken.Batch.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(b => b.GradeAiPrefix, $"L{set.Batch.BatchId}"));
+
+        var labels = await Br15Fixture.Body(await Br15Fixture.PostJson(weigher, $"/api/batches/{set.Batch.Code}/gradeai-labels",
+            new { labels = set.CrabCodes.Select((c, i) => new { crabCode = c, crabNumber = i + 1 }) }));
+        var prefix = labels.GetProperty("prefix").GetString()!;
+        Assert.Matches("^[A-Z][A-Z0-9-]{0,15}$", prefix);
+        Assert.NotEqual($"L{set.Batch.BatchId}", prefix);
+
+        var session = await Br15Fixture.Body(await OpenAsync(weigher, set, stations[0].Code, 2));
+        Assert.Equal(set.CrabCodes[1], session.GetProperty("crabCode").GetString());
+        Assert.Equal(prefix, PrefixOf(session, 2));
+    }
+
     [Fact]
     public async Task Station_runtime_is_authenticated_scoped_and_marks_stale_samples()
     {

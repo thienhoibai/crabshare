@@ -39,6 +39,10 @@ public sealed partial class HarvestVisitService
             if (crab is null || crab.InventoryStatus != "Holding") throw notReportable;
             // Gửi lại vì mất mạng: trả đúng sự cố đã ghi.
             if (await OpenMissingAsync(crab.CrabUnitId, ct) is { } existing) return existing.HarvestIncidentId;
+            // Mỗi con chỉ có một việc chờ kết luận: người nuôi đã báo chết thì kết luận báo cáo đó trước.
+            if (await HarvestQcGate.UnderVerification(db).AnyAsync(i => i.CrabUnitId == crab.CrabUnitId, ct))
+                throw new BusinessRuleException("harvest.crab_not_reportable",
+                    "Người nuôi đã báo con cua này chết. Nếu hộp trống, chọn Không xác nhận ở báo cáo đó rồi báo không thấy cua.");
             var box = await db.BoxAssignments.SingleOrDefaultAsync(a => a.CrabUnitId == crab.CrabUnitId && a.BatchId == batch.BatchId && a.LeftAt == null, ct);
             if (box is null || !await db.PhysicalSlots.AnyAsync(s => s.SlotId == box.SlotId && s.SlotCode == seenSlot, ct) ||
                 await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && (s.Status == "Open" || s.Status == "Received"), ct) ||

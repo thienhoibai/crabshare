@@ -15,6 +15,7 @@ public static class HarvestIncidentKinds
     public const string RescheduleRequest = "RescheduleRequest";
     public const string VisitMissed = "VisitMissed";
     public const string MissingCrab = "MissingCrab";
+    public const string DeathReport = "DeathReport";
 
     public static string Label(string kind) => kind switch
     {
@@ -29,6 +30,7 @@ public static class HarvestIncidentKinds
         RescheduleRequest => "Người nuôi xin đổi lịch",
         VisitMissed => "Quá khung hẹn mà chưa thu hoạch",
         MissingCrab => "Không tìm thấy cua trong hộp",
+        DeathReport => "Người nuôi báo cua chết",
         _ => kind,
     };
 }
@@ -112,6 +114,15 @@ public sealed class HarvestExplanationRequest
     [Required, RegularExpression("^(Found|MovedNotSynced|NotFound|Other)$")] public string Choice { get; set; } = "";
     [MaxLength(500)] public string? Note { get; set; }
     public IFormFile? Photo { get; set; }
+}
+
+/// <summary>Kết luận của người kiểm về một báo cáo cua chết của người nuôi.</summary>
+public sealed record DeathVerdictRequest
+{
+    /// <summary>true: cua đã chết. false: không xác nhận, con cua trở lại bước kiểm trước đó.</summary>
+    [Required] public bool? Confirmed { get; set; }
+    /// <summary>Bắt buộc khi không xác nhận: ghi điều đã thấy ở hộp.</summary>
+    [MaxLength(500)] public string? Note { get; set; }
 }
 
 public sealed record HarvestResolveRequest

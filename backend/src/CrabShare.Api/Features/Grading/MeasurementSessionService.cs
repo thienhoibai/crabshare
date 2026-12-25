@@ -19,6 +19,7 @@ public sealed class OpenSessionRequest
 {
     [StringLength(12)] public string? CrabCode { get; set; }
     [StringLength(20)] public string? BatchCode { get; set; }
+    /// <summary>Mã đầu của Lô trên trạm. Bỏ trống thì dùng mã Lô đang giữ, hoặc máy chủ cấp một mã ngắn. Không gửi mã lô vào đây: mã lô có thể dài hơn mức trạm nhận.</summary>
     [RegularExpression("^[A-Za-z][A-Za-z0-9-]{0,15}$")] public string? GradeAiPrefix { get; set; }
     [Range(1, 999999)] public int? CrabNumber { get; set; }
     /// <summary>Mã trạm đo. Bỏ trống khi đo bằng thước kẹp và cân tay (procedure = Manual).</summary>
@@ -38,7 +39,8 @@ public sealed class RemeasureSessionRequest
 public sealed record GradeAiLabel(string CrabCode, int CrabNumber);
 public sealed class GradeAiLabelsRequest
 {
-    [Required, RegularExpression("^[A-Za-z][A-Za-z0-9-]{0,15}$")] public string Prefix { get; set; } = "";
+    /// <summary>Mã đầu của Lô trên trạm; bỏ trống thì máy chủ dùng hoặc cấp mã của Lô.</summary>
+    [RegularExpression("^[A-Za-z][A-Za-z0-9-]{0,15}$")] public string? Prefix { get; set; }
     [Required, MinLength(1), MaxLength(2000)] public List<GradeAiLabel> Labels { get; set; } = [];
 }
 public sealed record GradeAiLabelsResponse(string Prefix, int Assigned);
@@ -52,6 +54,9 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     PartyDirectory parties, GradingWeigherAccess weigher, QcAssignmentService qc,
     CrabShare.Api.Features.Holding.HarvestScheduleService? schedule = null, IWorkflowEmailNotifier? emailNotifier = null)
 {
+    /// <summary>Con cua đang chờ kết luận hộp trống hoặc báo cáo chết: không cân, không duyệt, không sửa.</summary>
+    internal const string UnderVerification = "grading.crab_under_verification";
+
     public async Task<PagedResult<SessionResponse>> HistoryAsync(string batchCode, PageQuery paging, string? search, string? status,
         string? stationCode, CancellationToken ct)
     {
@@ -90,8 +95,6 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             req.Labels.Select(l => l.CrabNumber).Distinct().Count() != req.Labels.Count ||
             req.Labels.Select(l => l.CrabCode).Distinct(StringComparer.OrdinalIgnoreCase).Count() != req.Labels.Count)
             throw new BusinessRuleException("grading.gradeai_invalid_labels", "Danh sách phải có mã kiểm kê và số khác nhau cho từng con cua.");
-        var prefix = req.Prefix.ToUpperInvariant();
-        var labels = req.Labels.ToDictionary(l => l.CrabCode.ToUpperInvariant(), l => $"{prefix}-{l.CrabNumber:D3}");
         return db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -99,10 +102,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                             .SingleOrDefaultAsync(ct)
                         ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
             await weigher.RequireAsync(batch, ct);
-            if (batch.GradeAiPrefix is not null && batch.GradeAiPrefix != prefix)
-                throw new ConflictException("grading.gradeai_prefix_fixed", $"Lô đã dùng mã đầu {batch.GradeAiPrefix}.");
-            if (await db.Batches.AnyAsync(b => b.GradeAiPrefix == prefix && b.BatchId != batch.BatchId, ct))
-                throw new ConflictException("grading.gradeai_prefix_used", "Mã đầu đã thuộc lô khác.");
+            var prefix = await StationPrefixAsync(batch, req.Prefix, ct);
+            var labels = req.Labels.ToDictionary(l => l.CrabCode.ToUpperInvariant(), l => TagOf(prefix, l.CrabNumber));
             var codes = labels.Keys.ToArray();
             var units = await db.CrabUnits.Where(c => c.BatchId == batch.BatchId && codes.Contains(c.CrabCode)).ToListAsync(ct);
             if (units.Count != labels.Count)
@@ -126,6 +127,30 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             await audit.WriteAsync("batch", batch.BatchId, "gradeai_label", null, new { prefix, labels }, ct);
             return new GradeAiLabelsResponse(prefix, units.Count);
         }, ct, IsolationLevel.Serializable);
+    }
+
+    private static string TagOf(string prefix, int crabNumber) => $"{prefix}-{crabNumber:D3}";
+
+    /// <summary>
+    /// Mã đầu của Lô trên trạm, đứng trước số thứ tự của từng con. Lô giữ một mã suốt đời; chưa có thì cấp một mã ngắn theo số của Lô,
+    /// không lấy hay cắt mã lô (mã lô dài hơn mức trạm nhận, cắt ra có thể trùng). Người gọi đang giữ khoá ghi nên hai lượt gửi cùng lúc
+    /// nhận cùng một mã; <c>ux_batch_gradeai_prefix</c> chặn trùng giữa các Lô.
+    /// </summary>
+    private async Task<string> StationPrefixAsync(Batch batch, string? requested, CancellationToken ct)
+    {
+        Task<bool> UsedElsewhereAsync(string code) => db.Batches.AnyAsync(b => b.GradeAiPrefix == code && b.BatchId != batch.BatchId, ct);
+        if (requested is null)
+        {
+            if (batch.GradeAiPrefix is not null) return batch.GradeAiPrefix;
+            var own = $"L{batch.BatchId}";
+            return await UsedElsewhereAsync(own) ? Codes.New("L", 10) : own;
+        }
+        var prefix = requested.ToUpperInvariant();
+        if (batch.GradeAiPrefix is not null && batch.GradeAiPrefix != prefix)
+            throw new ConflictException("grading.gradeai_prefix_fixed", $"Lô đã dùng mã đầu {batch.GradeAiPrefix}.");
+        if (await UsedElsewhereAsync(prefix))
+            throw new ConflictException("grading.gradeai_prefix_used", "Mã đầu đã thuộc lô khác.");
+        return prefix;
     }
 
     /// <summary>BR-150: Lô có lưu nuôi chuyển Harvesting khi người nuôi bắt đầu thu hoạch; từ lúc này Lô có Nhân viên kiểm phẩm được phân tới cân từng con.</summary>
@@ -179,11 +204,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
     {
         BatchService.Validate(req);
         var numbered = req.GradeAiPrefix is not null || req.CrabNumber is not null;
-        if (numbered && (req.Procedure != "Station" || req.CrabNumber is null ||
-                         string.IsNullOrWhiteSpace(req.GradeAiPrefix) || string.IsNullOrWhiteSpace(req.BatchCode)))
-            throw new BusinessRuleException("grading.gradeai_identity_required", "Chọn lô, mã đầu lô và số cua để đo tại trạm.");
-        var prefix = req.GradeAiPrefix?.ToUpperInvariant();
-        var tag = numbered ? $"{prefix}-{req.CrabNumber!.Value:D3}" : null;
+        if (numbered && (req.Procedure != "Station" || req.CrabNumber is null || string.IsNullOrWhiteSpace(req.BatchCode)))
+            throw new BusinessRuleException("grading.gradeai_identity_required", "Chọn lô và số cua để đo tại trạm.");
         var code = req.CrabCode?.Trim().ToUpperInvariant();
         string sessionNo;
         try
@@ -198,8 +220,8 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     ? await db.CrabUnits.SingleAsync(c => c.CrabUnitId == source.CrabUnitId, ct)
                     : code is not null
                     ? await db.CrabUnits.SingleOrDefaultAsync(c => c.CrabCode == code, ct)
-                    : tag is not null
-                        ? await db.CrabUnits.SingleOrDefaultAsync(c => c.GradeAiTag == tag, ct)
+                    : numbered
+                        ? await ByNumberAsync(req, ct)
                         : null;
                 if (crab is null)
                     throw new NotFoundException("grading.crab_not_found", "Mã chưa gắn với cua. Chọn mã kiểm kê của đúng con cua để gắn lần đầu.");
@@ -229,22 +251,19 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     if ((station.Source == "Real" || station.RequiresSessionIdentity) && ((station.WorkOperatorId ?? station.OperatorId) != batch.OperatorId || station.WorkMode != "Grading" || station.WorkReference != batch.BatchCode))
                         throw new BusinessRuleException("grading.select_work", "Trạm chưa được chọn cho lô này. Chọn trạm để cân đúng lô rồi mở lượt.");
                 }
-                if (await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).ContainsAsync(crab.CrabUnitId, ct))
-                    throw new BusinessRuleException("grading.crab_under_verification", "Con cua đang được xác minh hộp trống, chưa cân được.");
+                await CrabShare.Api.Features.Quality.HarvestQcGate.RequireSettledAsync(db, crab.CrabUnitId, UnderVerification, ct);
                 if (await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.Status == "Open", ct))
                     throw new ConflictException("grading.crab_session_open", "Con cua này đang có lượt đo mở.");
                 if (source is null && req.Procedure == "Station" && (numbered || crab.GradeAiTag is not null) &&
                     await db.MeasurementSessions.AnyAsync(s => s.CrabUnitId == crab.CrabUnitId && s.MessageId != null, ct))
                     throw new ConflictException("grading.gradeai_already_measured", "Mã cua đã có kết quả trạm.");
-                if (tag is not null)
+                if (numbered)
                 {
-                    if (batch.GradeAiPrefix is not null && batch.GradeAiPrefix != prefix)
-                        throw new ConflictException("grading.gradeai_prefix_fixed", $"Lô đã dùng mã đầu {batch.GradeAiPrefix}.");
+                    var prefix = await StationPrefixAsync(batch, req.GradeAiPrefix, ct);
+                    var tag = TagOf(prefix, req.CrabNumber!.Value);
                     if (crab.GradeAiTag is not null && crab.GradeAiTag != tag ||
                         await db.CrabUnits.AnyAsync(c => c.GradeAiTag == tag && c.CrabUnitId != crab.CrabUnitId, ct))
                         throw new ConflictException("grading.gradeai_duplicate_tag", "Mã đã gắn với con cua khác hoặc cua đã có mã khác.");
-                    if (await db.Batches.AnyAsync(b => b.GradeAiPrefix == prefix && b.BatchId != batch.BatchId, ct))
-                        throw new ConflictException("grading.gradeai_prefix_used", "Mã đầu đã thuộc lô khác.");
                     batch.GradeAiPrefix = prefix;
                     crab.GradeAiTag = tag;
                 }
@@ -271,6 +290,16 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
             throw new ConflictException("grading.gradeai_duplicate_tag", "Mã đầu lô hoặc mã cua đã được dùng.");
         }
         return await GetAsync(sessionNo, ct);
+    }
+
+    /// <summary>Con cua đã gắn số này trong Lô; không gửi mã đầu thì tra theo mã Lô đang giữ.</summary>
+    private async Task<CrabUnit?> ByNumberAsync(OpenSessionRequest req, CancellationToken ct)
+    {
+        var prefix = req.GradeAiPrefix?.ToUpperInvariant()
+            ?? await db.Batches.Where(b => b.BatchCode == req.BatchCode).Select(b => b.GradeAiPrefix).SingleOrDefaultAsync(ct);
+        if (prefix is null) return null;
+        var tag = TagOf(prefix, req.CrabNumber!.Value);
+        return await db.CrabUnits.SingleOrDefaultAsync(c => c.GradeAiTag == tag, ct);
     }
 
     public async Task<SessionResponse> CancelAsync(string sessionNo, CancellationToken ct)

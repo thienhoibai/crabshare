@@ -52,6 +52,11 @@ public sealed class HarvestQcController(HarvestVisitService visits) : Controller
     public async Task<ActionResult<HarvestIncidentView>> Missing(string batchCode, [FromForm] MissingCrabRequest request, CancellationToken ct)
         => Ok(await visits.ReportMissingAsync(batchCode, request, ct));
 
+    [HttpPost("api/qc/harvest-incidents/{id:long}/death"), Authorize(Policy = Policies.Qc)]
+    [EndpointSummary("Người kiểm xác nhận hoặc bác báo cáo cua chết của người nuôi trong buổi thu hoạch")]
+    public async Task<ActionResult<HarvestIncidentView>> JudgeDeath(long id, DeathVerdictRequest request, CancellationToken ct)
+        => Ok(await visits.JudgeDeathAsync(id, request, ct));
+
     [HttpPost("api/harvest-incidents/{id:long}/explanation"), Authorize, Consumes("multipart/form-data")]
     [EndpointSummary("Người nuôi giải trình sự cố hộp trống")]
     public async Task<ActionResult<HarvestIncidentView>> Explain(long id, [FromForm] HarvestExplanationRequest request, CancellationToken ct)

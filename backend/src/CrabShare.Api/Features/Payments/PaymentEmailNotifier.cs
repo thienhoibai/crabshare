@@ -83,6 +83,16 @@ public sealed class PaymentEmailNotifier(
                     $"[CrabShare] Đã dừng chi giải ngân đợt {trancheNo} — Lô {code}",
                     $"Đợt giải ngân #{trancheNo} của Lô {code} đã bị dừng chi",
                     $"Số tiền: {money}. Lý do: {reason ?? "Chưa ghi"}."),
+                "Stopped" => (
+                    EmailTone.Danger, "Đã dừng hẳn",
+                    $"[CrabShare] Đã dừng hẳn giải ngân đợt {trancheNo} — Lô {code}",
+                    $"Đợt giải ngân #{trancheNo} của Lô {code} đã dừng hẳn",
+                    $"Số tiền: {money}. Kết luận của quản trị viên: {reason ?? "Chưa ghi"}."),
+                "Requested" => (
+                    EmailTone.Brand, "Trở lại chờ duyệt",
+                    $"[CrabShare] Đợt giải ngân {trancheNo} trở lại chờ duyệt — Lô {code}",
+                    $"Đợt giải ngân #{trancheNo} của Lô {code} trở lại hàng chờ duyệt",
+                    $"Số tiền: {money}. Kết luận của quản trị viên: {reason ?? "Chưa ghi"}. Hộ nuôi không cần gửi lại hồ sơ."),
                 _ => (
                     EmailTone.Brand, EmailTemplateRenderer.TranslateStatus(newStatus),
                     $"[CrabShare] Cập nhật giải ngân đợt {trancheNo} — Lô {code}",

@@ -50,7 +50,7 @@ Cách tính (`CrabShare.SettlementEngine/SettlementCalculator`, lõi thuần, c�
 
 Đóng lô (`SettlementClosing.CloseIfPaidAsync`, TL-14 Bước 6 + §6.6): mỗi lần một lệnh chi gắn dòng quyết toán thành công, nếu mọi dòng có `net_payout` > 0 đã có lệnh `Succeeded` → bảng `PaidOut` → lô `Closed` (+ `closed_at`) → bảng `Closed`. Dòng thuế và khoản của người nuôi **không** chặn việc đóng lô. Lô lỗ hết vốn (không ai nhận gì) đóng ngay khi duyệt.
 
-Còn mở: dự phòng hao hụt (`MortalityReserve`) chưa giải ngân vẫn nằm trong tài khoản lô sau quyết toán — chờ chốt cách xử lý theo TL-11/TL-21; đợt giải ngân bị dừng chi (`Blocked`) chưa có luồng hoàn vốn chưa chi (thanh lý sớm, TL-03 §6.4).
+Còn mở: dự phòng hao hụt (`MortalityReserve`) chưa giải ngân vẫn nằm trong tài khoản lô sau quyết toán — chờ chốt cách xử lý theo TL-11/TL-21; đợt giải ngân bị dừng chi (`Blocked`) chưa có luồng hoàn vốn chưa chi (thanh lý sớm, TL-03 §6.4), trừ mốc giữa vụ của Lô P có lưu nuôi (Admin kết luận, xem `Features/Payments/README.md`).
 
 Test `SettlementPayoutDatabaseTests`: chưa hết hạn → 422; duyệt → 4 lệnh chi đúng thứ tự và số tiền; tính lại sau duyệt → 409; sửa số liệu bằng SQL bị trigger chặn; gửi → mọi dòng `Succeeded`, bảng và lô `Closed`, đủ audit; góp ý mở chặn duyệt.
 

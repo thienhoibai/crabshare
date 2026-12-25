@@ -53,7 +53,9 @@ public sealed partial class ProductionLogService
                 && (farmStatus == "Approved" || batch.Status is not ("Draft" or "PendingApproval"));
             canRecord = canOperate && IsRecordingState(batch.Status);
         }
-        return new(Today(), canConfigure, canRecord, current is null ? null : ThresholdResponse(current));
+        var today = Today();
+        var backfill = canRecord ? await BackfillDaysAsync([batch], today, ct) : [];
+        return new(today, canConfigure, canRecord, current is null ? null : ThresholdResponse(current), backfill.GetValueOrDefault(batch.BatchId, []));
     }
 
     public async Task<PagedResult<ProductionLogResponse>> ListAsync(string code, ProductionLogFilter filter, PageQuery paging, CancellationToken ct)
@@ -100,10 +102,11 @@ public sealed partial class ProductionLogService
         var configured = await db.ProductionThresholdVersions.Where(v => ids.Contains(v.BatchId)).Select(v => v.BatchId).Distinct().ToListAsync(ct);
         var alive = await db.CrabItems.Where(c => ids.Contains(c.BatchId) && c.Status == "Growing").GroupBy(c => c.BatchId).Select(g => new { BatchId = g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.BatchId, g => g.Count, ct);
         var canOperate = await db.Operators.AnyAsync(o => o.OperatorId == member.OperatorId && (o.Status == "Approved" || o.Status == "Suspended"), ct);
+        var backfill = canOperate ? await BackfillDaysAsync(batches.Items, today, ct) : [];
         var result = batches.Items.Select(b => new ProductionBatchResponse(b.BatchCode, b.Title, b.CrabType, b.Status, b.CycleDays, b.SeedQuantity,
-            alive.GetValueOrDefault(b.BatchId), b.StockedAt is { } stocked ? today.DayNumber - DateOnly.FromDateTime(stocked.ToOffset(VietnamOffset).DateTime).DayNumber + 1 : null,
+            alive.GetValueOrDefault(b.BatchId), b.StockedAt is { } stocked ? today.DayNumber - VietnamDate(stocked).DayNumber + 1 : null,
             latest.TryGetValue(b.BatchId, out var log) ? LogResponse(log) : null, logged.Contains(b.BatchId),
-            canOperate && IsRecordingState(b.Status) && configured.Contains(b.BatchId), today)).ToList();
+            canOperate && IsRecordingState(b.Status) && configured.Contains(b.BatchId), today, backfill.GetValueOrDefault(b.BatchId, []))).ToList();
         return new(result, batches.Page, batches.PageSize, batches.Total);
     }
 }

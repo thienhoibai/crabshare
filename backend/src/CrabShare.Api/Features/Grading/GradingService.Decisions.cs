@@ -349,6 +349,7 @@ public sealed partial class GradingService
                 ?? throw new NotFoundException("grading.decision_not_found", "Không tìm thấy quyết định phân hạng.");
         if (!d.IsCurrent)
             throw new ConflictException("grading.decision_not_current", "Quyết định này đã có phiên bản mới hơn.");
+        await HarvestQcGate.RequireSettledAsync(db, d.CrabUnitId, MeasurementSessionService.UnderVerification, ct);
         var batch = await db.Batches.FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_id = {d.BatchId}").SingleAsync(ct);
         return (d, batch);
     }
@@ -402,14 +403,17 @@ public sealed partial class GradingService
 
     /// <summary>
     /// BR-152: mọi con cua đã nhận có quyết định đã chốt (duyệt hoặc loại) hoặc đã chết thì Lô chuyển Selling. Lô có lưu nuôi đi từ Harvesting;
-    /// lô không lưu nuôi đi từ Sourcing khi không còn phiếu nhận đang kiểm.
+    /// lô không lưu nuôi đi từ Sourcing khi không còn phiếu nhận đang kiểm. Còn con đang chờ kết luận thì chưa chốt; cua đạt phải còn sống.
     /// </summary>
     private async Task<bool> TryStartSellingAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
     {
         if (!(batch.HasHolding ? batch.Status == "Harvesting" : batch.Status == "Sourcing")) return false;
         if (await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)) return false;
+        if (await HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).AnyAsync(ct)) return false;
         if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct)) return false;
-        if (!await db.GradeDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && d.Status == "Approved", ct)) return false;
+        if (!await db.GradeDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.IsCurrent && d.Status == "Approved" &&
+            db.CrabUnits.Any(c => c.CrabUnitId == d.CrabUnitId && c.InventoryStatus != "Dead" && c.InventoryStatus != "Destroyed" && c.InventoryStatus != "Lost"), ct))
+            return false;
         var previous = batch.Status;
         batch.Status = "Selling";
         batch.SellingStartedAt = batch.UpdatedAt = now;
@@ -431,6 +435,7 @@ public sealed partial class GradingService
     {
         if (batch.Status != "Liquidating") return;
         if (await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)) return;
+        if (await HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).AnyAsync(ct)) return;
         if (await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct)) return;
         var holding = await db.HoldingOperations.SingleOrDefaultAsync(h => h.BatchId == batch.BatchId, ct);
         if (holding is not null && holding.Status != "Closed") holding.Status = "Closed";

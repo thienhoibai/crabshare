@@ -233,17 +233,18 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         var calc = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{set.Batch.Code}/settlements", new { }));
         var id = calc.GetProperty("settlementId").GetInt64();
         var b = calc.GetProperty("breakdown");
-        // Phí 2 % × 262.400 = 5.248; Chi phí chuẩn trừ = 500.001 × 200 con = 100.000.200; Pool = 262.400 − 5.248 − 100.000.200.
+        // Phí 2 % × 262.400 = 5.248. Chi phí chuẩn 500.001 × 200 con = 100.000.200, trừ mốc giữa vụ đã dừng 40.000.080 (ở lại Lô, không về hộ nuôi
+        // qua khoản chưa giải ngân) còn 60.000.120. Pool = 262.400 − 5.248 − 60.000.120.
         Assert.Equal("P", b.GetProperty("mode").GetString());
         Assert.Equal(deliveryFee, b.GetProperty("collectedDeliveryFees").GetInt64());
         Assert.Equal(5_248, b.GetProperty("platformFee").GetInt64());
-        Assert.Equal(100_000_200, calc.GetProperty("lockedStandardCost").GetInt64());
-        Assert.Equal(-99_743_048, calc.GetProperty("revenuePool").GetInt64());
+        Assert.Equal(60_000_120, calc.GetProperty("lockedStandardCost").GetInt64());
+        Assert.Equal(-59_742_968, calc.GetProperty("revenuePool").GetInt64());
         Assert.Equal(100m, b.GetProperty("survivalRatePct").GetDecimal());
         Assert.Equal(10m, calc.GetProperty("operatorSharePct").GetDecimal()); // bậc 85–100 %
         Assert.Equal(0, calc.GetProperty("operatorRemuneration").GetInt64()); // Pool âm: không có thù lao
-        Assert.Equal(257_152, calc.GetProperty("lines")[0].GetProperty("netPayout").GetInt64()); // vốn − phần lỗ
-        Assert.Equal(100_000_200, b.GetProperty("undisbursedCost").GetInt64());
+        Assert.Equal(40_257_232, calc.GetProperty("lines")[0].GetProperty("netPayout").GetInt64()); // vốn − phần lỗ
+        Assert.Equal(60_000_120, b.GetProperty("undisbursedCost").GetInt64());
         Assert.Equal("Settling", calc.GetProperty("batchStatus").GetString());
 
         Assert.Equal("settlement.not_proposed", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null)));
@@ -262,7 +263,7 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await PayoutAccountAsync(investor, null);
         // Không phụ phí: đi thẳng tới duyệt. Có phụ phí: thử chặn sai lệch rồi xử lý trên cùng bảng.
         if (deliveryFee > 0) await CheckReconciliationBeforeApprovalAsync(admin, farmer, id, set.Batch.BatchId, set.Batch.Code);
-        // BR-205: số dư theo đối soát = 100.000.200 góp + 262.400 tiền hàng = 257.152 + 100.000.200 + 5.248.
+        // BR-205: số dư theo đối soát = 100.000.200 góp + 262.400 tiền hàng = 40.257.232 + 60.000.120 + 5.248.
         var approved = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
         Assert.Equal("Settling", approved.GetProperty("batchStatus").GetString());
@@ -272,8 +273,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             var account = await db.BatchAccounts.Where(a => a.BatchId == set.Batch.BatchId).Select(a => a.BatchRecordId).SingleAsync();
             var instructions = await db.PaymentInstructions.Where(i => i.BatchAccountId == account).Select(i => new { i.InstructionType, i.Amount }).ToListAsync();
             Assert.Contains(instructions, i => i.InstructionType == "PlatformFee" && i.Amount == 5_248);
-            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 100_000_200 + deliveryFee);
-            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 257_152);
+            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 60_000_120 + deliveryFee);
+            Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 40_257_232);
         }
         var paid = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/send-payouts", null));
         Assert.Equal("Closed", paid.GetProperty("batchStatus").GetString());

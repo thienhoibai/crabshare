@@ -1,4 +1,5 @@
 using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -12,30 +13,49 @@ public sealed partial class DisbursementService
 {
     private static readonly TimeSpan PhotoWindow = TimeSpan.FromDays(7);
 
-    /// <summary>Hồ sơ cần lưu cùng thao tác đang làm: lần gửi mới, gửi lại, hoặc dựng lại cho yêu cầu cũ.</summary>
-    private sealed record DossierPlan(MidCycleSnapshot Snapshot, DateTimeOffset FirstSubmittedAt, int PreviousVersion);
+    /// <summary>Hồ sơ cần lưu cùng thao tác đang làm: lần gửi mới, gửi lại, kết luận của Admin, hoặc dựng lại cho yêu cầu cũ.</summary>
+    private sealed record DossierPlan(MidCycleSnapshot Snapshot, DateTimeOffset FirstSubmittedAt, int PreviousVersion, string? Source = null);
 
-    private sealed record MidCycleCheck(GateResult? Blocked, DossierPlan? Plan);
+    /// <summary>Một chỗ vướng của hồ sơ. Items là ngày nhật ký, mã hộp hoặc mã bằng chứng, để kết luận của Admin chỉ gỡ đúng phần đã xét.</summary>
+    private sealed record DossierIssue(string Code, IReadOnlyList<string> Items, string Reason, string Owner);
 
-    private static MidCycleCheck Blocked(string code, string reason, string? owner) => new(new GateResult(code, reason, owner), null);
+    private sealed record MidCycleCheck(IReadOnlyList<DossierIssue> Issues, DossierPlan Plan);
 
-    private async Task<MidCycleCheck> CheckMidCycleEvidenceAsync(Batch batch, DisbursementTranche tranche, DateTimeOffset t0, DateTimeOffset now, CancellationToken ct)
+    private const string DossierReconciliation = "tranche.dossier_reconciliation";
+
+    /// <summary>Ghi một chỗ vướng, trừ những mục Admin đã kết luận là đủ căn cứ. Hết mục thì không còn vướng.</summary>
+    private static void AddIssue(List<DossierIssue> issues, DossierConclusion? conclusion, string code, IEnumerable<string> items, string owner,
+        Func<IReadOnlyList<string>, string> reason)
     {
-        var current = await db.TrancheDossiers.AsNoTracking().Where(d => d.PaymentRecordId == tranche.PaymentRecordId)
-            .OrderByDescending(d => d.VersionNo).FirstOrDefaultAsync(ct);
-        if (current is not null)
-            return await VerifyDossierAsync(batch, MidCycleSnapshot.Parse(current.SnapshotJson), current.FirstSubmittedAt, current.VersionNo, ct);
+        var accepted = conclusion?.Accepted.Where(a => a.Code == code).SelectMany(a => a.Items).ToHashSet() ?? [];
+        var left = items.Where(i => !accepted.Contains(i)).ToList();
+        if (left.Count > 0) issues.Add(new DossierIssue(code, left, reason(left), owner));
+    }
 
-        if (tranche.Status is not ("Requested" or "NeedsExplanation"))
-            return await CollectEvidenceAsync(batch, t0, now, live: true, ct);
+    private static IEnumerable<string> Keys(IEnumerable<DateOnly> days) => days.Select(d => d.ToString("yyyy-MM-dd"));
+
+    private static string Days(IReadOnlyList<string> keys) => FirstFew([.. keys.Select(d => DateOnly.ParseExact(d, "yyyy-MM-dd").ToString("dd/MM"))]);
+
+    /// <param name="concluding">Admin đang kết luận: mốc chưa từng gửi được xét tại lúc bắt đầu thu hoạch, lần cuối cua còn trong hộp.</param>
+    private async Task<MidCycleCheck> CheckMidCycleEvidenceAsync(Batch batch, DisbursementTranche tranche, DateTimeOffset t0, DateTimeOffset now, bool concluding,
+        CancellationToken ct)
+    {
+        var stored = await db.TrancheDossiers.AsNoTracking().Where(d => d.PaymentRecordId == tranche.PaymentRecordId)
+            .OrderByDescending(d => d.VersionNo).FirstOrDefaultAsync(ct);
+        if (stored is not null) return await VerifyDossierAsync(batch, stored, ct);
+
+        if (tranche.Status == "Planned")
+            return await CollectEvidenceAsync(batch, t0, concluding ? batch.HarvestStartedAt ?? now : now, live: !concluding, ct);
 
         // Yêu cầu gửi trước khi có hồ sơ: dựng lại theo giờ gửi gốc trong nhật ký hệ thống, không lấy giờ duyệt.
         var requestedAt = await db.AuditLogs.AsNoTracking()
             .Where(a => a.EntityType == "disbursement_tranche" && a.EntityId == tranche.PaymentRecordId && a.ActionType == "request")
             .OrderBy(a => a.AuditId).Select(a => (DateTimeOffset?)a.OccurredAt).FirstOrDefaultAsync(ct);
-        return requestedAt is { } at
-            ? await CollectEvidenceAsync(batch, t0, at, live: false, ct)
-            : Blocked("tranche.dossier_reconciliation", "Không còn giờ gửi gốc để dựng hồ sơ mốc 2; Admin cần đối soát.", "Admin");
+        var check = await CollectEvidenceAsync(batch, t0, requestedAt ?? tranche.RequestedAt ?? now, live: false, ct);
+        return requestedAt is not null ? check : check with
+        {
+            Issues = [new DossierIssue(DossierReconciliation, ["submitted_at"], "Không còn giờ gửi gốc để dựng hồ sơ mốc 2; Admin cần đối soát.", "Admin"), .. check.Issues],
+        };
     }
 
     /// <summary>Gom bằng chứng tại thời điểm <paramref name="asOf"/>. <paramref name="live"/>: đang gửi ngay lúc này nên đối chiếu được tồn với hộp.</summary>
@@ -44,21 +64,16 @@ public sealed partial class DisbursementService
         var mid = HoldingStartPolicy.ComputeMidCycleEligibleAt(t0, batch.CycleDays);
         var from = VietnamDate(t0);
         // Ngày đã hoàn tất theo giờ Việt Nam, dừng trước ngày của mốc nửa chu kỳ.
-        var until = VietnamDate(mid is { } m && m < asOf ? m : asOf).AddDays(-1);
+        var until = MidCycleJournal.LastDay(t0, batch.CycleDays, asOf);
         var logs = until < from
             ? []
             : (await db.ProductionLogs.AsNoTracking()
                     .Where(l => l.BatchId == batch.BatchId && l.Source == "Manual" && l.LogDate >= from && l.LogDate <= until)
                     .Select(l => new { l.LogDate, l.CareRecordId }).ToListAsync(ct))
                 .GroupBy(l => l.LogDate).Select(g => new DossierLogDay(g.Key, g.Min(x => x.CareRecordId))).OrderBy(l => l.Date).ToList();
-        var logged = logs.Select(l => l.Date).ToHashSet();
-        var missing = new List<DateOnly>();
-        for (var day = from; day <= until; day = day.AddDays(1))
-            if (!logged.Contains(day))
-                missing.Add(day);
-        if (missing.Count > 0)
-            return Blocked("tranche.missing_logs",
-                $"Thiếu {missing.Count} ngày nhật ký chăm sóc tới mốc (BR-145): {FirstFew([.. missing.Select(d => d.ToString("dd/MM"))])}.", "Operator");
+        var issues = new List<DossierIssue>();
+        AddIssue(issues, null, "tranche.missing_logs", Keys(MidCycleJournal.Missing(from, until, logs.Select(l => l.Date).ToHashSet())), "Operator",
+            days => $"Thiếu {days.Count} ngày nhật ký chăm sóc tới mốc (BR-145): {Days(days)}.");
 
         // "Hộp đang nuôi" tại giờ gửi: cua đã được kiểm phẩm cân tận tay trước đó thì không tính, dù còn chờ giao trong hộp (BR-145).
         var open = await db.BoxAssignments.AsNoTracking()
@@ -72,13 +87,11 @@ public sealed partial class DisbursementService
         if (live)
         {
             var boxed = open.Select(a => a.CrabUnitId).ToHashSet();
-            var unboxed = crabs.Where(c => c.InventoryStatus is "Received" or "Holding" && !boxed.Contains(c.CrabUnitId)).Select(c => c.CrabCode).Order().ToList();
-            if (unboxed.Count > 0)
-                return Blocked("tranche.crab_without_box", $"Còn {unboxed.Count} con đang nuôi chưa gắn hộp: {FirstFew(unboxed)}.", "Operator");
+            AddIssue(issues, null, "tranche.crab_without_box",
+                crabs.Where(c => c.InventoryStatus is "Received" or "Holding" && !boxed.Contains(c.CrabUnitId)).Select(c => c.CrabCode).Order(), "Operator",
+                codes => $"Còn {codes.Count} con đang nuôi chưa gắn hộp: {FirstFew(codes)}.");
         }
-        if (open.Count == 0 && alive > 0)
-            return Blocked("tranche.dossier_reconciliation",
-                "Không còn hộp đang nuôi khi gửi mốc 2 nên không chốt được ảnh theo hộp; Admin cần đối soát hồ sơ gốc.", "Admin");
+        AddNoBoxIssue(issues, null, open.Count);
 
         var photosFrom = asOf - PhotoWindow;
         var slotIds = open.Select(a => a.SlotId).Distinct().ToList();
@@ -89,48 +102,86 @@ public sealed partial class DisbursementService
                         && p.Photo.CapturedAt >= a.AssignedAt && p.Photo.CapturedAt >= photosFrom && p.Photo.CapturedAt <= asOf)
                     .Select(p => p.Photo)]))
             .OrderBy(b => b.SlotCode).ToList();
-        var bare = boxes.Where(b => b.Photos.Count == 0).Select(b => b.SlotCode).ToList();
-        if (bare.Count > 0)
-        {
-            var noCrabHint = photos.Any(p => p.NoCrab && p.Photo.CapturedAt >= photosFrom)
-                ? " Ảnh mà AI không thấy cua không được tính; hãy kiểm tra hộp và chụp lại."
-                : "";
-            return Blocked("tranche.missing_box_photos",
-                $"Còn {bare.Count} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145): {FirstFew(bare)}.{noCrabHint}", "Operator");
-        }
+        var noCrabHint = photos.Any(p => p.NoCrab && p.Photo.CapturedAt >= photosFrom)
+            ? $" Ảnh mà AI không thấy cua không được tính{(live ? "; hãy kiểm tra hộp và chụp lại" : "")}."
+            : "";
+        AddBareBoxIssue(issues, null, boxes, live ? "trong 7 ngày qua" : $"trong 7 ngày trước {asOf.ToOffset(Vietnam):HH:mm dd/MM/yyyy}", noCrabHint);
 
         var snapshot = new MidCycleSnapshot(t0, mid, from, until, photosFrom, asOf, batch.CycleDays, alive,
             batch.FundedQuantity ?? batch.SeedQuantity, logs, boxes, []);
-        return new(null, new DossierPlan(snapshot, asOf, 0));
+        return new(issues, new DossierPlan(snapshot, asOf, 0));
     }
 
+    private static void AddNoBoxIssue(List<DossierIssue> issues, DossierConclusion? conclusion, int boxes)
+        => AddIssue(issues, conclusion, DossierReconciliation, boxes == 0 ? ["boxes"] : [], "Admin",
+            _ => "Không còn hộp đang nuôi khi gửi mốc 2 nên không chốt được ảnh theo hộp; Admin cần đối soát hồ sơ gốc.");
+
+    private static void AddBareBoxIssue(List<DossierIssue> issues, DossierConclusion? conclusion, IEnumerable<DossierBox> boxes, string window, string hint = "")
+        => AddIssue(issues, conclusion, "tranche.missing_box_photos", boxes.Where(b => b.Photos.Count == 0).Select(b => b.SlotCode), "Operator",
+            slots => $"Còn {slots.Count} hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ {window} (BR-145): {FirstFew(slots)}.{hint}");
+
     /// <summary>Đọc đúng bộ đã chốt: không đòi thêm ngày, không trượt khoảng ảnh, nhưng ảnh bị bác hay nhật ký bị mất vẫn chặn.</summary>
-    private async Task<MidCycleCheck> VerifyDossierAsync(Batch batch, MidCycleSnapshot snapshot, DateTimeOffset firstSubmittedAt, int version, CancellationToken ct)
+    private async Task<MidCycleCheck> VerifyDossierAsync(Batch batch, TrancheDossier stored, CancellationToken ct)
     {
+        var snapshot = MidCycleSnapshot.Parse(stored.SnapshotJson);
+        var issues = new List<DossierIssue>();
         var logIds = snapshot.Logs.Select(l => l.LogId).ToList();
-        var stillThere = await db.ProductionLogs.CountAsync(l => l.BatchId == batch.BatchId && l.Source == "Manual" && logIds.Contains(l.CareRecordId), ct);
-        if (stillThere < logIds.Count)
-            return Blocked("tranche.missing_logs", $"{logIds.Count - stillThere} nhật ký đã chốt lúc gửi không còn; Admin cần đối soát.", "Admin");
+        var stillThere = await db.ProductionLogs.Where(l => l.BatchId == batch.BatchId && l.Source == "Manual" && logIds.Contains(l.CareRecordId))
+            .Select(l => l.CareRecordId).ToListAsync(ct);
+        AddIssue(issues, snapshot.Conclusion, "tranche.missing_logs",
+            Keys(MidCycleJournal.Missing(snapshot.JournalFrom, snapshot.JournalTo, snapshot.Logs.Where(l => stillThere.Contains(l.LogId)).Select(l => l.Date).ToHashSet())),
+            "Admin", days => $"Hồ sơ đã chốt lúc gửi thiếu {days.Count} ngày nhật ký: {Days(days)}. Admin cần đối soát.");
+        AddNoBoxIssue(issues, snapshot.Conclusion, snapshot.Boxes.Count);
+        AddBareBoxIssue(issues, snapshot.Conclusion, snapshot.Boxes, "trong 7 ngày trước lúc gửi");
 
         var photos = await LoadBoxPhotosAsync(batch.BatchId, [.. snapshot.Boxes.Select(b => b.SlotId).Distinct()], ct);
+        var stayIds = snapshot.Boxes.Select(b => b.AssignmentId).ToList();
+        var stays = await db.BoxAssignments.AsNoTracking().Where(a => stayIds.Contains(a.InventoryRecordId))
+            .ToDictionaryAsync(a => a.InventoryRecordId, a => new { a.AssignedAt, a.LeftAt }, ct);
         var supplements = new List<long>();
         var lost = new List<string>();
-        foreach (var box in snapshot.Boxes)
+        foreach (var box in snapshot.Boxes.Where(b => b.Photos.Count > 0))
         {
-            if (box.Photos.Any(stored => photos.Any(p => p.Usable && p.Photo.Source == stored.Source && p.Photo.Id == stored.Id))) continue;
-            // Ảnh gốc bị bác: chỉ nhận ảnh được gửi thay đúng ảnh đó (ghi vào hồ sơ là bổ sung, không giả làm ảnh của kỳ gốc).
+            if (box.Photos.Any(kept => photos.Any(p => p.Usable && p.Photo.Source == kept.Source && p.Photo.Id == kept.Id))) continue;
+            // Ảnh gốc bị bác: chỉ nhận ảnh được gửi thay đúng ảnh đó (ghi vào hồ sơ là bổ sung, không giả làm ảnh của kỳ gốc) và chụp khi con cua
+            // còn trong hộp. Ảnh hộp trống chụp sau khi xuất cua không chứng minh được gì cho kỳ giữa vụ.
             var submitted = box.Photos.Where(p => p.Source == "Evidence").Select(p => p.Id).ToHashSet();
+            var stay = stays.GetValueOrDefault(box.AssignmentId);
             var replacement = photos.FirstOrDefault(p => p.Usable && p.SlotId == box.SlotId && p.ParentEvidenceId is { } parent && submitted.Contains(parent)
-                && (p.AssignmentId == null || p.AssignmentId == box.AssignmentId));
+                && (p.AssignmentId == null || p.AssignmentId == box.AssignmentId)
+                && stay is not null && p.Photo.CapturedAt >= stay.AssignedAt && (stay.LeftAt == null || p.Photo.CapturedAt < stay.LeftAt));
             if (replacement is null) lost.Add(box.SlotCode);
             else supplements.Add(replacement.Photo.Id);
         }
-        if (lost.Count > 0)
-            return Blocked("tranche.dossier_evidence_rejected",
-                $"Ảnh đã chốt lúc gửi của {lost.Count} hộp không còn hợp lệ: {FirstFew(lost)}. Hộ nuôi gửi ảnh thay cho đúng ảnh đó.", "Operator");
+        AddIssue(issues, snapshot.Conclusion, "tranche.dossier_evidence_rejected", lost, "Operator", slots =>
+            $"Ảnh đã chốt lúc gửi của {slots.Count} hộp không còn hợp lệ: {FirstFew(slots)}. Hộ nuôi gửi ảnh thay cho đúng ảnh đó khi cua còn trong hộp; cua đã rời hộp thì Admin kết luận.");
 
-        return new(null, new DossierPlan(snapshot with { SupplementEvidenceIds = supplements }, firstSubmittedAt, version));
+        return new(issues, new DossierPlan(snapshot with { SupplementEvidenceIds = supplements }, stored.FirstSubmittedAt, stored.VersionNo, stored.Source));
     }
+
+    /// <summary>
+    /// Ảnh thả đã dùng để duyệt mốc 1 mà về sau bị bác hoặc gắn cờ (GN13), chung cho xét mốc 2 và gửi lệnh mốc 2. Ảnh bị bác mà Admin đã
+    /// kết luận trong hồ sơ mốc 2 thì không tính nữa; ảnh đang gắn cờ luôn phải chờ người thẩm định.
+    /// </summary>
+    internal static async Task<List<(long Id, bool Flagged)>> BadM1EvidenceAsync(AppDbContext db, long batchId, long? receiptTrancheId, long midCycleTrancheId,
+        CancellationToken ct)
+    {
+        var stocking = db.BoxAssignments.Where(a => a.BatchId == batchId && a.Reason == "Stock" && a.LeaveReason != "Returned" && a.EvidenceId != null)
+            .Select(a => a.EvidenceId!.Value);
+        var bad = await db.Evidences.AsNoTracking()
+            .Where(e => e.BatchId == batchId && (e.ReviewStatus == "Rejected" || e.ReviewStatus == "Flagged")
+                && ((receiptTrancheId != null && e.ReleasedForTrancheId == receiptTrancheId) || stocking.Contains(e.EvidenceRecordId)))
+            .OrderBy(e => e.EvidenceRecordId).Select(e => new { e.EvidenceRecordId, Flagged = e.ReviewStatus == "Flagged" }).ToListAsync(ct);
+        if (bad.Count == 0) return [];
+        var accepted = (await LastConclusionAsync(db, midCycleTrancheId, ct))?.Accepted.Where(a => a.Code == M1EvidenceRejected).SelectMany(a => a.Items).ToHashSet() ?? [];
+        return [.. bad.Where(e => e.Flagged || !accepted.Contains($"{e.EvidenceRecordId}")).Select(e => (e.EvidenceRecordId, e.Flagged))];
+    }
+
+    private const string M1EvidenceRejected = "tranche.m1_evidence_rejected";
+
+    private static async Task<DossierConclusion?> LastConclusionAsync(AppDbContext db, long trancheId, CancellationToken ct)
+        => await db.TrancheDossiers.AsNoTracking().Where(d => d.PaymentRecordId == trancheId).OrderByDescending(d => d.VersionNo).Select(d => d.SnapshotJson)
+            .FirstOrDefaultAsync(ct) is { } json ? MidCycleSnapshot.Parse(json).Conclusion : null;
 
     private sealed record BoxPhoto(long SlotId, long? AssignmentId, long? ParentEvidenceId, bool Usable, bool NoCrab, DossierPhoto Photo);
 

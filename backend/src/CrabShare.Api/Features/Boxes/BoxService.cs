@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.Data.SqlClient;
@@ -177,6 +178,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             {
                 a.SlotId,
                 a.BatchId,
+                c.CrabUnitId,
                 c.CrabCode,
                 c.Condition,
                 c.ReceivedWeightG,
@@ -188,6 +190,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 x.SlotId,
                 x.BatchId,
                 b.BatchCode,
+                x.CrabUnitId,
                 x.CrabCode,
                 x.Condition,
                 x.ReceivedWeightG,
@@ -195,6 +198,9 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 x.AssignedAt,
             })
             .ToDictionaryAsync(x => x.SlotId, ct);
+        var pendingChecks = await HarvestQcGate.UnderVerification(db).AsNoTracking()
+            .Where(i => db.Batches.Any(b => b.BatchId == i.BatchId && b.OperatorId == member.OperatorId))
+            .ToDictionaryAsync(i => i.CrabUnitId!.Value, i => i.Kind, ct);
 
         var farmBatches = await db.Batches.AsNoTracking()
             .Where(b => b.OperatorId == member.OperatorId)
@@ -314,7 +320,8 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                     crab?.AssignedAt,
                     hasDead ? dead.CrabCode : null,
                     evidenceMap.GetValueOrDefault(s.SlotId),
-                    s.RackName);
+                    s.RackName,
+                    crab is null ? null : pendingChecks.GetValueOrDefault(crab.CrabUnitId));
             })
             .ToList();
 

@@ -14,11 +14,21 @@ public static class HarvestQcGate
     /// <summary>Lô không lưu nuôi (cân sau nhập nguồn) và Lô thử trạm không qua lịch thu hoạch.</summary>
     public static bool Applies(Batch batch) => batch.HasHolding && batch.Status != "GradingTest";
 
-    /// <summary>Lô còn cua cần người kiểm: cua ở hộp; Lô thanh lý sớm tính cả cua chưa xếp hộp vì những con đó cân thẳng.</summary>
-    public static Task<bool> HasCrabAsync(AppDbContext db, Batch batch, CancellationToken ct)
+    /// <summary>
+    /// Buổi kiểm đang diễn ra, kể cả lúc tạm dừng. Lô thanh lý tính từ khi bắt đầu cân tới khi chốt xong; trước và sau đó cua chết ghi ngay.
+    /// </summary>
+    public static async Task<bool> SessionOpenAsync(AppDbContext db, Batch batch, CancellationToken ct)
+        => Applies(batch) && (batch.Status == "Harvesting" || batch is { Status: "Liquidating", HarvestStartedAt: not null } &&
+            await db.HoldingOperations.AnyAsync(h => h.BatchId == batch.BatchId && h.Status != "Closed", ct));
+
+    /// <summary>
+    /// Lô còn cua cần người kiểm: cua ở hộp, cua đang chờ kết luận; Lô thanh lý sớm tính cả cua chưa xếp hộp vì những con đó cân thẳng.
+    /// </summary>
+    public static async Task<bool> HasCrabAsync(AppDbContext db, Batch batch, CancellationToken ct)
     {
         var stock = batch.Status == "Liquidating" ? Grading.MeasurementSessionService.WaitingStock(batch) : ["Holding"];
-        return db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && stock.Contains(c.InventoryStatus), ct);
+        return await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && stock.Contains(c.InventoryStatus), ct) ||
+               await CrabsUnderVerification(db, batch.BatchId).AnyAsync(ct);
     }
 
     public static Task<QcAssignment?> CurrentAsync(AppDbContext db, long batchId, CancellationToken ct)
@@ -28,14 +38,26 @@ public static class HarvestQcGate
     public static IQueryable<QcAssignment> Current(AppDbContext db)
         => db.QcAssignments.Where(a => a.AssignmentKind == QcAssignmentKinds.GradingSession && a.TargetType == "Batch" && a.Status == "Assigned");
 
-    /// <summary>Cua đang chờ xác minh hộp trống: không cân, không chuyển hộp, không tự ghi chết.</summary>
+    /// <summary>Cua đang chờ kết luận: không cân, không duyệt, không chuyển hộp, không phân bổ, không xuất.</summary>
     public static IQueryable<long> CrabsUnderVerification(AppDbContext db, long batchId)
         => UnderVerification(db).Where(i => i.BatchId == batchId).Select(i => i.CrabUnitId!.Value);
 
-    /// <summary>Sự cố hộp trống chưa kết luận của mọi Lô.</summary>
+    /// <summary>Hộp trống hoặc báo cáo cua chết chưa kết luận của mọi Lô.</summary>
     public static IQueryable<HarvestIncident> UnderVerification(AppDbContext db)
-        => db.HarvestIncidents.Where(i => i.Kind == HarvestIncidentKinds.MissingCrab &&
+        => db.HarvestIncidents.Where(i => (i.Kind == HarvestIncidentKinds.MissingCrab || i.Kind == HarvestIncidentKinds.DeathReport) &&
             (i.Status == "Open" || i.Status == "AwaitingDeathRecord") && i.CrabUnitId != null);
+
+    /// <summary>Lý do con cua đang bị khoá; hộp trống và cua chết là hai việc khác nhau, do hai người kết luận.</summary>
+    public static string PendingMessage(string kind) => kind == HarvestIncidentKinds.DeathReport
+        ? "Người nuôi đã báo con cua này chết. Chờ người kiểm xác nhận hoặc bác báo cáo."
+        : "Con cua đang được xác minh hộp trống. Chờ người nuôi giải trình trên trang Lô và Quản trị viên kết luận.";
+
+    /// <summary>Chặn thao tác trên con đang chờ kết luận. Gọi trong giao dịch của bên ghi, sau khi đã khoá kiểm toán.</summary>
+    public static async Task RequireSettledAsync(AppDbContext db, long crabUnitId, string errorCode, CancellationToken ct)
+    {
+        if (await UnderVerification(db).Where(i => i.CrabUnitId == crabUnitId).Select(i => i.Kind).FirstOrDefaultAsync(ct) is { } kind)
+            throw new BusinessRuleException(errorCode, PendingMessage(kind));
+    }
 
     public static bool ArrivedToday(QcAssignment? assignment, DateTimeOffset now)
         => assignment?.ArrivedAt is { } at && HarvestQcRules.VnDay(at) == HarvestQcRules.VnDay(now);

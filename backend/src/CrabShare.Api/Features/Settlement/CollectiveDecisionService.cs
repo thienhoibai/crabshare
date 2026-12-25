@@ -611,6 +611,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
 
     private async Task<bool> HasPendingQcAsync(long batchId, CancellationToken ct)
         => await db.CrabUnits.AnyAsync(c => c.BatchId == batchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)
+           || await HarvestQcGate.CrabsUnderVerification(db, batchId).AnyAsync(ct)
            || await db.GoodsReceipts.AnyAsync(r => r.BatchId == batchId && r.Status == "Inspecting", ct);
 
     private async Task<int> LockEligibleScopeAsync(long batchId, CollectiveDecision decision, DateTimeOffset now, CancellationToken ct)

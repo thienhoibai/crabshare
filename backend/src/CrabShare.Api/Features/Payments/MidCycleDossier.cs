@@ -29,12 +29,19 @@ public sealed record MidCycleSnapshot(
     IReadOnlyList<DossierSiteVisit> SiteVisits,
     string? ExplanationNote = null,
     long? ExplanationEvidenceId = null,
-    IReadOnlyList<long>? SupplementEvidenceIds = null)
+    IReadOnlyList<long>? SupplementEvidenceIds = null,
+    DossierConclusion? Conclusion = null)
 {
     public string ToJson() => JsonSerializer.Serialize(this, JsonSerializerOptions.Web);
 
     public static MidCycleSnapshot Parse(string json) => JsonSerializer.Deserialize<MidCycleSnapshot>(json, JsonSerializerOptions.Web)
         ?? throw new InvalidOperationException("Hồ sơ mốc giữa vụ rỗng.");
 }
+
+/// <summary>Một chỗ vướng Admin đã xét. Items là ngày nhật ký, mã hộp hoặc mã bằng chứng của đúng những gì đã xét.</summary>
+public sealed record AcceptedIssue(string Code, IReadOnlyList<string> Items);
+
+/// <summary>Kết luận "đủ căn cứ" của Admin, lưu cùng hồ sơ. Chỗ vướng phát sinh về sau không nằm trong Accepted nên vẫn chặn duyệt.</summary>
+public sealed record DossierConclusion(DateTimeOffset At, long ByUserId, string Reason, IReadOnlyList<AcceptedIssue> Accepted);
 
 public sealed record MidCycleDossierSummary(int Version, DateTimeOffset SubmittedAt, DateOnly JournalFrom, DateOnly JournalTo, int BoxCount, string Source);

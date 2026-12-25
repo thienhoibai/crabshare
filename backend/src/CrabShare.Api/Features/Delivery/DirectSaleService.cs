@@ -7,6 +7,7 @@ using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Payments;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -78,6 +79,7 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             if (!SellingStatuses.Contains(batch.Status))
                 throw new BusinessRuleException("sale.batch_not_selling", "Lô chưa hoàn tất kiểm phẩm cuối cùng, chưa tới giai đoạn bán hoặc đã đóng.");
             if (await db.CrabUnits.AnyAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding"), ct)
+                || await HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).AnyAsync(ct)
                 || await db.GoodsReceipts.AnyAsync(r => r.BatchId == batch.BatchId && r.Status == "Inspecting", ct))
                 throw new BusinessRuleException("sale.qc_not_finalized", "Còn cua chưa hoàn tất kiểm phẩm cuối cùng nên chưa được lập hoá đơn bán.");
             var crabs = await CrabsForSaleAsync(batch, req.CrabCodes, ct);

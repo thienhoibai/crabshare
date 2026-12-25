@@ -1,6 +1,7 @@
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Grading;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -151,6 +152,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
         var line = await db.SalesOrderLines.Include(l => l.Spec).SingleAsync(l => l.SalesRecordId == lineId, ct);
         var missing = tl.ConvertedCrabs - await db.InventoryAllocations.CountAsync(a => a.TrancheId == trancheId && a.LineId == lineId && a.ReleasedAt == null, ct);
         if (missing <= 0) return 0;
+        var underCheck = HarvestQcGate.CrabsUnderVerification(db, line.BatchId);
         if (line.MinGradeCode == GradeLabels.Below || line.Spec.SizeCode == GradeLabels.Out)
         {
             // Dòng mua cua loại 2 hoặc cua ngoài quy cách: chỉ bù bằng cua cùng khoảng cân và cùng loại.
@@ -158,7 +160,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
             var same = await (from c in db.CrabUnits
                               join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                               where c.BatchId == line.BatchId && c.InventoryStatus == "Graded" && d.IsCurrent && d.Status == "Approved"
-                                    && d.FinalSize == line.Spec.SizeCode && (d.FinalGrade == GradeLabels.Below) == below
+                                    && !underCheck.Contains(c.CrabUnitId) && d.FinalSize == line.Spec.SizeCode && (d.FinalGrade == GradeLabels.Below) == below
                                     && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
                               orderby d.DecidedAt
                               select new { Crab = c, Decision = d }).Take(missing).ToListAsync(ct);
@@ -169,6 +171,7 @@ public sealed class AllocationService(AppDbContext db, ICurrentUser me, TimeProv
                                 join d in db.GradeDecisions on c.CrabUnitId equals d.CrabUnitId
                                 join s in db.ProductSpecifications on d.SpecId equals s.OfferRecordId
                                 where c.BatchId == line.BatchId && c.InventoryStatus == "Graded" && d.IsCurrent && d.Status == "Approved" && !d.IsSubstandard
+                                      && !underCheck.Contains(c.CrabUnitId)
                                       && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null)
                                       && (s.OfferRecordId == line.SpecId || (allowSubstitution && s.CrabType == line.Spec.CrabType
                                           && s.SizeCode == line.Spec.SizeCode && s.GradeRank > line.Spec.GradeRank))

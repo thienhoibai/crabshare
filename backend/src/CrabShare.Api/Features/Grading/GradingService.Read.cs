@@ -69,13 +69,15 @@ public sealed partial class GradingService
                     ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
         await access.RequireOperatorOrAdminReadAsync(batch, ct);
         var received = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId, ct);
-        var current = await db.GradeDecisions.AsNoTracking().Where(d => d.BatchId == batch.BatchId && d.IsCurrent)
+        // Con đang chờ kết luận chỉ tính ở mục đó, kể cả khi đã có đề xuất hay đã duyệt hạng.
+        var underCheck = HarvestQcGate.CrabsUnderVerification(db, batch.BatchId);
+        var current = await db.GradeDecisions.AsNoTracking().Where(d => d.BatchId == batch.BatchId && d.IsCurrent && !underCheck.Contains(d.CrabUnitId))
             .Select(d => new { d.CrabUnitId, d.Status, d.IsSubstandard, d.SpecId, d.FinalSize, d.FinalGrade }).ToListAsync(ct);
         var decided = current.Select(c => c.CrabUnitId).ToHashSet();
         var notMeasured = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && (c.InventoryStatus == "Received" || c.InventoryStatus == "Holding")
                                                              && !db.GradeDecisions.Any(d => d.CrabUnitId == c.CrabUnitId && d.IsCurrent)
-                                                             && !CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).Contains(c.CrabUnitId), ct);
-        var verifying = await CrabShare.Api.Features.Quality.HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).CountAsync(ct);
+                                                             && !underCheck.Contains(c.CrabUnitId), ct);
+        var verifying = await underCheck.CountAsync(ct);
         var lost = await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId && c.InventoryStatus == "Lost", ct);
         var specIds = current.Where(c => c.Status == "Approved" && c.SpecId != null).Select(c => c.SpecId!.Value).Distinct().ToList();
         var specCodes = await db.ProductSpecifications.Where(s => specIds.Contains(s.OfferRecordId)).ToDictionaryAsync(s => s.OfferRecordId, s => s.SpecCode, ct);

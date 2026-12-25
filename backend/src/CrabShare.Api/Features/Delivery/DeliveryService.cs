@@ -9,6 +9,7 @@ using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Grading;
 using CrabShare.Api.Features.Holding;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Sales;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -171,6 +172,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             if (shipment.ScheduledAt >= deadline)
                 throw new ConflictException("delivery.invalid_departure", "Giờ xuất dự kiến phải trước giờ người mua hẹn nhận. Cần điều chỉnh lịch trước khi xuất.");
             var allocated = await db.InventoryAllocations.Where(a => a.TrancheId == shipment.TrancheId && a.ReleasedAt == null && a.Status == "Active").ToListAsync(ct);
+            var packed = allocated.Select(a => a.CrabUnitId).ToList();
+            if (await HarvestQcGate.CrabsUnderVerification(db, batch.BatchId).AnyAsync(id => packed.Contains(id), ct))
+                throw new ConflictException("delivery.crab_under_verification",
+                    "Đợt giao có con cua đã báo chết, đang chờ người kiểm kết luận. Kết luận xong mới xuất được chuyến.");
             if (!shipment.Lines.Select(l => l.LineId).Order().SequenceEqual(req.Lines.Select(l => l.LineId).Order()))
                 throw new BusinessRuleException("delivery.dispatch_lines", "Mỗi quy cách cần đúng một dòng cân.");
             var weightRanges = await DispatchWeightRangesAsync(shipment.TrancheId, now, ct);
