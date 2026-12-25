@@ -206,8 +206,7 @@ public sealed partial class DirectSaleService
     public async Task<int> SplitDueDistributionsAsync(CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var candidates = await db.Batches.AsNoTracking().Where(b => b.BatchMode == "P" && ((b.Status == "Selling"
-                && db.CollectiveDecisions.Any(d => d.BatchId == b.BatchId && d.DecisionKind == SurplusRound.DecisionKind && (d.Status == "Passed" || d.Status == "Rejected")))
+        var candidates = await db.Batches.AsNoTracking().Where(b => b.BatchMode == "P" && ((b.Status == "Selling" && b.SellingStartedAt != null)
                 || (b.Status == "Liquidating" && b.LiquidationDecisionId != null)))
             .ToListAsync(ct);
         var split = 0;
@@ -223,6 +222,14 @@ public sealed partial class DirectSaleService
             }
             if (SellingPolicy.SalesCloseAt(candidate) is not { } close) continue;
             var passed = await db.CollectiveDecisions.AnyAsync(d => d.BatchId == candidate.BatchId && d.DecisionKind == SurplusRound.DecisionKind && d.Status == "Passed", ct);
+            if (!passed)
+            {
+                // Chưa có kết quả giảm giá: chỉ chia khi nhà đầu tư đã chọn chia, hoặc cua còn quá ít để bán.
+                var votes = db.CollectiveDecisions.Where(d => d.BatchId == candidate.BatchId && d.DecisionKind == SurplusRound.DecisionKind);
+                if (await votes.AnyAsync(d => d.Status == "Open", ct)) continue;
+                if (!await votes.AnyAsync(d => d.Status == "Rejected", ct)
+                    && !await SurplusRound.TooFewToSellAsync(db, parameters, candidate.BatchId, now, ct)) continue;
+            }
             var due = passed ? (await SurplusRound.DiscountAsync(db, parameters, candidate, ct))?.EndsAt ?? close : close;
             if (now < due || !await SurplusRound.LeftoverCrabs(db, candidate.BatchId).AnyAsync(ct)) continue;
             if (await SplitAsync(candidate.BatchId, now, ct)) split++;

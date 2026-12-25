@@ -370,6 +370,12 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
             status = "Cancelled";
             reason = "SoldOut";
         }
+        else if (decision.DecisionKind == SurplusRound.DecisionKind && status != "Cancelled"
+            && await SurplusRound.TooFewToSellAsync(db, parameters, batch.BatchId, now, ct))
+        {
+            status = "Cancelled";
+            reason = "TooFew";
+        }
         decision.Status = status;
         decision.DecidedAt = now;
         decision.CloseReason = reason;
@@ -495,6 +501,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                         (d.Status == "Open" || (d.DecisionKind == SurplusRound.DecisionKind && d.Status != "Cancelled")), ct))
                     return false;
                 if (!await SurplusRound.LeftoverCrabs(db, batch.BatchId).AnyAsync(ct)) return false;
+                if (await SurplusRound.TooFewToSellAsync(db, parameters, batch.BatchId, now, ct)) return false;
                 var eligible = await voters.SharesAsync(batch, ct);
                 if (eligible.Count == 0) return false;
                 var local = closeAt.ToOffset(TimeSpan.FromHours(7));
@@ -577,6 +584,7 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 if (batch.Status != "Selling" || await db.CollectiveDecisions.AnyAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == SurplusRound.DecisionKind
                         && (d.Status == "Open" || d.Status == "Passed" || d.Status == "Rejected"), ct)) return;
                 if (!await SurplusRound.LeftoverCrabs(db, batch.BatchId).AnyAsync(ct)) return;
+                if (await SurplusRound.TooFewToSellAsync(db, parameters, batch.BatchId, now, ct)) return;
                 var eligible = await voters.SharesAsync(batch, ct);
                 // Phiếu lẽ ra mở ở 2 ngày cuối hạn bán; ghi đúng khung đó, kết quả có lúc áp dụng.
                 var shouldOpen = close.AddHours(-(double)await parameters.GetOrDefaultAsync(ParamKeys.SurplusVoteHours, 48, close, ct));

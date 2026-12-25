@@ -21,6 +21,8 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : 
         var investor = await Br15Scenario.CustomerAsync(f);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
         await Br15Scenario.InvestAsync(f, batch.Code, investor.UserId);
+        // Các Lô thử ở đây chỉ có vài con: để một đơn tối thiểu là 1 con cho vẫn đủ để biểu quyết và giảm giá.
+        await SetMinOrderCrabsAsync(1);
         var codes = new List<string>();
         await using (var db = f.OpenDb())
         {
@@ -61,6 +63,31 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : 
             await db.SaveChangesAsync();
         }
         return (batch, codes, investor.UserId, batch.Farmer.Client(f), f.Admin());
+    }
+
+    private async Task SetMinOrderCrabsAsync(int crabs)
+    {
+        await using var db = f.OpenDb();
+        await db.Database.ExecuteSqlAsync($"INSERT INTO dbo.platform_parameter (param_key, value, effective_from, note) VALUES ('MinOrderCrabs', {crabs}, SYSDATETIMEOFFSET(), N'Test')");
+    }
+
+    [Fact]
+    public async Task A_leftover_smaller_than_one_order_is_split_at_the_deadline_without_a_vote_or_discount()
+    {
+        var (batch, codes, _, _, _) = await SeedSellingPBatchAsync(expired14d: false, crabCount: 2, startedDaysAgo: 13);
+        await SetMinOrderCrabsAsync(3);
+        await AutoOpenAsync();
+        Assert.Empty(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal(0, await SplitDueAsync()); // còn hạn bán
+
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-14).AddMinutes(-1)));
+        await AutoOpenAsync();
+        Assert.Empty(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal(1, await SplitDueAsync());
+        await using var check = f.OpenDb();
+        var orders = await check.SalesOrders.Where(o => o.BatchId == batch.BatchId && o.OrderType == Distribution.OrderType).Select(o => o.OrderId).ToListAsync();
+        Assert.Equal(codes.Count, await check.InventoryAllocations.CountAsync(a => orders.Contains(a.OrderId) && a.ReleasedAt == null));
     }
 
     private async Task AutoOpenAsync()

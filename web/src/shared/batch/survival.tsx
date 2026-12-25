@@ -33,6 +33,7 @@ const SURPLUS_CLOSE_NOTE: Record<string, string> = {
   NoVotes: 'Không ai bỏ phiếu nên áp dụng mặc định: giảm giá và bán thêm trên web.',
   NoResult: 'Lô qua hạn bán mà còn cua và chưa có kết quả biểu quyết nên áp dụng mặc định: giảm giá và bán thêm trên web.',
   SoldOut: 'Phiếu được huỷ vì cua đã bán hết trước khi chốt.',
+  TooFew: 'Phiếu được huỷ vì cua còn lại ít hơn một đơn tối thiểu: hết hạn bán thì chia cho nhà đầu tư.',
   Superseded: 'Phiếu cũ hỏi có cho bán ngoài web không. Hệ thống không còn bán ngoài web nên phiếu này được huỷ.',
 }
 

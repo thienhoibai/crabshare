@@ -67,6 +67,16 @@ public static class SurplusRound
             && !db.InventoryAllocations.Any(a => a.CrabUnitId == c.CrabUnitId && a.ReleasedAt == null));
 
 
+    /// <summary>
+    /// Cua còn lại ít hơn một đơn tối thiểu: không ai đặt mua được nữa nên Lô không biểu quyết, không giảm giá,
+    /// hết hạn bán thì chia thẳng cho nhà đầu tư.
+    /// </summary>
+    public static async Task<bool> TooFewToSellAsync(AppDbContext db, PlatformParameters parameters, long batchId, DateTimeOffset now, CancellationToken ct)
+    {
+        var left = await LeftoverCrabs(db, batchId).CountAsync(ct);
+        return left > 0 && left < await parameters.GetIntAsync(ParamKeys.MinOrderCrabs, now, ct);
+    }
+
     /// <summary>Khách để quá hạn cọc (hết giờ giữ đơn mà chưa cọc) ở Lô này bao nhiêu đơn.</summary>
     public static Task<int> OverdueDepositsAsync(AppDbContext db, long batchId, long userId, CancellationToken ct)
         => db.SalesOrders.CountAsync(o => o.BatchId == batchId && o.CustomerId == userId && o.OrderType == "PreOrder"
