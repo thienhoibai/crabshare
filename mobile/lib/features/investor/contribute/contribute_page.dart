@@ -51,6 +51,7 @@ class _FundingBatchData {
     required this.remainingCapacity,
     required this.reservationMinutes,
     required this.isOpen,
+    required this.status,
     required this.kycVerified,
     required this.riskAcknowledged,
     this.legalDossierVerified,
@@ -76,6 +77,7 @@ class _FundingBatchData {
   final int remainingCapacity;
   final int reservationMinutes;
   final bool isOpen;
+  final String status;
   final bool kycVerified;
   final bool? legalDossierVerified;
   final bool blockedByOperatorRole;
@@ -93,7 +95,7 @@ class _FundingBatchData {
   final int myMin;
   final int myMax;
 
-  /// Vì sao lúc này tôi không góp được: WaitingForHolds, InvestorLimit, Full; null là góp được.
+  /// Vì sao lúc này tôi không góp được: WaitingForHolds, WaitingForSignatures, InvestorLimit, Full; null là góp được.
   final String? amountBlock;
   final DateTime? waitUntil;
 
@@ -131,6 +133,7 @@ class _FundingBatchData {
       remainingCapacity: remainingCapacity,
       reservationMinutes: intOf(j, 'reservationMinutes', 15),
       isOpen: boolOf(j, 'isOpen', true),
+      status: str(j, 'status'),
       kycVerified: boolOf(me, 'kycVerified'),
       legalDossierVerified: me['legalDossierVerified'] as bool?,
       blockedByOperatorRole: boolOf(me, 'blockedByOperatorRole'),
@@ -208,6 +211,9 @@ class _ContributePageState extends ConsumerState<ContributePage> {
   // Lô ký trước trả sau
   /// Các khoản góp của tôi ở Lô này.
   List<MyContribution> _mine = const [];
+
+  /// Khoản đã trả tiền của tôi có bản ký tay đang chờ Admin đối chiếu.
+  bool _scanWaiting = false;
 
   /// Khoản giữ chỗ thấy gần nhất; tự huỷ hoặc rút lại thì quên đi, còn mất theo cách khác là hết hạn hoặc đã được xác nhận.
   MyContribution? _held;
@@ -356,8 +362,23 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       }
     }
 
+    // Đã trả tiền: đang chờ người nuôi ký hay chờ Admin đối chiếu bản ký tay. Không hỏi được thì giữ câu trả lời trước.
+    var scanWaiting = false;
+    if (held != null && held.paid) {
+      try {
+        final contracts = await ref.read(contractRepositoryProvider).mine();
+        scanWaiting = contracts.any(
+          (c) => c.batchCode == funding.batchCode && c.scanPending,
+        );
+      } catch (_) {
+        scanWaiting = _scanWaiting;
+      }
+      if (!mounted || seq != _loadSeq) return;
+    }
+
     final released = held == null && _funding?.reservation != null;
     setState(() {
+      _scanWaiting = scanWaiting;
       _funding = funding;
       _risk = risk;
       _mine = mine;
@@ -573,7 +594,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       context,
       title: 'Giữ chỗ ${formatVnd(amount)}',
       message:
-          'Lô ${f.batchCode} · Giữ chỗ trong ${f.reservationMinutes} phút để $next.',
+          'Lô "${f.title}" · Giữ chỗ trong ${f.reservationMinutes} phút để $next.',
       confirmLabel: 'Xác nhận giữ chỗ',
     );
     if (ok == null || !mounted) return;
@@ -708,7 +729,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
       context,
       title: 'Rút lại khoản góp',
       message:
-          'Bạn rút lại ${formatVnd(held.amount)} ở Lô ${held.batchCode}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.',
+          'Bạn rút lại ${formatVnd(held.amount)} ở Lô "${held.batchTitle}". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.',
       confirmLabel: 'Rút lại, hoàn đủ 100%',
       danger: true,
     );
@@ -1171,7 +1192,8 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         FlowNote('Đã hết thời gian giữ chỗ.', color: palette.danger),
       if (_refunding > 0)
         FlowNote(
-          'Khoản ${formatVnd(_refunding)} bạn đã chuyển đang được hoàn. Quản trị viên gửi lệnh hoàn tiền.',
+          'Khoản ${formatVnd(_refunding)} bạn đã chuyển đang được hoàn. '
+          '${_funding?.status == 'Cancelled' ? 'Hệ thống tự hoàn tiền về tài khoản của bạn.' : 'Quản trị viên gửi lệnh hoàn tiền.'}',
           color: palette.info,
         ),
     ];
@@ -1198,6 +1220,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
         OperatorWaitCard(
           held: held,
           fundingDeadline: f.fundingDeadline,
+          scanWaiting: _scanWaiting,
           busy: _busy,
           onOpenContract: () => _openContractOf(held.id),
           onWithdraw: _withdrawn?.id == held.id ? null : () => _withdraw(held),
@@ -1310,7 +1333,7 @@ class _ContributePageState extends ConsumerState<ContributePage> {
           children: [
             Text(closed),
             // Hết giờ giữ chỗ của người khác mà tôi vẫn đang phải chờ thì nói luôn cả hai giờ.
-            if (f.isOpen && block == 'WaitingForHolds' && blockedNote != null) ...[
+            if (f.isOpen && waitsForPlace(block) && blockedNote != null) ...[
               const SizedBox(height: 8),
               blockedNote,
             ],

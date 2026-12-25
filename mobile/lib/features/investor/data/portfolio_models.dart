@@ -173,13 +173,14 @@ class MyContribution {
     required this.amount,
     required this.status,
     required this.expiresAt,
+    this.batchTitle = '',
     this.paid = false,
     this.investorSigned,
     this.operatorSignDueAt,
     this.canWithdraw = false,
   });
   final int id, amount;
-  final String batchCode, status;
+  final String batchCode, batchTitle, status;
   final DateTime expiresAt;
 
   /// Tiền của khoản này đã về.
@@ -203,6 +204,7 @@ class MyContribution {
   factory MyContribution.fromJson(Json j) => MyContribution(
     id: intOf(j, 'contributionId'),
     batchCode: str(j, 'batchCode'),
+    batchTitle: str(j, 'batchTitle'),
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
     expiresAt: dateOf(j, 'expiresAt'),

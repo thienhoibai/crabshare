@@ -17,6 +17,10 @@ String ownLimitMessage(int maxPerInvestor, int mine) =>
     'Mỗi nhà đầu tư góp tối đa ${formatVnd(maxPerInvestor)} ở lô này. '
     'Bạn còn được góp ${formatVnd(math.max(0, maxPerInvestor - mine))}';
 
+/// Lô còn chỗ nhưng người khác đang giữ: chưa trả tiền (hết giờ thì nhả chỗ), hoặc đã trả tiền và chờ người nuôi ký.
+bool waitsForPlace(String? block) =>
+    block == 'WaitingForHolds' || block == 'WaitingForSignatures';
+
 /// Vì sao lúc này không góp được. [block] là `amountBlock` của máy chủ; câu chữ trùng với câu máy chủ trả khi từ chối giữ chỗ.
 String amountBlockMessage(
   String block, {
@@ -29,6 +33,13 @@ String amountBlockMessage(
     return waitUntil == null
         ? held
         : '$held Thử lại sau ${retryTime(waitUntil)}.';
+  }
+  if (block == 'WaitingForSignatures') {
+    const paid =
+        'Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.';
+    return waitUntil == null
+        ? paid
+        : '$paid Xem lại sau ${retryTime(waitUntil)}.';
   }
   if (block == 'InvestorLimit' && maxPerInvestor != null) {
     final limit = ownLimitMessage(maxPerInvestor, mine);
@@ -48,9 +59,9 @@ String retryTime(DateTime at) {
   return '${formatTime(up)} ngày ${formatDate(up)}';
 }
 
-String _closingNote(DateTime deadline) =>
+String _closingNote(DateTime deadline, {bool scanWaiting = false}) =>
     'Lô đóng lúc ${dateTimeText(deadline)}. '
-    'Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.';
+    '${scanWaiting ? 'Hợp đồng chưa đủ chữ ký' : 'Người nuôi chưa ký'} trước giờ đó thì bạn được hoàn đủ.';
 
 /// Một câu báo của luồng góp vốn, nền nhạt theo [color].
 class FlowNote extends StatelessWidget {
@@ -138,12 +149,16 @@ class OperatorWaitCard extends StatelessWidget {
     super.key,
     required this.held,
     required this.fundingDeadline,
+    required this.scanWaiting,
     required this.busy,
     required this.onOpenContract,
     required this.onWithdraw,
   });
   final MyContribution held;
   final DateTime? fundingDeadline;
+
+  /// Bản ký tay đang chờ Admin đối chiếu: người nuôi không ký số được, nên không nói là chờ họ ký.
+  final bool scanWaiting;
   final bool busy;
   final VoidCallback onOpenContract;
 
@@ -157,11 +172,13 @@ class OperatorWaitCard extends StatelessWidget {
     final wait = held.canWithdraw
         ? 'Hợp đồng chưa đủ chữ ký sau 24 giờ. '
               'Bạn rút lại được và được hoàn đủ 100%.'
+        : scanWaiting
+        ? 'Bản ký tay đang chờ Admin đối chiếu.'
         : 'Chờ người nuôi ký${due == null ? '' : ' trước ${dateTimeText(due)}'}.';
     return [
       'Đã nhận $amount.',
       wait,
-      if (deadline != null) _closingNote(deadline),
+      if (deadline != null) _closingNote(deadline, scanWaiting: scanWaiting),
     ].join(' ');
   }
 

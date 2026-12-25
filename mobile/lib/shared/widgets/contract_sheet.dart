@@ -31,6 +31,7 @@ class ContractDetail {
     required this.contractId,
     required this.contractNo,
     required this.batchCode,
+    required this.batchTitle,
     required this.amount,
     required this.status,
     required this.operatorName,
@@ -43,11 +44,14 @@ class ContractDetail {
     required this.signatures,
     this.nextSigner,
     this.awaitingPayment = false,
+    this.operatorSignDueAt,
+    this.canWithdraw = false,
   });
 
   final int contractId;
   final String contractNo;
   final String batchCode;
+  final String batchTitle;
   final int amount;
   final String status; // Draft | OperatorSigned | InvestorSigned | FullySigned | Void
   final String operatorName;
@@ -56,6 +60,12 @@ class ContractDetail {
 
   /// Lô ký trước trả sau: nhà đầu tư đã ký, người nuôi chờ tiền về rồi mới ký được.
   final bool awaitingPayment;
+
+  /// Hạn người nuôi ký, chỉ có khi tiền đã về và khoản góp còn giữ chỗ ở Lô ký trước trả sau.
+  final DateTime? operatorSignDueAt;
+
+  /// Quá hạn mà hợp đồng chưa đủ chữ ký: nhà đầu tư đang xem rút lại được.
+  final bool canWithdraw;
   final bool canSign;
   final String currentHash;
   final String templateVersion;
@@ -70,12 +80,15 @@ class ContractDetail {
     contractId: intOf(j, 'contractId'),
     contractNo: str(j, 'contractNo'),
     batchCode: str(j, 'batchCode'),
+    batchTitle: str(j, 'batchTitle'),
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
     operatorName: str(j, 'operatorName'),
     investorName: str(j, 'investorName'),
     nextSigner: strOrNull(j, 'nextSigner'),
     awaitingPayment: boolOf(j, 'awaitingPayment'),
+    operatorSignDueAt: dateOrNull(j, 'operatorSignDueAt'),
+    canWithdraw: boolOf(j, 'canWithdraw'),
     canSign: boolOf(j, 'canSign'),
     currentHash: str(j, 'currentHash'),
     templateVersion: str(j, 'templateVersion'),
@@ -89,10 +102,12 @@ class ContractDetail {
 }
 
 /// Mở bottom sheet xem chi tiết hợp đồng, kiểm tra tiến trình ký 2 bên, tải PDF và ký số trực tiếp.
+/// [onWithdraw] nhận mã Lô và mở trang góp vốn, nơi rút lại được khoản quá hạn ký; trang góp vốn tự có nút rút nên để null.
 Future<bool?> showContractSheet(
   BuildContext context, {
   required int contractId,
   String? waitingForRole,
+  ValueChanged<String>? onWithdraw,
 }) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -103,6 +118,7 @@ Future<bool?> showContractSheet(
       child: _ContractSheetBody(
         contractId: contractId,
         waitingForRole: waitingForRole,
+        onWithdraw: onWithdraw,
       ),
     ),
   );
@@ -112,10 +128,12 @@ class _ContractSheetBody extends ConsumerStatefulWidget {
   const _ContractSheetBody({
     required this.contractId,
     this.waitingForRole,
+    this.onWithdraw,
   });
 
   final int contractId;
   final String? waitingForRole;
+  final ValueChanged<String>? onWithdraw;
 
   @override
   ConsumerState<_ContractSheetBody> createState() => _ContractSheetBodyState();
@@ -196,7 +214,7 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
       context,
       title: 'Ký số hợp đồng ${detail.contractNo}',
       message:
-          'Lô ${detail.batchCode} · Vốn góp ${formatVnd(detail.amount)}. $consequence',
+          'Lô "${detail.batchTitle}" · Vốn góp ${formatVnd(detail.amount)}. $consequence',
       confirmLabel: 'Xác nhận ký số',
     );
     if (ok == null || !mounted) return;
@@ -216,11 +234,13 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
         _changed = true;
       });
       _schedulePoll(updated);
-      // Lô ký trước trả sau: ký xong mà không tới bước chuyển khoản là chỗ đã hết hạn trong lúc ký.
+      // Lô ký trước trả sau: ký xong mà không chờ chuyển khoản, cũng không phải đã trả tiền (ký lại sau khi Admin trả
+      // bản ký tay), là chỗ đã hết hạn trong lúc ký.
       final holdEnded =
           detail.signsBeforePaying &&
           updated.status == 'InvestorSigned' &&
-          !updated.awaitingPayment;
+          !updated.awaitingPayment &&
+          updated.operatorSignDueAt == null;
       final toastMsg = switch (updated.status) {
         _ when updated.awaitingPayment =>
           'Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.',
@@ -311,6 +331,8 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
               : 'Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.'
         : lapsed
         ? 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.'
+        : detail.canWithdraw
+        ? 'Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.'
         : isOperator && detail.signsBeforePaying
         ? 'Nhà đầu tư chưa ký. Bạn ký sau khi họ ký và chuyển tiền.'
         : null;
@@ -418,6 +440,17 @@ class _ContractSheetBodyState extends ConsumerState<_ContractSheetBody> {
                             Text(
                               note,
                               style: Theme.of(context).textTheme.bodyMedium,
+                            ),
+                          ],
+                          if (detail.canWithdraw &&
+                              widget.onWithdraw != null) ...[
+                            const SizedBox(height: 8),
+                            OutlinedButton(
+                              onPressed: () {
+                                Navigator.of(context).pop(_changed);
+                                widget.onWithdraw!(detail.batchCode);
+                              },
+                              child: const Text('Xem và rút lại'),
                             ),
                           ],
                           const SizedBox(height: 10),

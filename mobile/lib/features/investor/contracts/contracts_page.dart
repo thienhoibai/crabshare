@@ -28,18 +28,19 @@ class ContractsPage extends ConsumerWidget {
       ref.invalidate(portfolioProvider);
     }
 
+    Future<void> openContribution(String batchCode) async {
+      await context.push(Routes.investorContribute(batchCode));
+      if (context.mounted) reload();
+    }
+
     Future<void> openContract(int contractId) async {
       final changed = await showContractSheet(
         context,
         contractId: contractId,
         waitingForRole: 'Operator',
+        onWithdraw: openContribution,
       );
-      if (changed == true) reload();
-    }
-
-    Future<void> openPayment(String batchCode) async {
-      await context.push(Routes.investorContribute(batchCode));
-      if (context.mounted) reload();
+      if (changed == true && context.mounted) reload();
     }
 
     return Scaffold(
@@ -69,9 +70,9 @@ class ContractsPage extends ConsumerWidget {
             if (firstUnpaid != null) ...[
               FilledButton.icon(
                 style: FilledButton.styleFrom(backgroundColor: palette.accent),
-                onPressed: () => openPayment(firstUnpaid.batchCode),
+                onPressed: () => openContribution(firstUnpaid.batchCode),
                 icon: const Icon(Icons.qr_code_2_rounded, size: 18),
-                label: Text('Chuyển khoản cho Lô ${firstUnpaid.batchCode}'),
+                label: Text('Chuyển khoản cho Lô "${firstUnpaid.batchTitle}"'),
               ),
               const SizedBox(height: 14),
             ],

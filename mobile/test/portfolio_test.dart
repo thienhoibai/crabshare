@@ -135,12 +135,12 @@ void main() {
 
     expect(find.text('Việc cần làm'), findsOneWidget);
     expect(find.text('Xác minh danh tính'), findsOneWidget);
-    expect(find.text('Chuyển khoản cho Lô CS-F1'), findsOneWidget);
+    expect(find.text('Chuyển khoản cho Lô "Lô đang gọi vốn"'), findsOneWidget);
     expect(find.text('Ký hợp đồng HD-15'), findsOneWidget);
     expect(find.text('Biểu quyết: Thanh lý sớm'), findsOneWidget);
     expect(find.text('Xem bảng quyết toán Lô CS-P1'), findsOneWidget);
 
-    await tapVisible(tester, find.text('Chuyển khoản cho Lô CS-F1'));
+    await tapVisible(tester, find.text('Chuyển khoản cho Lô "Lô đang gọi vốn"'));
     expect(find.byType(ContributePage), findsOneWidget);
     await tester.tap(find.byIcon(Icons.arrow_back_rounded));
     await settle(tester);

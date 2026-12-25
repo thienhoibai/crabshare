@@ -1,3 +1,4 @@
+import 'package:crabshare_mobile/app/routes.dart';
 import 'package:crabshare_mobile/core/api/api_client.dart';
 import 'package:crabshare_mobile/core/auth/session.dart';
 import 'package:crabshare_mobile/features/investor/contracts/contracts_page.dart';
@@ -19,6 +20,9 @@ import 'helpers/operator_core_fixtures.dart' show loadAppFonts;
 /// Lô ký trước trả sau (`signFirst`): bước đang mở suy từ dữ liệu máy chủ, mỗi người có mức góp riêng.
 /// Lô cũ (máy chủ không trả `signFirst`) giữ nguyên luồng tiền và chữ ký song song.
 const _code = 'CS-F1';
+
+/// Tên Lô trong khoản góp và hợp đồng mẫu của bài kiểm; câu báo nêu tên Lô, không nêu mã.
+const _title = 'Lô đang gọi vốn';
 const _fundingPath = '/api/funding/batches/$_code';
 
 /// Đủ cao để mọi thẻ của màn đều được dựng.
@@ -35,7 +39,7 @@ Map<String, dynamic> _hold({
   String? dueAt,
   String? expiresAt,
 }) => {
-  'contributionId': id, 'batchCode': _code, 'batchTitle': 'Lô đang gọi vốn', 'amount': 5000000, 'status': status,
+  'contributionId': id, 'batchCode': _code, 'batchTitle': _title, 'amount': 5000000, 'status': status,
   'reservedAt': _fromNow(const Duration(minutes: -1)), 'expiresAt': expiresAt ?? _fromNow(const Duration(minutes: 14)),
   'confirmedAt': null, 'paid': paid, 'investorSigned': signed, 'paidAt': null, 'operatorSignDueAt': dueAt,
   'canWithdraw': canWithdraw,
@@ -100,7 +104,7 @@ class _Server {
     final id = _contractIdOf(contributionId);
     return {
       'contractId': id, 'contractNo': 'HD-$id', 'status': signed ? 'InvestorSigned' : 'Draft', 'signingMethod': 'DigitalSignature',
-      'batchCode': _code, 'operatorName': 'HTX Phú Tân', 'investorName': 'Nguyễn Minh', 'contributionId': contributionId,
+      'batchCode': _code, 'batchTitle': _title, 'operatorName': 'HTX Phú Tân', 'investorName': 'Nguyễn Minh', 'contributionId': contributionId,
       'amount': 5000000, 'templateVersion': 'HDGV-2026.1', 'currentHash': 'sha256-abc', 'legalNotice': '',
       'signatures': [
         if (signed) {'role': 'Investor', 'signedAt': _fromNow(Duration.zero)},
@@ -108,6 +112,8 @@ class _Server {
       'nextSigner': signed ? 'Operator' : 'Investor',
       'canSign': !signed && held?['contributionId'] == contributionId,
       'awaitingPayment': signed && held?['paid'] != true,
+      'operatorSignDueAt': held?['operatorSignDueAt'],
+      'canWithdraw': held?['canWithdraw'] == true,
     };
   }
 
@@ -197,6 +203,24 @@ void main() {
     expect(find.textContaining('Đã báo người nuôi ký'), findsNothing);
     expect(find.text('Bước 3/5'), findsOneWidget);
     expect(find.byType(VietQrCard), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: đã trả tiền rồi ký lại sau khi bản ký tay bị trả thì không nói hết giờ giữ chỗ', (tester) async {
+    const due = '2099-12-13T05:00:00Z';
+    final server = _Server(held: _hold(paid: true, dueAt: due));
+    server.api.routes['POST /api/contracts/931/sign'] = (_) {
+      server.held = _hold(signed: true, paid: true, dueAt: due);
+      return server.contract(31);
+    };
+    await server.open(tester);
+    await tapVisible(tester, find.text('Xem hợp đồng'));
+    await tapVisible(tester, find.text('Ký số hợp đồng'));
+    await tapVisible(tester, find.text('Xác nhận ký số'));
+    await settle(tester);
+
+    expect(find.text('Đã ký hợp đồng. Đã báo người nuôi ký.'), findsOneWidget);
+    expect(find.textContaining('Đã hết thời gian giữ chỗ'), findsNothing);
     await _close(tester);
   });
 
@@ -331,6 +355,15 @@ void main() {
       amountBlockMessage('WaitingForHolds', mine: 0, waitUntil: DateTime(2099, 3, 5, 9, 30, 10)),
       'Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau 09:31 ngày 05/03/2099.',
     );
+    // Người góp trước đã trả tiền: chờ người nuôi ký, không phải chờ hết giờ giữ chỗ.
+    expect(
+      amountBlockMessage('WaitingForSignatures', mine: 0, waitUntil: DateTime(2099, 3, 5, 9, 30, 10)),
+      'Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước. Xem lại sau 09:31 ngày 05/03/2099.',
+    );
+    expect(
+      amountBlockMessage('WaitingForSignatures', mine: 0),
+      'Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.',
+    );
     expect(
       amountBlockMessage('InvestorLimit', mine: 29000000, maxPerInvestor: 30000000),
       'Mỗi nhà đầu tư góp tối đa 30.000.000 đ ở lô này. Bạn còn được góp 1.000.000 đ, thấp hơn mức góp ít nhất của lô.',
@@ -346,6 +379,18 @@ void main() {
     final server = _Server()..batch = {'myMin': 0, 'myMax': 0, 'amountBlock': 'Full'};
     await server.open(tester);
     expect(find.text('Lô đã nhận đủ vốn tối đa.'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: phần trống chờ người nuôi ký thì nói đúng việc đang chờ, kèm giờ tôi được giữ chỗ lại', (tester) async {
+    final server = _Server()
+      ..batch = {
+        'myMin': 0, 'myMax': 0, 'amountBlock': 'WaitingForSignatures', 'waitUntil': null, 'reserveBlockedUntil': '2099-03-05T02:30:10Z',
+      };
+    await server.open(tester);
+    expect(find.text('Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.'), findsOneWidget);
+    expect(find.textContaining('Bạn giữ chỗ lại được sau '), findsOneWidget);
     expect(find.byType(TextField), findsNothing);
     await _close(tester);
   });
@@ -438,6 +483,31 @@ void main() {
     await _close(tester);
   });
 
+  testWidgets('Lô mới: bản ký tay đang chờ Admin thì không nói là chờ người nuôi ký', (tester) async {
+    final server = _Server(held: _hold(paid: true, dueAt: '2099-12-13T05:00:00Z'));
+    server.api.get('/api/me/contracts', [
+      {...contractJson(id: 931, nextSigner: null, status: 'Draft'), 'signingMethod': 'OfflineUpload', 'group': 'AwaitingOther'},
+    ]);
+    await server.open(tester);
+    expect(find.textContaining('Đã nhận 5.000.000 đ. Bản ký tay đang chờ Admin đối chiếu.'), findsOneWidget);
+    expect(find.textContaining('Hợp đồng chưa đủ chữ ký trước giờ đó thì bạn được hoàn đủ.'), findsOneWidget);
+    expect(find.textContaining('Chờ người nuôi ký'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('Lô mới: đóng Lô mà chưa đủ chữ ký thì nói khoản đang được hoàn và ai gửi tiền', (tester) async {
+    final server = _Server()..past = [_hold(status: 'Expired', signed: true, paid: true)];
+    for (final (status, sender) in [
+      ('Sourcing', 'Quản trị viên gửi lệnh hoàn tiền.'),
+      ('Cancelled', 'Hệ thống tự hoàn tiền về tài khoản của bạn.'),
+    ]) {
+      server.batch = {'status': status, 'isOpen': false};
+      await server.open(tester);
+      expect(find.text('Khoản 5.000.000 đ bạn đã chuyển đang được hoàn. $sender'), findsOneWidget);
+      await _close(tester);
+    }
+  });
+
   testWidgets('Lô mới: người nuôi quá hạn ký thì rút lại được và được hoàn đủ', (tester) async {
     final server = _Server(
       held: _hold(signed: true, paid: true, canWithdraw: true, dueAt: _fromNow(const Duration(hours: -1))),
@@ -449,7 +519,7 @@ void main() {
     );
     await tapVisible(tester, find.widgetWithText(OutlinedButton, 'Rút lại, hoàn đủ 100%'));
     expect(
-      find.text('Bạn rút lại 5.000.000 đ ở Lô $_code. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.'),
+      find.text('Bạn rút lại 5.000.000 đ ở Lô "$_title". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.'),
       findsOneWidget,
     );
     await tapVisible(tester, find.widgetWithText(FilledButton, 'Rút lại, hoàn đủ 100%'));
@@ -553,8 +623,8 @@ void main() {
 
     test('phải ký trước thì nói ký, không nói chuyển khoản, và chỉ một dòng', () async {
       final draft = contractJson(id: 31, status: 'Draft')..['contributionStatus'] = 'Reserved';
-      expect(await titles(_hold(), [draft]), ['Ký hợp đồng rồi chuyển khoản, Lô $_code']);
-      expect(await titles(_hold()), ['Tiếp tục góp vốn Lô $_code']);
+      expect(await titles(_hold(), [draft]), ['Ký hợp đồng rồi chuyển khoản, Lô "$_title"']);
+      expect(await titles(_hold()), ['Tiếp tục góp vốn Lô "$_title"']);
       // Chỗ đã hết hạn mà job chưa huỷ hợp đồng: máy chủ xếp nó vào nhóm chờ bên kia, không mời ký nữa.
       final lapsed = {...draft, 'group': 'AwaitingOther'};
       expect(await titles(_hold(expiresAt: _fromNow(const Duration(minutes: -1))), [lapsed]), isEmpty);
@@ -562,12 +632,12 @@ void main() {
 
     test('đã ký thì chuyển khoản; đã trả tiền thì chỉ báo khi rút lại được', () async {
       final signed = contractJson(id: 31, nextSigner: 'Operator', status: 'InvestorSigned', awaitingPayment: true);
-      expect(await titles(_hold(signed: true), [signed]), ['Chuyển khoản cho Lô $_code']);
+      expect(await titles(_hold(signed: true), [signed]), ['Chuyển khoản cho Lô "$_title"']);
       const due = '2099-12-13T05:00:00Z';
       expect(await titles(_hold(signed: true, paid: true, dueAt: due)), isEmpty);
       expect(
         await titles(_hold(signed: true, paid: true, dueAt: due, canWithdraw: true)),
-        ['Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô $_code'],
+        ['Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "$_title"'],
       );
     });
 
@@ -576,7 +646,7 @@ void main() {
         final scan = {
           ...contractJson(id: 31, nextSigner: null, status: status), 'signingMethod': 'OfflineUpload', 'group': 'AwaitingOther',
         };
-        expect(await titles(_hold(signed: status == 'InvestorSigned'), [scan]), ['Tiếp tục góp vốn Lô $_code'], reason: status);
+        expect(await titles(_hold(signed: status == 'InvestorSigned'), [scan]), ['Tiếp tục góp vốn Lô "$_title"'], reason: status);
       }
     });
 
@@ -587,9 +657,9 @@ void main() {
 
     test('Lô cũ: chưa trả thì chuyển khoản và ký song song, đã trả thì chỉ còn ký', () async {
       final draft = contractJson(id: 31, nextSigner: null, status: 'Draft');
-      expect(await titles(_hold(), [draft]), ['Chuyển khoản cho Lô $_code', 'Ký hợp đồng HD-31']);
+      expect(await titles(_hold(), [draft]), ['Chuyển khoản cho Lô "$_title"', 'Ký hợp đồng HD-31']);
       expect(await titles(_hold(paid: true), [draft]), ['Ký hợp đồng HD-31']);
-      expect(await titles(_hold(paid: true)), ['Ký hợp đồng Lô $_code']);
+      expect(await titles(_hold(paid: true)), ['Ký hợp đồng Lô "$_title"']);
     });
 
     test('đã xác minh mà chưa có số CCCD thì mời xác minh lại', () async {
@@ -606,7 +676,7 @@ void main() {
       ]);
     await pumpInvestor(tester, api, home: const ContractsPage(), size: _tall);
     expect(find.text('Chờ bạn chuyển khoản'), findsOneWidget);
-    expect(find.text('Chuyển khoản cho Lô $_code'), findsOneWidget);
+    expect(find.text('Chuyển khoản cho Lô "$_title"'), findsOneWidget);
     expect(find.text('Tới lượt bạn ký'), findsNothing);
     await _close(tester);
   });
@@ -637,6 +707,25 @@ void main() {
     expect(find.textContaining('Bạn đã ký'), findsNothing);
     expect(find.text('Đang chờ ký'), findsNothing);
     expect(find.text('Ký số hợp đồng'), findsNothing);
+    await _close(tester);
+  });
+
+  testWidgets('hợp đồng của tôi: quá hạn người nuôi ký thì tờ hợp đồng mở được trang góp vốn để rút lại', (tester) async {
+    final server = _Server(
+      held: _hold(signed: true, paid: true, canWithdraw: true, dueAt: _fromNow(const Duration(hours: -1))),
+    );
+    server.api.get('/api/me/contracts', [contractJson(id: 931, nextSigner: 'Operator', status: 'InvestorSigned')]);
+    await pumpInvestor(tester, server.api, location: Routes.investorContracts, size: _tall);
+    await tapVisible(tester, find.text('HD-931'));
+    expect(find.text('Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.'), findsOneWidget);
+    await tapVisible(tester, find.text('Xem và rút lại'));
+    await settle(tester);
+    expect(find.byType(ContributePage), findsOneWidget);
+    expect(find.widgetWithText(OutlinedButton, 'Rút lại, hoàn đủ 100%'), findsOneWidget);
+    // Tờ hợp đồng mở từ trang góp vốn không mời mở lại chính trang đó.
+    await tapVisible(tester, find.text('Xem hợp đồng'));
+    expect(find.text('Hợp đồng HD-931'), findsOneWidget);
+    expect(find.text('Xem và rút lại'), findsNothing);
     await _close(tester);
   });
 
