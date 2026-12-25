@@ -38,7 +38,7 @@ test('đang giữ chỗ ở một Lô thì đầu danh sách nhắc chuyển kho
   const spot = reserved()
   api.get('/api/me/contributions', [...contributions, spot])
   await page.goto('/investor/batches')
-  await expect(page.getByText(`Đang giữ chỗ ${vnd(10_000_000)} ở Lô ${NEW} tới ${viDateTime(spot.expiresAt)}.`)).toBeVisible()
+  await expect(page.getByText(`Đang giữ chỗ ${vnd(10_000_000)} ở Lô "${fundingNew.title}" tới ${viDateTime(spot.expiresAt)}.`)).toBeVisible()
   await expect(page.getByRole('link', { name: 'Tiếp tục góp vốn', exact: true })).toHaveAttribute('href', `/investor/contribute/${NEW}`)
 })
 
@@ -54,7 +54,7 @@ test('nhắc đúng việc tiếp theo của khoản đang giữ: chưa ký, đ�
   for (const [extra, text, link] of cases) {
     api.get('/api/me/contributions', [reserved(extra)])
     await page.goto('/investor/batches')
-    const note = page.locator('.op-note').filter({ hasText: `ở Lô ${NEW}` })
+    const note = page.locator('.op-note').filter({ hasText: `ở Lô "${fundingNew.title}"` })
     await expect(note).toContainText(text)
     await expect(note.getByRole('link')).toHaveText(link)
     await expect(note.getByRole('link')).toHaveAttribute('href', `/investor/contribute/${NEW}`)

@@ -123,7 +123,7 @@ test.describe('tổng quan của người nuôi', () => {
         ...(status === 'FullySigned' ? [{ role: 'Operator', order: 1, signerName: 'Nguyễn Văn Năm', signedAt: daysFromNow(0), signedHash: 'c3'.repeat(32), providerReference: 'SIM-CA-Operator-1' }] : []),
         { role: 'Investor', order: 2, signerName: 'Lê Minh Khôi', signedAt: investorSignedAt, signedHash: 'b2'.repeat(32), providerReference: 'SIM-CA-Investor-1' },
       ],
-      nextSigner: status === 'InvestorSigned' ? 'Operator' : null, canSign: status === 'InvestorSigned', awaitingPayment: false, legalNotice: LEGAL_NOTICE,
+      nextSigner: status === 'InvestorSigned' ? 'Operator' : null, canSign: status === 'InvestorSigned', awaitingPayment: false, operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE,
     })
     let current = detail('InvestorSigned')
     api.get('/api/operator/contracts', () => [

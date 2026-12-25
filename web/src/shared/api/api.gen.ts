@@ -1028,6 +1028,8 @@ export interface ContractResponse {
   nextSigner: string | null
   canSign: boolean
   awaitingPayment: boolean
+  operatorSignDueAt: string | null
+  canWithdraw: boolean
   legalNotice: string
 }
 

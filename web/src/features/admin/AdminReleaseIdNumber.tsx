@@ -25,6 +25,7 @@ export default function AdminReleaseIdNumber({ user, onClose }: { user: AdminUse
       onConfirm={() => release.mutate({ reason: reason.trim() })}
       onClose={onClose}
     >
+      <p className="rd-muted">Từ lúc gỡ tới khi người này xác minh lại, tiền hoàn và tiền chi trả về tài khoản ngân hàng đã lưu của họ chưa gửi được.</p>
       <ReasonField value={reason} onChange={setReason} />
     </OpConfirm>
   )

@@ -17,9 +17,15 @@ export function ownLimitMessage(maxPerInvestor: number, mine: number | null) {
   return mine === null ? limit : `${limit}. Bạn còn được góp ${formatVnd(Math.max(0, maxPerInvestor - mine))}`
 }
 
+/** Lô còn chỗ nhưng người khác đang giữ: chưa trả tiền (hết giờ thì nhả chỗ), hoặc đã trả tiền và chờ người nuôi ký. */
+export const waitsForPlace = (f: FundingBatchResponse) => f.amountBlock === 'WaitingForHolds' || f.amountBlock === 'WaitingForSignatures'
+
 export function amountBlockMessage(f: FundingBatchResponse, mine: number | null) {
   if (f.amountBlock === 'WaitingForHolds') {
     return `Phần còn trống của lô đang được người khác giữ chỗ.${f.waitUntil ? ` Thử lại sau ${retryTime(f.waitUntil)}.` : ''}`
+  }
+  if (f.amountBlock === 'WaitingForSignatures') {
+    return `Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.${f.waitUntil ? ` Xem lại sau ${retryTime(f.waitUntil)}.` : ''}`
   }
   if (f.amountBlock === 'InvestorLimit' && f.maxPerInvestor !== null) {
     return `${ownLimitMessage(f.maxPerInvestor, mine)}${mine !== null && f.maxPerInvestor > mine ? ', thấp hơn mức góp ít nhất của lô.' : '.'}`

@@ -10,7 +10,7 @@ export default function AdminKycQueue() {
   const filters = useUrlFilters()
   const result = filters.get('result') || 'Failed'
   const checkType = filters.get('checkType')
-  const { q, search, note } = useAccountSearch(filters, 'Bấm Tìm theo số CCCD để tra.')
+  const { q, typed, search, note } = useAccountSearch(filters, 'Bấm Tìm theo số CCCD để tra.', true)
   const all = result === 'all'
   const list = useGet<PagedResultOfAdminKycResponse>(
     all ? '/api/admin/kyc-checks?result=' : '/api/admin/kyc-checks',
@@ -20,7 +20,7 @@ export default function AdminKycQueue() {
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên, email hoặc mã tài khoản" value={q} onSearch={search} />
+        <SearchBox label="Tìm lần kiểm tra" placeholder="Họ tên, email hoặc mã tài khoản" value={typed} onSearch={search} />
         <Select aria-label="Kết quả" value={result} onChange={(e) => filters.set({ result: e.target.value === 'Failed' ? null : e.target.value })}>
           {options('kyc').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           <option value="all">Mọi kết quả</option>

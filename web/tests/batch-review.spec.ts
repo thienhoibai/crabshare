@@ -144,7 +144,8 @@ test.describe('trang xét duyệt một Lô', () => {
     await expect(fact(page, 'Lưu nuôi')).toContainText('30 ngày')
     await expect(fact(page, 'Vốn tối thiểu khả thi')).toContainText(vnd(150_000_000))
     await expect(fact(page, 'Tỷ lệ cọc tối thiểu')).toContainText('30%')
-    await expect(fact(page, 'Góp tối thiểu')).toContainText(vnd(5_000_000))
+    // Mức góp đang lưu chỉ là số tạm: duyệt Lô mới chốt.
+    await expect(fact(page, 'Góp tối thiểu')).toContainText('Chốt khi duyệt')
     await expect(fact(page, 'Phí nền tảng')).toContainText('3% doanh thu')
 
     await page.getByRole('tab', { name: 'Chào giá' }).click()

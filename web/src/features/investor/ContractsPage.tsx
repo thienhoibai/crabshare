@@ -19,7 +19,7 @@ export default function ContractsPage() {
   // Máy chủ xếp hợp đồng chờ tôi ký lên đầu nên trang 1 luôn có nó.
   const selected = picked ?? list.data?.items.find(awaitsMySignature)?.contractId ?? null
   const contract = useContract(selected, 'Operator')
-  const signer = useSignActions(selected)
+  const signer = useSignActions(selected, true)
   const c = contract.data
   const pin = (id: number) => filters.set({ id, page: filters.page })
   const open = (id: number) => { signer.reset(); pin(id) }
@@ -77,6 +77,8 @@ export default function ContractsPage() {
                 {/* Ghim hợp đồng đang ký lên ?id=: ký xong nó không còn là "hợp đồng chờ tôi ký" nhưng vẫn phải hiện kết quả. */}
                 <ContractViewer contract={c} signer={{ ...signer, onSign: () => { pin(c.contractId); signer.onSign() } }} />
                 {c.awaitingPayment && <div className="op-formfoot"><a className="rd-btn rd-btn--primary" href={contributeHref(c.batchCode)}>Chuyển khoản</a></div>}
+                {/* Quá hạn mà chưa đủ chữ ký: trang góp vốn là nơi rút lại được. */}
+                {c.canWithdraw && <div className="op-formfoot"><a className="rd-btn rd-btn--ghost" href={contributeHref(c.batchCode)}>Xem và rút lại</a></div>}
               </OpPanel>
             )
       )}

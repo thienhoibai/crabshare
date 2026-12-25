@@ -9,7 +9,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
-import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
+import { contractDraftRequested, scanPending, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { useSignActions } from '../../../shared/contracts/useSignActions'
 import { OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, errorMessage, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
@@ -55,6 +55,7 @@ export function ContractStep({ batchCode, signFirst, fundingDeadline, pending, r
   // Danh sách không ghi mã khoản góp: giữ chỗ lại ngay sau khi hết giờ thì bản của khoản cũ còn trong đó tới khi job đóng chạy.
   const foreign = !!current && !!contract.data && contract.data.contributionId !== current.contributionId
   const c = foreign ? undefined : contract.data
+  const known = c ?? (current && contractOf(current))
   const loading = contracts.isPending || detail.isLoading || (contractId !== null && contract.isPending)
 
   // Khoản đang giữ chỗ mà chưa có hợp đồng (ví dụ mở thẳng bước này) thì tự lập từ mẫu; bước chuyển khoản đã nhờ lập thì chờ danh sách tải lại.
@@ -101,7 +102,9 @@ export function ContractStep({ batchCode, signFirst, fundingDeadline, pending, r
     >
       {/* Đã trả mà chưa đủ chữ ký (BR-072/073): khoản góp được giữ tới hạn gọi vốn của Lô (expiresAt); tới hạn mà chưa đủ chữ ký thì
           job gọi vốn cho khoản này hết hạn và lập lệnh hoàn đủ số đã trả. Ghi ở đầu để nhà đầu tư yên tâm trước khi ký. */}
-      {signFirst && current.operatorSignDueAt && <OperatorWait reservation={current} fundingDeadline={fundingDeadline} onWithdrawn={onWithdrawn} />}
+      {signFirst && current.operatorSignDueAt && (
+        <OperatorWait reservation={current} fundingDeadline={fundingDeadline} scanWaiting={!!known && scanPending(known)} onWithdrawn={onWithdrawn} />
+      )}
       {!signFirst && current.status === 'Reserved' && current.paid && (
         <OpNote tone="ok">
           Đã nhận {formatVnd(current.amount)}. Hạn ký hợp đồng: <strong>{formatDateTime(current.expiresAt)}</strong>.

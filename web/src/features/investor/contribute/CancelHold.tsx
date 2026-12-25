@@ -23,7 +23,7 @@ export function CancelHold({ reservation, note, onCancelled }: {
       {cancelling && (
         <OpConfirm
           title="Huỷ giữ chỗ"
-          sub={`${formatVnd(reservation.amount)} ở Lô ${reservation.batchCode}`}
+          sub={`${formatVnd(reservation.amount)} ở Lô "${reservation.batchTitle}"`}
           confirmLabel="Huỷ giữ chỗ"
           variant="danger"
           pending={cancel.isPending}

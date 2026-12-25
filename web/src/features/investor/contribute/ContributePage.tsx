@@ -245,7 +245,7 @@ function Flow({ f, failed, refresh }: {
 
       {withdrawn !== null && <OpNote tone="ok">Đã ghi nhận hoàn {formatVnd(withdrawn)}. Admin sẽ chuyển khoản hoàn cho bạn.</OpNote>}
       {lapsed && step === 'amount' && <OpNote tone="danger">Đã hết thời gian giữ chỗ.</OpNote>}
-      {refunding > 0 && <OpNote tone="info">Khoản {formatVnd(refunding)} bạn đã chuyển đang được hoàn. Quản trị viên gửi lệnh hoàn tiền.</OpNote>}
+      {refunding > 0 && <OpNote tone="info">Khoản {formatVnd(refunding)} bạn đã chuyển đang được hoàn. {f.status === 'Cancelled' ? 'Hệ thống tự hoàn tiền về tài khoản của bạn.' : 'Quản trị viên gửi lệnh hoàn tiền.'}</OpNote>}
 
       {!signFirst && (step === 'pay' || step === 'contract') && (
         <div className="inv-contribution-tasks">

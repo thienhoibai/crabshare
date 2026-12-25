@@ -1,4 +1,4 @@
-/* /admin/funding — Vốn vào theo Lô: đã xác nhận, đang giữ chỗ, tối thiểu khả thi, mục tiêu, giai đoạn gọi vốn, lệnh hoàn.
+/* /admin/funding — Các Lô đang gọi vốn hoặc đã huỷ, và Lô đã mở mà còn lệnh hoàn vốn góp chưa xong. Vốn vào theo Lô: đã xác nhận, đang giữ chỗ, tối thiểu khả thi, mục tiêu, giai đoạn gọi vốn, lệnh hoàn.
    GET /api/admin/funding/batches?q=&stage=&page=; ô số liệu tính trên mọi Lô, không theo bộ lọc. "Chạy chốt vốn ngay": POST /api/admin/funding/close-due (việc mà job nền tự chạy mỗi phút):
    hết hạn các khoản giữ chỗ quá hạn; Lô tới hạn gọi vốn được chốt vốn và mở nếu đủ vốn tối thiểu khả thi và đủ tỷ lệ đặt trước,
    không đủ thì Lô bị huỷ và lập lệnh hoàn. */

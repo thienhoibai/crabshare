@@ -81,7 +81,13 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
         { label: 'Lô', value: <span className="op-mono">{contract.batchCode}</span> },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
-        { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
+        {
+          label: 'Trạng thái',
+          value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge>
+            // Việc kế tiếp là của chính nhà đầu tư: người nuôi chỉ ký được khi tiền đã về.
+            : signer && contract.awaitingPayment ? <OpBadge tone="warn">Chờ bạn chuyển khoản</OpBadge>
+              : <StatusBadge kind="contract" value={contract.status} />,
+        },
       ]} />
     </>
   )

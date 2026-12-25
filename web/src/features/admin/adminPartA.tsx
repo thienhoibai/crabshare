@@ -24,28 +24,44 @@ export function ReasonField({ value, onChange, label = 'Lý do', hint, required 
 /** Cùng dạng máy chủ nhận: đúng 12 chữ số, bỏ khoảng trắng hai đầu. */
 export const isIdNumber = (value: string) => /^[0-9]{12}$/.test(value.trim())
 
-/** Chuỗi có chứa số CCCD, kể cả khi viết cách quãng bằng khoảng trắng, dấu chấm hay gạch nối. */
-const hasIdNumber = (value: string) => /[0-9]{12}/.test(value.replace(/[\s.\-\u2010-\u2015]/g, ''))
+/** Bỏ khoảng trắng, dấu chấm và gạch nối: số CCCD viết cách quãng vẫn là số CCCD. */
+const compact = (value: string) => value.replace(/[\s.\-\u2010-\u2015]/g, '')
+/** Chuỗi có chứa số CCCD. */
+const hasIdNumber = (value: string) => /[0-9]{12}/.test(compact(value))
+/** Phần đầu của một số CCCD đang gõ dở. Số điện thoại cũng có dạng này, nên chỉ dùng ở ô không tìm theo số điện thoại. */
+const startsIdNumber = (value: string) => /^0[0-9]{3,}$/.test(compact(value))
 
 /**
  * Từ khoá `q` của danh sách người dùng và hàng eKYC. Từ khoá nằm trên thanh địa chỉ (lịch sử trình duyệt, nhật ký máy chủ) nên số CCCD
  * không bao giờ được vào đây: gõ hoặc dán số thì không tìm, chỉ hiện `note`; mở đường dẫn có sẵn số thì bỏ nó khỏi địa chỉ.
+ * `partial`: ô tự tìm trong lúc gõ nên từ chối cả số đang gõ dở, và bỏ khỏi địa chỉ mấy chữ số đầu đã lỡ gửi. `typed` là chữ để lại
+ * trong ô: từ khoá bị từ chối vẫn nằm đó, nếu xoá thì phần gõ tiếp không còn giống số CCCD và sẽ được gửi đi.
  */
-export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>, where: string) {
-  const q = get('q')
-  const leaked = hasIdNumber(q)
-  const [refused, setRefused] = useState(leaked)
+export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>, where: string, partial = false) {
+  const refuses = (value: string) => hasIdNumber(value) || (partial && startsIdNumber(value))
+  const raw = get('q')
+  const leaked = refuses(raw)
+  const q = leaked ? '' : raw
+  const [last, setLast] = useState(leaked ? { term: '', q } : null)
+  // Địa chỉ đã sang từ khoá khác thì lần từ chối trước không còn liên quan.
+  const refused = last?.q === q ? last : null
   useEffect(() => {
     if (leaked) set({ q: null })
     // chỉ chạy khi địa chỉ vừa có số CCCD
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leaked])
   return {
-    q: leaked ? '' : q,
+    q,
+    typed: refused?.term ?? q,
     search: (term: string) => {
-      const refuse = hasIdNumber(term)
-      setRefused(refuse)
-      if (!refuse) set({ q: term })
+      if (!refuses(term)) {
+        setLast(null)
+        set({ q: term })
+        return
+      }
+      const begun = partial && /^[0-9]+$/.test(compact(q)) && compact(term).startsWith(compact(q))
+      setLast({ term, q: begun ? '' : q })
+      if (begun) set({ q: null })
     },
     note: refused ? <OpNote tone="info">Ô này không tìm theo số CCCD. {where}</OpNote> : null,
   }

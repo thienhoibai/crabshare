@@ -326,6 +326,43 @@ test('Lô mới: đã ký mà chưa trả thì trang hợp đồng nói bước 
   await page.goto(`/investor/contracts?id=${mine.contractId}`)
   await expect(page.getByText('Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.')).toBeVisible()
   await expect(page.getByText(/Chờ người nuôi ký/)).toHaveCount(0)
-  await expect(page.getByText('Chờ bạn chuyển khoản', { exact: true })).toBeVisible()
+  await expect(page.getByRole('table').getByText('Chờ bạn chuyển khoản', { exact: true })).toBeVisible()
+  await expect(fact(page, 'Trạng thái')).toContainText('Chờ bạn chuyển khoản')
   await expect(page.getByRole('link', { name: 'Chuyển khoản' })).toHaveAttribute('href', `/investor/contribute/${mine.batchCode}`)
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveCount(0)
+})
+
+test('Lô mới: người nuôi quá hạn ký thì trang hợp đồng có đường tới chỗ rút lại', async ({ page, api }) => {
+  const mine: ContractRow = { ...contractToSign, status: 'InvestorSigned', nextSigner: 'Operator', contributionStatus: 'Reserved' }
+  let overdue = false
+  api.get('/api/me/contracts/paged', contractListReply([mine], 'Investor'))
+  api.get(`/api/contracts/${mine.contractId}`, () => contractDetail(mine, {
+    canSign: false, canWithdraw: overdue,
+    signatures: [{ role: 'Investor', order: 2, signerName: mine.investorName, signedAt: mine.createdAt, signedHash: 'b2'.repeat(32), providerReference: 'SIG-IV-1' }],
+  }))
+  api.get(`/api/contracts/${mine.contractId}/file`, PDF)
+  await page.goto(`/investor/contracts?id=${mine.contractId}`)
+  await expect(page.getByText(/Chờ người nuôi ký là hợp đồng đủ chữ ký/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveCount(0)
+
+  overdue = true
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveAttribute('href', `/investor/contribute/${mine.batchCode}`)
+})
+
+test('ký bị từ chối ở trang hợp đồng thì báo lý do và tải lại hợp đồng', async ({ page, api }) => {
+  let row: ContractRow = { ...contractToSign, status: 'Draft', nextSigner: 'Investor', contributionStatus: 'Reserved' }
+  api.get('/api/me/contracts/paged', (call) => contractListReply([row], 'Investor')(call))
+  api.get(`/api/contracts/${row.contractId}`, () => contractDetail(row, { signatures: [] }))
+  api.get(`/api/contracts/${row.contractId}/file`, PDF)
+  api.post(`/api/contracts/${row.contractId}/sign`, () => {
+    row = { ...row, status: 'Void', nextSigner: null, contributionStatus: 'Expired' }
+    return reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' })
+  })
+  await page.goto(`/investor/contracts?id=${row.contractId}`)
+  await page.getByRole('checkbox', { name: 'Tôi đã đọc và đồng ý toàn bộ nội dung hợp đồng.' }).check()
+  await page.getByRole('button', { name: 'Xác nhận ký' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
+  await expect(page.getByText('Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
 })

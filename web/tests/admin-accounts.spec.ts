@@ -98,10 +98,14 @@ test.describe('Quản trị', () => {
       expect(api.calls.filter((c) => digits(c.path + JSON.stringify(c.query)).includes(ID_NUMBER))).toEqual([])
       expect(digits(page.url().split('?')[1])).toBe('')
 
-      // Số điện thoại 10 chữ số vẫn tìm như thường.
+      // Số điện thoại 10 chữ số vẫn tìm như thường ở danh sách người dùng. Hàng eKYC không tìm theo số điện thoại, nên coi là số đang gõ dở.
       await input.fill('0912 345 678')
       await input.press('Enter')
-      await expect.poll(() => api.sent('GET', list).at(-1)!.query.q).toBe('0912 345 678')
+      if (list === USERS) await expect.poll(() => api.sent('GET', list).at(-1)!.query.q).toBe('0912 345 678')
+      else {
+        await expect(page.getByText(hint)).toBeVisible()
+        expect(api.sent('GET', list)).toHaveLength(before)
+      }
     })
 
     test(`địa chỉ mở sẵn có số CCCD ở danh sách ${name}: bỏ khỏi địa chỉ và không gửi đi`, async ({ page, api }) => {
@@ -114,6 +118,32 @@ test.describe('Quản trị', () => {
       if (path.includes('tab=kyc')) await expect(page).toHaveURL(/tab=kyc/)
     })
   }
+
+  test('ô tìm eKYC tự tìm khi đang gõ: gõ chậm một số CCCD thì phần đầu không ở lại địa chỉ, phần gõ tiếp không gửi đi', async ({ page, api }) => {
+    await page.goto('/admin/users?tab=kyc')
+    const hint = page.getByText('Ô này không tìm theo số CCCD. Bấm Tìm theo số CCCD để tra.')
+    const input = page.getByLabel('Tìm lần kiểm tra')
+    await input.fill('001')
+    await expect(page).toHaveURL(/q=001/)
+    await input.pressSequentially('0')
+    await expect(hint).toBeVisible()
+    await expect(page).not.toHaveURL(/q=/)
+    // Ô giữ nguyên chữ đang gõ: gõ tiếp vẫn là số CCCD nên vẫn bị từ chối.
+    await expect(input).toHaveValue('0010')
+    await input.pressSequentially('990')
+    await page.waitForTimeout(500)
+    await input.pressSequentially('01234')
+    await page.waitForTimeout(500)
+    await expect(input).toHaveValue(ID_NUMBER)
+    await expect(hint).toBeVisible()
+    expect(api.sent('GET', KYC).map((c) => c.query.q ?? '').filter((q) => q.length > 3)).toEqual([])
+    await expect(page).not.toHaveURL(/q=/)
+
+    // Mã tài khoản không bắt đầu bằng 0 nên vẫn tìm được.
+    await input.fill('2041')
+    await expect.poll(() => api.sent('GET', KYC).at(-1)!.query.q).toBe('2041')
+    await expect(hint).toHaveCount(0)
+  })
 
   test('khoá rồi mở khoá tài khoản: bắt buộc lý do, trạng thái hiện theo máy chủ', async ({ page, api }) => {
     const user = serveUser(api)
@@ -366,6 +396,7 @@ test.describe('Quản trị', () => {
     const release = page.getByRole('dialog', { name: 'Gỡ CCCD', exact: true })
     await expect(release).toContainText(investorUser.fullName)
     await expect(release).toContainText(investorUser.email)
+    await expect(release).toContainText('tiền hoàn và tiền chi trả về tài khoản ngân hàng đã lưu của họ chưa gửi được')
     const confirm = release.getByRole('button', { name: 'Gỡ CCCD' })
     await expect(confirm).toBeDisabled()
     await release.getByLabel('Lý do').fill(' Gõ nhầm số khi duyệt ')

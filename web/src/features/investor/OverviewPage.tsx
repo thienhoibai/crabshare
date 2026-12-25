@@ -45,10 +45,10 @@ export default function OverviewPage() {
       // Đã trả ở Lô ký trước trả sau thì chỉ còn chờ người nuôi ký; quá hạn mới có việc: rút lại nếu muốn.
       .filter((c) => !c.operatorSignDueAt || c.canWithdraw)
       .map((c) => ({
-        title: c.canWithdraw ? `Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô ${c.batchCode}`
-          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, Lô ${c.batchCode}`
+        title: c.canWithdraw ? `Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "${c.batchTitle}"`
+          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, Lô "${c.batchTitle}"`
             // Chưa ký mà chưa có hợp đồng (Lô mới lập lúc vào bước hợp đồng) thì chưa biết việc kế tiếp là ký hay chuyển khoản.
-            : c.investorSigned && !c.paid && !scanned(c.batchCode) ? `Chuyển khoản cho Lô ${c.batchCode}` : `Tiếp tục góp vốn Lô ${c.batchCode}`,
+            : c.investorSigned && !c.paid && !scanned(c.batchCode) ? `Chuyển khoản cho Lô "${c.batchTitle}"` : `Tiếp tục góp vốn Lô "${c.batchTitle}"`,
         sub: c.canWithdraw ? `${formatVnd(c.amount)}, bạn rút lại được và được hoàn đủ 100%` : `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`,
         href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt),
       })),

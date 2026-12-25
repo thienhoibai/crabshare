@@ -9,7 +9,7 @@ import {
   DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, openFile, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
-import { amountBlockMessage, ownLimitMessage, retryTime } from './amountBlock'
+import { amountBlockMessage, ownLimitMessage, retryTime, waitsForPlace } from './amountBlock'
 import '../investorPages.css'
 
 export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
@@ -87,7 +87,7 @@ export function AmountStep({ f, hasConfirmed, mine, onReserved, onContract }: {
       <OpPanel title="Số tiền góp">
         <OpNote tone="info">{closed}</OpNote>
         {/* Hết giờ giữ chỗ của người khác mà tôi vẫn đang phải chờ thì nói luôn cả hai giờ. */}
-        {f.isOpen && f.amountBlock === 'WaitingForHolds' && blockedNote}
+        {f.isOpen && waitsForPlace(f) && blockedNote}
         <div className="op-formfoot">
           {hasConfirmed
             ? <OpBtn onClick={onContract}>Hợp đồng của khoản đã góp</OpBtn>

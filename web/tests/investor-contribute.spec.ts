@@ -38,7 +38,7 @@ const contractAt = (stage: Stage, c: ContributionResponse): ContractResponse => 
   finalHash: stage === 'FullySigned' ? HASH.FullySigned : null, fullySignedAt: stage === 'FullySigned' ? daysFromNow(0) : null, createdAt: daysFromNow(0),
   signatures: { Draft: [], OperatorSigned: [operatorSignature], InvestorSigned: [investorSignature], FullySigned: [operatorSignature, investorSignature] }[stage],
   nextSigner: stage === 'OperatorSigned' ? 'Investor' : stage === 'InvestorSigned' ? 'Operator' : null,
-  canSign: stage === 'Draft' || stage === 'OperatorSigned', awaitingPayment: false, legalNotice: LEGAL_NOTICE,
+  canSign: stage === 'Draft' || stage === 'OperatorSigned', awaitingPayment: false, operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE,
 })
 
 /** Đường cũ: nhà đầu tư đã tải lên file đã ký trước khi bỏ bước Admin duyệt; hợp đồng còn chờ Admin. */
@@ -461,7 +461,7 @@ test('quay lại khi đang giữ chỗ: lấy đúng một mã QR; huỷ giữ c
   await page.getByText('Tuỳ chọn khác').click()
   await page.getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
   const cancel = page.getByRole('dialog', { name: 'Huỷ giữ chỗ' })
-  await expect(cancel).toContainText(`${vnd(10_000_000)} ở Lô ${NEW}`)
+  await expect(cancel).toContainText(`${vnd(10_000_000)} ở Lô "${fundingNew.title}"`)
   await expect(cancel).toContainText('Đừng chuyển tiền theo mã cũ.')
   expect(api.sent('DELETE', '/api/contributions/905')).toEqual([])
   await cancel.getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
@@ -838,7 +838,8 @@ test('Lô mới: người nuôi quá hạn thì rút lại được, hộp xác 
   await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.`, { exact: false })).toBeVisible()
   await page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rút lại khoản góp' })
-  await expect(dialog).toContainText(`Bạn rút lại ${vnd(10_000_000)} ở Lô ${NEW}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.`)
+  await expect(dialog).toContainText(`Bạn rút lại ${vnd(10_000_000)} ở Lô "${fundingNew.title}". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.`)
+  await expect(dialog).not.toContainText(NEW)
   expect(api.writes()).toEqual([])
   await dialog.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
 
@@ -907,6 +908,16 @@ test('Lô mới: không góp được thì mỗi lý do có một câu như máy
   await page.goto(URL)
   await expect(page.getByText('Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau 09:31 ngày 05/03/2099.')).toBeVisible()
   await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
+
+  // Người góp trước đã trả tiền: chỗ chỉ trống khi người nuôi không ký kịp, không phải khi hết giờ giữ chỗ.
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'WaitingForSignatures', waitUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước. Xem lại sau 09:31 ngày 05/03/2099.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'WaitingForSignatures', reserveBlockedUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bạn giữ chỗ lại được sau 09:31 ngày 05/03/2099.')).toBeVisible()
 
   serveNew(api, null, {}, { ...blocked, amountBlock: 'Full' })
   await page.goto(URL)
@@ -1124,13 +1135,13 @@ test('Lô mới: máy chủ từ chối rút lại thì báo lý do và tải l�
   const server = serveNew(api, 'paid', { operatorSignDueAt: daysFromNow(-1), canWithdraw: true })
   api.post('/api/contributions/905/withdraw', () => {
     server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, operatorSignDueAt: DUE_AT, canWithdraw: false } }
-    return reply(422, { status: 422, code: 'contribution.not_withdrawable', detail: 'Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.' })
+    return reply(422, { status: 422, code: 'contribution.not_withdrawable', detail: 'Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.' })
   })
   await page.goto(URL)
   await page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
   const dialog = page.getByRole('dialog', { name: 'Rút lại khoản góp' })
   await dialog.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
-  await expect(dialog).toContainText('Chỉ rút lại được khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ.')
+  await expect(dialog).toContainText('Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.')
   await page.keyboard.press('Escape')
   await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`, { exact: false })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toHaveCount(0)
@@ -1149,10 +1160,40 @@ test('Lô mới: đã trả tiền thì nói giờ đóng Lô; đóng Lô mà ch
   await page.goto(URL)
   await expect(page.getByText(refunding)).toBeVisible()
 
+  // Lô huỷ thì hệ thống tự hoàn, không chờ Quản trị viên.
+  server.funding = { ...server.funding, status: 'Cancelled' }
+  await page.goto(URL)
+  await expect(page.getByText(`Khoản ${vnd(10_000_000)} bạn đã chuyển đang được hoàn. Hệ thống tự hoàn tiền về tài khoản của bạn.`)).toBeVisible()
+
   server.mine = [{ ...server.mine[0], status: 'Refunded' }]
   await page.goto(URL)
   await expect(page.getByText('Lô đã hết hạn hoặc đã chốt vốn.')).toBeVisible()
   await expect(page.getByText(refunding)).toHaveCount(0)
+})
+
+test('Lô mới: đã trả tiền mà bản ký tay đang chờ Admin thì không nói là chờ người nuôi ký', async ({ page, api }) => {
+  const server = serveNew(api, 'paid')
+  server.contract = uploaded(server.contract!)
+  await page.goto(URL)
+  await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Bản ký tay đang chờ Admin đối chiếu. Lô đóng lúc ${viTime(server.funding.fundingDeadline!)}. ` +
+    'Hợp đồng chưa đủ chữ ký trước giờ đó thì bạn được hoàn đủ.')).toBeVisible()
+  await expect(page.getByText(/người nuôi (chưa )?ký/i)).toHaveCount(0)
+})
+
+test('Lô mới: ký xong mà chỗ vừa hết giờ thì nói đúng như vậy, không nói đã báo người nuôi', async ({ page, api }) => {
+  const server = serveNew(api, 'unsigned')
+  api.post('/api/contracts/4905/sign', () => {
+    // Máy chủ nhận chữ ký, nhưng giờ giữ chỗ vừa qua: không còn chờ chuyển khoản, người nuôi không được báo.
+    const signed = contractAt('InvestorSigned', server.mine[0])
+    lapse(server)
+    server.contract = null
+    return signed
+  })
+  await page.goto(URL)
+  await signContract(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã hết thời gian giữ chỗ trong lúc ký. Giữ chỗ lại nếu bạn vẫn muốn góp.' })).toBeVisible()
+  await expect(page.getByText(/báo người nuôi/)).toHaveCount(0)
+  await expect(newStep(page, 3)).toBeVisible()
 })
 
 test('Lô mới: chưa tải được khoản góp thì không nêu số còn được góp', async ({ page, api }) => {

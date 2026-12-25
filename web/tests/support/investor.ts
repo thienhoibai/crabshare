@@ -230,7 +230,7 @@ export const contractDetail = (summary: ContractRow, extra: Partial<ContractResp
       { role: 'Operator', order: 1, signerName: 'Nguyễn Văn Năm', signedAt: at, signedHash: 'b2'.repeat(32), providerReference: `SIG-OP-${summary.contractId}` },
       ...(signed ? [{ role: 'Investor', order: 2, signerName: summary.investorName, signedAt: at, signedHash: 'f6'.repeat(32), providerReference: `SIG-IV-${summary.contractId}` }] : []),
     ],
-    nextSigner: summary.nextSigner, awaitingPayment: summary.awaitingPayment, canSign: summary.nextSigner === 'Investor', legalNotice: LEGAL_NOTICE, ...extra,
+    nextSigner: summary.nextSigner, awaitingPayment: summary.awaitingPayment, canSign: summary.nextSigner === 'Investor', operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE, ...extra,
   }
 }
 

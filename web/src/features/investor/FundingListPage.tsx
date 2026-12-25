@@ -26,7 +26,7 @@ export default function FundingListPage() {
 
       {reserved && next && (
         <OpNote>
-          {reserved.paid ? 'Đã nhận' : 'Đang giữ chỗ'} <b>{formatVnd(reserved.amount)}</b> ở Lô {reserved.batchCode}{next.detail}{' '}
+          {reserved.paid ? 'Đã nhận' : 'Đang giữ chỗ'} <b>{formatVnd(reserved.amount)}</b> ở Lô "{reserved.batchTitle}"{next.detail}{' '}
           <a className="op-link" href={contributeHref(reserved.batchCode)}>{next.action}</a>
         </OpNote>
       )}

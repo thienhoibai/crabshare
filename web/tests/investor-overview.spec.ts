@@ -2,7 +2,7 @@
 import type { ContributionResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, NEW, OPEN, RUN, contractToSign, contributions, kycUnverified, mockInvestor, panel, portfolioPage, reserved, running, settlementPaid, viDateTime,
+  DONE, NEW, OPEN, RUN, contractToSign, contributions, fundingNew, kycUnverified, mockInvestor, panel, portfolioPage, reserved, running, settlementPaid, viDateTime,
 } from './support/investor'
 import { withGroup, type ContractRow } from './support/lists'
 
@@ -59,7 +59,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   const todo = panel(page, 'Việc cần làm').getByRole('link')
   await expect(todo).toHaveText([
     /Xác minh danh tính.*Cần có trước khi góp vốn/,
-    new RegExp(`Tiếp tục góp vốn Lô ${NEW}`),
+    new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`),
     /Biểu quyết QD-2610-04-02: Thanh lý sớm/,
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
@@ -87,13 +87,13 @@ test('việc của khoản đang giữ ở Lô mới theo nhóm máy chủ trả
   const signed: ContractRow = { ...draft, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
   const scan = { signingMethod: 'OfflineUpload', nextSigner: null, awaitingPayment: false, group: 'AwaitingOther' }
   const cases: [string, Partial<ContributionResponse>, ContractRow, RegExp[]][] = [
-    ['chưa ký', {}, draft, [new RegExp(`Ký hợp đồng rồi chuyển khoản, Lô ${NEW}`)]],
-    ['đã ký, chưa trả', { investorSigned: true }, signed, [new RegExp(`Chuyển khoản cho Lô ${NEW}`)]],
-    ['bản quét chờ Admin', {}, { ...draft, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${NEW}`)]],
-    ['đã ký số rồi có bản quét', { investorSigned: true }, { ...signed, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${NEW}`)]],
+    ['chưa ký', {}, draft, [new RegExp(`Ký hợp đồng rồi chuyển khoản, Lô "${fundingNew.title}"`)]],
+    ['đã ký, chưa trả', { investorSigned: true }, signed, [new RegExp(`Chuyển khoản cho Lô "${fundingNew.title}"`)]],
+    ['bản quét chờ Admin', {}, { ...draft, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`)]],
+    ['đã ký số rồi có bản quét', { investorSigned: true }, { ...signed, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô "${fundingNew.title}"`)]],
     ['hết giờ giữ chỗ, job chưa chạy', { expiresAt: daysFromNow(-1) }, { ...draft, group: 'AwaitingOther' }, []],
     ['quá hạn người nuôi ký', { investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, { ...signed, awaitingPayment: false },
-      [new RegExp(`Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô ${NEW}`)]],
+      [new RegExp(`Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô "${fundingNew.title}"`)]],
     ['bản quét bị trả lại sau khi đã trả', { paid: true, operatorSignDueAt: daysFromNow(1) }, draft, [new RegExp(`Ký hợp đồng ${draft.contractNo}`)]],
   ]
   for (const [name, held, contract, titles] of cases) {

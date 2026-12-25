@@ -5,9 +5,11 @@ import { useQueryClient } from '@tanstack/react-query'
 import type { ContributionResponse } from '../../../shared/api/api.gen'
 import { OpBtn, OpConfirm, OpNote, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
 
-export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
+export function OperatorWait({ reservation, fundingDeadline, scanWaiting, onWithdrawn }: {
   reservation: ContributionResponse
   fundingDeadline: string | null
+  /** Bản ký tay đang chờ Admin đối chiếu: người nuôi không ký số được, nên không nói là chờ họ ký. */
+  scanWaiting: boolean
   onWithdrawn: (amount: number) => void
 }) {
   const queryClient = useQueryClient()
@@ -21,8 +23,8 @@ export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
       <OpNote tone="ok">
         {reservation.canWithdraw
           ? `Đã nhận ${formatVnd(reservation.amount)}. Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.`
-          : `Đã nhận ${formatVnd(reservation.amount)}. Chờ người nuôi ký trước ${formatDateTime(reservation.operatorSignDueAt)}.`}
-        {fundingDeadline && ` Lô đóng lúc ${formatDateTime(fundingDeadline)}. Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.`}
+          : `Đã nhận ${formatVnd(reservation.amount)}. ${scanWaiting ? 'Bản ký tay đang chờ Admin đối chiếu.' : `Chờ người nuôi ký trước ${formatDateTime(reservation.operatorSignDueAt)}.`}`}
+        {fundingDeadline && ` Lô đóng lúc ${formatDateTime(fundingDeadline)}. ${scanWaiting ? 'Hợp đồng chưa đủ chữ ký' : 'Người nuôi chưa ký'} trước giờ đó thì bạn được hoàn đủ.`}
       </OpNote>
       {reservation.canWithdraw && (
         <div className="op-formfoot">
@@ -32,7 +34,7 @@ export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
       {confirming && (
         <OpConfirm
           title="Rút lại khoản góp"
-          sub={`${formatVnd(reservation.amount)} ở Lô ${reservation.batchCode}`}
+          sub={`${formatVnd(reservation.amount)} ở Lô "${reservation.batchTitle}"`}
           confirmLabel="Rút lại, hoàn đủ 100%"
           variant="danger"
           pending={withdraw.isPending}
@@ -42,7 +44,7 @@ export function OperatorWait({ reservation, fundingDeadline, onWithdrawn }: {
           onClose={() => setConfirming(false)}
         >
           <p className="rd-muted">
-            Bạn rút lại {formatVnd(reservation.amount)} ở Lô {reservation.batchCode}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.
+            Bạn rút lại {formatVnd(reservation.amount)} ở Lô "{reservation.batchTitle}". Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.
           </p>
         </OpConfirm>
       )}

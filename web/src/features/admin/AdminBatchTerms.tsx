@@ -9,6 +9,7 @@ import { openFile } from '../../shared/api/hooks'
 import {
   Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
+import { BEFORE_APPROVAL } from '../../shared/batch/batchStages'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
@@ -307,7 +308,8 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
           <OpFacts items={[
             { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) },
             { label: 'Vốn tối thiểu khả thi', value: formatVnd(b.minViableCapital), tone: b.minViableCapital > b.targetCapital ? 'danger' : undefined },
-            { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+            // Mức góp chốt cùng lúc với phí nền tảng, khi Admin duyệt Lô.
+            { label: 'Góp tối thiểu', value: BEFORE_APPROVAL.includes(b.status) ? 'Chốt khi duyệt' : formatVnd(b.minContribution) },
             { label: 'Tỷ lệ cọc tối thiểu', value: b.minPreorderRatioPct != null ? `${formatNumber(b.minPreorderRatioPct)}%` : 'Chưa khai', tone: b.minPreorderRatioPct == null ? 'danger' : undefined },
             { label: 'Phí nền tảng', value: b.platformFeeRatePct !== null ? `${formatNumber(b.platformFeeRatePct)}% doanh thu` : 'Chốt khi duyệt' },
           ]} />
