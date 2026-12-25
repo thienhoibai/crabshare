@@ -87,7 +87,7 @@ Các Bên thống nhất ký Hợp đồng với các điều khoản sau:
 3. Khi Vốn đã xác nhận đạt 100% Vốn mục tiêu và tỷ lệ đặt trước đạt mức tại điểm (b), Bên A hoặc quản trị viên có thể mở Lô sớm. Nếu không, Lô mở khi hết hạn gọi vốn và đạt cả hai điều kiện: (a) Vốn đã xác nhận không thấp hơn vốn tối thiểu khả thi {{batch.min_viable_capital}} đồng; (b) tỷ lệ đặt trước không thấp hơn {{param.min_preorder_pct}}%.
 4. Lô không mở, hoặc Lô bị huỷ trước khi mở, thì vốn góp được hoàn 100% tự động, không cần Bên B yêu cầu, và Hợp đồng chấm dứt; không Bên nào phải bồi thường cho Bên kia vì lý do này.
 5. Lô mở thì Bên A chỉ mua và nuôi Số con được cấp vốn; phần vốn lẻ không đủ một con được hoàn cho các nhà đầu tư theo Tỷ lệ vốn.
-6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này và khi thanh lý sớm theo Điều 12.
+6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này, khi Lô không thể triển khai sau chốt vốn và khi thanh lý sớm theo Điều 12.
 
 ## Điều 5. Tỷ lệ vốn
 1. Tỷ lệ vốn của Bên B được tính theo công thức:

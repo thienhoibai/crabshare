@@ -821,7 +821,7 @@ public sealed class ContractService(
                   + $"Khi tiền đã về, Bên A ký trong {Funding.FundingPolicy.OperatorSignHours} giờ và không muộn hơn hạn gọi vốn. "
                   + $"Quá {Funding.FundingPolicy.OperatorSignHours} giờ mà Hợp đồng chưa đủ chữ ký của hai Bên, kể cả khi bản ký tay chưa được đối chiếu xong, "
                   + "Bên B có quyền rút lại khoản góp, được hoàn đủ 100% và Hợp đồng chấm dứt. "
-                  + "Nếu hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay."
+                  + "Nếu Bên B chưa ký số mà hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay."
                 : "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.",
             ["batch.signing_sequence"] = signFirst ? "Bên B ký trước, Bên A ký sau khi khoản góp đã được trả đủ" : "Bên nào ký trước cũng hợp lệ",
             ["batch.delivery_radius_km"] = Pct(batch.DeliveryRadiusKm),

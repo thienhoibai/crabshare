@@ -479,7 +479,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         + "Khi tiền đã về, Bên A ký trong 24 giờ và không muộn hơn hạn gọi vốn. "
         + "Quá 24 giờ mà Hợp đồng chưa đủ chữ ký của hai Bên, kể cả khi bản ký tay chưa được đối chiếu xong, Bên B có quyền rút lại khoản góp, "
         + "được hoàn đủ 100% và Hợp đồng chấm dứt. "
-        + "Nếu hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay.";
+        + "Nếu Bên B chưa ký số mà hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay.";
     private const string ParallelSigning = "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.";
 
     /// <summary>Bốn chỗ điền của CT-2026-08 với Lô ký trước trả sau.</summary>
@@ -823,7 +823,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Contains("hoặc tiền đến khi giữ chỗ đã hết hạn, được hoàn lại sau khi đối soát.", raw);
         Assert.DoesNotContain("mà Lô không còn đủ chỗ nhận", raw);
         Assert.Contains("không khớp được khoản thu nào thì không được tính là vốn góp", raw);
-        Assert.Contains("Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này và khi thanh lý sớm theo Điều 12.", raw);
+        Assert.Contains("Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này, khi Lô không thể triển khai sau chốt vốn và khi thanh lý sớm theo Điều 12.", raw);
         Assert.Contains("a) Khoản góp không được xác nhận trong các trường hợp nêu tại Điều 4;", raw);
         Assert.DoesNotContain("thả bù", raw);
         Assert.DoesNotContain("dự phòng hao hụt", raw);
