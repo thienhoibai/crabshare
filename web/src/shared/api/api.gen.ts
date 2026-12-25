@@ -5348,6 +5348,7 @@ export interface WholesaleLot {
   salesCloseAt?: string | null
   maxReceiveAt?: string | null
   maxDeliveries?: number
+  lastPackCrabs?: number
 }
 
 export interface WholesaleOrderLine {

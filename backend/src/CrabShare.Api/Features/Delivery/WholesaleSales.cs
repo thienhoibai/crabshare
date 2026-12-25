@@ -21,7 +21,8 @@ namespace CrabShare.Api.Features.Delivery;
 public sealed record WholesaleItem(string SpecCode, string SpecName, string Size, bool IsGrade2, int Available, int AverageWeightG, long PricePerKg);
 public sealed record WholesaleLot(string BatchCode, string Title, string CrabType, int Available, int MinOrderCrabs, decimal DepositRatePct, int HoldMinutes,
     DateTimeOffset EarliestReceiveAt, IReadOnlyList<WholesaleItem> Items, int ReceiveOpenHour, int ReceiveCloseHour, int ReceiveMinuteStep,
-    DateTimeOffset? SalesCloseAt = null, DateTimeOffset? MaxReceiveAt = null, int MaxDeliveries = 1);
+    DateTimeOffset? SalesCloseAt = null, DateTimeOffset? MaxReceiveAt = null, int MaxDeliveries = 1,
+    int LastPackCrabs = 1);
 
 public sealed record WholesaleOrderLine
 {
@@ -56,6 +57,7 @@ public static class Wholesale
     public const int FallbackReceiveCloseHour = 20;
     public const int FallbackReceiveMinuteStep = 30;
     public const int FallbackMaxDeliveries = 2;
+    public const int FallbackLastPackCrabs = 30;
 
     /// <summary>
     /// Giờ nhận hàng (giờ Việt Nam) phải nằm trong khung giờ nhận, rơi đúng bước phút; mốc cuối khung chỉ nhận đúng giờ tròn.
@@ -98,20 +100,19 @@ public static class Wholesale
         => grade == GradeLabels.Below ? name.Replace(" chắc thịt", "").Replace(" có gạch", "") + " · Loại 2" : name;
 
     /// <summary>
-    /// Số con được đặt: từ mức tối thiểu trở lên và không để lại phần lẻ nhỏ hơn mức tối thiểu, vì khách sau sẽ không mua được phần đó.
-    /// Trả câu giải thích khi số con không hợp lệ, null khi đặt được.
+    /// Số con được đặt: từ mức tối thiểu trở lên, để lại bao nhiêu cũng được. Lô còn từ <paramref name="lastPack"/> con trở xuống thì phần còn lại
+    /// là gói cuối, bán nguyên gói. Trả câu giải thích khi số con không hợp lệ, null khi đặt được.
     /// </summary>
-    public static string? QuantityProblem(int crabs, int available, int minimum)
+    public static string? QuantityProblem(int crabs, int available, int minimum, int lastPack)
     {
         if (crabs > available) return $"Lô chỉ còn {available} con.";
         if (crabs == available) return null;
-        if (available < minimum) return $"Lô chỉ còn {available} con, bạn cần mua hết.";
-        if (crabs < minimum) return $"Mỗi đơn tối thiểu {minimum} con.";
-        if (available - crabs >= minimum) return null;
-        return available - minimum < minimum
-            ? $"Lô còn {available} con, mua {crabs} con sẽ để lại {available - crabs} con lẻ không bán được. Bạn cần mua hết {available} con."
-            : $"Mua {crabs} con sẽ để lại {available - crabs} con lẻ không bán được. Bạn đặt từ {minimum} đến {available - minimum} con, hoặc mua hết {available} con.";
+        if (available <= LastPackUpTo(minimum, lastPack)) return $"Lô chỉ còn gói cuối {available} con, bán nguyên gói.";
+        return crabs < minimum ? $"Mỗi đơn tối thiểu {minimum} con." : null;
     }
+
+    /// <summary>Còn từ số con này trở xuống thì thành gói cuối; phần ít hơn mức tối thiểu của một đơn luôn là gói cuối, nếu không sẽ không ai đặt được.</summary>
+    public static int LastPackUpTo(int minimum, int lastPack) => Math.Max(minimum - 1, lastPack);
 }
 
 public sealed partial class DirectSaleService
@@ -172,6 +173,10 @@ public sealed partial class DirectSaleService
     private async Task<int> MaxDeliveriesAsync(DateTimeOffset now, CancellationToken ct)
         => (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxDeliveries, Wholesale.FallbackMaxDeliveries, now, ct);
 
+    /// <summary>Mức thành gói cuối lấy theo lúc này (không khoá theo lúc mở Lô) để Admin chỉnh là áp dụng ngay cho Lô đang bán.</summary>
+    private async Task<int> LastPackAsync(DateTimeOffset now, CancellationToken ct)
+        => (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleLastPackCrabs, Wholesale.FallbackLastPackCrabs, now, ct);
+
     /// <summary>Giờ nhận sớm nhất: hết thời gian chờ cọc rồi trại vẫn đủ thời gian báo trước để lập chuyến.</summary>
     private static DateTimeOffset EarliestReceiveAt(DateTimeOffset now, int holdMinutes)
         => now.AddMinutes(holdMinutes).AddHours(DeliveryService.MinimumNoticeHours);
@@ -185,6 +190,7 @@ public sealed partial class DirectSaleService
         var window = await ReceiveWindowAsync(now, ct);
         var maxReceiveHours = (int)await parameters.GetOrDefaultAsync(ParamKeys.WholesaleMaxReceiveHours, SellingPolicy.DefaultWholesaleMaxReceiveHours, now, ct);
         var maxDeliveries = await MaxDeliveriesAsync(now, ct);
+        var lastPack = await LastPackAsync(now, ct);
         var lots = new List<WholesaleLot>();
         foreach (var batch in batches)
         {
@@ -193,7 +199,8 @@ public sealed partial class DirectSaleService
             if (items.Count == 0) continue;
             var (min, rate, hold) = await WholesaleTermsAsync(batch, now, ct);
             lots.Add(new(batch.BatchCode, batch.Title, batch.CrabType, items.Sum(i => i.Available), min, rate, hold, EarliestReceiveAt(now, hold), items,
-                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.SalesCloseAt(batch), SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours), maxDeliveries));
+                window.OpenHour, window.CloseHour, window.MinuteStep, SellingPolicy.SalesCloseAt(batch), SellingPolicy.MaxWholesaleReceiveAtFrom(now, maxReceiveHours), maxDeliveries,
+                Wholesale.LastPackUpTo(min, lastPack)));
         }
         return lots;
     }
@@ -245,7 +252,7 @@ public sealed partial class DirectSaleService
             }
             var (minCrabs, rate, holdMinutes) = await WholesaleTermsAsync(batch, now, ct);
             var count = picks.Sum(p => p.Crabs.Count);
-            if (Wholesale.QuantityProblem(count, groups.Sum(g => g.Crabs.Count), minCrabs) is { } problem)
+            if (Wholesale.QuantityProblem(count, groups.Sum(g => g.Crabs.Count), minCrabs, await LastPackAsync(now, ct)) is { } problem)
                 throw new BusinessRuleException("wholesale.quantity", problem);
             var deliveries = req.Deliveries is { Count: > 0 } wanted ? wanted.OrderBy(d => d.ReceiveAt).ToList()
                 : [new WholesaleDelivery { ReceiveAt = req.ReceiveAt, Lines = req.Lines }];

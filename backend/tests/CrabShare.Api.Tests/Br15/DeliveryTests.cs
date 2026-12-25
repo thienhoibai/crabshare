@@ -1064,9 +1064,32 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
             lines = new[] { (Code: "FAT-L-G1", Crabs: good), (Code: "FAT-L-BELOW", Crabs: below) }.Where(l => l.Crabs > 0).Select(l => new { specCode = l.Code, crabs = l.Crabs }).ToArray(),
         });
         Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 5, 0)));  // dưới mức tối thiểu
-        Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 10, 0))); // để lại 4 con lẻ
+        Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 10, 0))); // còn từ 30 con trở xuống: gói cuối, bán nguyên gói
         Assert.Equal("wholesale.exceeds_stock", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 13, 0)));
         Assert.Equal("wholesale.receive_time", await Br15Fixture.ErrorCode(await Order(buyer, restaurant.SiteId, 12, 2, DateTimeOffset.UtcNow.AddHours(4))));
+
+        // Admin hạ mức thành gói cuối xuống 10: khách lấy 10 con được, 4 con còn lại thành gói cuối cho khách sau.
+        async Task LastPackAsync(int crabs)
+        {
+            await using var db = f.OpenDb();
+            await db.Database.ExecuteSqlAsync($"INSERT INTO dbo.platform_parameter (param_key, value, effective_from, note) VALUES ('WholesaleLastPackCrabs', {crabs}, SYSDATETIMEOFFSET(), N'test')");
+        }
+        Assert.Equal(30, lot.GetProperty("lastPackCrabs").GetInt32());
+        await LastPackAsync(10);
+        try
+        {
+            Assert.Equal(10, Assert.NotNull(await LotAsync(buyer)).GetProperty("lastPackCrabs").GetInt32());
+            var part = (await Br15Fixture.Body(await Order(buyer, restaurant.SiteId, 10, 0))).GetProperty("orderNo").GetString();
+            Assert.Equal(4, Assert.NotNull(await LotAsync(buyer)).GetProperty("available").GetInt32());
+            var other = await Br15Scenario.CustomerAsync(f);
+            using var otherBuyer = other.Client(f);
+            Assert.Equal("wholesale.quantity", await Br15Fixture.ErrorCode(await Order(otherBuyer, other.SiteId, 2, 0)));
+            var pack = (await Br15Fixture.Body(await Order(otherBuyer, other.SiteId, 2, 2))).GetProperty("orderNo").GetString();
+            Assert.Null(await LotAsync(buyer));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(buyer, $"/api/preorders/{part}/cancel", new { reason = "Đổi ý" }));
+            await Br15Fixture.Body(await Br15Fixture.PostJson(otherBuyer, $"/api/preorders/{pack}/cancel", new { reason = "Đổi ý" }));
+        }
+        finally { await LastPackAsync(30); }
 
         // Đặt hết 14 con: cua được giữ ngay nên không còn trên trang bán; người nuôi không lập đơn tay thay được.
         var first = await Br15Fixture.Body(await Order(buyer, restaurant.SiteId, 12, 2));
@@ -1235,16 +1258,20 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
     }
 
     [Theory]
-    [InlineData(18, 18, true)]
-    [InlineData(18, 15, false)] // để lại 3 con lẻ
-    [InlineData(18, 10, false)] // để lại 8 con lẻ
-    [InlineData(25, 15, true)]
-    [InlineData(25, 16, false)]
-    [InlineData(7, 7, true)]
-    [InlineData(7, 5, false)]
-    [InlineData(30, 9, false)]
-    public void Wholesale_quantity_never_leaves_an_unsellable_remainder(int available, int crabs, bool allowed)
-        => Assert.Equal(allowed, Wholesale.QuantityProblem(crabs, available, 10) is null);
+    [InlineData(45, 10, 30, true)] // khách mua bao nhiêu cũng được từ mức tối thiểu
+    [InlineData(31, 25, 30, true)] // để lại 6 con lẻ vẫn mua được
+    [InlineData(31, 10, 30, true)]
+    [InlineData(30, 10, 30, false)] // đúng mức là gói cuối: bán nguyên gói
+    [InlineData(30, 30, 30, true)]
+    [InlineData(29, 10, 30, false)]
+    [InlineData(45, 9, 30, false)]
+    [InlineData(45, 46, 30, false)]
+    [InlineData(19, 10, 10, true)] // Admin đặt mức 10
+    [InlineData(9, 5, 10, false)]
+    [InlineData(9, 9, 10, true)]
+    [InlineData(9, 5, 1, false)] // ít hơn mức tối thiểu mỗi đơn thì luôn là gói cuối
+    public void Wholesale_buyer_picks_any_quantity_until_only_the_last_pack_is_left(int available, int crabs, int lastPack, bool allowed)
+        => Assert.Equal(allowed, Wholesale.QuantityProblem(crabs, available, 10, lastPack) is null);
 
     [Fact]
     public async Task Final_order_waits_for_the_sale_window_respects_the_floor_and_a_declined_one_opens_surplus_sale()

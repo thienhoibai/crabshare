@@ -44,7 +44,7 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'Customer')
 })
 
-test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặn đơn để lại dưới mức tối thiểu rồi sang bước chốt đơn', async ({ page, api }) => {
+test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; để lại vài con vẫn mua được, dưới mức tối thiểu thì chặn, rồi sang bước chốt đơn', async ({ page, api }) => {
   api.get('/api/wholesale', [wholesaleLot, secondLot])
   await page.goto('/customer/direct-sales')
   await expect(page.getByRole('heading', { name: 'Cua sỉ theo Lô' })).toBeVisible()
@@ -61,8 +61,10 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
   await expect(page.getByLabel('Địa chỉ nhận hàng', { exact: true })).toHaveCount(0)
 
   await lot.getByLabel('Số con Cua gạch 300–<350 g có gạch').fill('15')
-  await expect(lot.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')
-  await expect(lot.getByRole('alert')).toContainText('Bạn cần mua hết 18 con')
+  await expect(lot.getByRole('alert')).toHaveCount(0)
+  await expect(lot.getByRole('button', { name: /Tiếp tục/ })).toBeEnabled()
+  await lot.getByLabel('Số con Cua gạch 300–<350 g có gạch').fill('9')
+  await expect(lot.getByRole('alert')).toContainText('Mỗi đơn tối thiểu 10 con')
   await expect(lot.getByRole('button', { name: /Tiếp tục/ })).toBeDisabled()
 
   await lot.getByRole('button', { name: 'Mua hết 18 con' }).click()
@@ -71,6 +73,25 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
   await lot.getByRole('button', { name: /Tiếp tục/ }).click()
   await expect(page).toHaveURL(/\/customer\/direct-sales\/wholesale\/CS-2612-WF4\?lines=RC-M-G1:15,RC-M-BELOW:3$/)
   await expect(page.getByRole('heading', { name: 'Đặt mua cua sỉ' })).toBeVisible()
+})
+
+test('danh sách: Lô còn từ mức Admin đặt trở xuống thì bán nguyên gói cuối, không nhập số con', async ({ page, api }) => {
+  api.get('/api/wholesale', [{ ...wholesaleLot, lastPackCrabs: 18 }, { ...secondLot, lastPackCrabs: 18 }])
+  await page.goto('/customer/direct-sales')
+  const lot = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
+  await expect(lot.getByText('Gói cuối 18 con, bán nguyên gói')).toBeVisible()
+  await expect(lot.getByRole('spinbutton')).toHaveCount(0)
+  // Đúng mức 18 con đã thành gói; Lô kia còn 30 con thì khách vẫn chọn số con.
+  const second = page.getByRole('region', { name: 'Lô CS-2612-WF6' })
+  await expect(second.getByText('Mỗi đơn từ 10 con')).toBeVisible()
+  await expect(second.getByRole('spinbutton')).toHaveCount(1)
+  await lot.getByRole('button', { name: 'Chọn gói cuối 18 con' }).click()
+  await lot.getByRole('button', { name: /Tiếp tục/ }).click()
+  await expect(page).toHaveURL(/lines=RC-M-G1:15,RC-M-BELOW:3$/)
+  await expect(page.getByText('Tổng 18 con')).toBeVisible()
+  // Đường dẫn cũ còn giữ số con lẻ của gói thì được báo rõ.
+  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:10')
+  await expect(page.getByRole('alert')).toContainText('Lô chỉ còn gói cuối 18 con, bán nguyên gói.')
 })
 
 test('danh sách: chọn ở Lô khác thì phần đã chọn ở Lô trước biến mất', async ({ page, api }) => {
@@ -164,8 +185,8 @@ test('chốt đơn: đơn chưa đủ 20 con thì không chia được đợt', 
 })
 
 test('chốt đơn: số con không hợp lệ thì báo và không cho chọn nơi nhận', async ({ page }) => {
-  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:15')
-  await expect(page.getByRole('alert')).toContainText('để lại 3 con lẻ không bán được')
+  await page.goto('/customer/direct-sales/wholesale/CS-2612-WF4?lines=RC-M-G1:9')
+  await expect(page.getByRole('alert')).toContainText('Mỗi đơn tối thiểu 10 con')
   await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
   await expect(page.getByRole('button', { name: /Đặt mua/ })).toHaveCount(0)
 })
