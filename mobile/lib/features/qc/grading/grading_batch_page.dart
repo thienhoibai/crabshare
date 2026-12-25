@@ -195,7 +195,14 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                       onOpen: () => _tab = GradingTab.weigh,
                     );
                   }
-                  if (tab == GradingTab.handled) return HandledTab(decisions: handled, bySpec: summary?.bySpec ?? const [], crabType: crabType);
+                  if (tab == GradingTab.handled) {
+                    return HandledTab(
+                      decisions: handled,
+                      bySpec: summary?.bySpec ?? const [],
+                      crabType: crabType,
+                      canEdit: hasSession && (visit != null ? visit.canDecide : arrived),
+                    );
+                  }
                   // Chỉ bám theo con vừa đo lại khi tôi còn việc phải làm với nó; còn lại giữ vị trí trong hàng chờ.
                   final pinned = _pinnedCrab == null ? -1 : queue.indexWhere((d) => d.crabCode == _pinnedCrab && role(d).order == 0);
                   final index = pinned >= 0 ? pinned : min(_pos, queue.length - 1);
@@ -222,6 +229,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
                           crabType,
                           session == null ? Weigher.none : (arrived ? Weigher.arrived : Weigher.assigned),
                           blocked: visit != null && !visit.canDecide,
+                          underCheck: visit?.underCheck.contains(queue[index].crabCode) ?? false,
                         ),
                       ],
                     ],
@@ -236,6 +244,7 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
   }
 
   /// [blocked]: buổi kiểm đang tạm dừng hoặc người được phân chưa điểm danh hôm nay, chỉ xem.
+  /// [underCheck]: con này đang chờ kết luận hộp trống hoặc cua chết, không ai chốt được.
   Widget _waitingCard(
     GradeDecision d,
     DecisionRole role,
@@ -244,16 +253,21 @@ class _GradingBatchPageState extends ConsumerState<GradingBatchPage> {
     String? crabType,
     Weigher weigher, {
     required bool blocked,
+    required bool underCheck,
   }) {
     void pin(String crabCode) => setState(() => _pinnedCrab = crabCode);
     // Hồ sơ cũ còn thiếu chiều dài mai thì người được cân lô bổ sung, nên cũng khoá khi buổi kiểm bị khoá.
-    final locked = blocked && (role == DecisionRole.session || d.qcHeld && d.needsCaliper && weigher != Weigher.none);
+    final locked = underCheck || blocked && (role == DecisionRole.session || d.qcHeld && d.needsCaliper && weigher != Weigher.none);
     return DecisionCard(
       key: ValueKey(d.decisionNo),
       decision: d,
       ruleSet: ruleSet,
       actions: locked
-          ? const QcNote('Buổi kiểm đang tạm dừng hoặc bạn chưa điểm danh hôm nay, nên chưa chốt được con này.')
+          ? QcNote(
+              underCheck
+                  ? 'Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên nên chưa chốt được.'
+                  : 'Buổi kiểm đang tạm dừng hoặc bạn chưa điểm danh hôm nay, nên chưa chốt được con này.',
+            )
           : DecisionActions(decision: d, role: role, checking: checking, weigher: weigher, onRemeasured: pin, crabType: crabType),
       extra: !locked && role == DecisionRole.session && !d.needsCaliper
           ? Padding(padding: const EdgeInsets.only(top: 8), child: CaliperButton(decision: d, onRemeasured: pin))

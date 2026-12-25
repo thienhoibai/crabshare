@@ -29,6 +29,31 @@ class WaitingCrab {
   );
 }
 
+/// Số dán để trạm nhận ra từng con còn chờ cân: giữ số đã gắn, còn lại lấy số trống nhỏ nhất theo thứ tự mã cua,
+/// giống màn cân trên web. [all] là mọi cua của Lô: số của con đã phân hạng không cấp lại cho con khác.
+/// `prefix` là mã Lô đang giữ trên trạm. Chưa có thì null để máy chủ cấp; không lấy mã lô thay vì mã lô có thể dài
+/// quá mức trạm nhận.
+({String? prefix, Map<String, int> numbers}) stationTagsOf(List<WaitingCrab> waiting, List<WaitingCrab> all) {
+  final prefix = all.map((c) => c.gradeAiPrefix).nonNulls.firstOrNull?.trim().toUpperCase();
+  final held = <String, int>{};
+  for (final c in all) {
+    final tag = c.gradeAiTag?.toUpperCase();
+    final number = prefix != null && tag != null && tag.startsWith('$prefix-') ? int.tryParse(tag.substring(prefix.length + 1)) : null;
+    if (number != null) held[c.crabCode] = number;
+  }
+  final taken = held.values.toSet();
+  var next = 1;
+  int free() {
+    while (!taken.add(next)) {
+      next++;
+    }
+    return next;
+  }
+
+  final sorted = [for (final c in waiting) c.crabCode]..sort();
+  return (prefix: prefix, numbers: {for (final code in sorted) code: held[code] ?? free()});
+}
+
 /// Trạm đo của trại.
 class Station {
   const Station({required this.code, required this.status, required this.calibrationDue});

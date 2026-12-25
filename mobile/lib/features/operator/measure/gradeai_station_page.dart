@@ -136,31 +136,29 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
       showAppToast(context, 'Đã cân hết cua trong lô này.');
       return;
     }
-    final nextIndex = sorted.indexWhere((c) => c.crabCode == unmeasured.first.crabCode) + 1;
-    final prefix = batch.code.toUpperCase();
+    // Cua của lô thử không đổi trạng thái khi cân, nên danh sách này đã là mọi cua của lô.
+    final tags = stationTagsOf(sorted, sorted);
+    final number = tags.numbers[unmeasured.first.crabCode]!;
 
     setState(() => _busyAction = true);
     try {
-      await repo.assignGradeAiLabels(
+      final prefix = await repo.assignGradeAiLabels(
         batch.code,
-        prefix: prefix,
-        labels: [
-          for (var i = 0; i < sorted.length; i++)
-            if (!measured.contains(sorted[i].crabCode)) (crabCode: sorted[i].crabCode, crabNumber: i + 1),
-        ],
+        prefix: tags.prefix,
+        labels: [for (final c in unmeasured) (crabCode: c.crabCode, crabNumber: tags.numbers[c.crabCode]!)],
       );
       await repo.openGradeAiSession(
         crabCode: unmeasured.first.crabCode,
         batchCode: batch.code,
         gradeAiPrefix: prefix,
-        crabNumber: nextIndex,
+        crabNumber: number,
         stationCode: stationCode,
       );
       ref.invalidate(measureBoardProvider(batch.code));
       await mRepo.batchSessions(batch.code, pageSize: 20);
       await _pollRuntime();
       if (mounted) {
-        showAppToast(context, 'Đã mở lượt cho $prefix-${nextIndex.toString().padLeft(3, '0')}.');
+        showAppToast(context, 'Đã mở lượt cho $prefix-${number.toString().padLeft(3, '0')}.');
       }
     } catch (e) {
       if (mounted) showAppToast(context, apiErrorMessage(e), error: true);
@@ -297,6 +295,7 @@ class _GradeAiStationPageState extends ConsumerState<GradeAiStationPage> {
                       ),
                       const SizedBox(height: 12),
                       if (weighable.isNotEmpty) DropdownButtonFormField<String>(
+                        isExpanded: true,
                         initialValue: currentBatchCode,
                         decoration: const InputDecoration(labelText: 'Lô thử nghiệm'),
                         items: [

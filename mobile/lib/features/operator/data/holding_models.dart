@@ -4,7 +4,16 @@ import '../../../core/api/json.dart';
 
 /// Một hộp của Lô: GET /api/batches/{code}/boxes.
 class BoxState {
-  const BoxState({required this.slotCode, this.slotStatus = 'Occupied', this.rackNo, this.tierNo, this.columnNo, this.crabCode, this.crabCondition});
+  const BoxState({
+    required this.slotCode,
+    this.slotStatus = 'Occupied',
+    this.rackNo,
+    this.tierNo,
+    this.columnNo,
+    this.crabCode,
+    this.crabCondition,
+    this.pendingCheck,
+  });
   final String slotCode;
   final String slotStatus;
   final int? rackNo;
@@ -14,6 +23,9 @@ class BoxState {
   /// Con cua đang ở hộp; null là hộp trống.
   final String? crabCode;
   final String? crabCondition;
+
+  /// Con cua đang chờ kết luận trong buổi kiểm; xem [pendingCheckLabel].
+  final String? pendingCheck;
 
   bool get hasCrab => crabCode != null;
   bool get inMaintenance => slotStatus == 'Maintenance';
@@ -30,6 +42,7 @@ class BoxState {
     columnNo: intOrNull(j, 'columnNo'),
     crabCode: strOrNull(j, 'crabCode'),
     crabCondition: strOrNull(j, 'crabCondition'),
+    pendingCheck: strOrNull(j, 'pendingCheck'),
   );
 }
 
@@ -92,6 +105,7 @@ class CrabUnit {
     this.receivedAt,
     this.currentSlotCode,
     this.replacesCrabCode,
+    this.pendingCheck,
     this.boxes = const [],
     this.events = const [],
   });
@@ -114,6 +128,9 @@ class CrabUnit {
 
   /// Con này được thả bù thay cho con đã chết có mã này.
   final String? replacesCrabCode;
+
+  /// Con này đang chờ kết luận trong buổi kiểm; xem [pendingCheckLabel].
+  final String? pendingCheck;
   final List<BoxStay> boxes;
   final List<CrabEvent> events;
 
@@ -139,6 +156,7 @@ class CrabUnit {
     receivedAt: dateOrNull(j, 'receivedAt'),
     currentSlotCode: strOrNull(j, 'currentSlotCode'),
     replacesCrabCode: strOrNull(j, 'replacesCrabCode'),
+    pendingCheck: strOrNull(j, 'pendingCheck'),
     boxes: [for (final b in asJsonList(j['boxes'])) BoxStay.fromJson(b)],
     events: [for (final e in asJsonList(j['events'])) CrabEvent.fromJson(e)],
   );
@@ -222,6 +240,9 @@ String crabEventLabel(String code) =>
       'Sold': 'Đã bán',
     }[code] ??
     code;
+
+/// Con cua đang bị khoá để chờ kết luận: người kiểm xem báo cáo cua chết, Quản trị viên xem hộp trống.
+String pendingCheckLabel(String code) => const {'DeathReport': 'Chờ QC xác nhận', 'MissingCrab': 'Chờ xác minh hộp trống'}[code] ?? code;
 
 String boxReasonLabel(String code) => const {'Stock': 'Thả ban đầu', 'Restock': 'Thả bù', 'Move': 'Chuyển hộp'}[code] ?? code;
 

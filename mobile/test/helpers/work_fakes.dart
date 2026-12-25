@@ -244,6 +244,11 @@ class FakeMeasureRepository implements MeasureRepository {
     return [for (final j in crabs) WaitingCrab.fromJson(j)];
   }
 
+  /// Mọi cua của Lô kể cả con đã phân hạng; bỏ trống thì bằng [crabs].
+  List<Map<String, dynamic>>? allCrabs;
+  @override
+  Future<List<WaitingCrab>> crabsOf(String batchCode) async => [for (final j in allCrabs ?? crabs) WaitingCrab.fromJson(j)];
+
   @override
   Future<List<Station>> stations() async => [for (final j in devices) Station.fromJson(j)];
   @override

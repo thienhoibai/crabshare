@@ -34,15 +34,18 @@ class _FinalPills extends StatelessWidget {
 }
 
 /// Tab "Đã xử lý": các con đã duyệt hoặc đã loại của Lô. Bấm một con để xem quyết định hiện hành, đổi size, hạng
-/// hoặc loại bỏ. Người không đủ quyền bấm thì lỗi của máy chủ hiện trong hộp thao tác.
+/// hoặc loại bỏ. Chỉ người đang giữ buổi kiểm mới thấy hai nút này; máy chủ kiểm lại lúc ghi.
 class HandledTab extends StatelessWidget {
-  const HandledTab({super.key, required this.decisions, required this.bySpec, this.crabType});
+  const HandledTab({super.key, required this.decisions, required this.bySpec, required this.canEdit, this.crabType});
   final List<GradeDecision> decisions;
   final List<SpecCount> bySpec;
+
+  /// Người xem đang giữ buổi kiểm của Lô, đã điểm danh và buổi không tạm dừng.
+  final bool canEdit;
   final String? crabType;
 
   Future<void> _open(BuildContext context, GradeDecision d) async {
-    final action = await showQcSheet<String>(context, _HandledSheet(decision: d));
+    final action = await showQcSheet<String>(context, _HandledSheet(decision: d, canEdit: canEdit));
     if (action == null || !context.mounted) return;
     await showQcSheet<GradeDecision>(context, action == 'revise' ? ReviseSheet(decision: d, crabType: crabType) : RejectSheet(decision: d));
   }
@@ -87,8 +90,9 @@ class HandledTab extends StatelessWidget {
 
 /// Quyết định hiện hành của một con đã xử lý. Đóng hộp và trả 'revise' hoặc 'reject' khi bấm nút tương ứng.
 class _HandledSheet extends ConsumerWidget {
-  const _HandledSheet({required this.decision});
+  const _HandledSheet({required this.decision, required this.canEdit});
   final GradeDecision decision;
+  final bool canEdit;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -161,7 +165,7 @@ class _HandledSheet extends ConsumerWidget {
                     ),
                 ],
               ),
-              if (d.isCurrent && d.isApproved) ...[
+              if (canEdit && d.isCurrent && d.isApproved) ...[
                 const SizedBox(height: 6),
                 FilledButton.icon(
                   onPressed: () => Navigator.of(context).pop('revise'),

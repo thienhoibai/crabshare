@@ -1182,6 +1182,7 @@ class MilestoneTrancheItem {
     this.overduePayableVnd,
     this.explanationExpired,
     this.m1InstructionStatus,
+    this.awaitsConclusion = false,
   });
 
   final int trancheId;
@@ -1204,6 +1205,9 @@ class MilestoneTrancheItem {
   final int? overduePayableVnd;
   final bool? explanationExpired;
   final String? m1InstructionStatus;
+
+  /// Đã thu hoạch mà hồ sơ mốc giữa vụ còn vướng: Admin kết luận theo những gì đã có.
+  final bool awaitsConclusion;
 
   bool get needsAction => canRequest || status == 'NeedsExplanation';
 
@@ -1228,6 +1232,7 @@ class MilestoneTrancheItem {
     overduePayableVnd: j['overduePayableVnd'] is num ? (j['overduePayableVnd'] as num).toInt() : null,
     explanationExpired: j['explanationExpired'] is bool ? j['explanationExpired'] as bool : null,
     m1InstructionStatus: strOrNull(j, 'm1InstructionStatus'),
+    awaitsConclusion: j['conclusion'] != null,
   );
 }
 

@@ -16,6 +16,9 @@ abstract interface class MeasureRepository {
 
   /// Cua còn chờ đo: [inventoryStatus] là Holding (đang ở hộp) hoặc Received (chưa xếp hộp).
   Future<List<WaitingCrab>> waitingCrabs(String batchCode, String inventoryStatus);
+
+  /// Mọi cua của Lô kể cả con đã phân hạng, để biết số nào đã gắn cho trạm.
+  Future<List<WaitingCrab>> crabsOf(String batchCode);
   Future<List<Station>> stations();
   Future<void> startHarvest(String batchCode);
 
@@ -67,6 +70,11 @@ class ApiMeasureRepository implements MeasureRepository {
   Future<List<WaitingCrab>> waitingCrabs(String batchCode, String inventoryStatus) async => [
     for (final j in await dio.getList('${_batch(batchCode)}/crab-units', query: {'status': inventoryStatus}))
       WaitingCrab.fromJson(j),
+  ];
+
+  @override
+  Future<List<WaitingCrab>> crabsOf(String batchCode) async => [
+    for (final j in await dio.getList('${_batch(batchCode)}/crab-units')) WaitingCrab.fromJson(j),
   ];
 
   @override

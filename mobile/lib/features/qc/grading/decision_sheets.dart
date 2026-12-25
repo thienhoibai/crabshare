@@ -9,11 +9,19 @@ import '../../../shared/widgets/app_parts.dart';
 import '../../operator/measure/work_common.dart' show isConflict, measurementConflict;
 import '../data/grading_models.dart';
 import '../data/grading_repository.dart';
+import '../data/harvest_repository.dart';
 import '../data/qc_models.dart';
+import '../data/qc_repository.dart';
 import '../widgets/qc_parts.dart';
 
 /// Hộp thao tác trên một quyết định phân hạng: duyệt, giữ lại, nhập thước kẹp, loại bỏ (kèm ảnh), đổi size hoặc hạng (kèm ảnh).
 /// Mỗi hộp chỉ hiện ô bắt buộc; lỗi quy tắc của máy chủ hiện ngay trong hộp. Xong thì hộp đóng và trả quyết định mới.
+
+/// Buổi kiểm đã giao cho người khác hoặc đã kết thúc: màn đang mở là bản cũ, gửi lại cũng bị từ chối.
+bool _isRevoked(Object error) {
+  final body = error is DioException ? error.response?.data : null;
+  return body is Map && body['code'] == 'qc.not_assigned';
+}
 
 /// Phần gửi dùng chung: khoá nút khi đang gửi, ghép kết quả vào hàng chờ, báo ngắn rồi đóng hộp.
 mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
@@ -22,6 +30,19 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
 
   /// Máy chủ đã từ chối vì bản đã đổi: không gửi lại từ hộp này.
   bool refused = false;
+
+  /// Không còn giữ buổi kiểm: hộp chỉ còn nút tải lại.
+  bool revoked = false;
+
+  VoidCallback? reload(GradeDecision d) => !revoked
+      ? null
+      : () {
+          ref.invalidate(qcTasksProvider);
+          ref.invalidate(harvestVisitProvider(d.batchCode));
+          ref.invalidate(gradingSummaryProvider(d.batchCode));
+          ref.invalidate(gradeDecisionsProvider(d.batchCode));
+          Navigator.of(context).pop();
+        };
 
   Future<void> send(GradeDecision d, Future<GradeDecision?> Function(GradingRepository repo) action, String Function(GradeDecision? updated) done) async {
     setState(() {
@@ -47,7 +68,8 @@ mixin _DecisionSend<T extends ConsumerStatefulWidget> on ConsumerState<T> {
         if (status == 409 || status == 422) ref.invalidate(gradeDecisionsProvider(d.batchCode));
         setState(() {
           refused = isConflict(e);
-          error = qcErrorMessage(e);
+          revoked = _isRevoked(e);
+          error = revoked ? 'Việc kiểm lô này không còn phân cho bạn. Tải lại để xem kết quả mới nhất.' : qcErrorMessage(e);
           busy = false;
         });
       }
@@ -142,6 +164,7 @@ class _ApproveSheetState extends ConsumerState<ApproveSheet> with _DecisionSend 
       confirmLabel: 'Duyệt hạng',
       busy: busy,
       error: error,
+      onReload: reload(d),
       onConfirm: !ready
           ? null
           : () => send(
@@ -209,6 +232,7 @@ class _HoldSheetState extends ConsumerState<HoldSheet> with _DecisionSend {
       confirmLabel: 'Giữ lại',
       busy: busy,
       error: error,
+      onReload: reload(d),
       onConfirm: _reason.text.trim().length < 3
           ? null
           : () => send(d, (repo) => repo.hold(d.decisionNo, _reason.text.trim()), (_) => 'Đã giữ lại, chờ người kiểm thứ hai.'),
@@ -269,6 +293,7 @@ class _CaliperSheetState extends ConsumerState<CaliperSheet> with _DecisionSend 
       confirmLabel: 'Ghi số đo',
       busy: busy,
       error: conflicted ? null : error,
+      onReload: reload(d),
       onConfirm: !ready || conflicted
           ? null
           : () => send(
@@ -347,6 +372,7 @@ class _RejectSheetState extends ConsumerState<RejectSheet> with _DecisionSend {
       danger: true,
       busy: busy,
       error: error,
+      onReload: reload(d),
       onConfirm: !ready
           ? null
           : () => send(
@@ -437,6 +463,7 @@ class _ReviseSheetState extends ConsumerState<ReviseSheet> with _DecisionSend {
       confirmLabel: 'Lưu',
       busy: busy,
       error: error,
+      onReload: reload(d),
       onConfirm: !ready
           ? null
           : () => send(

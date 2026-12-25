@@ -12,7 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'helpers/qc_fakes.dart' hide crabJson, decisionJson;
-import 'helpers/work_fakes.dart' show FakeMeasureRepository, deviceJson, recordingDio, sessionDetailJson, sessionJson, workBatchJson;
+import 'helpers/work_fakes.dart' show FakeMeasureRepository, crabJson, deviceJson, recordingDio, sessionDetailJson, sessionJson, workBatchJson;
 
 const _code = 'CS-2611-P1';
 const _page = GradingBatchPage(batchCode: _code);
@@ -56,10 +56,10 @@ class FakeWeighRepository implements WeighRepository {
     String batchCode,
     String stationCode, {
     required String crabCode,
-    required String prefix,
+    required String? prefix,
     required int number,
   }) async {
-    calls.add('open:$crabCode:$prefix-$number');
+    calls.add('open:$crabCode:${prefix ?? ''}#$number');
     return MeasureSession.fromJson(sessionJson(crabCode: crabCode));
   }
 
@@ -86,6 +86,9 @@ List<Override> _overrides(FakeWeighRepository weigh, FakeMeasureRepository measu
   weighRepositoryProvider.overrideWithValue(weigh),
 ];
 
+WaitingCrab _crab(String code, [String? tag]) =>
+    WaitingCrab(crabCode: code, slotCode: null, receivedWeightG: null, gradeAiPrefix: tag == null ? null : 'LA', gradeAiTag: tag);
+
 FakeMeasureRepository _measure() => FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()));
 
 void main() {
@@ -101,12 +104,14 @@ void main() {
     await repo.setWork(_code, 'ST-NC-01', expectedId: null, hold: true);
     await repo.setWork(_code, 'ST-NC-01', expectedId: 'w1', hold: false);
     await repo.openAtStation(_code, 'ST-NC-01', crabCode: 'CU1', prefix: 'LA', number: 2);
+    await repo.openAtStation(_code, 'ST-NC-01', crabCode: 'CU1', prefix: null, number: 1);
     await repo.start(_code, 'ST-NC-01', 'MS1');
     expect(requests.map((r) => '${r.method} ${r.path}'), [
       'POST /api/qc/batches/$_code/grading/check-in',
       'GET /api/qc/batches/$_code/devices',
       'PUT /api/qc/batches/$_code/devices/ST-NC-01/work',
       'PUT /api/qc/batches/$_code/devices/ST-NC-01/work',
+      'POST /api/measurement-sessions',
       'POST /api/measurement-sessions',
       'POST /api/qc/batches/$_code/devices/ST-NC-01/measurement-sessions/MS1/start',
     ]);
@@ -120,16 +125,32 @@ void main() {
       'stationCode': 'ST-NC-01',
       'procedure': 'Station',
     });
+    // Lô chưa có mã trên trạm: bỏ trống để máy chủ cấp, không gửi mã lô.
+    expect(requests[5].data, {
+      'crabCode': 'CU1',
+      'batchCode': _code,
+      'crabNumber': 1,
+      'stationCode': 'ST-NC-01',
+      'procedure': 'Station',
+    });
   });
 
   test('a crab keeps its tag; the others take the lowest free numbers in order', () {
-    WaitingCrab crab(String code, [String? tag]) =>
-        WaitingCrab(crabCode: code, slotCode: null, receivedWeightG: null, gradeAiPrefix: tag == null ? null : 'LA', gradeAiTag: tag);
-    final crabs = [crab('C3'), crab('C1'), crab('C2', 'LA-001')];
-    expect(stationTagOf(crabs[2], crabs, _code), (prefix: 'LA', number: 1));
-    expect(stationTagOf(crabs[1], crabs, _code), (prefix: 'LA', number: 2));
-    expect(stationTagOf(crabs[0], crabs, _code), (prefix: 'LA', number: 3));
-    expect(stationTagOf(crab('C9'), [crab('C9')], _code), (prefix: _code, number: 1));
+    final crabs = [_crab('C3'), _crab('C1'), _crab('C2', 'LA-001')];
+    expect(stationTagsOf(crabs, crabs).prefix, 'LA');
+    expect(stationTagsOf(crabs, crabs).numbers, {'C1': 2, 'C2': 1, 'C3': 3});
+  });
+
+  test('the number of a graded crab is never given to another one', () {
+    final waiting = [_crab('C3'), _crab('C4', 'LA-004')];
+    final all = [_crab('C1', 'LA-001'), _crab('C2', 'LA-002'), ...waiting];
+    expect(stationTagsOf(waiting, all).numbers, {'C3': 3, 'C4': 4});
+  });
+
+  test('a lot without a station code leaves the prefix to the server, whatever its lot code is', () {
+    final tags = stationTagsOf([_crab('C2'), _crab('C1')], [_crab('C2'), _crab('C1')]);
+    expect(tags.prefix, isNull);
+    expect(tags.numbers, {'C1': 1, 'C2': 2});
   });
 
   testWidgets('check in first, then weigh by hand', (tester) async {
@@ -174,7 +195,7 @@ void main() {
     await tester.ensureVisible(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1703'));
     await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1703'));
     await tester.pumpAndSettle();
-    expect(weigh.calls, ['work:null:true', 'open:CU2611P103:CS-2611-P1-1']);
+    expect(weigh.calls, ['work:null:true', 'open:CU2611P103:#1']);
     expect(find.text('Đặt cua lên trạm ST-NC-01'), findsOneWidget);
 
     await tester.ensureVisible(find.text('Bắt đầu cân CS-2611-P1-001'));
@@ -195,6 +216,27 @@ void main() {
     await tester.tap(find.text('Cân xong, trả trạm ST-NC-01'));
     await tester.pumpAndSettle();
     expect(weigh.calls.last, 'work:w1:false');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the next crab gets the lot code the server gave and a number no graded crab holds', (tester) async {
+    final weigh = FakeWeighRepository(stationList: [deviceJson()])..arrived = true;
+    final measure = _measure()..sessionAnswers = [sessionDetailJson()];
+    Map<String, dynamic> graded(String code, String tag) =>
+        {...crabJson(code, null), 'inventoryStatus': 'Graded', 'gradeAiPrefix': 'L37', 'gradeAiTag': tag};
+    measure.allCrabs = [
+      graded('CU2611P101', 'L37-001'),
+      graded('CU2611P102', 'L37-002'),
+      for (final c in measure.crabs) {...c, 'gradeAiPrefix': 'L37'},
+    ];
+    await pumpQc(tester, _page, _overrides(weigh, measure));
+    await tester.tap(find.text('Hộp 1704'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1704'));
+    await tester.tap(find.widgetWithText(FilledButton, 'Mở lượt đo · hộp 1704'));
+    await tester.pumpAndSettle();
+
+    expect(weigh.calls.last, 'open:CU2611P104:L37#4');
     expect(tester.takeException(), isNull);
   });
 }

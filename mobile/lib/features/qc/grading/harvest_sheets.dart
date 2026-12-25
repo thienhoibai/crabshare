@@ -12,7 +12,7 @@ import '../data/qc_models.dart';
 import '../widgets/qc_parts.dart';
 
 /// Hộp thao tác của buổi thu hoạch: lý do từ chối hay trả lịch, xin xác minh vị trí, tạm dừng, sự cố tại trại,
-/// hộp trống. Lỗi của máy chủ hiện ngay trong hộp; chỉ đóng khi máy chủ đã nhận, nên không mất chữ và ảnh đang nhập.
+/// hộp trống, kết luận báo cáo cua chết. Lỗi của máy chủ hiện ngay trong hộp; chỉ đóng khi máy chủ đã nhận, nên không mất chữ và ảnh đang nhập.
 
 mixin _Send<T extends ConsumerStatefulWidget> on ConsumerState<T> {
   bool busy = false;
@@ -177,6 +177,56 @@ class _SiteIssueSheetState extends ConsumerState<SiteIssueSheet> with _Send {
         ),
         const SizedBox(height: 10),
         QcTextField(controller: _note, label: 'Mô tả', maxLength: 500, onChanged: (_) => setState(() {})),
+      ],
+    );
+  }
+}
+
+/// Kết luận báo cáo cua chết của người nuôi: xác nhận, hoặc không xác nhận kèm điều đã thấy ở hộp.
+class DeathVerdictSheet extends ConsumerStatefulWidget {
+  const DeathVerdictSheet({super.key, required this.incident, required this.confirmed});
+  final HarvestIncident incident;
+  final bool confirmed;
+  @override
+  ConsumerState<DeathVerdictSheet> createState() => _DeathVerdictSheetState();
+}
+
+class _DeathVerdictSheetState extends ConsumerState<DeathVerdictSheet> with _Send {
+  final _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.incident;
+    final confirmed = widget.confirmed;
+    final note = _clean(_note);
+    return QcSheet(
+      title: confirmed ? 'Xác nhận cua chết' : 'Không xác nhận cua chết',
+      message: [?i.crabCode, if (i.slotCode != null) 'Hộp ${i.slotCode}'].join(' · '),
+      confirmLabel: confirmed ? 'Xác nhận cua chết' : 'Không xác nhận',
+      danger: confirmed,
+      busy: busy,
+      error: error,
+      onConfirm: confirmed || note != null
+          ? () => send(
+              (repo) => repo.judgeDeath(i.id, confirmed: confirmed, note: note),
+              confirmed ? 'Đã ghi nhận cua chết.' : 'Đã báo người nuôi giữ cua để kiểm tiếp.',
+            )
+          : null,
+      children: [
+        const SizedBox(height: 10),
+        if (confirmed)
+          const Text('Con này ra khỏi tồn và hộp được trống. Không hoàn tác được.')
+        else ...[
+          const QcNote('Con cua trở lại bước kiểm trước đó. Hộp trống thì ghi rõ ở đây rồi dùng Báo không tìm thấy cua.'),
+          const SizedBox(height: 10),
+          QcTextField(controller: _note, label: 'Điều bạn thấy ở hộp', maxLength: 500, onChanged: (_) => setState(() {})),
+        ],
       ],
     );
   }

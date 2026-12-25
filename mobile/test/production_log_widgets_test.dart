@@ -1,4 +1,5 @@
 import 'package:crabshare_mobile/app/routes.dart';
+import 'package:crabshare_mobile/core/format/dates.dart';
 import 'package:crabshare_mobile/shared/widgets/app_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -129,6 +130,94 @@ void main() {
     expect(find.text('Hôm nay đã ghi nhật ký'), findsOneWidget);
     expect(_field('feedKg'), findsNothing);
     expect(find.byKey(const ValueKey('save-log')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('ghi bù: chỉ chọn được ngày còn thiếu, không điền sẵn số cảm biến hôm nay, gửi đúng ngày', (tester) async {
+    final server = FarmServer()
+      ..careBatches = [careBatchJson(backfillDays: ['2026-11-09', '2026-11-10'])]
+      ..water = [_reading()];
+    final router = await pumpFarmApp(tester, server, location: Routes.operatorToday);
+    router.push(Routes.dailyLogFor('CS-P1'));
+    await tester.settle();
+
+    // Mặc định vẫn là hôm nay.
+    expect(find.text('Nhật ký hôm nay'), findsOneWidget);
+    expect(_value(tester, 'ph'), '8');
+    await tester.tap(find.text('Hôm nay'));
+    await tester.settle();
+    // Ba lựa chọn trong danh sách, cộng mục đang hiện trên ô.
+    expect(find.byType(DropdownMenuItem<String>), findsNWidgets(4));
+    expect(find.text('10/11/2026'), findsOneWidget);
+    await tester.tap(find.text('09/11/2026').last);
+    await tester.settle();
+
+    expect(find.text('Ghi bù nhật ký'), findsOneWidget);
+    expect((_value(tester, 'ph'), _value(tester, 'waterTempC'), _value(tester, 'salinityPpt')), ('', '', ''));
+    expect(find.textContaining('Chỉ số nước lấy từ cảm biến'), findsNothing);
+    for (final (name, value) in [('feedKg', '0,7'), ('ph', '7,9'), ('waterTempC', '27'), ('salinityPpt', '15')]) {
+      await tester.enterText(_field(name), value);
+    }
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('save-log')));
+    await tester.settle();
+
+    expect(server.sent('POST', '/api/batches/CS-P1/production-logs').single.data, {
+      'logDate': '2026-11-09',
+      'ph': 7.9,
+      'waterTempC': 27.0,
+      'salinityPpt': 15.0,
+      'feedKg': 0.7,
+      'note': null,
+    });
+    expect(find.text('Đã ghi bù nhật ký 09/11/2026 của Lô CS-P1.'), findsOneWidget);
+    // Ghi bù không thay nhật ký hôm nay.
+    expect(find.text('Ghi nhật ký hôm nay'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hôm nay đã ghi mà còn thiếu ngày thì form chỉ còn để ghi bù', (tester) async {
+    final server = FarmServer()
+      ..careBatches = [
+        careBatchJson(loggedToday: true, title: 'Lô đủ nhật ký'),
+        careBatchJson(code: 'CS-P2', loggedToday: true, title: 'Lô còn thiếu', backfillDays: ['2026-11-10']),
+      ];
+    final router = await pumpFarmApp(tester, server, location: Routes.operatorToday);
+    router.push(Routes.dailyLogNew);
+    await tester.settle();
+
+    // Không Lô nào chờ ghi hôm nay thì mở sẵn Lô còn thiếu ngày.
+    expect(find.text('Lô còn thiếu · ngày nuôi 13/35'), findsOneWidget);
+    expect(find.text('CS-P2 · thiếu 1 ngày'), findsOneWidget);
+    expect(find.text('Hôm nay đã ghi nhật ký'), findsOneWidget);
+    expect(find.text('10/11/2026'), findsOneWidget);
+    expect(find.text('Hôm nay'), findsNothing);
+    for (final name in ['feedKg', 'ph', 'waterTempC', 'salinityPpt']) {
+      await tester.enterText(_field(name), '8');
+    }
+    await tester.pump();
+    await tester.ensureVisible(find.byKey(const ValueKey('save-log')));
+    await tester.tap(find.byKey(const ValueKey('save-log')));
+    await tester.settle();
+    expect((server.sent('POST', '/api/batches/CS-P2/production-logs').single.data as Map)['logDate'], '2026-11-10');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('màn nhật ký nêu ngày còn thiếu, có nút ghi bù; bản ghi bù có nhãn và giờ nhập', (tester) async {
+    final server = FarmServer()
+      ..careBatches = [careBatchJson(loggedToday: true, backfillDays: ['2026-11-09', '2026-11-10'])]
+      ..logs = [careLogJson(id: 1, backfilled: true), careLogJson(id: 2)];
+    final router = await pumpFarmApp(tester, server, location: Routes.operatorLogs);
+
+    expect(find.text('Lô CS-P1 còn thiếu nhật ký 2 ngày: 09/11/2026, 10/11/2026.'), findsOneWidget);
+    expect(find.widgetWithText(InfoChip, 'Ghi bù'), findsOneWidget);
+    final entered = DateTime.utc(2026, 11, 12, 3, 15);
+    expect(find.text('Nhập lúc ${formatTime(entered)} ${formatDate(entered)}'), findsOneWidget);
+
+    await tester.tap(find.widgetWithText(TextButton, 'Ghi bù'));
+    await tester.settle();
+    expect(router.state.uri.toString(), Routes.dailyLogFor('CS-P1'));
+    expect(find.text('Ghi bù nhật ký'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

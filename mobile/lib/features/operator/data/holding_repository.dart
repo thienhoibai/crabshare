@@ -164,7 +164,8 @@ class BoxActions {
     _refresh(batchCode);
   }
 
-  Future<void> reportDead({
+  /// Đang có buổi kiểm thu hoạch thì con cua trả về còn trong tồn, `pendingCheck` là DeathReport: chờ người kiểm xác nhận.
+  Future<CrabUnit> reportDead({
     required String batchCode,
     required String crabCode,
     required String slotCode,
@@ -178,8 +179,9 @@ class BoxActions {
       boxing: false,
       slotEventType: 'Mortality',
     );
-    await _ref.read(holdingRepositoryProvider).recordEvent(crabCode, eventType: 'Died', evidenceId: evidenceId, note: note);
+    final crab = await _ref.read(holdingRepositoryProvider).recordEvent(crabCode, eventType: 'Died', evidenceId: evidenceId, note: note);
     _refresh(batchCode);
+    return crab;
   }
 
   /// [eventType]: Molted, AbnormalFeeding hoặc Inspected.

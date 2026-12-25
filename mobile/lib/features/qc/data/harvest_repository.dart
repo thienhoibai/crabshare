@@ -32,6 +32,9 @@ class HarvestIncident {
 
   bool get isOpen => status == 'Open' || status == 'AwaitingDeathRecord';
 
+  /// Người nuôi báo cua chết trong buổi kiểm: người kiểm kết luận, không phải Quản trị viên.
+  bool get isDeathReport => kind == 'DeathReport';
+
   factory HarvestIncident.fromJson(Json j) => HarvestIncident(
     id: intOf(j, 'id'),
     kind: str(j, 'kind'),
@@ -134,10 +137,10 @@ class HarvestVisit {
 
   List<HarvestIncident> get openIncidents => [for (final i in incidents) if (i.isOpen) i];
 
-  /// Mã các con đang chờ xác minh hộp trống: không gợi ý cân.
+  /// Mã các con đang chờ kết luận hộp trống hoặc cua chết: không cân, không duyệt.
   Set<String> get underCheck => {
     for (final i in openIncidents)
-      if (i.kind == 'MissingCrab' && i.crabCode != null) i.crabCode!,
+      if ((i.kind == 'MissingCrab' || i.isDeathReport) && i.crabCode != null) i.crabCode!,
   };
 
   factory HarvestVisit.fromJson(Json j) {
@@ -222,6 +225,9 @@ abstract interface class HarvestRepository {
     required CapturedPhoto photo,
   });
   Future<void> explain(int incidentId, {required String choice, String? note, CapturedPhoto? photo});
+
+  /// Kết luận báo cáo cua chết của người nuôi. Không xác nhận thì [note] ghi điều đã thấy ở hộp.
+  Future<void> judgeDeath(int incidentId, {required bool confirmed, String? note});
 }
 
 class ApiHarvestRepository implements HarvestRepository {
@@ -297,6 +303,11 @@ class ApiHarvestRepository implements HarvestRepository {
       '/api/harvest-incidents/$incidentId/explanation',
       data: FormData.fromMap({'choice': choice, 'note': ?note, if (photo != null) 'photo': photoPart(photo)}),
     );
+  }
+
+  @override
+  Future<void> judgeDeath(int incidentId, {required bool confirmed, String? note}) async {
+    await dio.postJson('/api/qc/harvest-incidents/$incidentId/death', data: {'confirmed': confirmed, 'note': note});
   }
 }
 

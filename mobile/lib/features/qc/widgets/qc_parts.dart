@@ -242,6 +242,7 @@ class QcSheet extends StatelessWidget {
     this.busy = false,
     this.error,
     this.danger = false,
+    this.onReload,
   });
   final String title;
   final String? message;
@@ -251,6 +252,9 @@ class QcSheet extends StatelessWidget {
   final bool busy;
   final String? error;
   final bool danger;
+
+  /// Khác null khi màn đang mở đã cũ: nút xác nhận nhường chỗ cho nút tải lại.
+  final VoidCallback? onReload;
 
   @override
   Widget build(BuildContext context) => PopScope(
@@ -275,11 +279,14 @@ class QcSheet extends StatelessWidget {
                   Text(error!, style: const TextStyle(color: AppColors.danger, fontWeight: FontWeight.w600)),
                 ],
                 const SizedBox(height: 18),
-                FilledButton(
-                  style: danger ? FilledButton.styleFrom(backgroundColor: AppColors.danger) : null,
-                  onPressed: busy ? null : onConfirm,
-                  child: Text(busy ? 'Đang gửi…' : confirmLabel),
-                ),
+                if (onReload != null)
+                  FilledButton(onPressed: onReload, child: const Text('Tải lại'))
+                else
+                  FilledButton(
+                    style: danger ? FilledButton.styleFrom(backgroundColor: AppColors.danger) : null,
+                    onPressed: busy ? null : onConfirm,
+                    child: Text(busy ? 'Đang gửi…' : confirmLabel),
+                  ),
                 const SizedBox(height: 8),
                 TextButton(onPressed: busy ? null : () => Navigator.of(context).pop(), child: const Text('Đóng')),
               ],

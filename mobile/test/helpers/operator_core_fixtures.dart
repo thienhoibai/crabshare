@@ -189,7 +189,14 @@ Map<String, dynamic> flaggedJson({int id = 57, String? explanation, String statu
   'latestReview': review ? {'verdict': 'NeedMoreEvidence', 'note': 'Ảnh giống ảnh hôm trước, vì sao?', 'reviewedAt': '2026-11-10T08:30:00Z'} : null,
 };
 
-Map<String, dynamic> careLogJson({int id = 81, String batchCode = 'CS-P1', String flag = 'Ok', String source = 'Manual', String? note}) => {
+Map<String, dynamic> careLogJson({
+  int id = 81,
+  String batchCode = 'CS-P1',
+  String flag = 'Ok',
+  String source = 'Manual',
+  String? note,
+  bool backfilled = false,
+}) => {
   'id': id,
   'batchCode': batchCode,
   'logDate': '2026-11-11',
@@ -201,7 +208,8 @@ Map<String, dynamic> careLogJson({int id = 81, String batchCode = 'CS-P1', Strin
   'source': source,
   'plausibilityFlag': flag,
   'recordedBy': 4,
-  'createdAt': '2026-11-11T10:00:00Z',
+  'createdAt': backfilled ? '2026-11-12T03:15:00Z' : '2026-11-11T10:00:00Z',
+  'backfilled': backfilled,
   'thresholdVersion': null,
   'thresholdsApplied': null,
 };
@@ -211,12 +219,14 @@ Map<String, dynamic> careBatchJson({
   String status = 'InProduction',
   bool loggedToday = false,
   String title = 'Cua thịt hộp',
+  List<String> backfillDays = const [],
 }) => {
   'batchCode': code,
   'title': title,
   'crabType': 'FatteningMudCrab',
   'status': status,
   'cycleDays': 35,
+  'backfillDays': backfillDays,
   'seedQuantity': 40,
   'aliveCount': 0,
   'dayOfCycle': 13,
@@ -286,6 +296,9 @@ class FarmServer {
   String evidenceStatus = 'Accepted';
   String duplicateMatch = 'None';
   int nextEvidenceId = 500;
+
+  /// Đang có buổi kiểm thu hoạch: báo chết chỉ mở báo cáo chờ người kiểm, con cua vẫn ở hộp.
+  bool deathNeedsInspector = false;
 
   Dio dio() => Dio(BaseOptions(baseUrl: 'http://test.local'))..httpClientAdapter = _FarmAdapter(this);
 
@@ -425,7 +438,12 @@ class FarmServer {
       }
       if (path.endsWith('/events')) {
         final crab = _crab(segments[2]);
-        if (body['eventType'] == 'Died') {
+        if (body['eventType'] == 'Died' && deathNeedsInspector) {
+          crab['pendingCheck'] = 'DeathReport';
+          for (final b in boxes.where((b) => b['crabCode'] == crab['crabCode'])) {
+            b['pendingCheck'] = 'DeathReport';
+          }
+        } else if (body['eventType'] == 'Died') {
           for (final b in boxes.where((b) => b['crabCode'] == crab['crabCode'])) {
             b['crabCode'] = null;
             b['crabCondition'] = null;
@@ -448,10 +466,16 @@ class FarmServer {
       }
       if (path.endsWith('/production-logs')) {
         final code = segments[2];
-        final log = {...careLogJson(id: 200 + logs.length, batchCode: code), ...body, 'logDate': '2026-11-12'};
+        final past = body['logDate'] as String?;
+        final log = {...careLogJson(id: 200 + logs.length, batchCode: code, backfilled: past != null), ...body, 'logDate': past ?? '2026-11-12'};
         logs = [log, ...logs];
         careBatches = [
-          for (final b in careBatches) b['batchCode'] == code ? {...b, 'loggedToday': true, 'latestLog': log} : b,
+          for (final b in careBatches)
+            b['batchCode'] != code
+                ? b
+                : past == null
+                ? {...b, 'loggedToday': true, 'latestLog': log}
+                : {...b, 'backfillDays': [for (final d in b['backfillDays'] as List) if (d != past) d]},
         ];
         return _json(log, 201);
       }

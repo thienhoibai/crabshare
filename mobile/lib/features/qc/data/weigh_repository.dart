@@ -18,12 +18,12 @@ abstract interface class WeighRepository {
   /// Giữ trạm cho Lô này, hoặc trả trạm khi [hold] là false. [expectedId] là việc đang thấy trên trạm.
   Future<void> setWork(String batchCode, String stationCode, {required String? expectedId, required bool hold});
 
-  /// Mở lượt ở trạm và gắn mã cua [prefix]-[number] để trạm nhận ra con cua.
+  /// Mở lượt ở trạm và gắn mã cua [prefix]-[number] để trạm nhận ra con cua. [prefix] null thì máy chủ cấp cho Lô.
   Future<MeasureSession> openAtStation(
     String batchCode,
     String stationCode, {
     required String crabCode,
-    required String prefix,
+    required String? prefix,
     required int number,
   });
   Future<StationCommandStatus> start(String batchCode, String stationCode, String sessionNo);
@@ -65,7 +65,7 @@ class ApiWeighRepository implements WeighRepository {
     String batchCode,
     String stationCode, {
     required String crabCode,
-    required String prefix,
+    required String? prefix,
     required int number,
   }) async => MeasureSession.fromJson(
     await dio.postJson(
@@ -73,7 +73,7 @@ class ApiWeighRepository implements WeighRepository {
       data: {
         'crabCode': crabCode,
         'batchCode': batchCode,
-        'gradeAiPrefix': prefix,
+        'gradeAiPrefix': ?prefix,
         'crabNumber': number,
         'stationCode': stationCode,
         'procedure': 'Station',
@@ -121,28 +121,3 @@ final weighBoardProvider = FutureProvider.autoDispose.family<MeasureBoard, Weigh
     sessions: sessions.items,
   );
 }, retry: (_, _) => null);
-
-/// Mã dán của một con: giữ mã đã có, còn lại lấy số trống nhỏ nhất theo thứ tự mã cua, giống màn cân trên web.
-({String prefix, int number}) stationTagOf(WaitingCrab crab, List<WaitingCrab> crabs, String batchCode) {
-  final prefix = (crabs.map((c) => c.gradeAiPrefix).nonNulls.firstOrNull ?? batchCode).trim().toUpperCase();
-  int? numberOf(WaitingCrab c) {
-    final tag = c.gradeAiTag?.toUpperCase();
-    return tag != null && tag.startsWith('$prefix-') ? int.tryParse(tag.substring(prefix.length + 1)) : null;
-  }
-
-  final taken = crabs.map(numberOf).nonNulls.toSet();
-  final sorted = [...crabs]..sort((a, b) => a.crabCode.compareTo(b.crabCode));
-  var next = 1;
-  for (final c in sorted) {
-    var number = numberOf(c);
-    if (number == null) {
-      while (taken.contains(next)) {
-        next++;
-      }
-      number = next;
-      taken.add(number);
-    }
-    if (c.crabCode == crab.crabCode) return (prefix: prefix, number: number);
-  }
-  throw ArgumentError('Cua ${crab.crabCode} không nằm trong danh sách chờ cân.');
-}

@@ -144,6 +144,45 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('đang có buổi kiểm: báo chết chỉ gửi người kiểm, cua vẫn ở hộp và chờ kết luận', (tester) async {
+    final server = FarmServer()..deathNeedsInspector = true;
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+
+    await tester.tap(find.text('1701'));
+    await tester.settle();
+    await tester.tap(find.text('Báo chết'));
+    await tester.settle();
+    await tester.tap(find.text('Chụp hộp 1701'));
+    await tester.settle();
+    await tester.tap(find.text('Ghi cua chết'));
+    await tester.settle();
+    expect(find.text('Đã gửi báo cáo. Chờ QC xác nhận.'), findsOneWidget);
+    expect(find.text('Đã ghi cua chết ở hộp 1701.'), findsNothing);
+
+    // Mở lại: con cua chưa rời hộp, không ghi hay chuyển hộp được khi đang chờ kết luận.
+    await tester.tap(find.text('1701'));
+    await tester.settle();
+    expect(find.text('Hộp 1701'), findsOneWidget);
+    expect(find.text('Chờ QC xác nhận'), findsOneWidget);
+    for (final action in ['Đã kiểm tra', 'Lột xác', 'Ăn kém', 'Chuyển hộp', 'Báo chết']) {
+      expect(find.text(action), findsNothing);
+    }
+    expect(find.text('Lịch sử'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('cua chờ xác minh hộp trống cũng khoá thao tác', (tester) async {
+    final server = FarmServer();
+    server.crabs.first['pendingCheck'] = 'MissingCrab';
+    server.boxes.first['pendingCheck'] = 'MissingCrab';
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+
+    await tester.tap(find.text('1701'));
+    await tester.settle();
+    expect(find.text('Chờ xác minh hộp trống'), findsOneWidget);
+    expect(find.text('Báo chết'), findsNothing);
+  });
+
   testWidgets('bấm hộp có cua chết chưa thả bù: chọn con chờ xếp, chụp hộp, thả bù', (tester) async {
     final server = FarmServer();
     await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));

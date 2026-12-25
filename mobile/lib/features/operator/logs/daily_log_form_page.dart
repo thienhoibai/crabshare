@@ -11,7 +11,7 @@ import '../../../shared/widgets/app_ui.dart';
 import '../data/care_log_repository.dart';
 import 'log_numbers.dart';
 
-/// Ghi nhật ký chăm sóc hôm nay cho một Lô: lượng thức ăn và ba chỉ số nước.
+/// Ghi nhật ký chăm sóc hôm nay cho một Lô: lượng thức ăn và ba chỉ số nước. Lô còn thiếu ngày thì chọn được ngày để ghi bù.
 /// Ba chỉ số nước được điền sẵn từ số đo cảm biến gần nhất của Lô; người nuôi vẫn sửa tay được.
 class DailyLogFormPage extends ConsumerStatefulWidget {
   const DailyLogFormPage({super.key, this.initialBatchCode});
@@ -24,8 +24,11 @@ class DailyLogFormPage extends ConsumerStatefulWidget {
 class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
   final _form = GlobalKey<FormState>();
 
-  /// Lô người dùng tự chọn; null thì lấy Lô mở sẵn, rồi tới Lô đầu tiên chưa ghi hôm nay.
+  /// Lô người dùng tự chọn; null thì lấy Lô mở sẵn, rồi tới Lô đầu tiên chưa ghi hôm nay, rồi Lô còn thiếu ngày.
   String? _picked;
+
+  /// Ngày người dùng tự chọn: rỗng là hôm nay, còn lại là ngày ghi bù (yyyy-MM-dd).
+  String? _pickedDay;
 
   /// Chữ người dùng đã gõ ở từng ô; ô chưa gõ thì lấy số của cảm biến.
   final _typed = <String, String>{};
@@ -45,7 +48,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
 
   String _text(String field, WaterReading? r) => _typed[field] ?? _fromSensor(field, r) ?? '';
 
-  Future<void> _save(String batchCode, WaterReading? reading) async {
+  Future<void> _save(String batchCode, WaterReading? reading, String? logDate) async {
     if (_saving || !(_form.currentState?.validate() ?? false)) return;
     setState(() {
       _saving = true;
@@ -62,10 +65,14 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
               waterTempC: parseDecimal(_text('waterTempC', reading))!,
               salinityPpt: parseDecimal(_text('salinityPpt', reading))!,
               note: _note.trim().isEmpty ? null : _note.trim(),
+              logDate: logDate,
             ),
           );
       if (!mounted) return;
-      showAppToast(context, 'Đã ghi nhật ký Lô $batchCode.');
+      showAppToast(
+        context,
+        logDate == null ? 'Đã ghi nhật ký Lô $batchCode.' : 'Đã ghi bù nhật ký ${formatDate(DateTime.parse(logDate))} của Lô $batchCode.',
+      );
       final navigator = Navigator.of(context);
       if (navigator.canPop()) {
         navigator.pop();
@@ -89,8 +96,18 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
     final batchesState = ref.watch(careBatchesProvider);
     final batches = [...?batchesState.value].where((b) => b.recordable).toList();
     CareBatch? byCode(String? code) => batches.where((b) => b.code == code).firstOrNull;
-    final selected = byCode(_picked) ?? byCode(widget.initialBatchCode) ?? batches.where((b) => !b.loggedToday).firstOrNull ?? batches.firstOrNull;
-    final reading = selected == null ? null : ref.watch(latestWaterProvider(selected.code)).value;
+    final selected =
+        byCode(_picked) ??
+        byCode(widget.initialBatchCode) ??
+        batches.where((b) => !b.loggedToday).firstOrNull ??
+        batches.where((b) => b.backfillDays.isNotEmpty).firstOrNull ??
+        batches.firstOrNull;
+    // Ngày ghi được của Lô: hôm nay (rỗng) khi chưa ghi, rồi các ngày còn thiếu.
+    final days = [if (selected != null && !selected.loggedToday) '', ...?selected?.backfillDays];
+    final day = days.contains(_pickedDay) ? _pickedDay : days.firstOrNull;
+    final backfill = day == null || day.isEmpty ? null : day;
+    // Ghi bù: số cảm biến mới nhất không phải số của ngày đó nên không điền sẵn.
+    final reading = selected == null || backfill != null ? null : ref.watch(latestWaterProvider(selected.code)).value;
     final sensorUsed = reading != null && ['ph', 'waterTempC', 'salinityPpt'].every((f) => !_typed.containsKey(f) && _fromSensor(f, reading) != null);
 
     Widget number(String field, String label, String unit, {double min = 0, required double max, int digits = 1, bool autofocus = false}) =>
@@ -118,7 +135,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
             padding: const EdgeInsets.fromLTRB(20, 12, 20, 32),
             children: [
               SubPageHeader(
-                title: 'Nhật ký hôm nay',
+                title: backfill == null ? 'Nhật ký hôm nay' : 'Ghi bù nhật ký',
                 trailing: Semantics(
                   label: 'Các bản đã ghi',
                   child: CircleIconButton(icon: Icons.history_rounded, onTap: () => context.push(Routes.operatorLogs)),
@@ -136,7 +153,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                   children: [
                     for (final b in batches)
                       ChoiceChip(
-                        label: Text(b.code),
+                        label: Text(b.backfillDays.isEmpty ? b.code : '${b.code} · thiếu ${b.backfillDays.length} ngày'),
                         avatar: b.loggedToday ? const Icon(Icons.check_rounded, size: 16, color: AppColors.success) : null,
                         selected: b.code == selected?.code,
                         showCheckmark: false,
@@ -144,6 +161,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                             ? null
                             : (_) => setState(() {
                                 _picked = b.code;
+                                _pickedDay = null;
                                 _typed.clear();
                                 _error = null;
                               }),
@@ -159,9 +177,26 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                 ),
                 // Nhãn của ô nhập nổi lên mép trên của ô nên cần chừa chỗ phía trên.
                 const SizedBox(height: 22),
-                if (selected.loggedToday)
-                  _LoggedToday(log: selected.latestLog)
-                else ...[
+                if (selected.loggedToday) _LoggedToday(log: selected.latestLog),
+                if (selected.loggedToday && day != null) const SizedBox(height: 22),
+                if (day != null) ...[
+                  if (selected.backfillDays.isNotEmpty) ...[
+                    DropdownButtonFormField<String>(
+                      key: ValueKey('log-day-${selected.code}'),
+                      initialValue: day,
+                      decoration: const InputDecoration(labelText: 'Ngày chăm sóc'),
+                      items: [
+                        for (final d in days) DropdownMenuItem(value: d, child: Text(d.isEmpty ? 'Hôm nay' : formatDate(DateTime.parse(d)))),
+                      ],
+                      onChanged: _saving
+                          ? null
+                          : (value) => setState(() {
+                              _pickedDay = value;
+                              _error = null;
+                            }),
+                    ),
+                    const SizedBox(height: 22),
+                  ],
                   number('feedKg', 'Thức ăn đã cho', 'kg', max: 999999999.999, digits: 3, autofocus: true),
                   const SizedBox(height: 22),
                   Row(
@@ -203,7 +238,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                   const SizedBox(height: 8),
                   FilledButton(
                     key: const ValueKey('save-log'),
-                    onPressed: _saving ? null : () => _save(selected.code, reading),
+                    onPressed: _saving ? null : () => _save(selected.code, reading, backfill),
                     child: Text(_saving ? 'Đang lưu…' : 'Lưu nhật ký'),
                   ),
                 ],

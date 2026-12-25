@@ -42,15 +42,15 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
   String get _slot => widget.box.slotCode;
   String get _crabCode => widget.box.crabCode!;
 
-  Future<void> _run(Future<void> Function() work, String done) async {
+  Future<void> _run<T>(Future<T> Function() work, String Function(T result) done) async {
     if (_busy) return;
     setState(() {
       _busy = true;
       _error = null;
     });
     try {
-      await work();
-      if (mounted) Navigator.of(context).pop(done);
+      final result = await work();
+      if (mounted) Navigator.of(context).pop(done(result));
     } catch (error) {
       if (mounted) {
         setState(() {
@@ -73,7 +73,7 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
     if (note == null || !mounted) return;
     await _run(
       () => ref.read(boxActionsProvider).record(batchCode: widget.batchCode, crabCode: _crabCode, eventType: eventType, note: note),
-      'Đã ghi "$label" cho hộp $_slot.',
+      (_) => 'Đã ghi "$label" cho hộp $_slot.',
     );
   }
 
@@ -102,7 +102,8 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
                 onBack: _back,
                 onSubmit: (photo, note) => _run(
                   () => actions.reportDead(batchCode: widget.batchCode, crabCode: _crabCode, slotCode: _slot, photo: photo, note: note),
-                  'Đã ghi cua chết ở hộp $_slot.',
+                  // Đang có buổi kiểm thì con cua chưa ra khỏi tồn, người kiểm kết luận.
+                  (crab) => crab.pendingCheck == 'DeathReport' ? 'Đã gửi báo cáo. Chờ QC xác nhận.' : 'Đã ghi cua chết ở hộp $_slot.',
                 ),
               ),
               _Mode.move => CrabMoveForm(
@@ -113,7 +114,7 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
                 onBack: _back,
                 onSubmit: (target, reason) => _run(
                   () => actions.move(batchCode: widget.batchCode, crabCode: _crabCode, slotCode: target, reason: reason),
-                  'Đã chuyển cua sang hộp $target.',
+                  (_) => 'Đã chuyển cua sang hộp $target.',
                 ),
               ),
             },
@@ -126,6 +127,7 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
   Widget _actions(BuildContext context) {
     final detail = ref.watch(crabProvider(_crabCode));
     final crab = detail.value;
+    final pending = crab == null ? widget.box.pendingCheck : crab.pendingCheck;
     final secondary = OutlinedButton.styleFrom(
       minimumSize: const Size.fromHeight(52),
       foregroundColor: AppColors.ink,
@@ -149,54 +151,62 @@ class _CrabSheetState extends ConsumerState<_CrabSheet> {
           style: Theme.of(context).textTheme.bodySmall,
         ),
         const SizedBox(height: 16),
-        FilledButton.icon(
-          onPressed: _busy ? null : () => _record('Inspected', 'Đã kiểm tra'),
-          icon: const Icon(Icons.check_rounded),
-          label: Text(_busy ? 'Đang gửi…' : 'Đã kiểm tra'),
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                style: secondary,
-                onPressed: _busy ? null : () => _record('Molted', 'Lột xác', message: 'Tình trạng cua chuyển sang "Đang lột".'),
-                child: const Text('Lột xác'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton(
-                style: secondary,
-                onPressed: _busy ? null : () => _record('AbnormalFeeding', 'Ăn kém'),
-                child: const Text('Ăn kém'),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 10),
-        Row(
-          children: [
-            Expanded(
-              child: OutlinedButton(
-                style: secondary,
-                onPressed: _busy ? null : () => setState(() => _mode = _Mode.move),
-                child: const Text('Chuyển hộp'),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: OutlinedButton(
-                style: secondary.copyWith(
-                  foregroundColor: const WidgetStatePropertyAll(AppColors.danger),
-                  side: const WidgetStatePropertyAll(BorderSide(color: AppColors.danger)),
+        // Đang chờ kết luận trong buổi kiểm thì không ghi thêm, không chuyển hộp.
+        if (pending != null)
+          Text(
+            pendingCheckLabel(pending),
+            style: const TextStyle(fontWeight: FontWeight.w600, color: AppColors.warning),
+          )
+        else ...[
+          FilledButton.icon(
+            onPressed: _busy ? null : () => _record('Inspected', 'Đã kiểm tra'),
+            icon: const Icon(Icons.check_rounded),
+            label: Text(_busy ? 'Đang gửi…' : 'Đã kiểm tra'),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: secondary,
+                  onPressed: _busy ? null : () => _record('Molted', 'Lột xác', message: 'Tình trạng cua chuyển sang "Đang lột".'),
+                  child: const Text('Lột xác'),
                 ),
-                onPressed: _busy ? null : () => setState(() => _mode = _Mode.dead),
-                child: const Text('Báo chết'),
               ),
-            ),
-          ],
-        ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  style: secondary,
+                  onPressed: _busy ? null : () => _record('AbnormalFeeding', 'Ăn kém'),
+                  child: const Text('Ăn kém'),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton(
+                  style: secondary,
+                  onPressed: _busy ? null : () => setState(() => _mode = _Mode.move),
+                  child: const Text('Chuyển hộp'),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: OutlinedButton(
+                  style: secondary.copyWith(
+                    foregroundColor: const WidgetStatePropertyAll(AppColors.danger),
+                    side: const WidgetStatePropertyAll(BorderSide(color: AppColors.danger)),
+                  ),
+                  onPressed: _busy ? null : () => setState(() => _mode = _Mode.dead),
+                  child: const Text('Báo chết'),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (_error != null) ...[const SizedBox(height: 10), Text(_error!, style: const TextStyle(color: AppColors.danger))],
         const SizedBox(height: 6),
         MoreSection(

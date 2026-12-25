@@ -212,7 +212,9 @@ class _BatchMilestonePanel extends StatelessWidget {
                             : t.blockedReason ?? t.unlockCondition ?? statusLabel('tranche', t.status),
                         style: Theme.of(context).textTheme.bodySmall,
                       ),
-                      if (t.midCycleEligibleAt != null && t.status != 'Released')
+                      if (t.awaitsConclusion)
+                        Text('Không bổ sung được thì Admin kết luận theo hồ sơ.', style: Theme.of(context).textTheme.bodySmall)
+                      else if (t.midCycleEligibleAt != null && t.status != 'Released')
                         Text(
                           'Đủ điều kiện giữa vụ từ ${formatDate(t.midCycleEligibleAt!)}',
                           style: Theme.of(context).textTheme.bodySmall,

@@ -257,9 +257,9 @@ Dio qcDio(QcAdapter adapter) => Dio(BaseOptions(baseUrl: 'http://localhost'))..h
 Map<String, String> formFields(RequestOptions options) => {for (final f in (options.data as FormData).fields) f.key: f.value};
 List<String> formFiles(RequestOptions options) => [for (final f in (options.data as FormData).files) f.key];
 
-DioException apiError(String detail, [int status = 409]) => DioException(
+DioException apiError(String detail, [int status = 409, String? code]) => DioException(
   requestOptions: RequestOptions(),
-  response: Response(requestOptions: RequestOptions(), statusCode: status, data: {'detail': detail}),
+  response: Response(requestOptions: RequestOptions(), statusCode: status, data: {'detail': detail, 'code': ?code}),
 );
 
 // ---------- Ảnh và camera giả ----------
@@ -372,6 +372,9 @@ class FakeGradingRepository implements GradingRepository {
   /// Hộp còn giữ cua sau khi duyệt (4A); null là cua không có hộp.
   String? boxAfterApprove;
 
+  /// Khác null thì máy chủ từ chối lần đổi hạng hoặc duyệt kế tiếp.
+  Object? failWith;
+
   GradeDecision _find(String no) => list.firstWhere((d) => d.decisionNo == no);
   GradeDecision _store(GradeDecision d) {
     list = [for (final x in list) x.crabCode == d.crabCode ? d : x];
@@ -399,6 +402,7 @@ class FakeGradingRepository implements GradingRepository {
   @override
   Future<GradeDecision> approve(String decisionNo, {String? finalGrade, String? roeAssessment, String? sensoryNote, String? reason}) async {
     calls.add('approve $decisionNo');
+    if (failWith != null) throw failWith!;
     approvedGrade = finalGrade;
     approvedRoe = roeAssessment;
     approveReason = reason;
@@ -438,6 +442,7 @@ class FakeGradingRepository implements GradingRepository {
   @override
   Future<GradeDecision> revise(String decisionNo, {required String finalGrade, double? weightG, double? carapaceLengthCm, String? roeAssessment, required String reason, required CapturedPhoto photo}) async {
     calls.add('revise $decisionNo $finalGrade${weightG == null ? '' : ' ${weightG}g'}');
+    if (failWith != null) throw failWith!;
     final d = _find(decisionNo);
     return _store(
       GradeDecision.fromJson(
@@ -563,6 +568,9 @@ class FakeHarvestRepository implements HarvestRepository {
   @override
   Future<void> explain(int incidentId, {required String choice, String? note, CapturedPhoto? photo}) async =>
       _wrote('explain:$incidentId:$choice:${note ?? ''}${photo == null ? '' : ':photo'}');
+  @override
+  Future<void> judgeDeath(int incidentId, {required bool confirmed, String? note}) async =>
+      _wrote('death:$incidentId:${confirmed ? 'confirmed' : 'refused'}:${note ?? ''}');
 }
 
 /// Override dùng chung: phiên đăng nhập của Nhân viên kiểm phẩm, camera và vị trí giả, không gọi mạng.

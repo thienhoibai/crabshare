@@ -6,9 +6,11 @@ import '../../../core/capture/location_reader.dart';
 import '../../../core/format/dates.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
+import '../data/grading_repository.dart';
 import '../data/harvest_repository.dart';
 import '../data/qc_models.dart';
 import '../data/qc_repository.dart';
+import '../data/weigh_repository.dart';
 import '../widgets/qc_parts.dart';
 import 'harvest_sheets.dart';
 
@@ -30,7 +32,8 @@ String inspectorState(HarvestVisit v) {
   return 'Chờ người kiểm nhận lịch';
 }
 
-/// Thẻ "Buổi thu hoạch" của người kiểm: nhận lịch, điểm danh có vị trí, tạm dừng và tiếp tục, báo sự cố.
+/// Thẻ "Buổi thu hoạch" của người kiểm: nhận lịch, điểm danh có vị trí, tạm dừng và tiếp tục, báo sự cố,
+/// kết luận báo cáo cua chết của người nuôi.
 /// Nhận lịch và điểm danh mở ngay từ khi Lô còn nuôi, không phụ thuộc điều kiện cân.
 class HarvestVisitCard extends ConsumerStatefulWidget {
   const HarvestVisitCard({super.key, required this.visit});
@@ -48,9 +51,13 @@ class _HarvestVisitCardState extends ConsumerState<HarvestVisitCard> {
 
   HarvestVisit get v => widget.visit;
 
+  /// Kết luận cua chết hoặc báo hộp trống làm đổi cả hàng chờ duyệt và danh sách còn cân.
   void _reload() {
     ref.invalidate(harvestVisitProvider(v.batchCode));
     ref.invalidate(qcTasksProvider);
+    ref.invalidate(gradeDecisionsProvider(v.batchCode));
+    ref.invalidate(gradingSummaryProvider(v.batchCode));
+    ref.invalidate(weighBoardProvider);
   }
 
   Future<void> _accept() async {
@@ -208,7 +215,7 @@ class _HarvestVisitCardState extends ConsumerState<HarvestVisitCard> {
                 FilledButton(onPressed: _busy ? null : _resume, child: const Text('Tiếp tục buổi kiểm')),
               ],
             ],
-            for (final i in v.openIncidents)
+            for (final i in v.openIncidents) ...[
               Padding(
                 padding: const EdgeInsets.only(top: 6),
                 child: Text(
@@ -216,6 +223,28 @@ class _HarvestVisitCardState extends ConsumerState<HarvestVisitCard> {
                   style: theme.textTheme.bodySmall,
                 ),
               ),
+              if (i.isDeathReport && v.canDecide) ...[
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: _busy ? null : () => _open(DeathVerdictSheet(incident: i, confirmed: false)),
+                        child: const Text('Không xác nhận'),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: FilledButton(
+                        style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+                        onPressed: _busy ? null : () => _open(DeathVerdictSheet(incident: i, confirmed: true)),
+                        child: const Text('Xác nhận cua chết'),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ],
             if (hasMenu) ...[
               const SizedBox(height: 4),
               TextButton(onPressed: _busy ? null : _menu, child: const Text('Sự cố và tạm dừng')),

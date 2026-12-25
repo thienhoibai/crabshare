@@ -188,7 +188,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
     'NeedsExplanation': ('Cần giải trình', Tone.danger),
     'Released': ('Đã giải ngân', Tone.ok),
     'Blocked': ('Bị dừng chi', Tone.danger),
-    'Stopped': ('Dừng do thanh lý', Tone.mute),
+    'Stopped': ('Đã dừng hẳn', Tone.mute),
   },
   'settlement': {
     'Draft': ('Bảng nháp', Tone.mute),

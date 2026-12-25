@@ -95,6 +95,16 @@ List<Override> _overrides(FakeMeasureRepository measure, {List<GradeDecision> de
 
 FakeMeasureRepository _measure() => FakeMeasureRepository(batchValue: WorkBatch.fromJson(workBatchJson()));
 
+/// Người nuôi báo con ở hộp 1703 chết trong buổi kiểm.
+const _death = HarvestIncident(
+  id: 81,
+  kind: 'DeathReport',
+  kindLabel: 'Người nuôi báo cua chết',
+  status: 'Open',
+  crabCode: 'CU2611P103',
+  slotCode: '1703',
+);
+
 Finder _button(String label) => find.ancestor(of: find.text(label), matching: find.bySubtype<ButtonStyleButton>());
 
 Future<void> _tap(WidgetTester tester, Finder finder) async {
@@ -126,6 +136,8 @@ void main() {
     await repo.report(_code, 'QcNoShow');
     await repo.reportMissingCrab(_code, crabCode: 'CU1', slotCode: 'A-01', note: 'Hộp mở', photo: qcPhoto());
     await repo.explain(71, choice: 'Found', photo: qcPhoto());
+    await repo.judgeDeath(81, confirmed: true);
+    await repo.judgeDeath(81, confirmed: false, note: 'Cua còn phản ứng');
 
     expect(arrived, isTrue);
     // Máy chủ đọc độ chính xác là số nguyên: "12.0" trong JSON bị từ chối trước khi tới nghiệp vụ.
@@ -139,6 +151,8 @@ void main() {
       'POST /api/batches/$_code/harvest-incidents',
       'POST /api/qc/batches/$_code/harvest-incidents/missing-crab',
       'POST /api/harvest-incidents/71/explanation',
+      'POST /api/qc/harvest-incidents/81/death',
+      'POST /api/qc/harvest-incidents/81/death',
     ]);
     expect(requests[1].data, {'action': 'Decline', 'reason': 'Trùng lịch', 'scheduleVersion': 3});
     expect(requests[2].data, {
@@ -158,6 +172,8 @@ void main() {
     expect((requests[6].data as FormData).files.single.key, 'photo');
     expect(fields(requests[7]), {'choice': 'Found'});
     expect((requests[7].data as FormData).files.single.key, 'photo');
+    expect(requests[8].data, {'confirmed': true, 'note': null});
+    expect(requests[9].data, {'confirmed': false, 'note': 'Cua còn phản ứng'});
   });
 
   testWidgets('accept the invitation, then check in with one location reading', (tester) async {
@@ -255,6 +271,116 @@ void main() {
 
     // Gửi kèm hộp đang thấy để máy chủ từ chối khi cua đã đổi hộp.
     expect(harvest.calls, ['missing:CU2611P103@1703:']);
+  });
+
+  testWidgets('the inspector confirms a crab the farmer reported dead', (tester) async {
+    final harvest = FakeHarvestRepository(
+      _visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canDecide: true, incidents: const [_death]),
+    )..next = _visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canDecide: true);
+    await pumpQc(tester, _page, _overrides(_measure()), harvest: harvest);
+    expect(find.text('Người nuôi báo cua chết · CU2611P103 · hộp 1703'), findsOneWidget);
+
+    await _tap(tester, _button('Xác nhận cua chết'));
+    expect(find.text('Con này ra khỏi tồn và hộp được trống. Không hoàn tác được.'), findsOneWidget);
+    expect(harvest.calls, isEmpty);
+    await _tap(tester, _button('Xác nhận cua chết'));
+
+    expect(harvest.calls, ['death:81:confirmed:']);
+    expect(_button('Xác nhận cua chết'), findsNothing);
+  });
+
+  testWidgets('after the verdict neither the waiting list nor the weighing list offers the dead crab', (tester) async {
+    HarvestVisit visit([List<HarvestIncident> incidents = const []]) =>
+        _visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canDecide: true, incidents: incidents);
+    final harvest = FakeHarvestRepository(visit(const [_death]))..next = visit();
+    final grading = FakeGradingRepository([GradeDecision.fromJson(qc.decisionJson(no: 'GD-1', crab: 'CU2611P103'))]);
+    final measure = _measure();
+    await pumpQc(tester, _page, _overrides(measure, grading: grading), harvest: harvest);
+    await _tap(tester, find.textContaining('Cân ·'));
+    expect(find.text('Hộp 1704'), findsOneWidget);
+
+    await tester.ensureVisible(_button('Xác nhận cua chết').last);
+    await _tap(tester, _button('Xác nhận cua chết'));
+    // Máy chủ rút đề xuất và bỏ con này khỏi hàng cân ngay khi nhận kết luận.
+    grading.list = [];
+    measure.crabs = [crabJson('CU2611P104', '1704')];
+    await _tap(tester, _button('Xác nhận cua chết'));
+
+    expect(harvest.calls, ['death:81:confirmed:']);
+    expect(find.text('Hộp 1704'), findsOneWidget);
+    expect(find.text('Hộp 1703'), findsNothing);
+    await _tap(tester, find.textContaining('Chờ duyệt'));
+    expect(_button('Duyệt'), findsNothing);
+  });
+
+  testWidgets('refusing a death report needs what the inspector saw at the box', (tester) async {
+    final harvest = FakeHarvestRepository(
+      _visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canDecide: true, incidents: const [_death]),
+    );
+    await pumpQc(tester, _page, _overrides(_measure()), harvest: harvest);
+
+    await _tap(tester, _button('Không xác nhận'));
+    expect(tester.widget<ButtonStyleButton>(_button('Không xác nhận').last).onPressed, isNull);
+    await tester.enterText(find.byType(TextField).last, 'Cua còn phản ứng');
+    await tester.pumpAndSettle();
+    await _tap(tester, _button('Không xác nhận'));
+
+    expect(harvest.calls, ['death:81:refused:Cua còn phản ứng']);
+  });
+
+  testWidgets('without the right to decide the report shows but cannot be concluded', (tester) async {
+    final harvest = FakeHarvestRepository(_visit(arrivedToday: true, harvestStarted: true, paused: true, incidents: const [_death]));
+    await pumpQc(tester, _page, _overrides(_measure()), harvest: harvest);
+
+    expect(find.text('Người nuôi báo cua chết · CU2611P103 · hộp 1703'), findsOneWidget);
+    expect(_button('Xác nhận cua chết'), findsNothing);
+    expect(_button('Không xác nhận'), findsNothing);
+  });
+
+  testWidgets('a crab reported dead is neither weighed nor approved until the verdict, the others are', (tester) async {
+    final harvest = FakeHarvestRepository(
+      _visit(arrivedToday: true, harvestStarted: true, canMeasure: true, canDecide: true, incidents: const [_death]),
+    );
+    final decisions = [
+      GradeDecision.fromJson(qc.decisionJson(no: 'GD-1', crab: 'CU2611P103', createdAt: '2026-11-12T03:00:00Z')),
+      GradeDecision.fromJson(qc.decisionJson(no: 'GD-2', crab: 'CU2611P104', createdAt: '2026-11-12T03:01:00Z')),
+    ];
+    await pumpQc(tester, _page, _overrides(_measure(), decisions: decisions), harvest: harvest);
+
+    expect(find.text('Con này đang chờ kết luận ở thẻ Buổi thu hoạch phía trên nên chưa chốt được.'), findsOneWidget);
+    expect(_button('Duyệt'), findsNothing);
+    await _tap(tester, find.byIcon(Icons.chevron_right_rounded));
+    expect(find.textContaining('chưa chốt được'), findsNothing);
+    expect(_button('Duyệt'), findsOneWidget);
+
+    await _tap(tester, find.textContaining('Cân ·'));
+    expect(find.text('Hộp 1703'), findsNothing);
+    expect(find.text('Hộp 1704'), findsOneWidget);
+  });
+
+  testWidgets('an approved crab can be changed only while the inspector holds a running visit', (tester) async {
+    for (final canDecide in [false, true]) {
+      final harvest = FakeHarvestRepository(_visit(arrivedToday: true, harvestStarted: true, paused: !canDecide, canDecide: canDecide));
+      final decisions = [GradeDecision.fromJson(qc.decisionJson(no: 'GD-1', crab: 'CU2611P103', status: 'Approved', finalSize: 'M', finalGrade: 'G1'))];
+      await pumpQc(tester, _page, _overrides(_measure(), decisions: decisions), harvest: harvest);
+      await _tap(tester, find.text('Đã xử lý · 1'));
+      await _tap(tester, find.text('CU2611P103').last);
+
+      expect(find.text('Chi tiết'), findsOneWidget);
+      expect(find.text('Đổi size/hạng'), canDecide ? findsOneWidget : findsNothing);
+      expect(find.text('Loại bỏ'), canDecide ? findsOneWidget : findsNothing);
+    }
+  });
+
+  testWidgets('the farmer sees that the death report waits for the inspector', (tester) async {
+    usePhoneScreen(tester);
+    final harvest = FakeHarvestRepository(_visit(arrivedToday: true, harvestStarted: true, incidents: const [_death]));
+    await tester.pumpWidget(workApp(const MeasurePage(batchCode: _code), measure: _measure(), harvest: harvest));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Người nuôi báo cua chết · CU2611P103 · hộp 1703'), findsOneWidget);
+    expect(find.text('Chờ QC xác nhận'), findsOneWidget);
+    expect(_button('Giải trình'), findsNothing);
   });
 
   testWidgets('the farmer cannot start harvest until the inspector arrived, and can report a no-show', (tester) async {

@@ -114,8 +114,9 @@ class _WeighTabState extends ConsumerState<WeighTab> {
     } else if (work.id == null) {
       await repo.setWork(code, station, expectedId: null, hold: true);
     }
-    final tag = stationTagOf(crab, board.crabs, code);
-    return repo.openAtStation(code, station, crabCode: crab.crabCode, prefix: tag.prefix, number: tag.number);
+    // Đọc lại lúc mở lượt: web có thể vừa gắn mã, và số của con đã phân hạng vẫn còn hiệu lực.
+    final tags = stationTagsOf(board.crabs, await ref.read(measureRepositoryProvider).crabsOf(code));
+    return repo.openAtStation(code, station, crabCode: crab.crabCode, prefix: tags.prefix, number: tags.numbers[crab.crabCode]!);
   }
 
   Future<void> _release(String station) => _run(() async {
@@ -174,7 +175,7 @@ class _WeighTabState extends ConsumerState<WeighTab> {
     ),
   );
 
-  /// Con đang chờ xác minh hộp trống không được mở lượt.
+  /// Con đang chờ kết luận hộp trống hoặc cua chết không được mở lượt.
   MeasureBoard _workable(MeasureBoard board) {
     final held = widget.visit?.underCheck ?? const <String>{};
     if (held.isEmpty) return board;
@@ -220,7 +221,7 @@ class _WeighTabState extends ConsumerState<WeighTab> {
           onChanged: _changed,
         )
       else if (board.summary.notMeasured == 0 && verifying > 0)
-        QcNote('Còn $verifying con chờ xác minh hộp trống, chưa xong buổi kiểm.')
+        QcNote('Còn $verifying con chờ kết luận hộp trống hoặc cua chết, chưa xong buổi kiểm.')
       else if (board.summary.notMeasured == 0)
         const EmptyState(
           icon: Icons.check_circle_outline_rounded,

@@ -6,7 +6,8 @@ import '../../../core/api/json.dart';
 import 'alert_repository.dart';
 import 'operator_repository.dart';
 
-/// Nhật ký chăm sóc: mỗi Lô một bản ghi tay mỗi ngày gồm thức ăn, pH, nhiệt độ nước, độ mặn.
+/// Nhật ký chăm sóc: mỗi Lô một bản ghi tay mỗi ngày gồm thức ăn, pH, nhiệt độ nước, độ mặn. Ngày bỏ sót thì ghi bù được
+/// khi máy chủ còn cho phép; xem [CareBatch.backfillDays].
 class DailyLog {
   const DailyLog({
     required this.id,
@@ -19,6 +20,8 @@ class DailyLog {
     this.note,
     this.source = 'Manual',
     this.flag = 'Ok',
+    this.backfilled = false,
+    this.createdAt,
   });
 
   final int id;
@@ -36,6 +39,10 @@ class DailyLog {
   /// Ok, OutOfRange hoặc Inconsistent.
   final String flag;
 
+  /// Bản ghi bù: nhập sau ngày chăm sóc, lúc [createdAt].
+  final bool backfilled;
+  final DateTime? createdAt;
+
   factory DailyLog.fromJson(Json j) => DailyLog(
     id: intOf(j, 'id'),
     batchCode: str(j, 'batchCode'),
@@ -47,6 +54,8 @@ class DailyLog {
     note: strOrNull(j, 'note'),
     source: str(j, 'source', 'Manual'),
     flag: str(j, 'plausibilityFlag', 'Ok'),
+    backfilled: boolOf(j, 'backfilled'),
+    createdAt: dateOrNull(j, 'createdAt'),
   );
 }
 
@@ -60,6 +69,7 @@ class CareBatch {
     this.cycleDays = 0,
     this.loggedToday = false,
     this.latestLog,
+    this.backfillDays = const [],
   });
 
   final String code;
@@ -69,6 +79,9 @@ class CareBatch {
   final int cycleDays;
   final bool loggedToday;
   final DailyLog? latestLog;
+
+  /// Các ngày còn thiếu nhật ký mà máy chủ còn cho ghi bù (yyyy-MM-dd), cũ đứng trước.
+  final List<String> backfillDays;
 
   /// Máy chủ chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch.
   bool get recordable => status == 'InProduction' || status == 'Harvesting';
@@ -83,11 +96,12 @@ class CareBatch {
       cycleDays: intOf(j, 'cycleDays'),
       loggedToday: boolOf(j, 'loggedToday'),
       latestLog: latest == null ? null : DailyLog.fromJson(latest),
+      backfillDays: [for (final d in (j['backfillDays'] as List?) ?? const []) '$d'],
     );
   }
 }
 
-/// Số đo người nuôi nhập; ngày ghi và người ghi do máy chủ xác định.
+/// Số đo người nuôi nhập; người ghi và giờ ghi do máy chủ xác định. [logDate] (yyyy-MM-dd) chỉ gửi khi ghi bù, bỏ trống là hôm nay.
 class DailyLogInput {
   const DailyLogInput({
     required this.batchCode,
@@ -96,6 +110,7 @@ class DailyLogInput {
     required this.waterTempC,
     required this.salinityPpt,
     this.note,
+    this.logDate,
   });
 
   final String batchCode;
@@ -104,8 +119,16 @@ class DailyLogInput {
   final double waterTempC;
   final double salinityPpt;
   final String? note;
+  final String? logDate;
 
-  Json toJson() => {'ph': ph, 'waterTempC': waterTempC, 'salinityPpt': salinityPpt, 'feedKg': feedKg, 'note': note};
+  Json toJson() => {
+    'logDate': ?logDate,
+    'ph': ph,
+    'waterTempC': waterTempC,
+    'salinityPpt': salinityPpt,
+    'feedKg': feedKg,
+    'note': note,
+  };
 }
 
 /// Số đo gần nhất của cảm biến nước, dùng để điền sẵn ba chỉ số nước.

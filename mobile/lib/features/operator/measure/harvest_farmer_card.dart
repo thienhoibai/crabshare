@@ -88,6 +88,7 @@ class _HarvestFarmerCardState extends ConsumerState<HarvestFarmerCard> {
               [i.kindLabel, ?i.crabCode, if (i.slotCode != null) 'hộp ${i.slotCode}'].join(' · '),
               style: const TextStyle(fontWeight: FontWeight.w600),
             ),
+            if (i.isDeathReport) Text('Chờ QC xác nhận', style: theme.textTheme.bodySmall),
             if (i.resolutionNote != null) Text('Quản trị viên: ${i.resolutionNote}', style: theme.textTheme.bodySmall),
             if (i.kind == 'MissingCrab' && i.status == 'Open')
               Align(

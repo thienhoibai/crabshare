@@ -14,10 +14,14 @@ const _page = GradingBatchPage(batchCode: 'CS-2611-P1');
 
 GradeDecision _d(Map<String, dynamic> json) => GradeDecision.fromJson(json);
 
-List<Override> _overrides(FakeGradingRepository repo, {String kind = 'GradingSession'}) => [
-  qcTaskRepositoryProvider.overrideWithValue(FakeTaskRepository([QcTask.fromJson(taskJson(1, kind))])),
+/// [arrived]: người kiểm đã điểm danh nên đang giữ buổi kiểm. [tasks]: danh sách việc để đổi giữa chừng.
+List<Override> _overrides(FakeGradingRepository repo, {String kind = 'GradingSession', bool arrived = false, FakeTaskRepository? tasks}) => [
+  qcTaskRepositoryProvider.overrideWithValue(tasks ?? FakeTaskRepository([_task(kind: kind, arrived: arrived)])),
   gradingRepositoryProvider.overrideWithValue(repo),
 ];
+
+QcTask _task({String kind = 'GradingSession', bool arrived = true}) =>
+    QcTask.fromJson({...taskJson(1, kind), if (arrived) 'arrivedAt': '2026-11-12T03:00:00Z'});
 
 void main() {
   test('repository: decision endpoints, JSON bodies and multipart field names', () async {
@@ -285,7 +289,7 @@ void main() {
 
   testWidgets('handled tab: weighing again sends the new grams and offers the grades that number allows', (tester) async {
     final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1')..['cPassMark'] = 0.62)]);
-    await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
+    await pumpQc(tester, _page, _overrides(repo, arrived: true), size: smallPhone);
     Future<void> tapText(String text) async {
       await tester.ensureVisible(find.text(text));
       await tester.pumpAndSettle();
@@ -318,7 +322,7 @@ void main() {
 
   testWidgets('handled tab: change the grade with a photo and a reason, the band follows the grams', (tester) async {
     final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1'))]);
-    await pumpQc(tester, _page, _overrides(repo), size: smallPhone);
+    await pumpQc(tester, _page, _overrides(repo, arrived: true), size: smallPhone);
     Future<void> tapText(String text) async {
       await tester.ensureVisible(find.text(text));
       await tester.pumpAndSettle();
@@ -344,6 +348,58 @@ void main() {
     expect(find.text('406 g · phiên bản 2'), findsOneWidget);
     expect(find.text('Chưa đạt'), findsOneWidget);
     expect(find.text('Gạch ít (Gđ III–IV)'), findsOneWidget);
+  });
+
+  testWidgets('handled tab: only the inspector holding the session sees change and reject', (tester) async {
+    final approved = decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1');
+    Future<void> open(List<Override> overrides) async {
+      await pumpQc(tester, _page, overrides);
+      await tester.tap(find.text('Đã xử lý · 1'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('CU00000001'));
+      await tester.pumpAndSettle();
+    }
+
+    for (final (kind, arrived, shown) in [('GradingSession', true, 1), ('GradingSession', false, 0), ('SecondReview', true, 0)]) {
+      await open(_overrides(FakeGradingRepository([_d(approved)]), kind: kind, arrived: arrived));
+      expect(find.text('Chi tiết'), findsOneWidget, reason: '$kind, đã điểm danh: $arrived');
+      expect(find.text('Đổi size/hạng'), findsNWidgets(shown), reason: '$kind, đã điểm danh: $arrived');
+      expect(find.text('Loại bỏ'), findsNWidgets(shown), reason: '$kind, đã điểm danh: $arrived');
+    }
+  });
+
+  testWidgets('an old screen that lost the session cannot send again, only reload', (tester) async {
+    final repo = FakeGradingRepository([_d(decisionJson(no: 'GD1', status: 'Approved', finalSize: 'XL', finalGrade: 'G1', roeAssessment: 'High'))]);
+    final tasks = FakeTaskRepository([_task()]);
+    await pumpQc(tester, _page, _overrides(repo, tasks: tasks), size: smallPhone);
+    Future<void> tapText(String text) async {
+      await tester.ensureVisible(find.text(text));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await tapText('Đã xử lý · 1');
+    await tapText('CU00000001');
+    await tapText('Đổi size/hạng');
+    await tapText('Chưa đạt');
+    await tester.enterText(find.widgetWithText(TextField, 'Lý do'), 'Mai có vết nứt');
+    await tapText('Chụp ảnh căn cứ');
+
+    // Buổi kiểm vừa được giao cho người khác.
+    tasks.items = const [];
+    repo.failWith = apiError('Bạn không được phân công kiểm việc này (BR-017).', 403, 'qc.not_assigned');
+    await tapText('Lưu');
+    expect(repo.calls, ['revise GD1 BELOW']);
+    expect(find.text('Việc kiểm lô này không còn phân cho bạn. Tải lại để xem kết quả mới nhất.'), findsOneWidget);
+    expect(find.text('Lưu'), findsNothing);
+
+    await tapText('Tải lại');
+    expect(find.text('Đổi size, hạng CU00000001'), findsNothing);
+    await tapText('CU00000001');
+    expect(find.text('Đổi size/hạng'), findsNothing);
+    expect(find.text('Loại bỏ'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('roe assessment on RoeCrab caps allowed grades and saves selection', (tester) async {

@@ -184,7 +184,8 @@ abstract interface class OperatorExtendedRepository {
   Future<void> setStationWork(String deviceCode, {String? expectedId, String? mode, String? reference});
   Future<OperatorDeviceItem> updateDeviceSchedule(String deviceCode, {required bool enabled, required List<String> times});
   Future<BatchDetailModel> createGradingTestBatch();
-  Future<void> assignGradeAiLabels(String batchCode, {required String prefix, required List<({String crabCode, int crabNumber})> labels});
+  /// Gắn số cho cua của Lô và trả mã Lô dùng trên trạm. [prefix] null thì máy chủ cấp mã cho Lô.
+  Future<String> assignGradeAiLabels(String batchCode, {String? prefix, required List<({String crabCode, int crabNumber})> labels});
   Future<void> openGradeAiSession({
     String? crabCode,
     required String batchCode,
@@ -851,14 +852,15 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       BatchDetailModel.fromJson(await dio.postJson('/api/operators/me/grading-test-batch'));
 
   @override
-  Future<void> assignGradeAiLabels(String batchCode, {required String prefix, required List<({String crabCode, int crabNumber})> labels}) async {
-    await dio.postJson(
+  Future<String> assignGradeAiLabels(String batchCode, {String? prefix, required List<({String crabCode, int crabNumber})> labels}) async {
+    final res = await dio.postJson(
       '${_b(batchCode)}/gradeai-labels',
       data: {
-        'prefix': prefix,
+        'prefix': ?prefix,
         'labels': [for (final l in labels) {'crabCode': l.crabCode, 'crabNumber': l.crabNumber}],
       },
     );
+    return str(res, 'prefix');
   }
 
   @override

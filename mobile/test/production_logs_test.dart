@@ -11,11 +11,16 @@ void main() {
   test('Lô đang lưu nuôi kèm tình trạng nhật ký hôm nay', () async {
     final server = FarmServer()
       ..careBatches = [
-        careBatchJson(loggedToday: true),
+        careBatchJson(loggedToday: true, backfillDays: ['2026-11-09', '2026-11-10']),
         careBatchJson(code: 'CS-H1', status: 'Harvesting'),
         careBatchJson(code: 'CS-S1', status: 'Stocked'),
       ];
     final batches = await ApiCareLogRepository(server.dio()).batches();
+    expect(batches.map((b) => b.backfillDays), [
+      ['2026-11-09', '2026-11-10'],
+      <String>[],
+      <String>[],
+    ]);
 
     expect(batches.map((b) => (b.code, b.recordable, b.loggedToday)), [('CS-P1', true, true), ('CS-H1', true, false), ('CS-S1', false, false)]);
     expect((batches.first.dayOfCycle, batches.first.cycleDays), (13, 35));
@@ -28,10 +33,11 @@ void main() {
     final server = FarmServer()
       ..logs = [
         careLogJson(id: 1, flag: 'OutOfRange', note: 'Mưa lớn'),
-        careLogJson(id: 2, source: 'Device'),
+        careLogJson(id: 2, source: 'Device', backfilled: true),
         for (var i = 3; i <= 40; i++) careLogJson(id: i),
       ];
     final page = await ApiCareLogRepository(server.dio()).logs();
+    expect((page.items.first.backfilled, page.items[1].backfilled, page.items[1].createdAt), (false, true, DateTime.utc(2026, 11, 12, 3, 15)));
 
     expect((page.items.length, page.total), (30, 40));
     expect((page.items.first.flag, page.items.first.note, page.items[1].source), ('OutOfRange', 'Mưa lớn', 'Device'));
@@ -77,6 +83,10 @@ void main() {
     expect(server.requests.last.path, '/api/batches/CS-P1/production-logs');
     // Máy chủ từ chối trường lạ: chỉ gửi năm trường này.
     expect(server.requests.last.data, {'ph': 8.0, 'waterTempC': 27.6, 'salinityPpt': 15.3, 'feedKg': 0.725, 'note': 'Thay nước'});
+
+    // Ghi bù thì kèm ngày chăm sóc.
+    await repo.submit(const DailyLogInput(batchCode: 'CS-P1', feedKg: 1, ph: 8, waterTempC: 28, salinityPpt: 15, logDate: '2026-11-09'));
+    expect((server.requests.last.data as Map)['logDate'], '2026-11-09');
   });
 
   test('ghi xong thì tải lại tình trạng hôm nay; lỗi tải số đo cảm biến không chặn việc ghi', () async {
