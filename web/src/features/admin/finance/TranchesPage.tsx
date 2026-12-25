@@ -127,7 +127,7 @@ export default function TranchesPage() {
         ]} />
       )}
       <div className="op-toolbar">
-        <SearchBox label="Tìm mốc giải ngân" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm mốc giải ngân" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>
       <QueryView query={tranches}>
         {(page) => (

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight } from '../icons'
 import type { StatusCount } from '../../api/api.gen'
+import { DateInput } from './DateInput'
 import { Input } from './parts'
 
 const SEARCH_DELAY_MS = 300
@@ -77,6 +78,42 @@ export function SearchBox({ value, onSearch, label, placeholder }: {
         search(draft)
       }}
     />
+  )
+}
+
+const isDay = (text: string) => text === '' || /^\d{4}-\d{2}-\d{2}$/.test(text)
+
+/**
+ * Khoảng ngày của một danh sách (tính cả hai đầu, giờ Việt Nam), đặt trong op-toolbar. `label` nói đang lọc theo ngày nào, ví dụ "Ngày gửi".
+ * Ngày sai hoặc khoảng ngược thì báo lỗi tại chỗ và giữ nguyên bộ lọc đang áp dụng.
+ */
+export function DateRange({ label, from, to, onChange }: {
+  label: string
+  from: string
+  to: string
+  onChange: (range: { from: string; to: string }) => void
+}) {
+  const [draft, setDraft] = useState({ from, to })
+  useEffect(() => setDraft({ from, to }), [from, to])
+
+  const problem = (range: typeof draft) =>
+    !isDay(range.from) || !isDay(range.to) ? 'Ngày không đúng, nhập dạng ngày/tháng/năm'
+      : range.from && range.to && range.from > range.to ? 'Từ ngày phải trước hoặc trùng đến ngày'
+        : null
+  const change = (patch: Partial<typeof draft>) => {
+    const next = { ...draft, ...patch }
+    setDraft(next)
+    if (!problem(next) && (next.from !== from || next.to !== to)) onChange(next)
+  }
+  const error = problem(draft)
+
+  return (
+    <div className="op-dates" role="group" aria-label={label}>
+      <span>{label}</span>
+      <DateInput aria-label="Từ ngày" placeholder="Từ ngày" value={draft.from} aria-invalid={!!error} onChange={(day) => change({ from: day })} />
+      <DateInput aria-label="Đến ngày" placeholder="Đến ngày" value={draft.to} aria-invalid={!!error} onChange={(day) => change({ to: day })} />
+      {error && <small className="op-field__error" role="alert">{error}</small>}
+    </div>
   )
 }
 

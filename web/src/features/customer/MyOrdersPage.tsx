@@ -3,7 +3,7 @@ import { useState, type ReactNode } from 'react'
 import { ShoppingBag } from '../../shared/ui/icons'
 import type { PreorderLineResponse, PreorderResponse } from '../../shared/api/api.gen'
 import {
-  Money, OpBadge, OpEmpty, OpHeading, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useUrlFilters,
+  DateRange, Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDate, label, useUrlFilters,
 } from '../../shared/ui/console'
 import { useSpecName } from '../../shared/api/useSizeName'
 import { CustomerTasks } from './CustomerTasks'
@@ -79,10 +79,13 @@ function OrderRow({ order }: { order: PreorderResponse }) {
 export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?: string }) {
   const filters = useUrlFilters()
   const q = batchCode ? '' : filters.get('q')
+  const from = batchCode ? '' : filters.get('from')
+  const to = batchCode ? '' : filters.get('to')
+  const filtered = !!(q || from || to)
   // Mở sẵn mục đang xử lý; máy chủ báo mục đó hết đơn thì mở mục Tất cả.
   const [idle, setIdle] = useState(false)
   const filter: Filter = filters.get('state') in STATES ? filters.get('state') as Filter : idle ? 'all' : 'open'
-  const orders = useMyOrders({ state: STATES[filter], batchCode, q, page: filters.page })
+  const orders = useMyOrders({ state: STATES[filter], batchCode, q, from, to, page: filters.page })
   if (!idle && orders.data?.open === 0) setIdle(true)
   // Việc cần làm tính trên mọi đơn đang xử lý, không riêng trang đang xem.
   const running = useOpenOrders(batchCode)
@@ -108,12 +111,14 @@ export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?
               />
               {!batchCode && (
                 <div className="op-toolbar">
-                  <SearchBox label="Tìm đơn" placeholder="Mã đơn, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                  <SearchBox label="Tìm đơn" placeholder="Tên Lô, tên trại hoặc mã đơn" value={q} onSearch={(term) => filters.set({ q: term })} />
+                  <DateRange label="Ngày đặt" from={from} to={to} onChange={filters.set} />
+                  {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
                 </div>
               )}
               <OpPanel title="Danh sách đơn">
                 {items.length > 0 ? <ul className="customer-order-list">{items.map((order) => <OrderRow key={order.orderNo} order={order} />)}</ul>
-                  : <OpEmpty title={q ? 'Không có đơn nào khớp' : 'Không có đơn nào ở mục này'} />}
+                  : <OpEmpty title={filtered ? 'Không có đơn nào khớp' : 'Không có đơn nào ở mục này'} />}
                 <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
               </OpPanel>
             </>
