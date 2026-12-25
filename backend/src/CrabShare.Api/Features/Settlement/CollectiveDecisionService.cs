@@ -418,7 +418,11 @@ public sealed class CollectiveDecisionService(AppDbContext db, ICurrentUser me, 
                 db, batch.BatchId, $"Thanh lý sớm theo quyết định {decision.DecisionNo}", now, ct);
             await db.SaveChangesAsync(ct);
             if (!await HasPendingQcAsync(batch.BatchId, ct))
+            {
                 await LockEligibleScopeAsync(batch.BatchId, decision, now, ct);
+                decision.ScopeLockedAt ??= now; // QC đã xong, kể cả khi không còn con cua trống
+                await db.SaveChangesAsync(ct);
+            }
             await audit.WriteAsync("batch", batch.BatchId, "start_liquidation", new { status = before },
                 new
                 {

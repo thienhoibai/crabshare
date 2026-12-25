@@ -221,6 +221,8 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : 
             var b = await db.Batches.SingleAsync(x => x.BatchId == batch.BatchId);
             var d = await db.CollectiveDecisions.SingleAsync(x => x.DecisionNo == decNo);
             Assert.Equal("Liquidating", b.Status);
+            // Không còn con cua trống vẫn phải ghi mốc QC xong, nếu không cua quay về sau này sẽ kẹt.
+            Assert.NotNull(await db.CollectiveDecisions.Where(d => d.BatchRecordId == b.LiquidationDecisionId).Select(d => d.ScopeLockedAt).SingleAsync());
             Assert.Equal("Sourcing", b.LiquidationPreviousStatus);
             Assert.Equal(d.BatchRecordId, b.LiquidationDecisionId);
             Assert.Equal("Cancelled", await db.ProcurementOrders.Where(p => p.SupplyRecordId == poId).Select(p => p.Status).SingleAsync());

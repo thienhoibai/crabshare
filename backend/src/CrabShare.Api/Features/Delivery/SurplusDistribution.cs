@@ -543,6 +543,9 @@ public sealed partial class DirectSaleService
     /// Trại tới điểm giao đúng giờ hẹn mà không ai nhận, chụp ảnh tại chỗ. Lần đầu: trại hẹn lại giờ khác.
     /// Lần thứ hai: nhà đầu tư mất phần cua, không bồi hoàn; giá trị vẫn tính là đã nhận khi bù tiền, cua ghi huỷ và trại không được bán.
     /// </summary>
+    private async Task<int> MissWaitMinutesAsync(DateTimeOffset now, CancellationToken ct)
+        => (int)await parameters.GetOrDefaultAsync(ParamKeys.HandoverPaymentMinutes, 30m, now, ct);
+
     public async Task<DistributionResponse> ReportDistributionMissedAsync(string orderNo, DistributionPhotoRequest req, CancellationToken ct)
     {
         var photo = await SaveDistributionPhotoAsync(req.Photo, "missed", ct)
@@ -552,7 +555,10 @@ public sealed partial class DirectSaleService
             await access.RequireOperatorAsync(batch, ct);
             if (order.Status != "Confirmed") throw new BusinessRuleException("distribution.closed", "Đơn chia cua đã giao hoặc đã đóng.");
             if (plan.HandoverAt is not { } at) throw new BusinessRuleException("distribution.not_proposed", "Báo giờ giao trước.");
-            if (now < at) throw new BusinessRuleException("distribution.not_yet", "Chưa tới giờ hẹn giao.");
+            // Trại chờ tại điểm hẹn đủ thời gian như đơn bán rồi mới được ghi không ai nhận.
+            var waitMinutes = await MissWaitMinutesAsync(now, ct);
+            if (now < at.AddMinutes(waitMinutes))
+                throw new BusinessRuleException("distribution.not_yet", $"Chỉ ghi không ai nhận sau giờ hẹn {waitMinutes} phút.");
             await RequireTopUpPaidAsync(order, ct);
             var misses = (plan.Misses ?? []).Append(new DistributionMiss(now, at, photo.Uri, photo.Sha256)).ToList();
             if (misses.Count < 2)
@@ -725,6 +731,7 @@ public sealed partial class DirectSaleService
                            where ids.Contains(a.OrderId) && a.ReleasedAt == null
                            orderby c.CrabCode
                            select new { a.OrderId, a.CrabUnitId, c.CrabCode, c.InventoryStatus, AllocationStatus = a.Status, d.FinalSize, d.FinalGrade, d.WeightG }).ToListAsync(ct);
+        var missWait = await MissWaitMinutesAsync(now, ct);
         var targets = new Dictionary<(long, long), long>();
         foreach (var batchId in batchIds)
             foreach (var s in await Distribution.SharesAsync(db, batchId, ct)) targets[(batchId, s.InvestorId)] = s.Target;
@@ -751,7 +758,7 @@ public sealed partial class DirectSaleService
                 CanReschedule: !operatorView && open && plan.ProposedAt is not null && plan.RescheduledAt is null && (plan.RescheduleBy is not { } by || now <= by),
                 CanHandOver: operatorView && open && plan.HandoverAt is not null && !unpaid,
                 mine.Select(i => new DistributionCrab(i.CrabCode, i.FinalSize, i.FinalGrade, (int)i.Grams, i.Grams == 0 ? 0 : (long)Math.Round(i.Value * 1000m / i.Grams), i.Value)).ToList(),
-                CanReportMissed: operatorView && open && plan.HandoverAt is { } at && now >= at && !unpaid,
+                CanReportMissed: operatorView && open && plan.HandoverAt is { } at && now >= at.AddMinutes(missWait) && !unpaid,
                 CanConfirmReceived: !operatorView && o.Status == "Delivered" && plan.NotReceivedAt is null,
                 CanReportNotReceived: !operatorView && o.Status == "Delivered" && plan.NotReceivedAt is null && (plan.ReceiveBy is not { } rb || now <= rb),
                 TopUp: topUp, CanChooseMethod: !operatorView && open && (plan.RescheduleBy is not { } mb || now <= mb),

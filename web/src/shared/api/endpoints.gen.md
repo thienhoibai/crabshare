@@ -279,13 +279,6 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
 | POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 
-## DemoTimeSkip
-
-| Method | Path | Query | Body | Trả về | Ghi chú |
-|---|---|---|---|---|---|
-| POST | `/api/dev/batches/{code}/end-return-window` |  |  | SettlementReadinessResponse |  |
-| POST | `/api/dev/qc/assignments/{assignmentId}/check-in-now` |  |  | QcScheduleCheckInResponse |  |
-
 ## DevPayments
 
 | Method | Path | Query | Body | Trả về | Ghi chú |

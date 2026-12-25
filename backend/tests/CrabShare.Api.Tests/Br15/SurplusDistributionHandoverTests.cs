@@ -61,12 +61,12 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests
         => await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/distributions/{orderNo}/propose", new { handoverAt = DateTimeOffset.UtcNow.AddHours(2) }));
 
     /// <summary>Cho giờ hẹn đã tới (thay vì chờ thật).</summary>
-    private async Task MoveHandoverToPastAsync(string orderNo)
+    private async Task MoveHandoverToPastAsync(string orderNo, int minutesAgo = 31)
     {
         await using var db = f.OpenDb();
         var order = await db.SalesOrders.SingleAsync(o => o.OrderNo == orderNo);
         var plan = Distribution.Plan(order)!;
-        order.DeliveryBasisJson = JsonSerializer.Serialize(plan with { HandoverAt = DateTimeOffset.UtcNow.AddMinutes(-5) });
+        order.DeliveryBasisJson = JsonSerializer.Serialize(plan with { HandoverAt = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo) });
         await db.SaveChangesAsync();
     }
 
@@ -198,6 +198,10 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests
         await ProposeSoonAsync(farmer, no);
         var early = await farmer.PostAsync($"/api/distributions/{no}/missed", DistributionPhoto("som"));
         Assert.Contains("distribution.not_yet", await early.Content.ReadAsStringAsync());
+        // Mới tới giờ hẹn: còn phải chờ đủ 30 phút.
+        await MoveHandoverToPastAsync(no, minutesAgo: 5);
+        var tooSoon = await farmer.PostAsync($"/api/distributions/{no}/missed", DistributionPhoto("som2"));
+        Assert.Contains("distribution.not_yet", await tooSoon.Content.ReadAsStringAsync());
         await MoveHandoverToPastAsync(no);
         Assert.Contains("distribution.photo_required", await (await farmer.PostAsync($"/api/distributions/{no}/missed", NoPhoto())).Content.ReadAsStringAsync());
 
