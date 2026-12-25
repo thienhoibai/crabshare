@@ -2,6 +2,8 @@
    Đối tác & Tài khoản, Lô & Gọi vốn, Chất lượng & Thiết bị, Cảnh báo & Khiếu nại, Tiền & Quyết toán, Hệ thống. */
 import type { ReactNode } from 'react'
 import { useLocation } from 'react-router'
+import type { QcScheduleResponse } from '../../shared/api/api.gen'
+import { countQcAttention } from '../../shared/qc/attention'
 import { useGet } from '../../shared/ui/console'
 
 export type AdminHubKey = 'parties' | 'batches' | 'quality' | 'queue' | 'finance' | 'system'
@@ -33,6 +35,7 @@ const HUBS: Record<AdminHubKey, { ariaLabel: string; tabs: HubTab[] }> = {
     tabs: [
       { href: '/admin/grading', label: 'Bộ quy tắc phân hạng' },
       { href: '/admin/devices', label: 'Thiết bị' },
+      { href: '/admin/qc-schedule', label: 'Lịch QC' },
     ],
   },
   queue: {
@@ -71,13 +74,15 @@ export function AdminHub({ hub, children }: { hub: AdminHubKey; children: ReactN
   const pendingFarms = useGet<{ total: number }>(isPartiesHub ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 })
   const failedKyc = useGet<{ total: number }>(isPartiesHub ? '/api/admin/kyc-checks' : null, { pageSize: 1 })
 
+  const qcSchedule = useGet<QcScheduleResponse>(hub === 'quality' ? '/api/admin/qc-schedule' : null, { pageSize: 1 }, { refetchInterval: 60_000, retry: false })
+
   const counts: Record<string, number | undefined> = isPartiesHub
     ? {
         '/admin/parties': pendingParties.data?.total,
         '/admin/operators': pendingFarms.data?.total,
         '/admin/users': failedKyc.data?.total,
       }
-    : {}
+    : { '/admin/qc-schedule': countQcAttention(qcSchedule.data) }
 
   return (
     <>

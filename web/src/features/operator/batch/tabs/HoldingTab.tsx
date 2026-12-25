@@ -10,6 +10,7 @@ import {
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import { acceptsBoxPhoto } from '../../BoxPhotoForm'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import './boxGridPicker.css'
@@ -323,6 +324,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
   return (
     <>
+      <FarmVisitCard batch={b} />
       <OpFacts items={[
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         // Thanh lý sớm không xếp hộp nữa: cua chưa xếp được cân thẳng.

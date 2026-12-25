@@ -284,11 +284,16 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
             "Closed" => query.Where(c => c.Status == "Accepted" || c.Status == "Rejected"),
             _ => query,
         };
-        if (filter.Term() is { } term)
-            query = query.Where(c => c.ClaimNo.Contains(term)
-                || db.SalesOrders.Any(o => o.OrderId == c.OrderId && (o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term) || EF.Functions.Collate(o.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                    || EF.Functions.Collate(o.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term)))
-                || db.Shipments.Any(s => s.DeliveryRecordId == c.ShipmentId && s.ShipmentNo.Contains(term)));
+        if (!string.IsNullOrWhiteSpace(filter.IssueType)) query = query.Where(c => c.IssueType == filter.IssueType);
+        query = query.InDays(filter, c => c.CreatedAt);
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(c => c.ClaimNo.Contains(code)
+                || db.SalesOrders.Any(o => o.OrderId == c.OrderId && (o.OrderNo.Contains(code) || o.RecipientPhone.Contains(code)
+                    || EF.Functions.Collate(o.RecipientName, PagingExtensions.NoAccent).Contains(word) || lots.Any(b => b.BatchId == o.BatchId)))
+                || db.Shipments.Any(s => s.DeliveryRecordId == c.ShipmentId && s.ShipmentNo.Contains(code)));
+        }
         var page = await query.OrderByDescending(c => c.CreatedAt).ThenByDescending(c => c.SalesRecordId).ToPagedAsync(paging, ct);
 
         return new ClaimPage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total,

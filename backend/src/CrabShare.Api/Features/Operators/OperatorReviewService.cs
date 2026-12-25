@@ -21,10 +21,10 @@ public sealed class OperatorReviewService(AppDbContext db, ICurrentUser me, Time
         var query = db.Operators.AsNoTracking();
         if (filter.Status is not null)
             query = query.Where(o => o.Status == filter.Status);
-        if (filter.Term() is { } term)
-            query = query.Where(o => EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(term) || o.TaxCode.Contains(term) || o.BusinessRegNo!.Contains(term)
+        foreach (var (word, code) in filter.Words())
+            query = query.Where(o => EF.Functions.Collate(o.LegalName, PagingExtensions.NoAccent).Contains(word) || o.TaxCode.Contains(code) || o.BusinessRegNo!.Contains(code)
                 || o.OperatorMembers.Any(m => m.MemberRole == "Owner"
-                    && (EF.Functions.Collate(m.User.FullName, PagingExtensions.NoAccent).Contains(term) || m.User.Email.Contains(term) || m.User.Phone!.Contains(term))));
+                    && (EF.Functions.Collate(m.User.FullName, PagingExtensions.NoAccent).Contains(word) || m.User.Email.Contains(code) || m.User.Phone!.Contains(code))));
         var page = await query.OrderBy(o => o.SubmittedAt).ThenBy(o => o.OperatorId)
             .ToPagedAsync(paging, ct);
         var operatorIds = page.Items.Select(o => o.OperatorId).ToArray();

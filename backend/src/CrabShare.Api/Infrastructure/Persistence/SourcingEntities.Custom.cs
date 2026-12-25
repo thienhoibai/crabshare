@@ -405,6 +405,8 @@ public sealed class QcAssignment : QcRecord
     [Column("arrival_accuracy_m")] public int? ArrivalAccuracyM { get; set; }
     /// <summary>Chuỗi ngẫu nhiên để bốc hộp phải kiểm khi thăm trại; giữ bí mật, không trả ra API.</summary>
     [Column("sample_seed"), MaxLength(32), Unicode(false)] public string? SampleSeed { get; set; }
+    /// <summary>QC từ chối vì bận khung (Slot) hay không nhận cả chuyến (Visit).</summary>
+    [Column("decline_scope"), MaxLength(10), Unicode(false)] public string? DeclineScope { get; set; }
 }
 
 [Table("qc_inspector_region")]

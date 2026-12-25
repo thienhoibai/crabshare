@@ -75,9 +75,9 @@ test.describe('danh sách Lô', () => {
     await expect(row(page, pendingTDetail.batch.title)).toBeVisible()
     expect(api.sent('GET', '/api/admin/batches').at(-1)!.query).toEqual({ status: 'PendingApproval', batchMode: 'T', page: '1', pageSize: '20' })
 
-    // Không còn Lô nào chờ duyệt ở phương thức này: câu trống nói đúng tình huống.
+    // Đang lọc thêm theo phương thức nên câu trống nói về bộ lọc, không nói hết Lô chờ duyệt.
     await page.getByLabel('Phương thức').selectOption({ label: 'Lô A · đại lý' })
-    await expect(page.getByText('Không có Lô nào chờ duyệt')).toBeVisible()
+    await expect(page.getByText('Không có Lô nào khớp')).toBeVisible()
     await page.getByLabel('Trạng thái').selectOption({ label: 'Đã đóng' })
     await expect(page.getByText('Không có Lô nào khớp')).toBeVisible()
 

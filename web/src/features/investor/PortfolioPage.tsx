@@ -31,7 +31,7 @@ export default function PortfolioPage() {
       <OpHeading title="Lô tôi đã góp" description="Vốn đã xác nhận và trạng thái từng Lô." />
 
       <div className="op-toolbar">
-        <Input className="op-toolbar__grow" value={q} maxLength={100} placeholder="Tên Lô hoặc người nuôi" aria-label="Tìm Lô"
+        <Input className="op-toolbar__grow" value={q} maxLength={100} placeholder="Tên Lô, tên trại" aria-label="Tìm Lô"
           onChange={(e) => { setQ(e.target.value); setPage(1) }} />
         <Select value={status} aria-label="Trạng thái Lô" onChange={(e) => { setStatus(e.target.value); setPage(1) }}>
           <option value="">Mọi trạng thái</option>

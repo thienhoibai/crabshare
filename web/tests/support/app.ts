@@ -282,6 +282,20 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })
     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+    // Lịch QC thăm trại giữa vụ: menu Admin hỏi số việc cần xử lý, tab Kiểm phẩm hỏi vòng thăm của Lô, trang Lô của chủ hộ hỏi lịch đã chốt.
+    // Mặc định chưa có gì; spec qc-schedule.spec.ts ghi đè.
+    api.get('/api/admin/qc-schedule', {
+      from: dateFromNow(0), to: dateFromNow(0), autoAssignOn: true, attention: [], items: [], page: 1, pageSize: 1, total: 0,
+      totals: { total: 0, pending: 0, accepted: 0, inProgress: 0, overdue: 0, noSlot: 0, proposed: 0, completed: 0, anomaly: 0 },
+    })
+    api.get(/^\/api\/admin\/batches\/[^/]+\/mid-cycle-visit$/, (call) => ({
+      batchCode: call.path.split('/')[4], state: 'NotDue', reason: null, reasonText: null, version: 0, roundKey: null, roundNo: null, autoAssignOn: true,
+      halfCycleAt: null, eligibleAt: null, searchUntil: null, siteName: null, siteAddress: null, requestReason: null, handledByName: null, handledAt: null,
+      current: null, history: [], alerts: [], allowedActions: [],
+    }))
+    api.get(/^\/api\/batches\/[^/]+\/mid-cycle-visit$/, {
+      state: 'None', scheduledDate: null, slotLabel: null, startsAt: null, endsAt: null, siteName: null, siteAddress: null, qcName: null,
+    })
     // Hồ sơ mua nguồn (WF-02 v2.0) và danh sách tạm khoá tạo lô của trại; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/admin/procurement-cases', [])
     api.get('/api/operators/me/restrictions', [])

@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Quality;
 using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sourcing;
@@ -20,7 +21,8 @@ namespace CrabShare.Api.Features.Payments;
 /// kiểm tra lệnh chi M1 Succeeded trước M2, đối soát ảnh xuyên nguồn, biên bản mẫu hộp và hạn giải trình 72 giờ.
 /// </summary>
 public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me, IAuditLog audit, TimeProvider clock,
-    IPaymentEmailNotifier? emailNotifier = null, PlatformParameters? parameters = null)
+    IPaymentEmailNotifier? emailNotifier = null, PlatformParameters? parameters = null,
+    MidCycleVisitScheduler? visits = null, ILogger<DisbursementService>? log = null)
 {
     public const int ExplanationHours = 72;
     private static readonly TimeSpan Vietnam = TimeSpan.FromHours(7);
@@ -147,9 +149,11 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
     {
         string[] statuses = string.IsNullOrWhiteSpace(filter.Status) ? ["Requested", "NeedsExplanation"] : [filter.Status];
         var query = db.DisbursementTranches.AsNoTracking().Where(t => statuses.Contains(t.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(t => t.Batch.BatchCode.Contains(term) || EF.Functions.Collate(t.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(t.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        foreach (var (word, _) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(t => lots.Any(b => b.BatchId == t.BatchId));
+        }
         // Xét điều kiện mở mốc tốn nhiều truy vấn, nên chọn xong các đợt của trang rồi mới xét.
         var page = await query.OrderBy(t => t.Batch.BatchCode).ThenBy(t => t.TrancheNo).ThenBy(t => t.PaymentRecordId)
             .Select(t => new { t.PaymentRecordId, t.BatchId }).ToPagedAsync(paging, ct);
@@ -161,14 +165,19 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
         var waiting = await db.DisbursementTranches.Where(t => t.Status == "Requested" || t.Status == "NeedsExplanation")
             .GroupBy(t => t.Status).Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(t => t.PlannedAmount) }).ToListAsync(ct);
         var requested = waiting.SingleOrDefault(w => w.Status == "Requested");
+        var requestedAmount = (long)(requested?.Amount ?? 0);
+        // Đợt 1 của Lô trả thẳng: phần tiền cua nằm ở mục Trả nhà cung cấp, không tính vào tiền chờ duyệt cho hộ nuôi.
+        var direct = await db.DisbursementTranches.AsNoTracking().Include(t => t.Batch)
+            .Where(t => t.Status == "Requested" && t.MilestoneKind == "Receipt" && t.Batch.SeedPayoutMode == SeedPayoutModes.Direct).ToListAsync(ct);
+        foreach (var t in direct) requestedAmount -= (long)t.PlannedAmount - await DirectSupplierPay.OperatorAmountAsync(db, t.Batch, t, ct);
         return new TranchePage(items, page.Page, page.PageSize, page.Total, new TrancheSummary(
-            requested?.Count ?? 0, (long)(requested?.Amount ?? 0), waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
+            requested?.Count ?? 0, requestedAmount, waiting.SingleOrDefault(w => w.Status == "NeedsExplanation")?.Count ?? 0));
     }
 
     /// <summary>Duyệt chi: đợt Requested → Released, lập lệnh chi Disbursement (Created) tới tài khoản nhận tiền đang dùng của hộ nuôi.</summary>
     public async Task<TrancheResponse> ReleaseAsync(long trancheId, CancellationToken ct)
     {
-        (long OperatorId, string BatchCode, byte TrancheNo, decimal PlannedAmount)? notify = null;
+        (long OperatorId, string BatchCode, byte TrancheNo, decimal PlannedAmount, long BatchId)? notify = null;
         var response = await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -205,13 +214,15 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
             var disbursed = await db.PaymentInstructions
                 .Where(i => i.BatchAccountId == account.BatchRecordId && i.InstructionType == "Disbursement" && i.Status != "Failed" && i.Status != "Cancelled")
                 .SumAsync(i => (decimal?)i.Amount, ct) ?? 0;
-            if (disbursed + tranche.PlannedAmount > (batch.TotalConfirmedCapital ?? 0))
+            // Lô trả thẳng: tiền cua đi tới nhà cung cấp bằng lệnh riêng, hộ nuôi chỉ nhận phần thức ăn, điện nước.
+            var amount = await DirectSupplierPay.OperatorAmountAsync(db, batch, tranche, ct);
+            if (disbursed + amount > (batch.TotalConfirmedCapital ?? 0))
                 throw new BusinessRuleException("payment.insufficient_capital",
                     $"Tổng giải ngân sẽ vượt số vốn đã chốt ({(batch.TotalConfirmedCapital ?? 0):N0} đ); cần xử lý theo luồng thanh lý hoặc điều chỉnh quy mô (TL-03, TL-17).");
 
             var instruction = new PaymentInstruction
             {
-                BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = tranche.PlannedAmount,
+                BatchAccountId = account.BatchRecordId, InstructionType = "Disbursement", Amount = amount,
                 PayoutAccountId = payout.UserRecordId, TrancheId = tranche.PaymentRecordId, Status = "Created",
                 BeneficiaryNote = $"Giải ngân đợt {tranche.TrancheNo} lô {batch.BatchCode}", CreatedAt = now, UpdatedAt = now,
             };
@@ -231,13 +242,22 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, releasedAt = now, InstructionId = instruction.PaymentRecordId }, now, ct);
             await audit.WriteAsync("payment_instruction", instruction.PaymentRecordId, "create", null,
                 new { type = "Disbursement", amount = (long)instruction.Amount, TrancheId = tranche.PaymentRecordId, PayoutAccountId = payout.UserRecordId }, now, ct);
-            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, amount, batch.BatchId);
             return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
         if (emailNotifier is not null && notify is { } n)
             await emailNotifier.NotifyTrancheDecisionAsync(n.OperatorId, n.BatchCode, n.TrancheNo, n.PlannedAmount, "Released", null, null, ct);
+        if (notify is { } released) await RefreshVisitScheduleAsync(released.BatchId, ct);
         return response;
+    }
+
+    /// <summary>Giải ngân làm đổi mốc thăm trại giữa vụ. Lỗi ở đây không được làm hỏng lệnh chi đã ghi; tác vụ nền sẽ xếp lại lịch.</summary>
+    private async Task RefreshVisitScheduleAsync(long batchId, CancellationToken ct)
+    {
+        if (visits is null) return;
+        try { await visits.ReconcileBatchAsync(batchId, ct); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { log?.LogError(ex, "Chưa xếp lại được lịch thăm trại Lô #{BatchId} sau giải ngân", batchId); }
     }
 
     /// <summary>Yêu cầu giải trình (TL-03 §6.4): Requested → NeedsExplanation, hạn 72 giờ. Người nuôi xin lại sau khi bổ sung.</summary>
@@ -273,7 +293,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("disbursement_tranche", tranche.PaymentRecordId, action, before,
                 new { tranche.Status, batch.BatchCode, tranche.TrancheNo, reason = reason.Trim(), tranche.ExplanationDeadline }, now, ct);
-            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, tranche.PlannedAmount, tranche.ExplanationDeadline);
+            notify = (batch.OperatorId, batch.BatchCode, tranche.TrancheNo, await DirectSupplierPay.OperatorAmountAsync(db, batch, tranche, ct), tranche.ExplanationDeadline);
             return (await DescribeAsync([batch], [tranche.PaymentRecordId], ct)).Single();
         }, ct);
 
@@ -377,7 +397,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
         {
             var expectedAccountId = batch.BatchAccount?.BatchRecordId
                 ?? await db.BatchAccounts.AsNoTracking().Where(a => a.BatchId == batch.BatchId).Select(a => (long?)a.BatchRecordId).SingleOrDefaultAsync(ct);
-            if (expectedAccountId is null || succeeded.BatchAccountId != expectedAccountId.Value || succeeded.Amount != receiptTranche.PlannedAmount)
+            if (expectedAccountId is null || succeeded.BatchAccountId != expectedAccountId.Value
+                || succeeded.Amount != await DirectSupplierPay.OperatorAmountAsync(db, batch, receiptTranche, ct))
                 return ("tranche.m1_payout_mismatch", "Cần đối soát lệnh chi mốc 1 (tài khoản lô hoặc số tiền đã chuyển không khớp lịch mốc 1).", "Admin", "Mismatch");
             return (null, null, null, "Succeeded");
         }
@@ -457,6 +478,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     m1Status = st;
                     if (m1Reason is not null)
                         return new GateResult(m1Code, m1Reason, m1Owner, M1InstructionStatus: m1Status);
+                    if (batch.PaysSupplierDirectly() && (await DirectSupplierPay.EvaluateAsync(db, batch, ct)).PlatformDue > 0)
+                        return new GateResult("tranche.supplier_unpaid", "Tiền cua chưa chuyển xong cho nhà cung cấp.", "Admin", M1InstructionStatus: m1Status);
                 }
 
                 var stocked = batch.HasHolding
@@ -549,52 +572,27 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                 if (eligibleAt is { } ea && ea > visitedAfter)
                     visitedAfter = ea;
 
-                var midCycleVisits = await db.SiteVisitReports.AsNoTracking()
-                    .Where(r => r.BatchId == batch.BatchId
-                        && (r.VisitPurpose == "MidCycle" || (r.VisitPurpose == null && r.SiteVisitReceiptId == null)))
-                    .Select(r => new { r.ReportNo, r.VisitedAt, r.CreatedAt, r.VisitOutcome, r.CrabsSeen, r.ExpectedOccupiedBoxesCount })
-                    .ToListAsync(ct);
-
-                var anomalies = midCycleVisits.Where(r =>
-                    r.VisitOutcome == "Anomaly"
-                    || r.CrabsSeen == 0
-                    || (r.ExpectedOccupiedBoxesCount is { } exp && r.CrabsSeen < exp)).ToList();
-                var latestAnomaly = anomalies.OrderByDescending(r => r.VisitedAt).FirstOrDefault();
-
-                var validVisitAt = midCycleVisits
-                    .Where(r => (r.VisitOutcome == null || r.VisitOutcome == "Normal")
-                        && r.CrabsSeen > 0
-                        && (r.ExpectedOccupiedBoxesCount == null || r.CrabsSeen >= r.ExpectedOccupiedBoxesCount.Value)
-                        && r.VisitedAt >= visitedAfter
-                        && r.CreatedAt >= visitedAfter)
-                    .Select(r => (DateTimeOffset?)r.VisitedAt)
-                    .Max();
-                if (validVisitAt is null)
+                var reports = await MidCycleReportRule.LoadAsync(db, batch.BatchId, ct);
+                var visits = MidCycleReportRule.Evaluate(reports, visitedAfter);
+                if (visits.BlockingAnomaly is { } anomaly)
                 {
-                    if (latestAnomaly is not null && latestAnomaly.VisitedAt >= visitedAfter)
-                    {
-                        var anomMsg = latestAnomaly.ExpectedOccupiedBoxesCount is { } exp && latestAnomaly.CrabsSeen > 0
-                            ? $"QC ghi nhận {latestAnomaly.CrabsSeen}/{exp} hộp có cua ({latestAnomaly.ReportNo}), cần xác minh {exp - latestAnomaly.CrabsSeen} hộp."
-                            : $"Biên bản thăm trại gần nhất ({latestAnomaly.ReportNo}) ghi nhận bất thường (0 con); cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
-                        return new GateResult("tranche.site_visit_anomaly", anomMsg, "Qc", Payables: payables, M1InstructionStatus: m1Status);
-                    }
-                    return new GateResult("tranche.site_visit_missing",
-                        "Chưa có biên bản thăm trại giữa vụ hợp lệ của Nhân viên kiểm phẩm được phân ngẫu nhiên (BR-233).", "Qc", Payables: payables, M1InstructionStatus: m1Status);
-                }
-                if (latestAnomaly is not null && latestAnomaly.VisitedAt >= validVisitAt.Value)
-                {
-                    var anomMsg = latestAnomaly.ExpectedOccupiedBoxesCount is { } exp && latestAnomaly.CrabsSeen > 0
-                        ? $"QC ghi nhận {latestAnomaly.CrabsSeen}/{exp} hộp có cua ({latestAnomaly.ReportNo}), cần xác minh {exp - latestAnomaly.CrabsSeen} hộp."
-                        : $"Biên bản thăm trại gần nhất ({latestAnomaly.ReportNo}) ghi nhận bất thường; cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
+                    var anomMsg = anomaly.Expected is { } exp && anomaly.CrabsSeen > 0
+                        ? $"QC ghi nhận {anomaly.CrabsSeen}/{exp} hộp có cua ({anomaly.ReportNo}), cần xác minh {exp - anomaly.CrabsSeen} hộp."
+                        : visits.ValidVisitAt is null
+                            ? $"Biên bản thăm trại gần nhất ({anomaly.ReportNo}) ghi nhận bất thường (0 con); cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ."
+                            : $"Biên bản thăm trại gần nhất ({anomaly.ReportNo}) ghi nhận bất thường; cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
                     return new GateResult("tranche.site_visit_anomaly", anomMsg, "Qc", Payables: payables, M1InstructionStatus: m1Status);
                 }
+                if (visits.ValidVisitAt is null)
+                    return new GateResult("tranche.site_visit_missing",
+                        "Chưa có biên bản thăm trại giữa vụ hợp lệ của Nhân viên kiểm phẩm được phân ngẫu nhiên (BR-233).", "Qc", Payables: payables, M1InstructionStatus: m1Status);
                 if (dossier is { PreviousVersion: 0 })
                     dossier = dossier with
                     {
                         Snapshot = dossier.Snapshot with
                         {
-                            SiteVisits = [.. midCycleVisits.Where(r => r.VisitedAt <= dossier.FirstSubmittedAt).OrderBy(r => r.VisitedAt)
-                                .Select(r => new DossierSiteVisit(r.ReportNo, r.VisitedAt, r.VisitOutcome, r.CrabsSeen, r.ExpectedOccupiedBoxesCount))],
+                            SiteVisits = [.. reports.Where(r => r.VisitedAt <= dossier.FirstSubmittedAt).OrderBy(r => r.VisitedAt)
+                                .Select(r => new DossierSiteVisit(r.ReportNo, r.VisitedAt, r.Outcome, r.CrabsSeen, r.Expected))],
                         },
                     };
                 return new GateResult(null, null, null, Payables: payables, M1InstructionStatus: m1Status, Dossier: dossier);
@@ -848,7 +846,8 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     t.ExplanationRequestedAt, t.ExplanationSubmittedAt, t.ExplanationNote, t.ExplanationEvidenceId,
                     explanationExpired ? true : (t.ExplanationDeadline is null ? null : false),
                     gate.M1InstructionStatus,
-                    Summarize(dossiers.Where(d => d.PaymentRecordId == t.PaymentRecordId).MaxBy(d => d.VersionNo))));
+                    Summarize(dossiers.Where(d => d.PaymentRecordId == t.PaymentRecordId).MaxBy(d => d.VersionNo)),
+                    batch.PaysSupplierDirectly(), await DirectSupplierPay.OperatorAmountAsync(db, batch, t, ct)));
             }
         }
         return rows;

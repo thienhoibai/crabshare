@@ -24,7 +24,7 @@ export default function SettlementsPage() {
         ) : (
           <>
             <div className="op-toolbar">
-              <SearchBox label="Tìm bảng quyết toán" placeholder="Tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm bảng quyết toán" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
             </div>
             {items.length === 0 && <OpEmpty title="Không có bảng quyết toán nào khớp" />}
             {items.length > 0 && <OpPanel className="inv-settlement-table">

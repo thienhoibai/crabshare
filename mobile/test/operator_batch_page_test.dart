@@ -46,6 +46,47 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('lịch QC thăm trại giữa vụ: hiện khi đã chốt hoặc đã huỷ, chưa có lịch thì không hiện gì', (tester) async {
+    final server = FarmServer()
+      ..farmVisit = {
+        'state': 'Scheduled',
+        'scheduledDate': '2026-11-20',
+        'slotLabel': '08:00–10:00',
+        'siteName': 'Trại Chà Là',
+        'siteAddress': 'Năm Căn, Cà Mau',
+        'qcName': 'Lý Thu Ngân',
+        'notices': <dynamic>[],
+      };
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'), size: const Size(360, 640));
+    expect(find.text('QC thăm trại giữa vụ'), findsOneWidget);
+    expect(find.text('20/11/2026 · 08:00–10:00'), findsOneWidget);
+    expect(find.text('Trại Chà Là · Năm Căn, Cà Mau'), findsOneWidget);
+    expect(find.text('QC Lý Thu Ngân'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    server.farmVisit = {...server.farmVisit!, 'state': 'Cancelled', 'qcName': null};
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+    expect(find.text('Lịch 20/11/2026 · 08:00–10:00 đã huỷ. Bạn sẽ được báo khi có lịch mới.'), findsOneWidget);
+
+    server.farmVisit = null;
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+    expect(find.text('QC thăm trại giữa vụ'), findsNothing);
+  });
+
+  testWidgets('lịch QC thăm trại: Lô chưa vào nuôi thì không hỏi máy chủ, máy chủ lỗi thì màn vẫn dùng được', (tester) async {
+    final server = FarmServer()..batches = [farmBatchJson(status: 'Sourcing')];
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+    expect(server.sent('GET', '/api/batches/CS-P1/mid-cycle-visit'), isEmpty);
+
+    server
+      ..batches = [farmBatchJson()]
+      ..failures['GET /api/batches/CS-P1/mid-cycle-visit'] = (500, 'Lỗi');
+    await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));
+    expect(server.sent('GET', '/api/batches/CS-P1/mid-cycle-visit'), isNotEmpty);
+    expect(find.text('1701'), findsOneWidget);
+    expect(find.text('QC thăm trại giữa vụ'), findsNothing);
+  });
+
   testWidgets('bấm hộp có cua mở phiếu con cua; ghi "Đã kiểm tra" sau một lần xác nhận', (tester) async {
     final server = FarmServer();
     await pumpFarmApp(tester, server, location: Routes.operatorBatch('CS-P1'));

@@ -80,17 +80,51 @@ public static class CapitalDisbursementRuleBuilder
         var opsM1Min = (long)decimal.Round(minOpsTotal * (opsM1Pct / 100m), 0, MidpointRounding.ToZero);
         var opsM2Min = Math.Max(0L, minOpsTotal - opsM1Min);
 
-        var rules = new List<DisbursementRuleSummaryResponse>
+        var rules = new List<DisbursementRuleSummaryResponse>();
+        if (isDirectSupplier)
         {
-            new(
+            rules.Add(new(
+                Code: "M1_SUPPLIER",
+                Title: "Đợt 1 · Tiền cua, trả thẳng nhà cung cấp",
+                CostBehavior: "Variable",
+                TargetAmount: seedAmount,
+                MinViableAmount: minSeed,
+                BeneficiaryLabel: "Nhà cung cấp cua (tài khoản đã được CrabShare xác minh)",
+                DrawdownMode: "PerQcDelivery",
+                DrawdownModeLabel: "Trong 24 giờ sau khi QC nhận xong cua của cả Lô",
+                EvidenceRequirements:
+                [
+                    "Phiếu nhận hàng QC cân kiểm 100% con",
+                    "Tài khoản nhà cung cấp đã được Admin xác minh trước khi duyệt Lô",
+                ],
+                ProtectionNote:
+                    "Tiền cua không đi qua hộ nuôi. Số trả = kg cân thật × đơn giá, tối đa bằng ngân sách tiền cua; phần vượt do hộ nuôi tự trả.",
+                UnusedFundsRule: "Tiền cua không dùng hết ở lại tài khoản Lô và được chia khi quyết toán."));
+            rules.Add(new(
+                Code: "M1",
+                Title: "Đợt 1 · Thức ăn, điện nước đầu vụ",
+                CostBehavior: "Mixed",
+                TargetAmount: opsM1Target,
+                MinViableAmount: opsM1Min,
+                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ)",
+                DrawdownMode: "PerQcDelivery",
+                DrawdownModeLabel: $"{opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC nhận xong và cua đã vào hộp",
+                EvidenceRequirements:
+                [
+                    "Phiếu nhận hàng QC cân kiểm 100% con",
+                    "Đủ ảnh thả cua vào hộp chụp trong ứng dụng, không bị gắn cờ",
+                ],
+                ProtectionNote: "0% giải ngân trước khi có cua thật trong hộp.",
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá."));
+        }
+        else
+            rules.Add(new(
                 Code: "M1",
                 Title: BatchMilestonePolicy.ReceiptName,
                 CostBehavior: "Mixed",
                 TargetAmount: seedAmount + opsM1Target,
                 MinViableAmount: minSeed + opsM1Min,
-                BeneficiaryLabel: isDirectSupplier
-                    ? "Nhà cung cấp cua nhận tiền cua; hộ nuôi nhận tiền thức ăn, điện nước"
-                    : "Hộ nuôi (tài khoản chính chủ), dùng để trả tiền cua cho nhà cung cấp, mua thức ăn và đóng điện nước",
+                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ), dùng để trả tiền cua cho nhà cung cấp, mua thức ăn và đóng điện nước",
                 DrawdownMode: "PerQcDelivery",
                 DrawdownModeLabel: $"100% tiền cua và {opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC cân kiểm xong và cua đã vào hộp",
                 EvidenceRequirements:
@@ -101,8 +135,8 @@ public static class CapitalDisbursementRuleBuilder
                 ],
                 ProtectionNote:
                     "0% giải ngân trước khi có cua thật; tiền cua chỉ chi min(ngân sách duyệt, kg thực nhận × đơn giá), phần chênh dư giữ lại tại tài khoản Lô.",
-                UnusedFundsRule: "Phần dư do thực nhập thấp hơn dự toán hoàn về tài khoản Lô khi quyết toán."),
-            new(
+                UnusedFundsRule: "Phần dư do thực nhập thấp hơn dự toán hoàn về tài khoản Lô khi quyết toán."));
+        rules.Add(new(
                 Code: "M2",
                 Title: BatchMilestonePolicy.MidCycleName,
                 CostBehavior: "Mixed",
@@ -116,11 +150,10 @@ public static class CapitalDisbursementRuleBuilder
                     "Đạt tối thiểu 50% số ngày nuôi",
                     "Đủ nhật ký chăm sóc hằng ngày và ảnh hộp 7 ngày gần nhất",
                     "Biên bản thăm trại của QC được phân ngẫu nhiên",
-                    "Đã trả đủ tiền cua đến hạn cho nhà cung cấp",
+                    isDirectSupplier ? "Tiền cua đã chuyển xong cho nhà cung cấp" : "Đã trả đủ tiền cua đến hạn cho nhà cung cấp",
                 ],
                 ProtectionNote: "Chỉ mở khi đàn cua đang sống thực tế và QC độc lập xác nhận trực tiếp tại trại.",
-                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."),
-        };
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."));
 
         if (contingencyAmount > 0)
         {

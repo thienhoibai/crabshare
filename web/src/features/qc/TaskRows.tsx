@@ -1,6 +1,6 @@
 /* Hàng việc dùng chung cho trang /qc và ba trang danh sách theo loại việc. Mỗi hàng dẫn tới đúng trang làm việc:
    lịch hẹn trước giao → nhận/từ chối lịch trên PO, kiểm đầu vào → phiếu nhận, duyệt phân hạng → hàng chờ Lô, thăm trại → biên bản. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
@@ -8,7 +8,8 @@ import {
   Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
   StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
-import { isPoScheduleTask, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
+import { isPoScheduleTask, isScheduledVisit, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, useTaskClock, type ReceiptTask } from './qc'
+import VisitScheduleCard from './VisitScheduleCard'
 import { LotName } from '../../shared/lots/lots'
 import { shortCode } from '../../shared/lib/shortCode'
 
@@ -17,34 +18,11 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
   const head = useBatchHead(task.batchCode)
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
-  const [nowMs, setNowMs] = useState(() => Date.now())
   const isReschedule = task.targetType === 'ProcurementOrderReschedule'
   const dueIso = task.responseDueAt ?? task.expiresAt ?? null
+  const nowMs = useTaskClock(dueIso)
   const isExpired = Boolean(dueIso && nowMs >= new Date(dueIso).getTime())
 
-  useEffect(() => {
-    const onFocus = () => {
-      setNowMs(Date.now())
-      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
-    }
-    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.clearInterval(id)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [queryClient])
-
-  useEffect(() => {
-    if (!dueIso) return
-    const msLeft = new Date(dueIso).getTime() - Date.now()
-    if (msLeft <= 0 || msLeft > 3_600_000) return
-    const t = window.setTimeout(() => {
-      setNowMs(Date.now())
-      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
-    }, msLeft + 500)
-    return () => window.clearTimeout(t)
-  }, [dueIso, queryClient])
   const respond = useMutation({
     mutationFn: async (body: RespondQcScheduleRequest) =>
       (await http.post<QcScheduleRespondResponse>(`/api/qc/assignments/${task.assignmentId}/respond`, body)).data,
@@ -262,6 +240,10 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
   const scheduleTasks = wantsIncoming
     ? tasks.filter(isPoScheduleTask)
     : []
+  // Lịch gần nhất trước: việc cần trả lời hoặc cần đi sớm nằm trên.
+  const visits = kinds.includes('SiteVisit')
+    ? tasks.filter(isScheduledVisit).sort((a, b) => Date.parse(a.slotStartsAt!) - Date.parse(b.slotStartsAt!))
+    : []
   const receipts = useIncomingReceipts(wantsIncoming ? tasks : undefined)
 
   const rowsOf = (kind: string): ReactNode[] => {
@@ -280,7 +262,7 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
       return firstOfBatch.map((t) => <GradingRow key={t.assignmentId} task={t} count={list.filter((x) => x.batchCode === t.batchCode).length} />)
     }
     if (kind === 'GradingSession') return list.map((t) => <GradingRow key={t.assignmentId} task={t} count={1} />)
-    if (kind === 'SiteVisit') return list.map((t) => <VisitRow key={t.assignmentId} task={t} />)
+    if (kind === 'SiteVisit') return list.filter((t) => !isScheduledVisit(t)).map((t) => <VisitRow key={t.assignmentId} task={t} />)
     return []
   }
 
@@ -292,6 +274,12 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
           <div className="op-stack">
             {scheduleTasks.map((t) => <ScheduleRow key={t.assignmentId} task={t} />)}
           </div>
+        </section>
+      )}
+      {visits.length > 0 && (
+        <section key="VisitSchedule" className="op-stack" style={{ gap: 8 }}>
+          <p className="rd-eyebrow">Lịch thăm trại ({visits.length})</p>
+          {visits.map((t) => <VisitScheduleCard key={t.assignmentId} task={t} />)}
         </section>
       )}
       {kinds.map((kind) => {

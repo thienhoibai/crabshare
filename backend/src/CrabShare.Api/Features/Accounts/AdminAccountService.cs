@@ -18,11 +18,10 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
         var query = db.AppUsers.AsNoTracking();
         if (filter.Role is not null) query = query.Where(u => u.AppUserRoles.Any(r => r.RoleCode == filter.Role));
         if (filter.Status is not null) query = query.Where(u => u.Status == filter.Status);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
+        foreach (var (word, code) in PagingExtensions.Words(filter.Q))
         {
-            var text = filter.Q.Trim();
-            var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            query = query.Where(u => u.UserId == id || EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(text) || u.Email.Contains(text) || (u.Phone != null && u.Phone.Contains(text)));
+            var id = PagingExtensions.AsId(code);
+            query = query.Where(u => u.UserId == id || EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(word) || u.Email.Contains(code) || (u.Phone != null && u.Phone.Contains(code)));
         }
         return await query.OrderByDescending(u => u.UserId).Select(u => new AdminUserResponse(u.UserId, u.FullName, u.Email, u.Phone,
             u.Status, u.AppUserRoles.OrderBy(r => r.RoleCode).Select(r => r.RoleCode).ToList(),
@@ -46,10 +45,11 @@ public sealed class AdminAccountService(AppDbContext db, ICurrentUser me, TimePr
         var query = db.KycChecks.AsNoTracking();
         if (filter.Result is not null) query = query.Where(c => c.Result == filter.Result);
         if (filter.CheckType is not null) query = query.Where(c => c.CheckType == filter.CheckType);
-        if (filter.Term() is { } term)
+        query = query.InDays(filter, c => c.CheckedAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var id = PagingExtensions.AsId(term);
-            query = query.Where(c => c.UserId == id || EF.Functions.Collate(c.User.FullName, PagingExtensions.NoAccent).Contains(term) || c.User.Email.Contains(term));
+            var id = PagingExtensions.AsId(code);
+            query = query.Where(c => c.UserId == id || EF.Functions.Collate(c.User.FullName, PagingExtensions.NoAccent).Contains(word) || c.User.Email.Contains(code) || (c.User.Phone != null && c.User.Phone.Contains(code)));
         }
         return await query.OrderByDescending(c => c.CheckedAt).ThenByDescending(c => c.UserRecordId)
             .Select(c => new AdminKycResponse(c.UserRecordId, c.UserId, c.User.FullName, c.User.Email, c.CheckType, c.Result,

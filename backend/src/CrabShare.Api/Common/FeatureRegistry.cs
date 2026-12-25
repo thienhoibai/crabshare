@@ -62,6 +62,7 @@ public static class FeatureRegistry
         services.AddScoped<IncomingReconciliationService>();
         services.AddScoped<CancelledBatchRefundService>(); // BR-079 tự gửi lệnh hoàn của Lô không mở
         services.AddScoped<PayoutSendService>();      // TH-10 gửi lệnh chi + đối soát (UC40)
+        services.AddScoped<SupplierPayoutService>();  // trả tiền cua thẳng cho nhà cung cấp (V117)
         services.AddScoped<IPaymentEmailNotifier, PaymentEmailNotifier>(); // gửi email thông báo giải ngân / chi trả / nộp tiền
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
         services.AddScoped<IPaymentPurposeHandler, ContributionPaymentHandler>(); // tiền góp vốn về → Confirmed
@@ -100,6 +101,7 @@ public static class FeatureRegistry
         services.AddScoped<KycHandoffService>();     // Features/Accounts — QR handoff KYC có ràng buộc tài khoản
         services.AddScoped<PaymentProfileService>();
         services.AddScoped<PayoutRecipientService>();
+        services.AddScoped<SupplierAccountService>(); // tài khoản nhận tiền của nhà cung cấp (V117)
         services.AddScoped<AdminAccountService>();
         services.AddScoped<EvidenceService>();      // CS-44
         services.AddScoped<CaptureRequestService>();
@@ -177,6 +179,10 @@ public static class FeatureRegistry
         services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.PreorderBalanceHandler>();
         // G7 mốc giải ngân có cổng bằng chứng, thăm trại, sáu điều kiện chờ quyết toán, quyết toán P/T/A, thanh lý sớm, biểu quyết, ba số tiền
         services.AddScoped<CrabShare.Api.Features.Quality.SiteVisitService>();
+        services.AddScoped<CrabShare.Api.Features.Quality.QcNotices>();
+        services.AddScoped<CrabShare.Api.Features.Quality.QcScheduleService>(); // lịch QC tổng hợp của Admin, lịch thăm trại của chủ hộ
+        services.AddScoped<CrabShare.Api.Features.Quality.MidCycleVisitScheduler>(); // WF3: tự phân QC thăm trại giữa vụ
+        services.AddHostedService<CrabShare.Api.Features.Quality.MidCycleVisitJob>(); // tắt bằng Quality:MidCycleVisitJob:Enabled = false
         services.AddScoped<CrabShare.Api.Features.Settlement.SettlementReadinessService>();
         services.AddHostedService<CrabShare.Api.Features.Settlement.SettlementReadinessJob>(); // tắt bằng Settlement:Jobs:Enabled = false
         services.AddScoped<CrabShare.Api.Features.Settlement.VoterEligibility>();

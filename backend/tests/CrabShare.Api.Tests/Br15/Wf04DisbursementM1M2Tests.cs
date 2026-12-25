@@ -89,7 +89,8 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         long pricePerKg = 250_000L,
         long feedVnd = 500_000L,
         long utilitiesVnd = 500_000L,
-        object[]? milestones = null)
+        object[]? milestones = null,
+        Func<Br15Fixture.Farmer, string, long, Task>? beforeSubmit = null)
     {
         var farmer = await f.CreateFarmerAsync(slots: slots);
         await f.CreateUserAsync($"QC GN {f.Next()}", Roles.QcInspector);
@@ -135,6 +136,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var withProof = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/supplier-agreement-proof", form));
         var termsVersion = withProof.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
 
+        if (beforeSubmit is not null) await beforeSubmit(farmer, code, supId);
         await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new
         {
             termsVersion,
@@ -1544,5 +1546,23 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var again = await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", reused, replaces: flagged));
         Assert.Equal("Flagged", again.GetProperty("reviewStatus").GetString());
         await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", "2 bằng chứng bị gắn cờ");
+    }
+
+    [Fact]
+    public async Task GN36_LateM1ReleaseMovesTheMidCycleVisitDateAtOnce()
+    {
+        ResetClock();
+        var ctx = await OpenV2BatchAsync(planned: 10, funded: 10, slots: 15, holdingDays: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
+        await StockOnSiteAsync(ctx, 10);
+        await using var db = f.OpenDb();
+        var stockedAt = (await db.HoldingOperations.AsNoTracking().SingleAsync(x => x.BatchId == ctx.BatchId)).StockedAt;
+        f.Clock.SetUtcNow(stockedAt.AddHours(20 * 12 + 1));
+
+        await ReleaseM1Async(ctx);
+
+        var releasedAt = await db.DisbursementTranches.Where(t => t.BatchId == ctx.BatchId && t.MilestoneKind == "Receipt").Select(t => t.ReleasedAt).SingleAsync();
+        var round = await db.QcVisitDispatches.AsNoTracking().SingleAsync(d => d.BatchId == ctx.BatchId);
+        Assert.Equal(releasedAt, round.EligibleAt);
+        Assert.Equal("Urgent", (await db.QcVisitAlerts.AsNoTracking().SingleAsync(a => a.BatchId == ctx.BatchId && a.ClosedAt == null)).Level);
     }
 }

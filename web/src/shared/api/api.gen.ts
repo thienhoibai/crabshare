@@ -356,6 +356,57 @@ export interface AdminUserResponse {
   lastLoginAt: string | null
 }
 
+export interface AdminVisitActionRequest {
+  action: string
+  version: number | null
+  scheduledDate?: string | null
+  scheduledSlotCode?: string | null
+  qcUserId?: number | null
+  reason?: string | null
+}
+
+export interface AdminVisitQcOption {
+  qcUserId: number
+  name: string
+  outsideRegion: boolean
+  available: boolean
+  reason: string | null
+}
+
+export interface AdminVisitResponse {
+  batchCode: string
+  state: string
+  reason: string | null
+  reasonText: string | null
+  version: number
+  roundKey: string | null
+  roundNo: number | null
+  autoAssignOn: boolean
+  halfCycleAt: string | null
+  eligibleAt: string | null
+  searchUntil: string | null
+  siteName: string | null
+  siteAddress: string | null
+  requestReason: string | null
+  handledByName: string | null
+  handledAt: string | null
+  current: QcScheduleItem | null
+  history: QcScheduleItem[]
+  alerts: VisitAlertResponse[]
+  allowedActions: string[]
+}
+
+export interface AdminVisitSlotOption {
+  slotCode: string
+  label: string
+  available: boolean
+  reason: string | null
+  urgent: boolean
+  needsReason: boolean
+  responseDueAt: string | null
+  qcs: AdminVisitQcOption[]
+}
+
 export interface AiInferenceResponse {
   imageKind: string
   modelName: string
@@ -696,6 +747,8 @@ export interface BatchSupplierPayablesResponse {
   canRequestExtension?: boolean
   blockedReason?: string | null
   paymentReports?: SupplierPaymentReportResponse[] | null
+  paysSupplierDirectly?: boolean
+  platformPayVnd?: number
 }
 
 export interface BoxEvidenceResponse {
@@ -1618,6 +1671,17 @@ export interface FarmUtilitiesOverlapResponse {
   deviationPct: number | null
   message: string | null
   concurrentBatches: ConcurrentBatchUtilitiesResponse[]
+}
+
+export interface FarmVisitResponse {
+  state: string
+  scheduledDate: string | null
+  slotLabel: string | null
+  startsAt: string | null
+  endsAt: string | null
+  siteName: string | null
+  siteAddress: string | null
+  qcName: string | null
 }
 
 export interface FeedPlanSummaryResponse {
@@ -2938,6 +3002,7 @@ export interface PartyResponse {
   roles: PartnerRoleResponse[]
   sites: PartySiteResponse[]
   legalDossierVerified?: boolean
+  canBuyWholesale?: boolean | null
 }
 
 export interface PartySiteResponse {
@@ -3685,10 +3750,63 @@ export interface QcRegionsSelfResponse {
   catalog: VnProvinceInfo[]
 }
 
+export interface QcScheduleAttention {
+  kind: string
+  level: string
+  batchCode: string
+  message: string
+  eligibleAt: string | null
+  openedAt: string | null
+  siteName: string | null
+  assignmentId: number | null
+  assignmentKind: string | null
+  qcName: string | null
+  responseDueAt: string | null
+  roundKey: string | null
+  targetCode: string | null
+  allowedActions: string[]
+}
+
 export interface QcScheduleCheckInResponse {
   assignmentId: number
   poNo: string
   arrivedAt: string
+}
+
+export interface QcScheduleDetail {
+  item: QcScheduleItem
+  history: QcScheduleItem[]
+  visit: AdminVisitResponse | null
+}
+
+export interface QcScheduleItem {
+  assignmentId: number
+  batchCode: string
+  kind: string
+  purpose: string | null
+  targetType: string
+  targetCode: string | null
+  state: string
+  scheduledDate: string | null
+  slotCode: string | null
+  slotLabel: string | null
+  startsAt: string | null
+  endsAt: string | null
+  siteName: string | null
+  siteAddress: string | null
+  qcUserId: number
+  qcName: string
+  status: string
+  responseStatus: string | null
+  responseDueAt: string | null
+  respondedAt: string | null
+  attemptNo: number | null
+  source: string | null
+  assignedAt: string
+  completedAt: string | null
+  reason: string | null
+  roundKey: string | null
+  reportNo: string | null
 }
 
 export interface QcScheduleRespondResponse {
@@ -3699,11 +3817,35 @@ export interface QcScheduleRespondResponse {
   scheduleStatus: string
 }
 
+export interface QcScheduleResponse {
+  from: string
+  to: string
+  autoAssignOn: boolean
+  totals: QcScheduleTotals
+  attention: QcScheduleAttention[]
+  items: QcScheduleItem[]
+  page: number
+  pageSize: number
+  total: number
+}
+
 export interface QcScheduleSlotOptionResponse {
   slotCode: string
   label: string
   available: boolean
   unavailableReason?: string | null
+}
+
+export interface QcScheduleTotals {
+  total: number
+  pending: number
+  accepted: number
+  inProgress: number
+  overdue: number
+  noSlot: number
+  proposed: number
+  completed: number
+  anomaly: number
 }
 
 export interface QcTaskLocationResponse {
@@ -3747,6 +3889,13 @@ export interface QcTaskResponse {
   scheduleExpiresAt?: string | null
   requiredBoxCodes?: string[] | null
   recheckBoxCodes?: string[] | null
+  slotStartsAt?: string | null
+  slotEndsAt?: string | null
+  canRespond?: boolean | null
+  canWithdraw?: boolean | null
+  canSubmit?: boolean | null
+  lateReasonRequired?: boolean | null
+  blockedReason?: string | null
 }
 
 export interface RailCameraLayoutDto {
@@ -4545,6 +4694,25 @@ export interface SiteRequest {
   deliveryPinConfirmed?: boolean | null
 }
 
+export interface SiteVisitDecisionRequest {
+  decision: string
+  reason?: string | null
+  declineScope?: string | null
+  scheduleVersion: number | null
+}
+
+export interface SiteVisitDecisionResponse {
+  assignmentId: number
+  batchCode: string
+  status: string
+  responseStatus: string
+  respondedAt: string | null
+  scheduledDate: string
+  scheduledSlotCode: string
+  scheduledSlotLabel: string
+  scheduleVersion: number
+}
+
 export interface SiteVisitReportResponse {
   reportNo: string
   batchCode: string
@@ -4560,6 +4728,7 @@ export interface SiteVisitReportResponse {
   visitOutcome?: string
   goodsReceiptId?: number | null
   missingBoxCodes?: string[] | null
+  lateReason?: string | null
 }
 
 export interface SourcingConfirmPreviewResponse {
@@ -4784,6 +4953,30 @@ export interface SubmitRemoteReceiptRequest {
   expectedSubmissionVersion?: number | null
 }
 
+export interface SupplierAccountResponse {
+  partyId: number
+  supplierName: string
+  representative: string | null
+  verified: SupplierAccountView | null
+  proposed: SupplierAccountView | null
+}
+
+export interface SupplierAccountReviewRequest {
+  payoutAccountId: number
+  note?: string | null
+}
+
+export interface SupplierAccountView {
+  payoutAccountId: number
+  bankCode: string
+  accountNo: string
+  accountHolderName: string
+  state: string
+  nameMatches: boolean
+  reviewNote: string | null
+  updatedAt: string
+}
+
 export interface SupplierDocumentResponse {
   documentId: number
   docKind: string
@@ -4919,6 +5112,40 @@ export interface SupplierPaymentResponse {
   documentUrl: string | null
   note: string | null
   paymentReportId?: number | null
+}
+
+export interface SupplierPayoutPage {
+  items: SupplierPayoutResponse[]
+  page: number
+  pageSize: number
+  total: number
+  waitingCount: number
+}
+
+export interface SupplierPayoutResponse {
+  poNo: string | null
+  batchCode: string
+  batchTitle: string
+  operatorName: string
+  supplierPartyId: number | null
+  supplierName: string | null
+  status: string
+  acceptedCount: number
+  acceptedWeightKg: number
+  netPayableVnd: number
+  seedBudgetVnd: number
+  amountVnd: number
+  operatorOverageVnd: number
+  underBudgetVnd: number
+  intakeFinalizedAt: string | null
+  dueAt: string | null
+  isLate: boolean
+  blockedReason: string | null
+  bankCode: string | null
+  accountNo: string | null
+  accountHolderName: string | null
+  instructionId: number | null
+  paidAt: string | null
 }
 
 export interface SupplierRefResponse {
@@ -5261,6 +5488,16 @@ export interface VerifyResetTokenResponse {
 
 export interface VerifySupplierTermsRequest {
   note?: string | null
+}
+
+export interface VisitAlertResponse {
+  kind: string
+  level: string
+  message: string
+  openedAt: string
+  urgentAt: string | null
+  closedAt: string | null
+  closeReason: string | null
 }
 
 export interface VnPayIpnResponse {

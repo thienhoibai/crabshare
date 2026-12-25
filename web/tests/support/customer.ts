@@ -1,6 +1,6 @@
 /* Dữ liệu giả lập của cổng khách hàng: /customer, /customer/orders/:orderNo. */
 import type {
-  DepositPaymentResponse, OrderDeliveriesResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
+  DepositPaymentResponse, OrderDeliveriesResponse, PartyResponse, PartySiteResponse, PaymentRequestResponse, PreorderResponse, ShipmentResponse,
 } from '../../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, type Api, type PageUnderTest } from './app'
 import { customerOrderListReply } from './lists'
@@ -16,6 +16,13 @@ export const sites: PartySiteResponse[] = [
   site(12, 'Bếp trung tâm Quận 7', '45 Nguyễn Thị Thập, Quận 7'),
   site(13, 'Kho Thủ Đức', '8 Võ Văn Ngân, Thủ Đức', { latitude: null, longitude: null, deliveryPinConfirmed: false }),
 ]
+
+/** Khách mua sỉ đã được Admin duyệt hồ sơ nên mua được. */
+export const buyer: PartyResponse = {
+  partyId: 21, partyCode: 'PT-000021', legalName: 'Hộ kinh doanh Quán Biển Xanh', partyType: 'Household', registrationNo: '079190001234',
+  representative: 'Trần Thu Hà', phone: '0901234567', verificationStatus: 'Verified', rejectReason: null, isPlatform: false, canBuyWholesale: true,
+  roles: [{ roleType: 'Customer', status: 'Active', validFrom: daysFromNow(-30), validTo: null, note: null }], sites: [],
+}
 
 /* ---------- đơn vừa đặt ở Lô P, chờ chuyển cọc ---------- */
 
@@ -119,6 +126,8 @@ export const noDeliveries = (order: PreorderResponse): OrderDeliveriesResponse =
 /** Giả lập mặc định cho mọi trang trong CUSTOMER_PAGES (kèm các endpoint công khai của Lô). */
 export function mockCustomer(api: Api) {
   mockPublic(api)
+  api.get('/api/me/party', buyer)
+  api.get('/api/me/party/documents', [])
   api.get('/api/me/sites', sites)
   api.get('/api/wholesale', [])
   api.get(/\/api\/batches\/[^/]+\/delivery-area/, {

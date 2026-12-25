@@ -38,6 +38,30 @@ public class AuditLogQueryDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
         Assert.Contains("SUM(1,2)", Encoding.UTF8.GetString(bytes)); Assert.Contains("\\u", Encoding.UTF8.GetString(bytes)); Assert.Equal(countBefore, await Db(db => db.AuditLogs.CountAsync()));
     }
     [Fact]
+    public async Task Search_combines_action_object_and_who_did_it_and_the_export_matches()
+    {
+        var user = await Admin(); var type = "search-" + Guid.NewGuid().ToString("N")[..12];
+        // Tên chỉ có chữ, số đối tượng đủ lớn: từ khoá là số thì chỉ khớp được số đối tượng.
+        var name = "Đăng" + string.Concat(Guid.NewGuid().ToString("N")[..8].Select(c => char.IsAsciiDigit(c) ? (char)(c + 60) : c));
+        await Db(db => db.AppUsers.Where(u => u.UserId == user).ExecuteUpdateAsync(s => s.SetProperty(u => u.FullName, "Trần Hải " + name)));
+        var context = new DefaultHttpContext { User = new(new System.Security.Claims.ClaimsIdentity([new("sub", user.ToString())], "test")) };
+        await Db(async db => {
+            var audit = new AuditLogService(db, new CurrentUser(new HttpContextAccessor { HttpContext = context }), TimeProvider.System);
+            await db.InTransactionAsync(async () => { await audit.WriteAsync(type, 900071, "ApprovePlan", null, new { step = 1 }, default); await audit.WriteAsync(type, 900072, "RejectPlan", null, new { step = 2 }, default); });
+            return true;
+        });
+        await Write(type, 1);
+        using var client = Client(user);
+        async Task<List<long>> Objects(string q) => (await client.GetFromJsonAsync<AuditLogPage>($"/api/admin/audit-log?entityType={type}&verifyChain=false&q={Uri.EscapeDataString(q)}"))!.Items.Select(i => i.EntityId).ToList();
+        var who = "hai " + name.Replace("Đăng", "dang");
+        Assert.Equal([900072, 900071], await Objects(who));
+        Assert.Equal([900071], await Objects(who + " approve"));
+        Assert.Equal([900072], await Objects("900072 plan"));
+        Assert.Empty(await Objects(who + " TestChange"));
+        var csv = await client.GetStringAsync($"/api/admin/audit-log/export?entityType={type}&q=approve");
+        Assert.Contains("ApprovePlan", csv); Assert.DoesNotContain("RejectPlan", csv);
+    }
+    [Fact]
     public async Task Manual_tampering_is_reported_at_exact_id_even_outside_filter_and_in_csv()
     {
         var user = await Admin(); var type = "tamper-" + Guid.NewGuid().ToString("N")[..12]; var ids = await Write(type); var victim = ids[1]; using var client = Client(user);

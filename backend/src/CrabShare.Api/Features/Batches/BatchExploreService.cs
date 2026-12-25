@@ -60,9 +60,19 @@ public sealed class BatchExploreService(AppDbContext db, TimeProvider clock, IBa
                 ((b.Status == "Funding" && b.CapitalClosedAt == null && b.FundingOpenAt <= now && b.FundingDeadline > now) ||
                  (!fundingOnly && (b.Status == "Sourcing" || b.Status == "InProduction"))));
         }
-        if (query.Term() is { } term)
-            batches = batches.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
-                || db.Parties.Any(p => p.PartyId == b.ExecutorPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(term)));
+        // Không dùng Matching: trang công khai chỉ tìm theo tên bên thực hiện đang hiện trên thẻ Lô.
+        foreach (var (word, _) in query.Words())
+        {
+            if (PagingExtensions.IsShortNumber(word))
+            {
+                var number = BatchSearch.WholeNumber(word);
+                batches = batches.Where(b => EF.Functions.Like(" " + b.BatchCode + " " + b.Title + " ", number)
+                    || db.Parties.Any(p => p.PartyId == b.ExecutorPartyId && EF.Functions.Like(" " + p.LegalName + " ", number)));
+                continue;
+            }
+            batches = batches.Where(b => b.BatchCode.Contains(word) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(word)
+                || db.Parties.Any(p => p.PartyId == b.ExecutorPartyId && EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(word)));
+        }
         var ordered = batches.OrderBy(b => b.FundingDeadline ?? b.PreorderDeadline).ThenByDescending(b => b.BatchId);
 
         // Chọn xong các Lô của trang rồi mới nạp vốn, giá chào, chi phí của đúng các Lô đó.

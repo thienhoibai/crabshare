@@ -92,7 +92,7 @@ export default function SettlementsPage() {
         ]}
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm Lô" placeholder="Tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>
       <QueryView query={settlements}>
         {(page) => (

@@ -1,6 +1,7 @@
 /* Phần dùng chung của cổng Nhân viên kiểm phẩm: việc được phân (GET /api/qc/tasks, BR-017), tra phiếu nhận của việc
    kiểm đầu vào, thứ hạng size và hạng (giống GradeLabels ở backend), nhãn của lý do giữ lại và cách đo. */
-import { useQueries } from '@tanstack/react-query'
+import { useEffect, useState } from 'react'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import type {
   ExploreBatchResponse, GoodsReceiptResponse, GradeDecisionResponse, GradeRuleSetResponse, GradingStandardResponse, QcTaskResponse,
 } from '../../shared/api/api.gen'
@@ -146,3 +147,35 @@ export function nearHits(d: GradeDecisionResponse, set: GradeRuleSetResponse | u
   }
   return hits
 }
+
+/* ---------- lịch hẹn có hạn trả lời ---------- */
+
+/** Mốc xa hơn một giờ thì chờ lần tự tải lại mỗi phút, khỏi đặt hẹn giờ dài. */
+const NEAR_MS = 3_600_000
+
+/**
+ * Giờ hiện tại, cập nhật mỗi 15 giây, và tải lại việc khi QC quay lại cửa sổ hoặc khi tới một mốc (hết hạn trả lời, tới giờ hẹn),
+ * để nút và lý do bị khoá không đứng ở tình trạng cũ.
+ */
+export function useTaskClock(...marks: (string | null | undefined)[]) {
+  const queryClient = useQueryClient()
+  const [nowMs, setNowMs] = useState(() => Date.now())
+  const key = marks.filter(Boolean).join('|')
+  useEffect(() => {
+    const tick = () => setNowMs(Date.now())
+    const refresh = () => { tick(); void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] }) }
+    const id = window.setInterval(tick, 15_000)
+    const timers = key.split('|').map((mark) => Date.parse(mark) - Date.now())
+      .filter((left) => left > 0 && left <= NEAR_MS).map((left) => window.setTimeout(refresh, left + 500))
+    window.addEventListener('focus', refresh)
+    return () => {
+      window.clearInterval(id)
+      timers.forEach((t) => window.clearTimeout(t))
+      window.removeEventListener('focus', refresh)
+    }
+  }, [queryClient, key])
+  return nowMs
+}
+
+/** Lần thăm trại đã có ngày và khung; việc cũ giao tay trước đây không có. */
+export const isScheduledVisit = (t: QcTaskResponse) => t.kind === 'SiteVisit' && !!t.scheduledDate && !!t.slotStartsAt

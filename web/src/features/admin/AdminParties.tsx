@@ -71,7 +71,7 @@ export default function AdminParties() {
           className="op-toolbar__grow"
           type="search"
           aria-label="Tìm đối tác"
-          placeholder="Tên pháp lý hoặc số đăng ký"
+          placeholder="Tên pháp lý, số điện thoại hoặc số đăng ký"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') filters.set({ search: draft.trim() }) }}

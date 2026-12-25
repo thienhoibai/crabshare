@@ -12,9 +12,11 @@ import type {
   CancelBatchRequest,
   MoneySummaryResponse,
   RejectBatchRequest,
+  SupplierAccountResponse,
   VerifySupplierTermsRequest,
 } from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
 import { BatchSectionPicker, reviewIssuesReady } from '../../shared/batch/batchReviewSections'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useGet, useSend } from '../../shared/ui/console'
 import { ReasonField, localToIso, toLocalInput, type AdminBatch } from './adminPartA'
@@ -42,6 +44,10 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     undefined,
     { retry: false },
   )
+
+  // Lô trả thẳng: máy chủ chỉ cho duyệt khi tài khoản nhà cung cấp đã xác minh.
+  const payeeId = b.status === 'PendingApproval' && paysSupplierDirectly(b) ? b.supplierTerms?.supplierPartyId : null
+  const supplierAccount = useGet<SupplierAccountResponse>(payeeId ? `/api/admin/parties/${payeeId}/payout-account` : null, undefined, { retry: false })
 
   const approve = useSend<AdminBatch, ApproveBatchRequest>('post', `${adminPath}/approve`, {
     success: 'Đã duyệt Lô.',
@@ -124,6 +130,8 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     b.offers.length === 0 && 'chào giá',
     !isP && !b.offtakeBuyer && 'bên cam kết thu mua',
     isSingleSupplierV2 && !st?.supplierPartyId && 'nhà cung cấp cua đầu vào',
+    supplierAccount.isSuccess && !supplierAccount.data.verified
+      && (supplierAccount.data.proposed?.state === 'Pending' ? 'xác minh tài khoản nhà cung cấp (phần Tài khoản nhận tiền cua bên dưới)' : 'tài khoản nhà cung cấp (yêu cầu hộ nuôi khai lại)'),
   ].filter((m): m is string => !!m)
   const priceExpiresBeforeReceipt = isSingleSupplierV2 && !!st?.priceValidUntil && !!effectiveReceiptDay && st.priceValidUntil < effectiveReceiptDay
 

@@ -49,6 +49,9 @@ public interface IWorkflowEmailNotifier
 
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
+    /// <summary>Gửi một email lịch QC và chờ kết quả, không qua hàng đợi chung. Trả null khi đã gửi (hoặc người nhận không còn hoạt động), ngược lại trả lý do để thử lại.</summary>
+    Task<string?> TrySendQcNoticeAsync(long userId, string title, string body, string path, bool urgent, CancellationToken ct);
+
     Task RemindScheduleAsync(long operatorId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
 
     Task NotifyShipmentPlannedAsync(long customerId, string orderNo, int seq, DateTimeOffset due, CancellationToken ct) => Task.CompletedTask;
@@ -564,6 +567,23 @@ public sealed class WorkflowEmailNotifier(
         catch (Exception ex)
         {
             log.LogWarning(ex, "Lỗi chuẩn bị email phân công QC {Kind} cho user #{QcUserId}", assignmentKind, qcUserId);
+        }
+    }
+
+    public async Task<string?> TrySendQcNoticeAsync(long userId, string title, string body, string path, bool urgent, CancellationToken ct)
+    {
+        try
+        {
+            if (await UserEmailAsync(userId, ct) is not { } recipient) return null;
+            var (html, text) = EmailTemplateRenderer.Render("Lịch thăm trại", urgent ? EmailTone.Warning : EmailTone.Brand, "Lịch QC",
+                recipient.FullName, title, body, "Mở CrabShare", BaseUrl() + path);
+            await email.SendNowAsync(new EmailMessage(recipient.Email, $"[CrabShare] {title}", html, text), ct);
+            return null;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+        catch (Exception ex)
+        {
+            return $"{ex.GetType().Name}: {ex.Message}";
         }
     }
 

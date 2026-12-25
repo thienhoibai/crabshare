@@ -1,7 +1,7 @@
 /* Công nợ phải trả nhà cung cấp của Lô (WF-04 Phương án A):
    - Nhóm theo từng vựa -> từng phiếu nhận (PO / GR), lọc Quá hạn / Sắp đến hạn / Thiếu chứng từ bàn giao.
    - Ghi nhận đã trả vựa (kèm Idempotency-Key + chứng từ), tải chứng từ bàn giao, xin gia hạn / giảm trừ / đảo soát / tranh chấp.
-   - Tiền giải ngân các mốc của Lô luôn về tài khoản nhận tiền của hộ nuôi, KHÔNG tự trả nhà cung cấp. */
+   - Lô trả thẳng (paysSupplierDirectly): CrabShare trả tiền cua, hộ nuôi chỉ báo trả phần vượt ngân sách. Lô cũ: tiền về hộ nuôi rồi hộ nuôi tự trả. */
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, ReceiptText, Upload } from '../../../../shared/ui/icons'
 import type {
@@ -760,6 +760,11 @@ function UnifiedPayableCard({
     primaryStatus = isSettledByCredit
       ? { text: 'Đã giảm trừ đủ công nợ.', tone: 'ok' }
       : { text: 'Đã thanh toán xong.', tone: 'ok' }
+  } else if ((data.platformPayVnd ?? 0) > 0) {
+    primaryStatus = {
+      text: `CrabShare trả ${formatVnd(data.platformPayVnd ?? 0)}${reportable > 0 ? ` · Bạn trả phần vượt ${formatVnd(reportable)}` : ', bạn không phải trả khoản này'}.`,
+      tone: 'info',
+    }
   } else if (data.overdueCount > 0) {
     primaryStatus = { text: `Quá hạn trả · Còn phải trả ${formatVnd(data.totalRemainingVnd)}.`, tone: 'danger' }
   } else if (isProvisional) {
@@ -804,7 +809,7 @@ function UnifiedPayableCard({
               { label: 'Tiền mua cua', value: formatVnd(netPayable) },
               { label: 'Đã xác nhận trả', value: formatVnd(data.totalVerifiedPaidVnd), tone: data.totalVerifiedPaidVnd > 0 ? 'ok' : undefined },
               ...(data.totalPendingPaidVnd > 0 ? [{ label: 'Đang chờ duyệt', value: formatVnd(data.totalPendingPaidVnd), tone: 'info' as const }] : []),
-              { label: 'Còn được báo trả', value: formatVnd(reportable), tone: reportable > 0 ? 'warn' : 'ok' },
+              ...(data.paysSupplierDirectly && reportable === 0 ? [] : [{ label: 'Còn được báo trả', value: formatVnd(reportable), tone: reportable > 0 ? 'warn' as const : 'ok' as const }]),
             ]} />
 
             {!isCompactPaid && (data.seedBudgetVnd ?? 0) > 0 && (
@@ -826,8 +831,8 @@ function UnifiedPayableCard({
 
             <OpNote tone={primaryStatus.tone === 'mute' ? 'info' : primaryStatus.tone}>
               <b>{primaryStatus.text}</b>
-              <br />
-              <small>
+              {!data.paysSupplierDirectly && <br />}
+              <small hidden={data.paysSupplierDirectly}>
                 {data.commonEffectiveDueDate
                   ? `Hạn trả ${formatDate(data.commonEffectiveDueDate)}`
                   : 'Chưa chốt hạn trả chung'}
@@ -843,7 +848,7 @@ function UnifiedPayableCard({
               </OpNote>
             )}
 
-            {data.blockedReason && !reportedFullPending && (
+            {data.blockedReason && !reportedFullPending && !data.platformPayVnd && (
               <OpNote tone="warn">{data.blockedReason}</OpNote>
             )}
 

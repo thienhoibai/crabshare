@@ -55,7 +55,7 @@ function ContractList({ onOpen }: { onOpen: (id: number) => void }) {
                 label="Lọc hợp đồng"
               />
               <div className="op-toolbar">
-                <SearchBox label="Tìm hợp đồng" placeholder="Nhà đầu tư, tên Lô hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm hợp đồng" placeholder="Tên nhà đầu tư, tên Lô hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
               </div>
               <OpPanel>
                 <OpTable

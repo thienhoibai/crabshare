@@ -8,7 +8,7 @@ const GUIDES: Record<OperatorGuideType, { sample: string; document: string; chec
     sample: 'household.jpg',
     document: 'Giấy chứng nhận đăng ký hộ kinh doanh',
     checklist: [
-      'Tên và số giấy chứng nhận điền ở trên phải khớp với giấy.',
+      'Thông tin điền ở trên phải khớp với giấy.',
       'Hộ kinh doanh dùng 12 số CCCD của chủ hộ làm mã số thuế (Luật 108/2025/QH15, Thông tư 90/2026/TT-BTC).',
     ],
   },
@@ -26,7 +26,7 @@ const GUIDES: Record<OperatorGuideType, { sample: string; document: string; chec
 export default function PartyVerificationGuide({ type }: { type: OperatorGuideType }) {
   const guide = GUIDES[type]
   return (
-    <aside className="op-doc-guide" aria-label="Hướng dẫn giấy tờ pháp lý hộ nuôi">
+    <aside className="op-doc-guide" aria-label="Hướng dẫn giấy tờ pháp lý">
       <h3>Cách chụp giấy chứng nhận</h3>
       <div className="op-doc-guide__card">
         <figure className="op-doc-guide__figure">

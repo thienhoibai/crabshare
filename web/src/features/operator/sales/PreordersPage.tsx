@@ -1,6 +1,6 @@
 /* /operator/preorders — Đơn đặt trước của hộ nuôi. Lập chuyến giao ở mục giao hàng của từng Lô. */
 import type { OperatorOrderPage } from '../../../shared/api/api.gen'
-import { OpFacts, OpHeading, OpPanel, Pager, QueryView, SearchBox, Select, formatVnd, label, useGet, useUrlFilters } from '../../../shared/ui/console'
+import { DateRange, OpBtn, OpFacts, OpHeading, OpPanel, Pager, QueryView, SearchBox, Select, formatVnd, label, useGet, useUrlFilters } from '../../../shared/ui/console'
 import { PreorderTable } from './PreorderTable'
 import { isOpened, useMyBatches } from './common'
 
@@ -11,8 +11,11 @@ export default function PreordersPage() {
   const batchCode = filters.get('batchCode')
   const status = filters.get('status')
   const q = filters.get('q')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || batchCode || status || from || to)
   const batches = useMyBatches()
-  const orders = useGet<OperatorOrderPage>('/api/operators/me/preorders', { q, batchCode, status, page: filters.page, pageSize: 20 })
+  const orders = useGet<OperatorOrderPage>('/api/operators/me/preorders', { q, batchCode, status, from, to, page: filters.page, pageSize: 20 })
 
   return (
     <>
@@ -37,9 +40,11 @@ export default function PreordersPage() {
                 <option value="">Mọi trạng thái</option>
                 {STATUSES.map((s) => <option key={s} value={s}>{label('order', s)}</option>)}
               </Select>
+              <DateRange label="Ngày đặt" from={from} to={to} onChange={filters.set} />
+              {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, batchCode: null, status: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
             </div>
             <OpPanel>
-              <PreorderTable rows={items} showBatch empty={q || status || batchCode ? 'Không có đơn nào khớp bộ lọc' : 'Chưa có khách đặt trước'} />
+              <PreorderTable rows={items} showBatch empty={filtered ? 'Không có đơn nào khớp bộ lọc' : 'Chưa có khách đặt trước'} />
               <Pager page={page} pageSize={pageSize} total={total} onChange={(to) => filters.set({ page: to })} />
             </OpPanel>
           </>

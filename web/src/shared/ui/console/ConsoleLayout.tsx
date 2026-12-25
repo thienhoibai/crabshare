@@ -4,7 +4,9 @@ import { useEffect, useState, type ReactNode } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { Outlet, useLocation } from 'react-router'
 import { Menu, X } from '../icons'
+import type { QcScheduleResponse } from '../../api/api.gen'
 import { useGet } from '../../api/hooks'
+import { countQcAttention } from '../../qc/attention'
 import { useAuthStore } from '../../auth/authStore'
 import { AccountAvatarMenu } from '../AccountAvatarMenu'
 import { PageTransition } from '../PageTransition'
@@ -75,6 +77,8 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
   const submittedFarms = useGet<{ total: number }>(isAdmin ? '/api/admin/operators' : null, { status: 'Submitted', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
   const pendingParties = useGet<{ total: number }>(isAdmin ? '/api/admin/parties' : null, { verificationStatus: 'Pending', pageSize: 1 }, { refetchInterval: 60_000, retry: false })
 
+  const qcSchedule = useGet<QcScheduleResponse>(isAdmin ? '/api/admin/qc-schedule' : null, { pageSize: 1 }, { refetchInterval: 60_000, retry: false })
+
   if (area === 'operator') {
     const operatorDashboard = pathname.replace(/\/+$/, '') === home
     const count = operatorAlerts.data?.total ?? 0
@@ -84,6 +88,8 @@ function useNavBadges(area: Area, roles: readonly string[], pathname: string, ho
     const map: Record<string, number> = {}
     const alerts = (escalated.data?.totalCount ?? 0) + (open.data?.totalCount ?? 0)
     if (bellHref && alerts > 0) map[bellHref] = alerts
+    const visits = countQcAttention(qcSchedule.data)
+    if (visits > 0) map['/admin/grading'] = visits
     if ((submittedFarms.data?.total ?? 0) > 0) map['/admin/operators'] = submittedFarms.data!.total
     if ((pendingParties.data?.total ?? 0) > 0) map['/admin/parties'] = pendingParties.data!.total
     return Object.keys(map).length > 0 ? map : undefined

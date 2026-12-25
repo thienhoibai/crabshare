@@ -326,12 +326,13 @@ public sealed class CostActualRequest
     [StringLength(300)] public string? Note { get; set; }
 }
 
-/// <summary>Q tìm theo mã Lô, tên Lô; danh sách của Admin tìm thêm theo tên trại.</summary>
-public sealed class BatchListQuery : SearchQuery
+/// <summary>Q tìm theo tên Lô, tên trại, mã Lô; from/to là ngày dự kiến nhận cua.</summary>
+public sealed class BatchListQuery : DatedSearchQuery
 {
     [RegularExpression("^(Draft|PendingApproval|NeedsRevision|Rejected|Funding|Cancelled|Sourcing|Stocked|InProduction|Harvesting|Selling|ClosingNoStock|Liquidating|AwaitingSettlement|Settling|Settlement|Closed)$")]
     public string? Status { get; set; }
     [RegularExpression("^(P|T|A)$")] public string? BatchMode { get; set; }
+    [RegularExpression("^(FatteningMudCrab|RoeCrab|YoungFemaleCrab|OilRoeCrab)$")] public string? CrabType { get; set; }
     /// <summary>Lọc theo giai đoạn (gộp nhiều trạng thái); bỏ qua khi đã có Status.</summary>
     [RegularExpression("^(Prep|Funding|Farming|Selling|Done)$")] public string? Phase { get; set; }
 

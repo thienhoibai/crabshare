@@ -15,12 +15,8 @@ public sealed partial class AlertService
         var query = db.Alerts.AsNoTracking();
         if (filter.Status is not null) query = query.Where(a => a.Status == filter.Status);
         if (filter.Severity is not null) query = query.Where(a => a.Severity == filter.Severity);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
-        {
-            var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            query = query.Where(a => a.CareRecordId == id || a.Batch.BatchCode.Contains(text) || EF.Functions.Collate(a.Batch.Title, PagingExtensions.NoAccent).Contains(text)
-                || a.Batch.Operator.LegalName.Contains(text) || a.Message.Contains(text));
-        }
+        if (filter.Type is not null) query = query.Where(a => a.AlertType == filter.Type);
+        query = Search(query, filter);
         var page = await query.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId)
             .Select(a => new AlertResponse(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName, a.AlertType, a.Severity,
                 a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, null, a.ResolutionDecision, a.Batch.Title))

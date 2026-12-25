@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { CheckCircle2, XCircle } from '../../../shared/ui/icons'
 import type { IntakeExceptionResponse, PagedResultOfIntakeExceptionResponse, ReviewIntakeExceptionRequest } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpHeading, OpPanel, OpTable, Pager, QueryView, SearchBox, TextArea, formatDateTime,
+  AuthImage, DateRange, Field, OpBadge, OpBtn, OpConfirm, OpDl, OpHeading, OpPanel, OpTable, Pager, QueryView, SearchBox, TextArea, formatDateTime,
   useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { exceptionStatusLabel } from '../../operator/opA'
@@ -55,10 +55,13 @@ function ReviewExceptionDialog({ item, decision, onClose }: {
 export default function IntakeExceptionsQueuePage() {
   const filters = useUrlFilters()
   const q = filters.get('q')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || from || to)
   const status = filters.get('status') || 'PendingReview'
   const setStatus = (value: string) => filters.set({ status: value === 'PendingReview' ? null : value })
   const [target, setTarget] = useState<{ item: IntakeExceptionResponse; decision: 'Approve' | 'Reject' } | null>(null)
-  const list = useGet<PagedResultOfIntakeExceptionResponse>('/api/admin/intake-exceptions', { q, status, page: filters.page, pageSize: 20 })
+  const list = useGet<PagedResultOfIntakeExceptionResponse>('/api/admin/intake-exceptions', { q, status, from, to, page: filters.page, pageSize: 20 })
 
   return (
     <>
@@ -68,11 +71,13 @@ export default function IntakeExceptionsQueuePage() {
         description="Xét các ca cua chết sau kiểm đầu vào, trước khi kịp chụp ảnh xác nhận Mốc 1."
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm hồ sơ ngoại lệ" placeholder="Tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm hồ sơ ngoại lệ" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
         <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
         <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
         <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
         <OpBtn sm variant={status === 'All' ? 'selected' : 'outline'} onClick={() => setStatus('All')}>Tất cả</OpBtn>
+        <DateRange label="Ngày gửi" from={from} to={to} onChange={filters.set} />
+        {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
       </div>
       <QueryView query={list}>
         {(page) => (
@@ -80,7 +85,7 @@ export default function IntakeExceptionsQueuePage() {
             <OpTable
               rows={page.items}
               rowKey={(r) => r.exceptionId}
-              empty={q ? 'Không có hồ sơ nào khớp' : 'Không có hồ sơ ngoại lệ nào'}
+              empty={filtered ? 'Không có hồ sơ nào khớp' : 'Không có hồ sơ ngoại lệ nào'}
               columns={[
                 { key: 'ex', header: 'Hồ sơ & Lô', cell: (r) => <Cell main={<>Hồ sơ <b className="op-mono">{shortCode(r.exceptionNo)}</b> · <LotName code={r.batchCode} /></>} sub={`Mã cua ${shortCode(r.crabCode)} · ${shortCode(r.receiptNo)}`} /> },
                 { key: 'reason', header: 'Lý do', cell: (r) => <Cell main={r.reason} sub={`Gửi bởi ${r.submittedByName}`} /> },
