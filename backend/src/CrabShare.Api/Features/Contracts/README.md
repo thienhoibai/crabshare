@@ -43,7 +43,7 @@ Cách làm:
 Test `ContractDatabaseTests.Admin_uploads_offline_signed_scan_and_investor_sees_only_own_contracts`.
 
 ## Quy tắc phải giữ
-- Lô cũ: bên nào ký trước cũng được. Lô mới: nhà đầu tư ký số trước rồi mới lấy được mã thanh toán; tiền về rồi người nuôi mới ký số, hạn `min(tiền về + 24 giờ, hạn gọi vốn)`, quá 24 giờ thì nhà đầu tư rút lại được (xem README Funding). Một bên không ký hai lần (409 `contract.already_signed`, index `ux_signature_role`).
+- Lô cũ: bên nào ký trước cũng được. Lô mới: nhà đầu tư ký số trước (hoặc bản giấy đủ chữ ký đã được Admin nhận) rồi mới lấy được mã thanh toán; tiền về rồi người nuôi mới ký số, hạn `min(tiền về + 24 giờ, hạn gọi vốn)`, quá 24 giờ thì nhà đầu tư rút lại được (xem README Funding). Một bên không ký hai lần (409 `contract.already_signed`, index `ux_signature_role`).
 - `FullySigned` bắt buộc có `final_hash` và `fully_signed_at` (CHECK).
 - File mẫu trong `database/reference/` phải giữ **xuống dòng LF** (đã cấu hình `.gitattributes`) để hash không đổi.
 - Mẫu hợp đồng **chưa được rà soát pháp lý** — ghi rõ trên PDF và giao diện bản demo (`legalNotice`).

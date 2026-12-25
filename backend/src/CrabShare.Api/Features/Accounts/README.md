@@ -28,7 +28,7 @@
 
 ## Số CCCD và khoá băm
 - Một số CCCD chỉ cho một tài khoản nhà đầu tư. CSDL chỉ giữ mã băm có khoá (`investor.id_number_digest`) và 4 số cuối.
-- Khoá băm nằm **ngoài CSDL**, trong thư mục khoá `Security:DataProtectionKeyPath` (cùng khoá với số tài khoản nhận tiền). **Phải sao lưu cả thư mục này.** Mất khoá thì mã băm cũ không đối chiếu được nữa: mọi người phải xác minh lại.
+- Khoá băm nằm **ngoài CSDL**, trong thư mục khoá `Security:DataProtectionKeyPath` (cùng khoá với số tài khoản nhận tiền). **Phải sao lưu cả thư mục này.** Mất khoá thì mã băm cũ không đối chiếu được nữa: mọi người phải xác minh lại, và Admin phải gỡ số của từng người trước thì người đó mới xác minh lại được.
 - Bản giả `Ekyc:Provider=Fake` trả số ngẫu nhiên nên không phát hiện được trùng CCCD (dùng `QrCccd` để trình diễn). Nhà đầu tư demo đã có số, đổi họ tên pháp lý thì lần xác minh lại ra số khác (`kyc.id_number_changed`): Admin phải gỡ số trước.
 
 ## Quy tắc phải giữ

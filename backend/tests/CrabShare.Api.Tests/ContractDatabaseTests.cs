@@ -474,16 +474,19 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("contribution.not_owner", await ErrorCode(response));
     }
 
-    /// <summary>Lô nháp chưa duyệt: chưa có Chi phí chuẩn mỗi con, vốn mục tiêu tạm là 1 đồng, chưa có hạn gọi vốn.</summary>
-    private const string SequentialSigning = "Bên B ký trước, sau đó mới nhận được mã thanh toán. Khi tiền đã về, Bên A ký trong 24 giờ và không muộn hơn hạn gọi vốn. "
-        + "Quá 24 giờ mà Bên A chưa ký, Bên B có quyền rút lại khoản góp và được hoàn đủ 100%.";
+    private const string SequentialSigning = "Bên B ký trước, sau đó mới nhận được mã thanh toán. "
+        + "Bên B không trả đủ tiền trong thời gian giữ chỗ thì lượt giữ chỗ kết thúc và Hợp đồng chấm dứt. "
+        + "Khi tiền đã về, Bên A ký trong 24 giờ và không muộn hơn hạn gọi vốn. "
+        + "Quá 24 giờ mà Hợp đồng chưa đủ chữ ký của hai Bên, kể cả khi bản ký tay chưa được đối chiếu xong, Bên B có quyền rút lại khoản góp, "
+        + "được hoàn đủ 100% và Hợp đồng chấm dứt. "
+        + "Nếu hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay.";
     private const string ParallelSigning = "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.";
 
     /// <summary>Bốn chỗ điền của CT-2026-08 với Lô ký trước trả sau.</summary>
     private static void AssertSignFirstTerms(IReadOnlyDictionary<string, string> values, string min, string max)
     {
         Assert.Equal(SequentialSigning, values["batch.signing_order"]);
-        Assert.Equal("Bên B ký trước, Bên A ký sau khi đã nhận đủ tiền", values["batch.signing_sequence"]);
+        Assert.Equal("Bên B ký trước, Bên A ký sau khi khoản góp đã được trả đủ", values["batch.signing_sequence"]);
         Assert.Equal(min, values["batch.min_contribution"]);
         Assert.Equal(max, values["batch.max_contribution"]);
         Assert.Equal("Khi phần vốn còn thiếu nhỏ hơn mức tối thiểu, người góp nhận đúng phần còn thiếu", values["batch.remainder_rule"]);
@@ -495,6 +498,14 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("Bên nào ký trước cũng hợp lệ", values["batch.signing_sequence"]);
         Assert.Equal("không áp dụng", values["batch.max_contribution"]);
         Assert.Equal("Một khoản góp phải lấy hết phần vốn Lô còn nhận, hoặc để lại phần còn lại không nhỏ hơn mức góp tối thiểu", values["batch.remainder_rule"]);
+    }
+
+    /// <summary>Khoản 1 Điều 4 và khoản 1 Điều 24 như người đọc hợp đồng thấy.</summary>
+    private static void AssertClauses(ContractPreviewContentResponse preview, string order, string sequence)
+    {
+        var text = ContractTemplateDocuments.Fill(preview.TemplateMarkdown, preview.Values);
+        Assert.Contains("1. Khoản góp của Bên B được xác nhận khi đã nhận đủ tiền và Hợp đồng đã đủ chữ ký của hai Bên. " + order, text);
+        Assert.Contains($"(file PDF); {sequence} và Bên ký sau ký nối tiếp", text);
     }
 
     /// <summary>Mọi chỗ điền của mẫu đều có giá trị, điền xong không còn <c>{{</c>.</summary>
@@ -526,8 +537,12 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var oldCode = await FundingBatchAsync();
         var (investor, _) = await InvestorAsync("Nhà đầu tư đọc mẫu 08");
 
-        AssertSignFirstTerms((await PreviewAsync(investor, newCode)).Values, "2.000.000", "8.000.000 đ");
-        AssertParallelTerms((await PreviewAsync(investor, oldCode)).Values);
+        var newPreview = await PreviewAsync(investor, newCode);
+        AssertSignFirstTerms(newPreview.Values, "2.000.000", "8.000.000 đ");
+        AssertClauses(newPreview, SequentialSigning, "Bên B ký trước, Bên A ký sau khi khoản góp đã được trả đủ");
+        var oldPreview = await PreviewAsync(investor, oldCode);
+        AssertParallelTerms(oldPreview.Values);
+        AssertClauses(oldPreview, ParallelSigning, "Bên nào ký trước cũng hợp lệ");
     }
 
     /// <summary>Lô chưa duyệt sẽ thành Lô mới khi duyệt: bản nháp in trước đúng mức góp mà lúc duyệt sẽ tính.</summary>
@@ -580,6 +595,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Lô nháp chưa duyệt: chưa có Chi phí chuẩn mỗi con, vốn mục tiêu tạm là 1 đồng, chưa có hạn gọi vốn.</summary>
     private async Task<string> DraftBatchAsync(string mode = "P")
     {
         await using var db = fixture.OpenDb();
@@ -804,6 +820,11 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Contains("Khi Vốn đã xác nhận đạt 100% Vốn mục tiêu và tỷ lệ đặt trước đạt mức tại điểm (b), Bên A hoặc quản trị viên có thể mở Lô sớm.", raw);
         Assert.Contains("thù lao công nuôi của Bên A chỉ được tính và chi khi quyết toán theo Điều 11.", raw);
         Assert.Contains("### 3. Chào giá và điều kiện bán sỉ", raw);
+        Assert.Contains("hoặc tiền đến khi giữ chỗ đã hết hạn, được hoàn lại sau khi đối soát.", raw);
+        Assert.DoesNotContain("mà Lô không còn đủ chỗ nhận", raw);
+        Assert.Contains("không khớp được khoản thu nào thì không được tính là vốn góp", raw);
+        Assert.Contains("Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này và khi thanh lý sớm theo Điều 12.", raw);
+        Assert.Contains("a) Khoản góp không được xác nhận trong các trường hợp nêu tại Điều 4;", raw);
         Assert.DoesNotContain("thả bù", raw);
         Assert.DoesNotContain("dự phòng hao hụt", raw);
         Assert.DoesNotContain("Mốc cuối chỉ được chi khi quyết toán.", raw);

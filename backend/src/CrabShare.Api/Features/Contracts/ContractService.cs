@@ -798,11 +798,14 @@ public sealed class ContractService(
                 ? "Khi phần vốn còn thiếu nhỏ hơn mức tối thiểu, người góp nhận đúng phần còn thiếu"
                 : "Một khoản góp phải lấy hết phần vốn Lô còn nhận, hoặc để lại phần còn lại không nhỏ hơn mức góp tối thiểu",
             ["batch.signing_order"] = signFirst
-                ? "Bên B ký trước, sau đó mới nhận được mã thanh toán. Khi tiền đã về, Bên A ký trong "
-                  + $"{Funding.FundingPolicy.OperatorSignHours} giờ và không muộn hơn hạn gọi vốn. Quá {Funding.FundingPolicy.OperatorSignHours} giờ mà Bên A chưa ký, "
-                  + "Bên B có quyền rút lại khoản góp và được hoàn đủ 100%."
+                ? "Bên B ký trước, sau đó mới nhận được mã thanh toán. "
+                  + "Bên B không trả đủ tiền trong thời gian giữ chỗ thì lượt giữ chỗ kết thúc và Hợp đồng chấm dứt. "
+                  + $"Khi tiền đã về, Bên A ký trong {Funding.FundingPolicy.OperatorSignHours} giờ và không muộn hơn hạn gọi vốn. "
+                  + $"Quá {Funding.FundingPolicy.OperatorSignHours} giờ mà Hợp đồng chưa đủ chữ ký của hai Bên, kể cả khi bản ký tay chưa được đối chiếu xong, "
+                  + "Bên B có quyền rút lại khoản góp, được hoàn đủ 100% và Hợp đồng chấm dứt. "
+                  + "Nếu hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay."
                 : "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.",
-            ["batch.signing_sequence"] = signFirst ? "Bên B ký trước, Bên A ký sau khi đã nhận đủ tiền" : "Bên nào ký trước cũng hợp lệ",
+            ["batch.signing_sequence"] = signFirst ? "Bên B ký trước, Bên A ký sau khi khoản góp đã được trả đủ" : "Bên nào ký trước cũng hợp lệ",
             ["batch.delivery_radius_km"] = Pct(batch.DeliveryRadiusKm),
             ["batch.standard_cost_per_crab"] = Vnd(perCrab > 0 ? perCrab : null),
             ["batch.settlement_basis"] = batch.SettlementBasis == "ActualCost" ? "chi phí thực tế hợp lệ có chứng từ" : "Chi phí chuẩn đã khoá",

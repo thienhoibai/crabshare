@@ -78,7 +78,7 @@ Các Bên thống nhất ký Hợp đồng với các điều khoản sau:
 1. Bên B góp {{contribution.amount}} đồng ({{contribution.amount_words}}) bằng tiền.
 2. Bên A góp cơ sở nuôi, hệ thống hộp và lọc tuần hoàn, nguồn điện dự phòng, nhân công và kinh nghiệm kỹ thuật, và tự chịu phần chi phí cố định không giảm theo số con. Theo quy tắc tách biệt vai trò của nền tảng, Bên A là đơn vị vận hành Lô và không góp vốn tiền mặt với tư cách nhà đầu tư vào Lô.
 3. Vốn góp trả một lần, đủ số tiền, bằng mã thanh toán (VietQR hoặc cổng VNPay) vào Tài khoản của Lô; không chia đợt. Mỗi mã thanh toán có nội dung chuyển khoản riêng và hết hạn cùng lúc với lượt giữ chỗ ({{param.hold_minutes}} phút).
-4. Tiền chuyển sai số tiền hoặc sai nội dung, hoặc tiền đến khi giữ chỗ đã hết hạn mà Lô không còn đủ chỗ nhận, được hoàn lại sau khi đối soát.
+4. Tiền chuyển sai số tiền, hoặc tiền đến khi giữ chỗ đã hết hạn, được hoàn lại sau khi đối soát. Tiền chuyển sai nội dung hoặc sai tài khoản đến mức không khớp được khoản thu nào thì không được tính là vốn góp và chờ quản trị viên đối soát.
 5. CrabShare không nhận và không giữ tiền của các Bên. Vốn góp, tiền bán cua, tiền hoàn và tiền chi trả của Lô chỉ đi qua Tài khoản của Lô.
 
 ## Điều 4. Xác nhận khoản góp, mở Lô và hoàn vốn
@@ -87,7 +87,7 @@ Các Bên thống nhất ký Hợp đồng với các điều khoản sau:
 3. Khi Vốn đã xác nhận đạt 100% Vốn mục tiêu và tỷ lệ đặt trước đạt mức tại điểm (b), Bên A hoặc quản trị viên có thể mở Lô sớm. Nếu không, Lô mở khi hết hạn gọi vốn và đạt cả hai điều kiện: (a) Vốn đã xác nhận không thấp hơn vốn tối thiểu khả thi {{batch.min_viable_capital}} đồng; (b) tỷ lệ đặt trước không thấp hơn {{param.min_preorder_pct}}%.
 4. Lô không mở, hoặc Lô bị huỷ trước khi mở, thì vốn góp được hoàn 100% tự động, không cần Bên B yêu cầu, và Hợp đồng chấm dứt; không Bên nào phải bồi thường cho Bên kia vì lý do này.
 5. Lô mở thì Bên A chỉ mua và nuôi Số con được cấp vốn; phần vốn lẻ không đủ một con được hoàn cho các nhà đầu tư theo Tỷ lệ vốn.
-6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp tại khoản 2, khoản 4 Điều này và khi thanh lý sớm theo Điều 12.
+6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này và khi thanh lý sớm theo Điều 12.
 
 ## Điều 5. Tỷ lệ vốn
 1. Tỷ lệ vốn của Bên B được tính theo công thức:
@@ -224,7 +224,7 @@ e) Giữ bí mật thông tin không công khai của Lô.
 ## Điều 21. Sửa đổi và chấm dứt hợp đồng
 1. Việc sửa đổi, bổ sung Hợp đồng chỉ thực hiện bằng phụ lục điện tử có chữ ký số của hai Bên. Khi mẫu hợp đồng có phiên bản mới, hợp đồng đã ký vẫn theo phiên bản cũ, trừ khi hai Bên ký lại.
 2. Hợp đồng chấm dứt khi:
-  a) Khoản góp không được xác nhận khi hết hạn gọi vốn;
+  a) Khoản góp không được xác nhận trong các trường hợp nêu tại Điều 4;
   b) Lô không mở hoặc bị huỷ trước khi mở;
   c) Lô đóng sau khi mọi lệnh chi đã thành công, tức mục đích hợp tác đã đạt được;
   d) Thanh lý sớm đã xong và đã chi trả;
