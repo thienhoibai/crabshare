@@ -74,6 +74,25 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         return id ?? (await EnsureForUserAsync(userId, ct)).PartyId;
     }
 
+    /// <summary>
+    /// Khách mua sỉ hoàn tất hồ sơ trước quy định gửi giấy chứng nhận (25/12/2026) thì vẫn mua như cũ.
+    /// Theo quy định mới, giấy chứng nhận luôn được gửi trước lúc hoàn tất, nên lúc hoàn tất chưa có giấy tờ nào là khách cũ.
+    /// </summary>
+    public Task<bool> IsLegacyBuyerAsync(long userId, CancellationToken ct)
+        => db.AppUsers.AnyAsync(u => u.UserId == userId && u.CustomerProfileCompletedAt != null &&
+            !db.PartyDocuments.Any(d => d.PartyId == u.PartyId && d.UploadedAt <= u.CustomerProfileCompletedAt), ct);
+
+    /// <summary>Được đặt mua khi Admin đã xác minh đối tác, hoặc là khách mua sỉ cũ.</summary>
+    public async Task<bool> CanBuyAsync(long userId, CancellationToken ct)
+        => await db.AppUsers.AnyAsync(u => u.UserId == userId && db.Parties.Any(p => p.PartyId == u.PartyId && p.VerificationStatus == "Verified"), ct)
+           || await IsLegacyBuyerAsync(userId, ct);
+
+    public async Task RequireCanBuyAsync(long userId, CancellationToken ct)
+    {
+        if (!await CanBuyAsync(userId, ct))
+            throw new ForbiddenException("customer.not_approved", "Hồ sơ mua sỉ chưa được Admin duyệt nên chưa đặt mua được.");
+    }
+
     /// <summary>Đối tác của hộ nuôi; hộ nuôi cũ chưa có thì dùng đối tác của chủ hộ.</summary>
     public async Task<long> PartyIdOfOperatorAsync(long operatorId, CancellationToken ct)
     {

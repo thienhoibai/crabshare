@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Paging;
 using Microsoft.AspNetCore.Authorization;
@@ -106,7 +107,7 @@ public sealed class PartiesController(PartyService parties) : ControllerBase
     [Authorize(Policy = Policies.Operator)]
     [HttpGet("directory")]
     [EndpointSummary("Tra cứu nhà cung cấp hoặc bên cam kết thu mua đã xác minh")]
-    public async Task<ActionResult<IReadOnlyList<PartySummaryResponse>>> Directory([FromQuery] string roleType, [FromQuery] string? search, CancellationToken ct)
+    public async Task<ActionResult<IReadOnlyList<PartySummaryResponse>>> Directory([FromQuery] string roleType, [FromQuery, StringLength(100)] string? search, CancellationToken ct)
         => Ok(await parties.DirectoryAsync(roleType, search, ct));
 }
 

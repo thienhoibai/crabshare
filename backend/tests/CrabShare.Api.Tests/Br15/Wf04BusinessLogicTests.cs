@@ -119,7 +119,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         var seedKg = decimal.Round(planned * 400m / 1000m, 3);
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = $"Cua giống {planned} con", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },
@@ -550,7 +550,7 @@ public sealed class Wf04BusinessLogicTests(SingleSupplierV2Fixture f) : IClassFi
         // Cố cấu hình 90% Custom trước 10% Receipt -> bị chặn
         var badPlan = await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua", quantity = 4m, unit = "kg", unitPrice = 250_000L },

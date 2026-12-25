@@ -10,6 +10,7 @@ import {
   Field, OpBack, OpBadge, OpBtn, OpConfirm, OpFacts, OpHeading, OpNote, OpPanel, QueryView, StatusBadge, TextArea, formatDateTime, formatVnd, label,
   useGet, useSend,
 } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 export default function SettlementDetailPage() {
   const { id = '' } = useParams()
@@ -36,7 +37,7 @@ export default function SettlementDetailPage() {
             <OpHeading
               crumb={<OpBack href="/investor/settlements"><ArrowLeft size={16} /> Quyết toán</OpBack>}
               title={s.batchTitle}
-              description={`${s.batchCode}, lần tính ${s.revisionNo}`}
+              description={`Lần tính ${s.revisionNo}`}
               action={
                 <>
                   {inWindow && <OpBadge tone="gold">Góp ý tới {formatDateTime(s.feedbackDeadline)}</OpBadge>}
@@ -76,7 +77,7 @@ export default function SettlementDetailPage() {
             {writing && (
               <OpConfirm
                 title="Gửi góp ý"
-                sub={`Lô ${s.batchCode}, lần tính ${s.revisionNo}`}
+                sub={<><LotName code={s.batchCode} />, lần tính {s.revisionNo}</>}
                 confirmLabel="Gửi góp ý"
                 pending={send.isPending}
                 error={send.error}

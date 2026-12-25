@@ -8,6 +8,7 @@ import { BatchLifecycleFlow, isSettlementStage } from '../../shared/batch/BatchL
 import { UnpaidDebtNote } from '../../shared/batch/UnpaidDebtNote'
 import { AdminDistributions } from '../../shared/distribution/DistributionPanel'
 import { OpBadge, OpBtn, OpFacts, OpFlow, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, formatDateTime, formatVnd, useGet, useSend, type FlowStep } from '../../shared/ui/console'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const SURPLUS_CASE: Record<string, string> = { PendingReview: 'Chờ Admin xử lý', Escalated: 'Quá hạn xử lý', Resolved: 'Đã xử lý' }
 
@@ -52,7 +53,7 @@ export default function AdminBatchOps({
       {pendingReconcile.length > 0 && (
         <OpPanel accent title="Hoá đơn bán ngoài lệch tiền — chờ Admin đối soát">
           <OpTable rows={pendingReconcile} rowKey={(o) => o.orderNo} columns={[
-            { key: 'no', header: 'Đơn', cell: (o) => <b className="op-mono">{o.orderNo}</b> },
+            { key: 'no', header: 'Đơn', cell: (o) => <b className="op-mono">{shortCode(o.orderNo)}</b> },
             { key: 'buyer', header: 'Bên mua', cell: (o) => o.buyerName },
             { key: 'total', header: 'Số tiền', num: true, cell: (o) => formatVnd(o.totalAmount) },
             { key: 'act', header: '', cell: (o) => <AdminReconcileButton orderNo={o.orderNo} onDone={() => { void directSales.refetch(); void readiness.refetch() }} /> },

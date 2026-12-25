@@ -9,6 +9,7 @@ import { enc, fmtNum } from '../../sales/common'
 import '../../sales/sales.css'
 import { BatchDistributions } from '../../../../shared/distribution/DistributionPanel'
 import type { BatchTabProps } from '../types'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 const MAX_ROWS = 200
 
@@ -73,8 +74,8 @@ export default function DeliveryTab({ code, batch }: BatchTabProps) {
                   rows={allocated}
                   rowKey={(a, i) => `${a.crabCode}-${a.orderNo}-${i}`}
                   columns={[
-                    { key: 'crab', header: 'Mã cua', cell: (a) => <><b className="op-mono">{a.crabCode}</b>{(a.slotCode || a.weightG != null) && <span className="os-sub">{[a.slotCode && `Hộp ${a.slotCode}`, a.weightG != null && fmtNum(a.weightG, 'g')].filter(Boolean).join(' · ')}</span>}</> },
-                    { key: 'order', header: 'Đơn', cell: (a) => <><span className="op-mono">{a.orderNo}</span>{a.trancheSeq ? <span className="os-sub">Đợt {a.trancheSeq}</span> : null}</> },
+                    { key: 'crab', header: 'Mã cua', cell: (a) => <><b className="op-mono">{shortCode(a.crabCode)}</b>{(a.slotCode || a.weightG != null) && <span className="os-sub">{[a.slotCode && `Hộp ${a.slotCode}`, a.weightG != null && fmtNum(a.weightG, 'g')].filter(Boolean).join(' · ')}</span>}</> },
+                    { key: 'order', header: 'Đơn', cell: (a) => <><span className="op-mono">{shortCode(a.orderNo)}</span>{a.trancheSeq ? <span className="os-sub">Đợt {a.trancheSeq}</span> : null}</> },
                     { key: 'spec', header: 'Quy cách', cell: (a) => <>{specName(a.crabSpecCode ?? a.lineSpecCode) || '—'}{a.isSubstitution && <> <OpBadge tone="gold">Thay hạng</OpBadge></>}</> },
                     { key: 'status', header: 'Trạng thái', cell: (a) => <><StatusBadge kind="allocation" value={a.status} />{a.releaseReason && <span className="os-sub">{a.releaseReason.replace(/\s*\((BR|UC|TL)-[^)]*\)/g, '')}</span>}</> },
                   ]}

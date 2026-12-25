@@ -6,16 +6,20 @@ import { ContractViewer } from '../../shared/contracts/ContractViewer'
 import { awaitsSignature, scanPending, useContract } from '../../shared/contracts/contractsApi'
 import { useSignActions } from '../../shared/contracts/useSignActions'
 import {
-  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, Pager, QueryView, SearchBox, StatusBadge, openFile, useGet,
+  Money, OpBadge, OpBtn, OpEmpty, OpError, OpHeading, OpPanel, OpSkeleton, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge, openFile, useGet,
   useUrlFilters,
 } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
+/** Nhóm hợp đồng theo chữ ký còn thiếu; máy chủ tính "chờ tôi" theo Bên đang đăng nhập. */
+const GROUPS = { AwaitingMe: 'Chờ tôi ký', AwaitingOther: 'Chờ người nuôi ký', Done: 'Đủ chữ ký' }
 const waitsForMe = (c: ContractSummary) => awaitsSignature(c, 'Investor')
 
 export default function ContractsPage() {
   const filters = useUrlFilters()
   const q = filters.get('q')
-  const list = useGet<ContractPage>('/api/me/contracts/paged', { q, page: filters.page, pageSize: 20 })
+  const group = filters.get('group') in GROUPS ? filters.get('group') : ''
+  const list = useGet<ContractPage>('/api/me/contracts/paged', { q, group, page: filters.page, pageSize: 20 })
   const picked = Number(filters.get('id')) || null
   // Máy chủ xếp hợp đồng chờ tôi ký lên đầu nên trang 1 luôn có nó.
   const selected = picked ?? list.data?.items.find(waitsForMe)?.contractId ?? null
@@ -30,12 +34,16 @@ export default function ContractsPage() {
       <OpHeading title="Hợp đồng" description="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token." />
 
       <QueryView query={list}>
-        {({ items, page, pageSize, total }) => total === 0 && !q ? (
+        {({ items, page, pageSize, total }) => total === 0 && !q && !group ? (
           <OpEmpty title="Bạn chưa có hợp đồng nào"><a className="rd-btn rd-btn--primary" href="/investor/batches">Xem Lô đang gọi vốn</a></OpEmpty>
         ) : (
           <>
             <div className="op-toolbar">
-              <SearchBox label="Tìm hợp đồng" placeholder="Số hợp đồng, mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm hợp đồng" placeholder="Tên Lô, tên trại hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <Select aria-label="Chữ ký" value={group} onChange={(e) => filters.set({ group: e.target.value })}>
+                <option value="">Mọi trạng thái ký</option>
+                {Object.entries(GROUPS).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
+              </Select>
             </div>
             <OpPanel>
               <OpTable
@@ -43,7 +51,7 @@ export default function ContractsPage() {
                 rowKey={(r) => r.contractId}
                 empty="Không có hợp đồng nào khớp"
                 columns={[
-                  { key: 'no', header: 'Hợp đồng', cell: (r) => <><b className="op-mono">{r.contractNo}</b><br /><small className="rd-muted">Lô {r.batchCode}</small></> },
+                  { key: 'no', header: 'Hợp đồng', cell: (r) => <><b className="op-mono">{r.contractNo}</b><br /><small className="rd-muted"><LotName code={r.batchCode} /></small></> },
                   { key: 'amount', header: 'Vốn góp', num: true, cell: (r) => <Money value={r.amount} /> },
                   {
                     key: 'status', header: 'Trạng thái', cell: (r) => (scanPending(r)

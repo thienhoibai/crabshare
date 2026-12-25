@@ -21,7 +21,8 @@ public static class CapitalDisbursementRuleBuilder
         CapitalPolicyResponse policy,
         bool maskSupplierContact,
         CostNormConfigResponse? norms = null,
-        FeedPricePeers? feedPeers = null)
+        FeedPricePeers? feedPeers = null,
+        decimal? seedWeightTolerancePct = null)
     {
         var plannedQty = Math.Max(1, batch.SeedQuantity);
         var minCrabs = batch.MinPlannedQuantity is { } mq
@@ -79,17 +80,51 @@ public static class CapitalDisbursementRuleBuilder
         var opsM1Min = (long)decimal.Round(minOpsTotal * (opsM1Pct / 100m), 0, MidpointRounding.ToZero);
         var opsM2Min = Math.Max(0L, minOpsTotal - opsM1Min);
 
-        var rules = new List<DisbursementRuleSummaryResponse>
+        var rules = new List<DisbursementRuleSummaryResponse>();
+        if (isDirectSupplier)
         {
-            new(
+            rules.Add(new(
+                Code: "M1_SUPPLIER",
+                Title: "Đợt 1 · Tiền cua, trả thẳng nhà cung cấp",
+                CostBehavior: "Variable",
+                TargetAmount: seedAmount,
+                MinViableAmount: minSeed,
+                BeneficiaryLabel: "Nhà cung cấp cua (tài khoản đã được CrabShare xác minh)",
+                DrawdownMode: "PerQcDelivery",
+                DrawdownModeLabel: "Trong 24 giờ sau khi QC nhận xong cua của cả Lô",
+                EvidenceRequirements:
+                [
+                    "Phiếu nhận hàng QC cân kiểm 100% con",
+                    "Tài khoản nhà cung cấp đã được Admin xác minh trước khi duyệt Lô",
+                ],
+                ProtectionNote:
+                    "Tiền cua không đi qua hộ nuôi. Số trả = kg cân thật × đơn giá, tối đa bằng ngân sách tiền cua; phần vượt do hộ nuôi tự trả.",
+                UnusedFundsRule: "Tiền cua không dùng hết ở lại tài khoản Lô và được chia khi quyết toán."));
+            rules.Add(new(
+                Code: "M1",
+                Title: "Đợt 1 · Thức ăn, điện nước đầu vụ",
+                CostBehavior: "Mixed",
+                TargetAmount: opsM1Target,
+                MinViableAmount: opsM1Min,
+                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ)",
+                DrawdownMode: "PerQcDelivery",
+                DrawdownModeLabel: $"{opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC nhận xong và cua đã vào hộp",
+                EvidenceRequirements:
+                [
+                    "Phiếu nhận hàng QC cân kiểm 100% con",
+                    "Đủ ảnh thả cua vào hộp chụp trong ứng dụng, không bị gắn cờ",
+                ],
+                ProtectionNote: "0% giải ngân trước khi có cua thật trong hộp.",
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá."));
+        }
+        else
+            rules.Add(new(
                 Code: "M1",
                 Title: BatchMilestonePolicy.ReceiptName,
                 CostBehavior: "Mixed",
                 TargetAmount: seedAmount + opsM1Target,
                 MinViableAmount: minSeed + opsM1Min,
-                BeneficiaryLabel: isDirectSupplier
-                    ? "Nhà cung cấp cua nhận tiền cua; hộ nuôi nhận tiền thức ăn, điện nước"
-                    : "Hộ nuôi (tài khoản chính chủ), dùng để trả công nợ cua đầu vào và mua thức ăn, đóng điện nước",
+                BeneficiaryLabel: "Hộ nuôi (tài khoản chính chủ), dùng để trả tiền cua cho nhà cung cấp, mua thức ăn và đóng điện nước",
                 DrawdownMode: "PerQcDelivery",
                 DrawdownModeLabel: $"100% tiền cua và {opsM1Pct:0.#}% thức ăn, điện nước. Mở khi QC cân kiểm xong và cua đã vào hộp",
                 EvidenceRequirements:
@@ -100,8 +135,8 @@ public static class CapitalDisbursementRuleBuilder
                 ],
                 ProtectionNote:
                     "0% giải ngân trước khi có cua thật; tiền cua chỉ chi min(ngân sách duyệt, kg thực nhận × đơn giá), phần chênh dư giữ lại tại tài khoản Lô.",
-                UnusedFundsRule: "Phần dư do thực nhập thấp hơn dự toán hoàn về tài khoản Lô khi quyết toán."),
-            new(
+                UnusedFundsRule: "Phần dư do thực nhập thấp hơn dự toán hoàn về tài khoản Lô khi quyết toán."));
+        rules.Add(new(
                 Code: "M2",
                 Title: BatchMilestonePolicy.MidCycleName,
                 CostBehavior: "Mixed",
@@ -115,11 +150,10 @@ public static class CapitalDisbursementRuleBuilder
                     "Đạt tối thiểu 50% số ngày nuôi",
                     "Đủ nhật ký chăm sóc hằng ngày và ảnh hộp 7 ngày gần nhất",
                     "Biên bản thăm trại của QC được phân ngẫu nhiên",
-                    "Không có công nợ nhà cung cấp quá hạn",
+                    isDirectSupplier ? "Tiền cua đã chuyển xong cho nhà cung cấp" : "Đã trả đủ tiền cua đến hạn cho nhà cung cấp",
                 ],
                 ProtectionNote: "Chỉ mở khi đàn cua đang sống thực tế và QC độc lập xác nhận trực tiếp tại trại.",
-                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."),
-        };
+                UnusedFundsRule: "Theo chi phí chuẩn đã khoá; tạm giữ nếu có sự cố chết hàng loạt chưa xử lý."));
 
         if (contingencyAmount > 0)
         {
@@ -192,8 +226,14 @@ public static class CapitalDisbursementRuleBuilder
             OfftakeDepositRule: OfftakeDepositRuleText,
             OperatorSkinInGameNote: OperatorSkinInGameText,
             FeedPlan: norms is null ? null : BuildFeedPlan(batch, batchItems, feedAmount, norms, feedPeers),
-            SupplierCreditDays: isDirectSupplier ? null : batch.SupplierCreditDays ?? 7);
+            SeedPlan: BuildSeedPlan(batchItems, seedWeightTolerancePct));
     }
+
+    /// <summary>Chỉ có với Lô mà người nuôi đã khai sai số khối lượng cua (V116).</summary>
+    private static SeedPlanSummaryResponse? BuildSeedPlan(IReadOnlyList<StandardCostItem> items, decimal? tolerancePct)
+        => tolerancePct is { } pct && items.FirstOrDefault(i => i.Category == "Seed" && CostNormEvaluator.IsKg(i.Unit)) is { } seed
+            ? new(seed.Quantity, (long)seed.UnitPrice, pct)
+            : null;
 
     /// <summary>Chỉ có với Lô nhập giá theo kg; Lô cũ nhập tổng tiền không đủ dữ liệu để tách.</summary>
     private static FeedPlanSummaryResponse? BuildFeedPlan(
@@ -201,16 +241,18 @@ public static class CapitalDisbursementRuleBuilder
     {
         var feed = items.Where(i => i.Category == "Feed").ToList();
         if (feed.Count != 1 || !CostNormEvaluator.IsKg(feed[0].Unit) || batch.SeedQuantity <= 0) return null;
-        var days = CostNormEvaluator.FundedDays(batch, norms);
+        // Các ngày bán đầu cua chỉ ăn duy trì, nên chia theo số ngày quy đổi thì mới khớp mức %/ngày lúc soạn Lô.
+        var feedDays = CostNormEvaluator.EffectiveFeedDays(batch, norms);
         var herdKg = items.Where(i => i.Category == "Seed" && CostNormEvaluator.IsKg(i.Unit)).Sum(i => i.Quantity);
         return new(
             feed[0].Quantity,
             (long)feed[0].UnitPrice,
-            (long)decimal.Round((decimal)feedAmount / (batch.SeedQuantity * days), 0, MidpointRounding.AwayFromZero),
-            herdKg > 0 ? decimal.Round(feed[0].Quantity * 100m / (herdKg * days), 1) : norms.FeedPctDefaultPerDay,
-            days,
+            (long)decimal.Round((decimal)feedAmount / (batch.SeedQuantity * feedDays), 0, MidpointRounding.AwayFromZero),
+            herdKg > 0 ? decimal.Round(feed[0].Quantity * 100m / (herdKg * feedDays), 1) : norms.FeedPctDefaultPerDay,
+            CostNormEvaluator.FundedDays(batch, norms),
             norms.InvestorSaleDays,
             peers?.MedianVnd,
-            peers?.BatchCount ?? 0);
+            peers?.BatchCount ?? 0,
+            norms.DeviationYellowPct);
     }
 }

@@ -36,6 +36,18 @@
 /* Ô chọn có tên Lô dài không được đẩy cả thanh lọc xuống dòng. */
 .op-toolbar > .op-select { max-width: 280px; }
 .op-toolbar__grow { flex: 1; min-width: 200px; }
+.op-dates { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.op-dates > span { font-size: 14px; color: var(--muted); }
+.op-dates > .op-date { width: 150px; }
+.op-dates .op-input { min-height: 44px; padding-left: 14px; padding-right: 42px; border-radius: 999px; background-color: var(--surface); }
+.op-dates > .op-field__error { flex-basis: 100%; }
+/* Thanh lọc có khoảng ngày thì dài: cho ô tìm đủ chỗ hiện câu gợi ý, phần còn lại xuống dòng. */
+.op-toolbar:has(> .op-dates) > .op-toolbar__grow { flex-basis: 320px; }
+@media (max-width: 560px) {
+  .op-dates { width: 100%; }
+  .op-dates > span { flex-basis: 100%; }
+  .op-dates > .op-date { flex: 1; width: auto; min-width: 0; }
+}
 .op-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .op-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
 

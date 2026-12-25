@@ -458,7 +458,7 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
   await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toHaveCount(0)
 
   await page.getByLabel('Lọc theo Lô đang dùng').selectOption(emptyBatchCode)
-  await expect(page.getByText(`Lô ${emptyBatchCode} chưa có hộp nào đang sử dụng`)).toBeVisible()
+  await expect(page.getByText('Lô này chưa có hộp nào đang sử dụng')).toBeVisible()
 
   await page.getByRole('button', { name: 'Xem mọi Lô' }).click()
   await expect(fact(page, 'Tổng số hộp')).toHaveText('4')

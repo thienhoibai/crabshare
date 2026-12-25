@@ -399,7 +399,7 @@ public sealed class ContractService(
 
     /// <param name="otherSigned">Trạng thái khi chỉ bên kia đã ký (tới lượt người xem).</param>
     /// <param name="iSigned">Trạng thái khi chỉ người xem đã ký.</param>
-    private static async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
+    private async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
         CancellationToken ct)
     {
         // Cùng quy tắc với AwaitsSignature: hợp đồng ký số còn mở mà người xem chưa ký, bên nào ký trước cũng được.
@@ -426,12 +426,17 @@ public sealed class ContractService(
         return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)).ToPagedAsync(paging, ct);
     }
 
-    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
-    private static IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
-        => filter.Term() is not { } term ? contracts
-            : contracts.Where(c => c.ContractNo.Contains(term) || c.Contribution.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(c.Contribution.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term));
+    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, tên Lô, tên trại, mã Lô.</summary>
+    private IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
+    {
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            contracts = contracts.Where(c => c.ContractNo.Contains(code) || lots.Any(b => b.BatchId == c.Contribution.BatchId)
+                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(word));
+        }
+        return contracts;
+    }
 
     /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)
@@ -527,6 +532,11 @@ public sealed class ContractService(
 
     private const string DraftNo = "BẢN NHÁP";
     private const string Blank = "…………";
+
+    /// <summary>Phụ lục 1 của Lô trả thẳng (V117): nói rõ tiền cua đi tới ai và phần không dùng hết thuộc về ai, thay cho câu chung ở khoản 3 Điều 8 và khoản 1 Điều 9.</summary>
+    private const string DirectSeedPayRow =
+        "\n| | Tiền cua được chuyển từ Tài khoản của Lô thẳng cho nhà cung cấp cua theo khối lượng cân thật, không vượt dòng trên, không chuyển qua Bên A (áp dụng thay khoản 1 Điều 9 cho phần tiền cua). " +
+        "Phần tiền cua không dùng hết ở lại Tài khoản của Lô và tính vào Quỹ doanh thu, không thuộc riêng Bên A (áp dụng thay khoản 3 Điều 8 cho phần tiền cua). | | | | |";
     private static readonly string[] PreviewInvestorPendingKeys =
     [
         "investor.full_name",
@@ -621,7 +631,7 @@ public sealed class ContractService(
         var cost = await db.StandardCostVersions.AsNoTracking()
             .Where(v => v.BatchId == batch.BatchId && (preview || v.Status == "Locked"))
             .OrderByDescending(v => v.VersionNo)
-            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
+            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, v.SeedWeightTolerancePct, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
                 .Select(i => new { i.Category, i.Description, i.Quantity, i.Unit, i.UnitPrice, i.TrancheNo, i.CostBearer }).ToList() })
             .FirstOrDefaultAsync(ct);
         var batchItems = cost?.Items.Where(i => i.CostBearer is null or "Batch").ToList() ?? [];
@@ -675,6 +685,7 @@ public sealed class ContractService(
                 v2Amounts = [exact.M1, exact.M2];
             }
         }
+        var seedAmount = batchItems.Where(i => i.Category == "Seed").Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
         var allocated = 0L;
         for (var i = 0; i < plans.Count; i++)
         {
@@ -687,6 +698,14 @@ public sealed class ContractService(
             var pctText = p.Pct is { } pct
                 ? (v2Amounts is not null && amount is > 0 && amount.Value * 10000m / fullAmount < 1m ? "< 0,01%" : pct.ToString("0.00", Vi) + "%")
                 : "—";
+            // Trả thẳng (V117): tách phần tiền cua thành dòng riêng để Bên B thấy tiền đi tới ai, khi nào.
+            if (batch.PaysSupplierDirectly() && p.MilestoneKind == "Receipt" && seedAmount > 0 && seedAmount < amount && p.Pct is { } fullPct)
+            {
+                var seedPct = decimal.Round(seedAmount * 100m / fullAmount, 2, MidpointRounding.AwayFromZero);
+                milestoneRows.Add($"| {p.TrancheNo} | Đợt 1 · Tiền cua, chuyển thẳng cho nhà cung cấp cua (không qua Bên A) | Nhân viên kiểm phẩm cân kiểm và nhận xong cua của cả Lô; tài khoản nhà cung cấp đã được CrabShare xác minh | {seedPct.ToString("0.00", Vi)}% | {seedAmount.ToString("N0", Vi)} | Trong 24 giờ sau khi nhận xong cua |");
+                milestoneRows.Add($"| {p.TrancheNo} | Đợt 1 · Thức ăn, điện nước đầu vụ, chuyển cho Bên A | {Cell(p.UnlockCondition)} | {(fullPct - seedPct).ToString("0.00", Vi)}% | {(amount.Value - seedAmount).ToString("N0", Vi)} | {when} |");
+                continue;
+            }
             milestoneRows.Add($"| {p.TrancheNo} | {Cell(p.MilestoneName ?? MilestoneLabel(p.MilestoneKind))} | {Cell(p.UnlockCondition)} | {pctText} | {(amount is { } a ? a.ToString("N0", Vi) : "—")} | {when} |");
         }
 
@@ -777,7 +796,8 @@ public sealed class ContractService(
             // Phụ lục: dòng bảng Markdown
             ["annex.cost_rows"] = batchItems.Count == 0 ? "| | Chưa có kế hoạch chi phí đã khoá | | | | |"
                 : string.Join("\n", batchItems.Select((it, k) =>
-                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |")),
+                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |"
+                    + (it.Category == "Seed" ? SeedToleranceRow(it.Quantity, it.Unit, cost?.SeedWeightTolerancePct) + (batch.PaysSupplierDirectly() ? DirectSeedPayRow : "") : ""))),
             ["annex.milestone_rows"] = milestoneRows.Count == 0 ? "| | Chưa có mốc giải ngân | | | | |" : string.Join("\n", milestoneRows),
             ["annex.tier_rows"] = tiers.Count == 0 ? "| Chưa có bậc thù lao | — |"
                 : string.Join("\n", tiers.Select(t => $"| {TierRange(t.SurvivalFromPct, t.SurvivalToPct)} | {t.RatePct.ToString("0.##", Vi)}% |")),
@@ -787,6 +807,12 @@ public sealed class ContractService(
 
         static string SurvivalMarks(string? first, string? second, string? third)
             => $"{first}%, {second}% và {third}% tỷ lệ sống lũy kế";
+
+        // V116: sai số do Bên A tự khai, nằm ngay dưới dòng cua đầu vào để Bên B đọc trước khi ký. Lô cũ chưa khai thì không in.
+        static string SeedToleranceRow(decimal kg, string unit, decimal? tolerancePct)
+            => tolerancePct is { } pct && CostNormEvaluator.IsKg(unit)
+                ? $"\n| | Sai số khối lượng cua do Bên A khai: cân thật khi nhận có thể từ {(kg * (100 - pct) / 100).ToString("#,0.##", Vi)} đến {(kg * (100 + pct) / 100).ToString("#,0.##", Vi)} kg. Vốn góp của Bên B không đổi; cua nặng hơn kế hoạch thì Bên A tự trả phần tiền thêm. | ±{pct.ToString("0.#", Vi)}% | | | |"
+                : "";
 
         static string TierRange(decimal from, decimal to)
             => to >= 100 ? $"Từ {from.ToString("0.##", Vi)}% đến 100%" : $"Từ {from.ToString("0.##", Vi)}% đến dưới {to.ToString("0.##", Vi)}%";

@@ -573,10 +573,12 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
             "Closed" => scope.Where(o => !open.Any(x => x.OrderId == o.OrderId)),
             _ => scope,
         };
-        if (filter.Term() is { } term)
-            query = query.Where(o => o.OrderNo.Contains(term) || o.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(o.Batch.Title, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(o => o.OrderNo.Contains(code) || lots.Any(b => b.BatchId == o.BatchId));
+        }
+        var page = await query.InDays(filter, o => o.PlacedAt).OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
         return new CustomerOrderPage(await ResponsesAsync(page.Items, ct), page.Page, page.PageSize, page.Total, openCount, closedCount);
     }
 
@@ -588,10 +590,13 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
         if (!string.IsNullOrWhiteSpace(filter.BatchCode)) scope = scope.Where(o => o.Batch.BatchCode == filter.BatchCode);
         var query = scope;
         if (!string.IsNullOrWhiteSpace(filter.Status)) query = query.Where(o => o.Status == filter.Status);
-        if (filter.Term() is { } term)
-            query = query.Where(o => o.OrderNo.Contains(term) || o.RecipientPhone.Contains(term) || o.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(o.RecipientName, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(o => o.OrderNo.Contains(code) || o.RecipientPhone.Contains(code) || lots.Any(b => b.BatchId == o.BatchId)
+                || EF.Functions.Collate(o.RecipientName, PagingExtensions.NoAccent).Contains(word));
+        }
+        var page = await query.InDays(filter, o => o.PlacedAt).OrderByDescending(o => o.PlacedAt).ThenByDescending(o => o.OrderId).ToPagedAsync(paging, ct);
 
         var holding = scope.Where(o => HoldingStatuses.Contains(o.Status));
         var totals = await holding.GroupBy(_ => 1).Select(g => new { Count = g.Count(), Value = g.Sum(o => o.EstimatedValue ?? o.TotalAmount) }).SingleOrDefaultAsync(ct);

@@ -5,7 +5,7 @@ import { closeResult, fact, fundingBatches, fundingDetail, mockAdmin, shownDate 
 import { fundingListReply } from './support/lists'
 
 const [open, overdue, closed] = fundingBatches
-const row = (page: Page, b: AdminFundingBatch) => page.getByRole('row').filter({ hasText: b.batchCode })
+const row = (page: Page, b: AdminFundingBatch) => page.getByRole('row').filter({ hasText: b.title })
 
 test.beforeEach(async ({ page, api }) => {
   mockAdmin(api)
@@ -22,7 +22,7 @@ test('mỗi Lô hiện giai đoạn, vốn đã xác nhận trên mục tiêu, v
   await expect(fact(page, 'Lệnh hoàn chưa xong')).toContainText('1')
 
   const opening = row(page, open)
-  await expect(opening).toContainText(`${open.title}${open.batchCode} · HTX Năm Căn`)
+  await expect(opening).toContainText(`${open.title}HTX Năm Căn`)
   await expect(opening.getByText('Đang nhận góp', { exact: true })).toBeVisible()
   await expect(opening).toContainText(`${await shownDate(page, open.fundingOpenAt!)} – ${await shownDate(page, open.fundingDeadline!)}`)
   await expect(opening).toContainText('8 nhà đầu tư')

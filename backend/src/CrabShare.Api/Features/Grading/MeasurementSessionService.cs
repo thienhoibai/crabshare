@@ -66,7 +66,7 @@ public sealed class MeasurementSessionService(AppDbContext db, ICurrentUser me, 
                     select new { session, crab, stationCode = station == null ? null : station.DeviceCode };
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var term = search.Trim();
+            var term = search.Trim().TrimStart('#'); // màn hình hiện mã rút gọn dạng #7K2M
             query = query.Where(x => x.crab.CrabCode.Contains(term) || x.session.SessionNo.Contains(term) ||
                 x.crab.GradeAiTag != null && x.crab.GradeAiTag.Contains(term));
         }

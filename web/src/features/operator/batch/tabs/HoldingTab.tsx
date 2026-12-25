@@ -10,12 +10,14 @@ import {
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import { acceptsBoxPhoto } from '../../BoxPhotoForm'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import './boxGridPicker.css'
 import type { BatchTabProps } from '../types'
 import AssignBoxDialog from './AssignBoxDialog'
 import CrabDetailModal from './CrabDetailModal'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
@@ -223,7 +225,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     [all],
   )
   const pendingVerifyCount = pendingVerifySlots.size
-  const term = search.trim().toUpperCase()
+  const term = search.trim().replace(/^#/, '').toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
   const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
@@ -322,6 +324,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
   return (
     <>
+      <FarmVisitCard batch={b} />
       <OpFacts items={[
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         // Thanh lý sớm không xếp hộp nữa: cua chưa xếp được cân thẳng.
@@ -437,7 +440,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                     type="search"
                     value={boxSearch}
                     onChange={(e) => handleBoxSearchChange(e.target.value)}
-                    placeholder="Tìm nhanh số hộp hoặc mã cua…"
+                    placeholder="Tìm theo số hộp…"
                     aria-label="Tìm hộp trong Lô"
                   />
                 )}
@@ -505,7 +508,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 <option value="">Mọi trạng thái</option>
                 {options('crabInventory').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
-              <Input className="op-toolbar__grow" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Mã cua hoặc số hộp" aria-label="Tìm con cua" />
+              <Input className="op-toolbar__grow" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Tìm theo số hộp" aria-label="Tìm con cua" />
             </div>
             <OpTable
               rows={shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
@@ -513,7 +516,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               onRowClick={(c) => setViewing(c.crabCode)}
               empty="Không có con cua nào khớp bộ lọc"
               columns={[
-                { key: 'code', header: 'Mã cua', cell: (c) => <><b className="op-mono">{c.crabCode}</b>{c.replacesCrabCode && <><br /><small className="rd-muted">Thả bù</small></>}</> },
+                { key: 'code', header: 'Mã cua', cell: (c) => <><b className="op-mono">{shortCode(c.crabCode)}</b>{c.replacesCrabCode && <><br /><small className="rd-muted">Thả bù</small></>}</> },
                 { key: 'box', header: 'Hộp', cell: (c) => c.currentSlotCode ?? '—' },
                 { key: 'weight', header: 'Lúc nhận', num: true, cell: (c) => `${c.receivedWeightG} g` },
                 { key: 'condition', header: 'Tình trạng', cell: (c) => <StatusBadge kind="crabCondition" value={c.condition} /> },
@@ -534,7 +537,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               ...(legacyRestock ? [{ label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` }] : []),
               { label: 'Đã nhận vào tồn', value: `${h.received} con` },
               { label: 'Cách nuôi', value: h.method },
-              { label: 'Mã đợt', value: <span className="op-mono">{h.holdingCode}</span> },
+              { label: 'Mã đợt', value: <span className="op-mono">{shortCode(h.holdingCode)}</span> },
             ]} />
           </OpMore>
         )}

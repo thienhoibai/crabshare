@@ -5,7 +5,7 @@ using Xunit;
 namespace CrabShare.Api.Tests.Br15;
 
 /// <summary>
-/// V113 chạy trên CSDL đã có phiếu "bán phần dư" kiểu cũ (hỏi có cho bán ngoài web không).
+/// V119 chạy trên CSDL đã có phiếu "bán phần dư" kiểu cũ (hỏi có cho bán ngoài web không).
 /// Phiếu cũ của Lô còn đang bán bị huỷ, không xoá; Lô đã qua giai đoạn bán và phiếu khác loại giữ nguyên.
 /// Lô qua hạn bán mà còn cua sau đó được hệ thống áp dụng mặc định giảm giá (xem EarlyLiquidationAndDirectSaleTests).
 /// </summary>
@@ -38,7 +38,7 @@ public sealed class WebOnlySurplusUpgradeTests
         {
             await using var connection = new SqlConnection(new SqlConnectionStringBuilder(Master) { InitialCatalog = name }.ConnectionString);
             await connection.OpenAsync();
-            await ApplyAsync(connection, v => v < 113);
+            await ApplyAsync(connection, v => v < 119);
 
             // Mỗi phiếu một Lô vì mỗi Lô chỉ có một phiếu phần dư còn hiệu lực. Bỏ khoá ngoại để khỏi dựng trại và nhà đầu tư.
             await RunAsync(connection, """
@@ -61,7 +61,7 @@ public sealed class WebOnlySurplusUpgradeTests
                        ('CollectiveDecision', 5, 'EarlyLiquidation', 'UP-D5', 'Open', '2026-12-01T08:00:00+07:00', '2026-12-30T08:00:00+07:00', NULL);
                 """);
 
-            await ApplyAsync(connection, v => v == 113);
+            await ApplyAsync(connection, v => v == 119);
 
             var rows = new Dictionary<string, (string Status, string? Reason, bool Decided)>();
             await using (var reader = await new SqlCommand("SELECT decision_no, status, close_reason, decided_at FROM dbo.batch_record WHERE record_type = 'CollectiveDecision'", connection)
@@ -85,7 +85,7 @@ public sealed class WebOnlySurplusUpgradeTests
             Assert.Equal(7, keys);
 
             // Chạy lại không đổi gì thêm.
-            await ApplyAsync(connection, v => v == 113);
+            await ApplyAsync(connection, v => v == 119);
             Assert.Equal(3, (int)(await new SqlCommand("SELECT COUNT(*) FROM dbo.batch_record WHERE close_reason = 'Superseded'", connection).ExecuteScalarAsync())!);
         }
         finally

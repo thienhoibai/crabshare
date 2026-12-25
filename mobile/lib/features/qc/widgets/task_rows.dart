@@ -12,6 +12,7 @@ import '../data/grading_repository.dart';
 import '../data/incoming_repository.dart';
 import '../data/qc_models.dart';
 import '../data/qc_repository.dart';
+import '../visits/visit_schedule_card.dart';
 import 'qc_parts.dart';
 
 /// Tải lại việc của tôi cùng các số đi kèm từng hàng (tiến độ phiếu, số con chờ duyệt).
@@ -318,7 +319,7 @@ class GradingTaskRow extends ConsumerWidget {
   }
 }
 
-/// Một lần thăm trại giữa vụ được phân cho tôi.
+/// Một lần thăm trại giao tay, không có khung hẹn. Lần thăm có lịch hẹn dùng [VisitScheduleCard].
 class VisitTaskRow extends ConsumerWidget {
   const VisitTaskRow({super.key, required this.task});
   final QcTask task;
@@ -373,7 +374,13 @@ class TaskGroups extends ConsumerWidget {
       case QcKinds.grading:
         return [for (final t in list) GradingTaskRow(key: ValueKey(t.assignmentId), task: t)];
       case QcKinds.visit:
-        return [for (final t in list) VisitTaskRow(key: ValueKey(t.assignmentId), task: t)];
+        return [
+          for (final t in list)
+            if (t.isScheduledVisit)
+              VisitScheduleCard(key: ValueKey(t.assignmentId), task: t)
+            else
+              VisitTaskRow(key: ValueKey(t.assignmentId), task: t),
+        ];
       default:
         return const [];
     }

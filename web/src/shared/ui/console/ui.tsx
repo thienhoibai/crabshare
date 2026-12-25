@@ -35,9 +35,9 @@ export function OpHeading({
   action,
   crumb,
 }: {
-  eyebrow?: string
-  title: string
-  description?: string
+  eyebrow?: ReactNode
+  title: ReactNode
+  description?: ReactNode
   action?: ReactNode
   crumb?: ReactNode
 }) {
@@ -69,6 +69,7 @@ export function OpPanel({
   accent = false,
   dark = false,
   className = '',
+  region,
 }: {
   title?: string
   /** Số liệu chính làm nổi ngay trong tiêu đề, ví dụ số con khách đặt. */
@@ -82,10 +83,12 @@ export function OpPanel({
   accent?: boolean
   dark?: boolean
   className?: string
+  /** Tên vùng cho trình đọc màn hình, dùng cho khối cần tìm tới nhanh. */
+  region?: string
 }) {
   const [help, setHelp] = useState(false)
   return (
-    <section className={`op-panel ${accent ? 'op-panel--accent' : ''} ${dark ? 'op-panel--dark' : ''} ${className}`}>
+    <section aria-label={region} className={`op-panel ${accent ? 'op-panel--accent' : ''} ${dark ? 'op-panel--dark' : ''} ${className}`}>
       {(title || action) && (
         <div className="op-panel__head">
           <div>
@@ -290,7 +293,7 @@ export function OpAside({ children, className = '' }: { children: ReactNode; cla
   return <aside className={`op-aside ${className}`}>{children}</aside>
 }
 
-export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: string; sub?: string; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
+export function OpModal({ title, sub, onClose, closeDisabled = false, children, wide = false }: { title: ReactNode; sub?: ReactNode; onClose: () => void; closeDisabled?: boolean; children: ReactNode; wide?: boolean }) {
   const contentRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {

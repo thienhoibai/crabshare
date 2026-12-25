@@ -74,6 +74,15 @@ export interface FeedPlanSummary {
   investorSaleDays: number
   peerMedianPriceVnd: number | null
   peerBatchCount: number
+  /** Sai số của số kg thức ăn ước tính, tính bằng %. */
+  estimateTolerancePct: number
+}
+
+/** Chỉ có ở lô mà người nuôi đã khai sai số khối lượng cua. */
+export interface SeedPlanSummary {
+  quantityKg: number
+  unitPriceVnd: number
+  tolerancePct: number
 }
 
 export interface CapitalPlanSummaryResponse {
@@ -91,16 +100,15 @@ export interface CapitalPlanSummaryResponse {
   offtakeDepositRule: string
   operatorSkinInGameNote: string
   feedPlan?: FeedPlanSummary | null
-  /** Số ngày người nuôi được nợ tiền cua đầu vào, tính từ khi nhận đủ cua; trống khi Lô trả thẳng nhà cung cấp. */
-  supplierCreditDays?: number | null
+  seedPlan?: SeedPlanSummary | null
 }
 
 /** Dưới số lô này thì giá giữa chưa đáng tin nên không hiện (khớp CostNormEvaluator.MinFeedPricePeers). */
 export const MIN_FEED_PRICE_PEERS = 5
 
 export const PAYOUT_MODE_LABEL: Record<string, string> = {
-  DirectToSupplier: 'Trả thẳng Nhà cung cấp (sau QC)',
-  CreditReimburseOperator: 'Hoàn ứng / Mua chịu theo đợt QC',
+  DirectToSupplier: 'CrabShare trả thẳng nhà cung cấp',
+  CreditReimburseOperator: 'Mua chịu, tiền về hộ nuôi',
 }
 
 export const COST_BEHAVIOR_LABEL: Record<string, string> = {

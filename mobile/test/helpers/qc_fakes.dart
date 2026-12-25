@@ -467,7 +467,15 @@ class FakeSiteVisitRepository implements SiteVisitRepository {
   FakeSiteVisitRepository({this.boxCodes = const ['A-01-01', 'A-01-02', 'A-01-03']});
   final List<String> boxCodes;
   final submitted = <(int, SiteVisitInput)>[];
+  final answered = <(int assignmentId, String decision, int? scheduleVersion, String? reason, String? declineScope)>[];
   Object? fail;
+  Object? failRespond;
+
+  @override
+  Future<void> respond(int assignmentId, {required String decision, int? scheduleVersion, String? reason, String? declineScope}) async {
+    if (failRespond != null) throw failRespond!;
+    answered.add((assignmentId, decision, scheduleVersion, reason, declineScope));
+  }
 
   @override
   Future<List<VisitBox>> boxes(String batchCode) async => [for (final c in boxCodes) VisitBox(slotCode: c, crabCode: 'CU-$c')];

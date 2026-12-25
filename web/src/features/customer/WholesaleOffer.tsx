@@ -7,6 +7,7 @@ import { Money, OpBadge, OpBtn, OpNote, formatVnd } from '../../shared/ui/consol
 import { useSizeName } from '../../shared/api/useSizeName'
 import { isLastPack, quantityProblem, wholesaleHref, wholesaleItemName } from './wholesaleQuantity'
 import './resale.css'
+import { lotLabel } from '../../shared/lots/lots'
 
 /* Chỉ một Lô được chọn tại một thời điểm: `active` là Lô đang chọn (do trang cha giữ). Bắt đầu chọn ở Lô khác thì số đã chọn ở Lô này mất. */
 export function WholesaleOffer({ lot, active, onActive }: { lot: WholesaleLot; active: string | null; onActive: (batchCode: string) => void }) {
@@ -23,9 +24,9 @@ export function WholesaleOffer({ lot, active, onActive }: { lot: WholesaleLot; a
   const lastPack = isLastPack(lot)
   const takeAll = () => { onActive(lot.batchCode); setCounts(Object.fromEntries(lot.items.map(i => [i.specCode, i.available]))) }
 
-  return <section className="resale-pack wholesale-lot" id={'wholesale-' + lot.batchCode} aria-label={`Lô ${lot.batchCode}`}>
+  return <section className="resale-pack wholesale-lot" id={'wholesale-' + lot.batchCode} aria-label={lotLabel(lot.title)}>
     <header className="wholesale-lot__head">
-      <div><h3>{lot.title}</h3><small>Lô {lot.batchCode}</small></div>
+      <div><h3>{lot.title}</h3></div>
       <OpBadge tone="info">Còn {lot.available} con</OpBadge>
     </header>
     <p className="wholesale-lot__rule">{lastPack ? `Gói cuối ${lot.available} con, bán nguyên gói` : `Mỗi đơn từ ${lot.minOrderCrabs} con`}</p>

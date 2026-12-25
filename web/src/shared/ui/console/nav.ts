@@ -134,7 +134,7 @@ export const AREAS: Record<Area, AreaConfig> = {
         label: 'Đối tác & Chất lượng',
         items: [
           { href: '/admin/parties', icon: Handshake, label: 'Đối tác & Tài khoản', roles: ['PlatformAdmin'], matches: ['/admin/parties', '/admin/users', '/admin/qc'] },
-          { href: '/admin/grading', icon: Ruler, label: 'Chất lượng & Thiết bị', roles: ['PlatformAdmin'], matches: ['/admin/grading', '/admin/devices'] },
+          { href: '/admin/grading', icon: Ruler, label: 'Chất lượng & Thiết bị', roles: ['PlatformAdmin'], matches: ['/admin/grading', '/admin/devices', '/admin/qc-schedule'] },
         ],
       },
       {

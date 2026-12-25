@@ -44,7 +44,7 @@ test('chưa điểm danh thì chỉ có nút điểm danh; điểm danh xong m�
     return { batchCode: CODE, arrivedAt }
   })
   await page.goto('/qc/grading')
-  await expect(page.getByRole('link', { name: new RegExp(CODE) })).toContainText('Chưa điểm danh')
+  await expect(page.getByRole('link', { name: new RegExp(batchGrading.title) })).toContainText('Chưa điểm danh')
   await page.goto(PAGE)
   const checkIn = page.getByRole('button', { name: 'Tôi đã có mặt tại trại' })
   await expect(checkIn).toBeVisible()

@@ -9,9 +9,9 @@ test('ai quét QR cũng xem được Lô, trại, nguồn cua và quy cách củ
   await expect(page.getByRole('heading', { name: 'Đơn hàng này đến từ đâu' })).toBeVisible()
   await expect(page.getByText(`Mã truy xuất ${trace.traceCode}`)).toBeVisible()
   await expect(page.getByText(trace.batchTitle, { exact: true })).toBeVisible()
-  await expect(page.getByText('T-2611-02 · Cua thịt vỗ béo')).toBeVisible()
+  await expect(page.getByText('Cua thịt vỗ béo', { exact: true })).toBeVisible()
   await expect(page.getByText('Trại cua Tư Bền', { exact: true })).toBeVisible()
-  await expect(page.getByText('Trại thực hiện Lô T-2611-02')).toBeVisible()
+  await expect(page.getByText('Trại thực hiện Lô', { exact: true })).toBeVisible()
 
   const facts = page.locator('dl.op-facts')
   await expect(facts).toContainText('Số đợt đã giao1')

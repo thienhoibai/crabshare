@@ -5,9 +5,10 @@ import { AlertTriangle, BellRing } from '../../shared/ui/icons'
 import type { AcknowledgeAlertRequest, AlertPage, AlertResponse } from '../../shared/api/api.gen'
 import CareLogDialog from './CareLogDialog'
 import {
-  Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, Pager, QueryView, SearchBox, StatusBadge, TextArea, countOf, formatDateTime, label, tone,
+  DateRange, Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge, TextArea, countOf, formatDateTime, label, options, tone,
   useGet, useSend, useUrlFilters,
 } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 type Filter = 'todo' | 'Acknowledged' | 'Resolved' | 'all'
 /** Nhóm cảnh báo gửi máy chủ của từng mục; Open gồm cả cảnh báo đã chuyển cấp. */
@@ -45,9 +46,14 @@ export default function OperatorAlerts() {
   const filters = useUrlFilters()
   const filter: Filter = filters.get('tab') in GROUPS ? filters.get('tab') as Filter : 'todo'
   const q = filters.get('q')
+  const type = filters.get('type')
+  const severity = filters.get('severity')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || type || severity || from || to)
   const [selected, setSelected] = useState<AlertResponse | null>(null)
   const [backfill, setBackfill] = useState<AlertResponse | null>(null)
-  const alerts = useGet<AlertPage>('/api/operators/me/alerts/paged', { group: GROUPS[filter], q, page: filters.page, pageSize: 20 }, { refetchInterval: 30_000 })
+  const alerts = useGet<AlertPage>('/api/operators/me/alerts/paged', { group: GROUPS[filter], q, type, severity, from, to, page: filters.page, pageSize: 20 }, { refetchInterval: 30_000 })
   // Chỉ cảnh báo đầu tiên cần phản hồi có nút chính, để màn hình có một việc nổi bật.
   const firstToReply = alerts.data?.items.find(needsReply)?.id
 
@@ -66,11 +72,21 @@ export default function OperatorAlerts() {
       />
 
       <div className="op-toolbar">
-        <SearchBox label="Tìm cảnh báo" placeholder="Mã Lô hoặc nội dung cảnh báo" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm cảnh báo" placeholder="Tên Lô hoặc nội dung cảnh báo" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select aria-label="Loại cảnh báo" value={type} onChange={(e) => filters.set({ type: e.target.value })}>
+          <option value="">Mọi loại cảnh báo</option>
+          {options('alertType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+        <Select aria-label="Mức độ" value={severity} onChange={(e) => filters.set({ severity: e.target.value })}>
+          <option value="">Mọi mức độ</option>
+          {options('severity').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+        <DateRange label="Ngày phát sinh" from={from} to={to} onChange={filters.set} />
+        {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, type: null, severity: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
       </div>
 
       <QueryView query={alerts}>
-        {({ items, page, pageSize, total }) => items.length === 0 ? <OpEmpty title={q ? 'Không có cảnh báo nào khớp' : filter === 'todo' ? 'Không có cảnh báo đang mở' : 'Không có cảnh báo nào ở mục này'} icon={<BellRing size={30} />} /> : (
+        {({ items, page, pageSize, total }) => items.length === 0 ? <OpEmpty title={filtered ? 'Không có cảnh báo nào khớp' : filter === 'todo' ? 'Không có cảnh báo đang mở' : 'Không có cảnh báo nào ở mục này'} icon={<BellRing size={30} />} /> : (
           <OpPanel className="op-list">
             {items.map((a) => (
               <article key={a.id} className="op-row op-row--alert">
@@ -83,7 +99,7 @@ export default function OperatorAlerts() {
                   </span>
                   <span className="rd-muted">{a.message}</span>
                   <small className={needsReply(a) && isLate(a) ? 'op-danger' : 'rd-muted'}>
-                    <a className="op-link" href={`/operator/batches/${encodeURIComponent(a.batchCode)}`}>{a.batchCode}</a>
+                    <a className="op-link" href={`/operator/batches/${encodeURIComponent(a.batchCode)}`}><LotName code={a.batchCode} /></a>
                     {` · phát lúc ${formatDateTime(a.raisedAt)}`}
                     {needsReply(a) && ` · hạn phản hồi ${formatDateTime(a.ackDeadline)}`}
                   </small>

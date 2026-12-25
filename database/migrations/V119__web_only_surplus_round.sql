@@ -1,4 +1,4 @@
--- V113 — Chỉ bán qua web. Cua còn lại lúc hết hạn bán: nhà đầu tư biểu quyết giảm giá bán thêm hoặc chia cua.
+-- V119 — Chỉ bán qua web. Cua còn lại lúc hết hạn bán: nhà đầu tư biểu quyết giảm giá bán thêm hoặc chia cua.
 -- Đơn chia cua (order_type = 'Distribution'): mỗi nhà đầu tư một đơn, giá trị theo giá đã giảm, không hoá đơn nên không tính doanh thu.
 IF EXISTS (SELECT 1 FROM sys.check_constraints WHERE name = 'ck_sales_order_order_type')
     ALTER TABLE dbo.sales_order DROP CONSTRAINT ck_sales_order_order_type;

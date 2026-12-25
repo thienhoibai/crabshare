@@ -103,8 +103,8 @@ public sealed record PreorderResponse(string OrderNo, string BatchCode, string B
     /// <summary>Tiền hàng đã nhận mà chưa trả của đơn đã mất cọc; null khi không nợ.</summary>
     long? UnpaidDebt = null);
 
-/// <summary>Bộ lọc đơn của khách. State Open = còn việc phải làm hoặc còn nợ, Closed = các đơn còn lại. Q tìm theo mã đơn, mã Lô, tên Lô.</summary>
-public sealed class CustomerOrderQuery : SearchQuery
+/// <summary>Bộ lọc đơn của khách. State Open = còn việc phải làm hoặc còn nợ, Closed = các đơn còn lại. Q tìm theo mã đơn, tên Lô, tên trại, mã Lô; from/to là ngày đặt.</summary>
+public sealed class CustomerOrderQuery : DatedSearchQuery
 {
     [AllowedValues(null, "Offtake", "Direct")] public string? Kind { get; set; }
     [AllowedValues(null, "Open", "Closed")] public string? State { get; set; }
@@ -115,8 +115,8 @@ public sealed class CustomerOrderQuery : SearchQuery
 /// <param name="Closed">Số đơn đã xong, cùng phạm vi với Open.</param>
 public sealed record CustomerOrderPage(IReadOnlyList<PreorderResponse> Items, int Page, int PageSize, int Total, int Open, int Closed);
 
-/// <summary>Bộ lọc đơn đặt trước của hộ nuôi. Q tìm theo mã đơn, tên và số điện thoại người nhận, mã Lô.</summary>
-public sealed class OperatorOrderQuery : SearchQuery
+/// <summary>Bộ lọc đơn đặt trước của hộ nuôi. Q tìm theo mã đơn, tên và số điện thoại người nhận, tên Lô, mã Lô; from/to là ngày đặt.</summary>
+public sealed class OperatorOrderQuery : DatedSearchQuery
 {
     [StringLength(20)] public string? BatchCode { get; set; }
     [StringLength(20)] public string? Status { get; set; }

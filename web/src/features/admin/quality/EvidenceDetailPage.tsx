@@ -9,6 +9,7 @@ import {
   formatDateTime, useGet, useSend,
 } from '../../../shared/ui/console'
 import { extraLabel, formatNumber, riskText } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Verdict = 'Pass' | 'Fail' | 'NeedMoreEvidence'
 
@@ -68,7 +69,7 @@ export default function EvidenceDetailPage() {
         <>
           <OpHeading
             crumb={crumb}
-            eyebrow={`${d.evidence.batchCode} · ${d.evidence.farmName}`}
+            eyebrow={<><LotName code={d.evidence.batchCode} /> · {d.evidence.farmName}</>}
             title={`Bằng chứng #${d.evidence.id}`}
             action={<StatusBadge kind="evidence" value={d.evidence.reviewStatus} />}
           />

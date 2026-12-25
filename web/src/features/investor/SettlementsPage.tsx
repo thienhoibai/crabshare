@@ -24,7 +24,7 @@ export default function SettlementsPage() {
         ) : (
           <>
             <div className="op-toolbar">
-              <SearchBox label="Tìm bảng quyết toán" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+              <SearchBox label="Tìm bảng quyết toán" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
             </div>
             {items.length === 0 && <OpEmpty title="Không có bảng quyết toán nào khớp" />}
             {items.length > 0 && <OpPanel className="inv-settlement-table">
@@ -33,7 +33,7 @@ export default function SettlementsPage() {
                 rowKey={(r) => r.settlementId}
                 onRowClick={(r) => navigate(`/investor/settlements/${r.settlementId}`)}
                 columns={[
-                  { key: 'batch', header: 'Lô', cell: (r) => <a className="op-link" href={`/investor/settlements/${r.settlementId}`} onClick={(event) => event.stopPropagation()}><b>{r.batchTitle}</b><br /><small className="rd-muted">{r.batchCode}</small></a> },
+                  { key: 'batch', header: 'Lô', cell: (r) => <a className="op-link" href={`/investor/settlements/${r.settlementId}`} onClick={(event) => event.stopPropagation()}><b>{r.batchTitle}</b></a> },
                   { key: 'status', header: 'Trạng thái', cell: (r) => <StatusBadge kind="settlement" value={r.status} /> },
                   { key: 'mine', header: 'Phần của tôi', num: true, cell: (r) => <><b><Money value={r.myNetPayout} /></b><br /><small className="rd-muted">{amountLabel(r.status)}</small></> },
                   {
@@ -48,7 +48,7 @@ export default function SettlementsPage() {
               {items.map((r) => (
                 <li key={r.settlementId} className="inv-settlement-card">
                   <header>
-                    <div><h2 className="rd-h3">{r.batchTitle}</h2><p className="rd-muted">{r.batchCode}</p></div>
+                    <div><h2 className="rd-h3">{r.batchTitle}</h2></div>
                     <StatusBadge kind="settlement" value={r.status} />
                   </header>
                   <dl className="inv-settlement-card__amount">

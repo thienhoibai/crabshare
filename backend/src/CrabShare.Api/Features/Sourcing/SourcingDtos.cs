@@ -154,7 +154,8 @@ public sealed record SourcingConfirmPreviewResponse(
     string? WaitingFor = null,
     IReadOnlyList<string>? AllowedActions = null,
     IReadOnlyList<string>? BlockedReasons = null,
-    int CaseVersion = 0);
+    int CaseVersion = 0,
+    decimal? SeedWeightTolerancePct = null);
 
 public sealed class ConfirmProcurementOrderRequest
 {

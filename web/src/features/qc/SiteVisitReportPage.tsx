@@ -1,5 +1,5 @@
 /* /qc/site-visits/:assignmentId — Biên bản thăm trại giữa vụ (BR-233), lập ngay tại trại bằng điện thoại.
-   POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, MissingBoxCodes, Findings, Photo).
+   POST /api/qc/site-visits/{assignmentId}/report (multipart: Latitude, Longitude, BoxCodes, CrabsSeen, MissingBoxCodes, Findings, LateReason, Photo).
    Vị trí lấy từ navigator.geolocation ngay khi mở trang; máy chủ chỉ nhận biên bản lập trong vòng 2 km quanh trại đã khai.
    Trang chỉ có một việc: ghi các hộp đã xem và số cua, nhận xét, chụp ảnh, gửi. Buổi thăm giữa vụ có sẵn các hộp hệ thống giao
    (requiredBoxCodes): ghi có cua hay không cho từng hộp, số cua tự tính. Việc khác thì tự bấm chọn hộp. Biên bản trước của Lô
@@ -13,7 +13,10 @@ import {
   QueryView, TextArea, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { QcLocationCard } from './parts'
-import { num, useBatchHead, useQcTasks } from './qc'
+import { isScheduledVisit, num, useBatchHead, useQcTasks, useTaskClock } from './qc'
+import VisitScheduleCard from './VisitScheduleCard'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Geo =
   | { state: 'asking' | 'denied' | 'unavailable' | 'unsupported' | 'insecure' }
@@ -44,7 +47,7 @@ function useGeo() {
   return { geo, ask }
 }
 
-interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; MissingBoxCodes?: string; Findings: string; Photo: File }
+interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; MissingBoxCodes?: string; Findings: string; LateReason?: string; Photo: File }
 
 /** Các hộp hệ thống giao: mỗi hộp một dòng, ghi có cua hay không. */
 function RequiredBoxes({ codes, recheck, marks, onMark }: {
@@ -97,12 +100,13 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
   const [counted, setCounted] = useState<number | null>(null)
   const [marks, setMarks] = useState<Record<string, boolean>>({})
   const [findings, setFindings] = useState('')
+  const [lateReason, setLateReason] = useState('')
   const [photo, setPhoto] = useState<File | null>(null)
   const [confirming, setConfirming] = useState(false)
   const send = useSend<SiteVisitReportResponse, ReportBody>('post', `/api/qc/site-visits/${task.assignmentId}/report`, {
     form: true,
     quietError: true,
-    success: (res) => `Đã lập biên bản ${res.reportNo}.`,
+    success: (res) => `Đã lập biên bản ${shortCode(res.reportNo)}.`,
     onSuccess: onDone,
   })
 
@@ -120,6 +124,7 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
     unmarked > 0 && `${unmarked} hộp chưa ghi`,
     crabsSeen === null && 'số cua',
     findings.trim().length < 3 && 'nhận xét',
+    task.lateReasonRequired && !lateReason.trim() && 'lý do nộp muộn',
     !photo && 'ảnh',
   ].filter(Boolean)
   const toggle = (code: string) => setPicked((old) => (old.includes(code) ? old.filter((c) => c !== code) : [...old, code]))
@@ -160,6 +165,11 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
           <Field label="Nhận xét" required>
             <TextArea rows={3} maxLength={1000} value={findings} onChange={(e) => setFindings(e.target.value)} />
           </Field>
+          {task.lateReasonRequired && (
+            <Field label="Lý do nộp muộn" required hint="Đã quá khung giờ hẹn, lý do được ghi vào biên bản">
+              <TextArea rows={2} maxLength={300} value={lateReason} onChange={(e) => setLateReason(e.target.value)} />
+            </Field>
+          )}
           <Field label="Ảnh tại trại" required>
             <OpPhoto value={photo} onChange={setPhoto} />
           </Field>
@@ -185,7 +195,7 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
           error={send.error}
           onConfirm={() => send.mutate({
             Latitude: geo.lat.toFixed(6), Longitude: geo.lng.toFixed(6), BoxCodes: boxCodes, CrabsSeen: crabsSeen,
-            MissingBoxCodes: noCrab.length > 0 ? noCrab.join(',') : undefined, Findings: findings.trim(), Photo: photo,
+            MissingBoxCodes: noCrab.length > 0 ? noCrab.join(',') : undefined, Findings: findings.trim(), LateReason: lateReason.trim() || undefined, Photo: photo,
           }, { onError: onRefused })}
           onClose={() => { send.reset(); setConfirming(false) }}
         >
@@ -228,6 +238,7 @@ export default function SiteVisitReportPage() {
   const tasks = useQcTasks()
   const [done, setDone] = useState<SiteVisitReportResponse | null>(null)
   const task = tasks.data?.find((t) => t.kind === 'SiteVisit' && String(t.assignmentId) === assignmentId)
+  useTaskClock(task?.slotStartsAt, task?.slotEndsAt)
   const batchCode = done?.batchCode ?? task?.batchCode ?? null
   const head = useBatchHead(batchCode)
   const progress = useGet<BatchProgressResponse>(batchCode ? `/api/batches/${encodeURIComponent(batchCode)}/progress` : null, undefined, { retry: false })
@@ -236,9 +247,9 @@ export default function SiteVisitReportPage() {
   if (done)
     return (
       <>
-        <OpHeading crumb={back} eyebrow={`Lô ${done.batchCode}`} title="Đã lập biên bản" />
+        <OpHeading crumb={back} eyebrow={<LotName code={done.batchCode} />} title="Đã lập biên bản" />
         <OpPanel
-          title={done.reportNo}
+          title={`Biên bản ${shortCode(done.reportNo)}`}
           accent
           action={done.visitOutcome ? <OpBadge tone={done.visitOutcome === 'Anomaly' ? 'danger' : 'ok'}>{label('visitOutcome', done.visitOutcome)}</OpBadge> : undefined}
         >
@@ -261,13 +272,16 @@ export default function SiteVisitReportPage() {
         </>
       ) : (
         <>
-          <OpHeading crumb={back} eyebrow={`Thăm trại · Lô ${task.batchCode}`} title={head.data?.title ?? task.batchCode} />
+          <OpHeading crumb={back} eyebrow="Thăm trại" title={<LotName code={task.batchCode} title={head.data?.title} bare />} />
           <div className="op-split">
             <div>
-              <VisitForm task={task} onDone={setDone} onRefused={() => void tasks.refetch()} />
+              {/* Việc cũ không có canSubmit: giữ cách làm trước đây, vào thẳng biên bản. */}
+              {task.canSubmit === false
+                ? <VisitScheduleCard task={task} showReportLink={false} />
+                : <VisitForm task={task} onDone={setDone} onRefused={() => void tasks.refetch()} />}
             </div>
             <OpAside>
-              <QcLocationCard location={task.location} kind="SiteVisit" />
+              <QcLocationCard location={task.location} kind="SiteVisit" scheduled={isScheduledVisit(task)} />
               <OpKv items={[
                 { label: 'Người nuôi', value: head.data?.executorName },
                 { label: 'Loại cua', value: head.data ? label('crabType', head.data.crabType) : null },

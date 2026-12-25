@@ -3,6 +3,7 @@
 import { OpEmpty, OpFacts, OpHeading, OpMore, QueryView, label } from '../../shared/ui/console'
 import { TaskGroups } from './TaskRows'
 import { WORK_KINDS, newestFirst, useQcTasks } from './qc'
+import { LotName } from '../../shared/lots/lots'
 
 const KIND_HREF: Record<string, string> = {
   IncomingInspection: '/qc/incoming',
@@ -31,7 +32,7 @@ export default function QcTasksPage() {
               {others.length > 0 && (
                 <OpMore label="Việc khác" count={others.length}>
                   <ul className="qc-lines">
-                    {others.map((t) => <li key={t.assignmentId}><b>{label('qcKind', t.kind)}</b><span>Lô {t.batchCode}</span></li>)}
+                    {others.map((t) => <li key={t.assignmentId}><b>{label('qcKind', t.kind)}</b><span><LotName code={t.batchCode} /></span></li>)}
                   </ul>
                 </OpMore>
               )}

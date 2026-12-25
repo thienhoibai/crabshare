@@ -4,7 +4,7 @@ import { expect, signIn, test, vnd, type Page } from './support/app'
 import { DONE, OPEN, RUN, closed, fact, mockInvestor, open, portfolioItems, portfolioPage, running, viDate } from './support/investor'
 
 /** Các dòng Lô trong danh sách (mỗi dòng là một liên kết sang trang của Lô). */
-const lots = (page: Page) => page.getByRole('main').getByRole('link').filter({ hasText: /P-\d{4}-\d{2}/ })
+const lots = (page: Page) => page.getByRole('main').locator('a[href^="/investor/portfolio/"]')
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -24,7 +24,7 @@ test('danh mục hiện tổng vốn đã ghi nhận và từng Lô với giai �
   await expect(rows).toHaveText([new RegExp(running.batch.title), new RegExp(open.batch.title), new RegExp(closed.batch.title)])
   // Lô đang nuôi: ngày nuôi và phần vốn đã chốt.
   await expect(rows.nth(0)).toHaveAttribute('href', `/investor/portfolio/${RUN}`)
-  await expect(rows.nth(0)).toContainText(`${RUN}, HTX Năm Căn`)
+  await expect(rows.nth(0)).toContainText('HTX Năm Căn')
   await expect(rows.nth(0)).toContainText('Đang lưu nuôi')
   await expect(rows.nth(0)).toContainText('1 cảnh báo')
   await expect(rows.nth(0)).toContainText('Ngày nuôi 12 / 30')

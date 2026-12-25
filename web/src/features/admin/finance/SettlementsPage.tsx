@@ -11,6 +11,7 @@ import {
 } from '../../../shared/ui/console'
 import { UnpaidDebtNote } from '../../../shared/batch/UnpaidDebtNote'
 import { Cell } from '../quality/shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'all' | 'settling' | 'selling' | 'closed'
 
@@ -36,7 +37,7 @@ function CalculateDialog({ row, onClose }: { row: AdminSettlementSummary; onClos
   return (
     <OpConfirm
       title="Tính bảng quyết toán nháp"
-      sub={`${row.batchCode} · ${row.operatorName}`}
+      sub={<><LotName code={row.batchCode} /> · {row.operatorName}</>}
       confirmLabel="Tính quyết toán"
       pending={calculate.isPending}
       error={calculate.error}
@@ -52,7 +53,7 @@ function CalculateDialog({ row, onClose }: { row: AdminSettlementSummary; onClos
 function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: () => void }) {
   const readiness = useGet<SettlementReadinessResponse>(`/api/batches/${encodeURIComponent(batchCode)}/settlement-readiness`)
   return (
-    <OpModal title="Điều kiện chờ quyết toán" sub={`Lô ${batchCode}`} onClose={onClose}>
+    <OpModal title="Điều kiện chờ quyết toán" sub={<LotName code={batchCode} />} onClose={onClose}>
       <QueryView query={readiness}>
         {(r) => (
           <>
@@ -91,7 +92,7 @@ export default function SettlementsPage() {
         ]}
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>
       <QueryView query={settlements}>
         {(page) => (
@@ -101,7 +102,7 @@ export default function SettlementsPage() {
               rowKey={(r) => r.batchCode}
               empty={q ? 'Không có Lô nào khớp' : EMPTY[tab]}
               columns={[
-                { key: 'batch', header: 'Lô', cell: (r) => <Cell main={<b>{r.batchCode}</b>} sub={r.operatorName} /> },
+                { key: 'batch', header: 'Lô', cell: (r) => <Cell main={<b><LotName code={r.batchCode} bare /></b>} sub={r.operatorName} /> },
                 { key: 'batchStatus', header: 'Trạng thái Lô', cell: (r) => <StatusBadge kind="batch" value={r.batchStatus} /> },
                 {
                   key: 'settlement', header: 'Bảng quyết toán',

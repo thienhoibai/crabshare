@@ -121,7 +121,7 @@ function LotRow({ lot, span, pos, now, ticks }: { lot: SaleLot; span: Span | nul
   const left = span && pos ? pos(span.start) : 0
   const right = span && pos ? pos(span.end) : 0
   const filled = span && span.raised !== null && span.end > span.start ? Math.min(100, Math.max(0, ((now - span.start) / (span.end - span.start)) * 100)) : 0
-  return <article className="wb-card" data-batch-code={batch.batchCode} aria-label={`Giá cua lô ${batch.batchCode}`}>
+  return <article className="wb-card" data-batch-code={batch.batchCode} aria-label={`Giá cua ${batch.title}`}>
     <Who lot={lot} />
     <div className="wb-plan">
       {span && pos && <div className="wb-track" aria-hidden="true">

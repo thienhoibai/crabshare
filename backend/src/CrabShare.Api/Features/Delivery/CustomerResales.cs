@@ -126,6 +126,7 @@ public sealed partial class DirectSaleService
         return await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
+            await directory.RequireCanBuyAsync(me.UserId, ct);
             if (request.Packages is not { Count: > 0 } selected || selected.Select(s => s.TrancheId).Distinct().Count() != selected.Count)
                 throw new BusinessRuleException("resale.package", "Chọn gói cua và giờ nhận cho từng gói.");
             var available = (await PacksAsync(code, ct)).ToDictionary(p => p.Offer.TrancheId);

@@ -17,6 +17,7 @@ import { DevicesTab } from './portfolio/DevicesTab'
 import { OverviewTab } from './portfolio/OverviewTab'
 import { OfftakeTab } from './portfolio/OfftakeTab'
 import { SettlementTab } from './portfolio/SettlementTab'
+import { LotName } from '../../shared/lots/lots'
 
 const TABS: { key: PortfolioTab; label: string }[] = [
   { key: 'overview', label: 'Toàn cảnh' },
@@ -110,7 +111,7 @@ export default function PortfolioDetailPage() {
   if (detail.isError) {
     return (
       <>
-        <OpHeading crumb={<OpBack href="/investor/portfolio"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>} title={code} />
+        <OpHeading crumb={<OpBack href="/investor/portfolio"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>} title={<LotName code={code} />} />
         <OpEmpty title="Không mở được Lô này">{errorMessage(detail.error)}</OpEmpty>
       </>
     )
@@ -122,7 +123,7 @@ export default function PortfolioDetailPage() {
     <>
       <OpHeading
         crumb={<OpBack href="/investor/portfolio"><ArrowLeft size={16} /> Lô tôi đã góp</OpBack>}
-        description={`${b.code}, ${label('crabType', b.crabType)}, ${b.operatorName}`}
+        description={`${label('crabType', b.crabType)}, ${b.operatorName}`}
         title={b.title}
         action={
           <>

@@ -31,7 +31,7 @@ test.beforeEach(async ({ page, api }) => {
 test('hàng chờ xử lý: mỗi mốc hiện Lô, điều kiện mở mốc, số tiền, tiến trình và trạng thái', async ({ page, api }) => {
   await page.goto('/admin/tranches')
   await expect(page.getByRole('heading', { name: 'Duyệt giải ngân', level: 1 })).toBeVisible()
-  await expect(page.getByRole('tab')).toHaveText(['Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
+  await expect(page.getByRole('tab')).toHaveText(['Trả nhà cung cấp', 'Chờ xử lý3', 'Đã giải ngân', 'Bị dừng chi', 'Chưa tới mốc', 'Dừng do thanh lý'])
   await expect(page.getByRole('tab', { name: 'Chờ xử lý' })).toHaveAttribute('aria-selected', 'true')
   // Mục chờ xử lý không gửi status: máy chủ tự trả các mốc đã xin và các mốc cần giải trình.
   expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([{ page: '1', pageSize: '20' }])
@@ -70,7 +70,7 @@ test('duyệt giải ngân: hộp xác nhận nêu điều kiện và số tiề
   await page.goto('/admin/tranches')
   await row(page, requestedTranche).getByRole('button', { name: 'Duyệt', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Duyệt giải ngân · mốc 2' })
-  await expect(dialog).toContainText('P-2610-02 · Trại cua Tư Bền')
+  await expect(dialog).toContainText('Lô P-2610-02 · Trại cua Tư Bền')
   await expect(fact(dialog, 'Điều kiện mở mốc')).toContainText('Có biên bản thăm trại giữa vụ')
   await expect(fact(dialog, 'Số tiền của mốc')).toContainText(vnd(54_000_000))
   await expect(dialog).toContainText('Lệnh chi được lập. Tiền chỉ đi khi bạn gửi lệnh chi.')
@@ -138,7 +138,7 @@ test('dừng chi: bắt buộc lý do, gửi block, mốc sang mục bị dừng
   await page.goto('/admin/tranches')
   await row(page, overdueTranche).getByRole('button', { name: 'Dừng chi' }).click()
   const dialog = page.getByRole('dialog', { name: 'Dừng chi · mốc 3' })
-  await expect(dialog).toContainText('P-2609-05 · HTX Phú Tân')
+  await expect(dialog).toContainText('Lô P-2609-05 · HTX Phú Tân')
   await expect(dialog).toContainText('Người nuôi không xin lại được mốc này.')
   await expect(fact(dialog, 'Điều kiện mở mốc')).toContainText('Bảng quyết toán được duyệt')
   const submit = dialog.getByRole('button', { name: 'Dừng chi' })

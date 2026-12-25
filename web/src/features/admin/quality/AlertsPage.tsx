@@ -1,15 +1,18 @@
 /* /admin/alerts — Cảnh báo vận hành của mọi Lô (GET /api/admin/alerts) và đóng cảnh báo kèm ghi chú (POST …/resolve). */
 import { useState } from 'react'
 import { CheckCheck, Search } from '../../../shared/ui/icons'
-import type { AlertResponse, PagedResultOfAlertResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
+import type { AlertResponse, PagedResultOfAlertResponse, QcScheduleResponse, ResolveAlertRequest } from '../../../shared/api/api.gen'
+import { countQcAttention } from '../../../shared/qc/attention'
 import {
-  Field, Input, OpBtn, Pager, RadioCards, OpConfirm, OpHeading, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
+  DateRange, Field, Input, OpBtn, Pager, RadioCards, OpConfirm, OpHeading, OpNote, OpPanel, OpTable, OpTabs, QueryView, Select, StatusBadge, TextArea,
   formatDateTime, label, options, useGet, useSend,
 } from '../../../shared/ui/console'
 import { Cell } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'Escalated' | 'Open' | 'Acknowledged' | 'Resolved' | 'all'
 const PAGE_SIZE = 20
+const NO_DATES = { from: '', to: '' }
 
 /** Số cảnh báo ở một trạng thái, để hiện trên tab. */
 const useAlertCount = (status: string) => useGet<PagedResultOfAlertResponse>(`/api/admin/alerts?Status=${status}`, { PageSize: 1 })
@@ -27,7 +30,7 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
   return (
     <OpConfirm
       title={`Đóng cảnh báo #${alert.id}`}
-      sub={`${alert.batchCode} · ${label('alertType', alert.type)}`}
+      sub={<><LotName code={alert.batchCode} /> · {label('alertType', alert.type)}</>}
       confirmLabel="Đóng cảnh báo"
       cancelLabel="Huỷ"
       pending={resolve.isPending}
@@ -61,6 +64,8 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
 export default function AlertsPage() {
   const [picked, setPicked] = useState<Tab | null>(null)
   const [severity, setSeverity] = useState('')
+  const [type, setType] = useState('')
+  const [dates, setDates] = useState(NO_DATES)
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
   const [page, setPage] = useState(1)
@@ -69,14 +74,20 @@ export default function AlertsPage() {
   const escalated = useAlertCount('Escalated')
   const open = useAlertCount('Open')
   const acknowledged = useAlertCount('Acknowledged')
+  // Việc thiếu QC, quá giờ và biên bản bất thường nằm ở trang Lịch QC, không lẫn vào cảnh báo của trại.
+  const qcWaiting = countQcAttention(useGet<QcScheduleResponse>('/api/admin/qc-schedule', { pageSize: 1 }, { retry: false }).data)
   // Chưa chọn mục: ưu tiên cảnh báo đã chuyển cấp, không có thì mở mục đang mở.
   const tab: Tab = picked ?? (escalated.data?.total ? 'Escalated' : open.data?.total ? 'Open' : 'Escalated')
   // Bỏ trống Status thì máy chủ mặc định chỉ trả cảnh báo đã chuyển cấp, nên mục "Tất cả" gửi Status rỗng.
-  const alerts = useGet<PagedResultOfAlertResponse>(`/api/admin/alerts?Status=${tab === 'all' ? '' : tab}`, { Severity: severity, Q: q, Page: page, PageSize: PAGE_SIZE })
+  const alerts = useGet<PagedResultOfAlertResponse>(`/api/admin/alerts?Status=${tab === 'all' ? '' : tab}`, { Severity: severity, Type: type, From: dates.from, To: dates.to, Q: q, Page: page, PageSize: PAGE_SIZE })
+
+  const filtered = !!(q || severity || type || dates.from || dates.to)
+  const clear = () => { setSeverity(''); setType(''); setDates(NO_DATES); setText(''); setQ(''); setPage(1) }
 
   return (
     <>
       <OpHeading eyebrow="Chất lượng" title="Cảnh báo" />
+      {qcWaiting > 0 && <OpNote tone="warn"><a href="/admin/qc-schedule">{qcWaiting} việc lịch QC cần xử lý. Xem lịch QC</a></OpNote>}
       <form className="op-toolbar" onSubmit={(e) => { e.preventDefault(); setQ(text.trim()); setPage(1) }}>
         <OpTabs
           value={tab}
@@ -93,8 +104,14 @@ export default function AlertsPage() {
           <option value="">Mọi mức độ</option>
           {options('severity').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
+        <Select aria-label="Lọc theo loại cảnh báo" value={type} onChange={(e) => { setType(e.target.value); setPage(1) }}>
+          <option value="">Mọi loại cảnh báo</option>
+          {options('alertType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+        <DateRange label="Ngày phát sinh" from={dates.from} to={dates.to} onChange={(range) => { setDates(range); setPage(1) }} />
         <Input className="op-toolbar__grow" type="search" aria-label="Tìm cảnh báo" placeholder="Tìm Lô, trại, nội dung" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="rd-iconbtn" aria-label="Tìm"><Search size={17} /></button>
+        {filtered && <OpBtn type="button" variant="ghost" sm onClick={clear}>Bỏ lọc</OpBtn>}
       </form>
       <QueryView query={alerts}>
         {(data) => (
@@ -102,7 +119,7 @@ export default function AlertsPage() {
             <OpTable
               rows={data.items}
               rowKey={(a) => a.id}
-              empty={tab === 'Escalated' && !q && !severity ? 'Không có cảnh báo nào bị chuyển cấp' : 'Không có cảnh báo nào khớp'}
+              empty={tab === 'Escalated' && !filtered ? 'Không có cảnh báo nào bị chuyển cấp' : 'Không có cảnh báo nào khớp'}
               columns={[
                 { key: 'severity', header: 'Mức độ', cell: (a) => <StatusBadge kind="severity" value={a.severity} /> },
                 {
@@ -114,7 +131,7 @@ export default function AlertsPage() {
                     />
                   ),
                 },
-                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={<span style={{ whiteSpace: 'nowrap' }}>{a.batchCode}</span>} sub={a.farmName} /> },
+                { key: 'batch', header: 'Lô', cell: (a) => <Cell main={<span style={{ whiteSpace: 'nowrap' }}><LotName code={a.batchCode} bare /></span>} sub={a.farmName} /> },
                 {
                   key: 'time', header: 'Phát sinh',
                   cell: (a) => <Cell main={formatDateTime(a.raisedAt)} sub={a.escalatedAt ? `Chuyển cấp ${formatDateTime(a.escalatedAt)}` : `Hạn ${formatDateTime(a.ackDeadline)}`} />,

@@ -38,6 +38,7 @@ import {
   type KvItem,
 } from '../../../../shared/ui/console'
 import { settlementBasisLabel } from '../../opA'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BatchTabProps } from '../types'
 
 const BEFORE_OPEN = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected']
@@ -183,6 +184,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   return (
     <div className="op-split">
       <div>
+        <FarmVisitCard batch={b} />
         <OpPanel
           accent={canOpenEarly}
           title={next.title}

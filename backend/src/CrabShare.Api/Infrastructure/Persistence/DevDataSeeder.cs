@@ -111,6 +111,7 @@ public static class DevDataSeeder
             inv.Customer ??= new Customer { DisplayName = inv.FullName, CreatedAt = inv.CreatedAt };
         }
         buyer.Customer ??= new Customer { DisplayName = buyer.FullName, CreatedAt = buyer.CreatedAt };
+        buyer.CustomerProfileCompletedAt ??= buyer.CreatedAt; // Khách mẫu mua được ngay, không phải chờ duyệt hồ sơ.
 
         async Task<CustomerAddress> AddressAsync(AppUser user, string phone, string line, string province)
         {

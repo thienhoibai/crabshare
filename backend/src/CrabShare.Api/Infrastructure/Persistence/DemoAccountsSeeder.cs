@@ -110,6 +110,7 @@ public static class DemoAccountsSeeder
             case "Customer":
                 Role(Roles.Customer);
                 user.Customer = new Customer { DisplayName = user.FullName, CreatedAt = user.CreatedAt };
+                user.CustomerProfileCompletedAt = user.CreatedAt; // Khách mẫu mua được ngay, không phải chờ duyệt hồ sơ.
                 break;
         }
         db.AppUsers.Add(user);

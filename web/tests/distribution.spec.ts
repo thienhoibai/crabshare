@@ -156,3 +156,58 @@ test('Admin xác nhận phần cua bị báo chưa nhận sau khi xem ghi chú',
   await page.getByRole('dialog').getByRole('button', { name: 'Xác nhận đã nhận' }).click()
   await expect(page.getByText(/^Đã nhận \d/)).toBeVisible()
 })
+
+test.describe('Trại đền cua không giao được', () => {
+  const owed = { paymentRequestId: 950, amount: 320_000, status: 'Expired', referenceCode: 'CT950' }
+  const upheld = { handedAt: hours(-5), handoverPhotoUri: 'x', notReceivedAt: hours(-3), notReceivedNote: 'Không thấy ai tới', upheldAt: hours(-1), compensation: 320_000 }
+
+  test.beforeEach(({ api }) => {
+    api.get(/^\/api\/distributions\/DH-CHIA-01\/photos\//, file(PNG, 'image/png'))
+  })
+
+  test('Admin kết luận nhà đầu tư chưa nhận thì trại phải đền', async ({ page, api }) => {
+    mockAdmin(api)
+    await signIn(page, 'PlatformAdmin')
+    const code = fundingDetail.batch.batchCode
+    const disputed = { handedAt: hours(-3), handoverPhotoUri: 'x', notReceivedAt: hours(-1), notReceivedNote: 'Không thấy ai tới' }
+    let row = share({ status: 'Delivered' }, disputed)
+    api.get(`/api/admin/batches/${code}`, { ...fundingDetail, batch: { ...fundingDetail.batch, status: 'Selling', batchMode: 'T' } })
+    api.get(`/api/batches/${code}/direct-sales`, [])
+    api.get('/api/admin/surplus-cases', [])
+    api.get(`/api/batches/${code}/distributions`, () => [row])
+    api.post(`/api/admin/distributions/${NO}/uphold-not-received`, () => (row = share({ status: 'Delivered' }, upheld)))
+    await page.goto(`/admin/batches/${code}?tab=ops`)
+    await page.getByRole('button', { name: 'Trại phải đền' }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Yêu cầu trại đền' }).click()
+    await expect(page.getByText(`Chưa nhận được, chờ trại đền ${vnd(320_000)}`)).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Trại phải đền' })).toHaveCount(0)
+  })
+
+  test('trại thấy khoản phải đền, mã hết hạn thì lấy mã mới', async ({ page, api }) => {
+    mockOperator(api)
+    await noDevReload(page)
+    await signIn(page, 'OperatorMember')
+    api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling' }))
+    let row = share({ status: 'Delivered', compensation: owed }, upheld)
+    api.get(`/api/batches/${CODE}/distributions`, () => [row])
+    api.get('/api/payments/methods', { vnPay: false })
+    api.get('/api/payment-requests/951', {
+      paymentRequestId: 951, purpose: 'Compensation', status: 'Pending', batchCode: RUN, referenceCode: 'CT951', amount: 320_000, qrContent: 'QR951',
+      expiresAt: hours(20), providerName: 'Ngân hàng', accountNo: '001122', wrongAmountReceived: null,
+    })
+    api.post(`/api/distributions/${NO}/compensation`, () => (row = share({ status: 'Delivered', compensation: { ...owed, paymentRequestId: 951, status: 'Pending', referenceCode: 'CT951' } }, upheld)))
+    await page.goto(`/operator/batches/${CODE}/deliveries`)
+    await expect(page.getByText(/không nhận được cua\. Trại chuyển đền/)).toBeVisible()
+    await page.getByRole('button', { name: 'Lấy mã mới' }).click()
+    await expect(page.getByRole('paragraph').filter({ hasText: 'CT951' })).toBeVisible()
+    expect(api.sent('POST', `/api/distributions/${NO}/compensation`)).toHaveLength(1)
+  })
+
+  test('nhà đầu tư thấy trại đã đền', async ({ page, api }) => {
+    mockInvestor(api)
+    await signIn(page, 'Investor')
+    api.get('/api/me/distributions', [share({ status: 'Completed' }, upheld)])
+    await page.goto(lot(RUN, 'overview'))
+    await expect(page.getByText(`Trại đã đền ${vnd(320_000)} cho phần cua bạn không nhận được.`)).toBeVisible()
+  })
+})

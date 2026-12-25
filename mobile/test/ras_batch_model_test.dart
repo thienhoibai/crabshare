@@ -33,8 +33,13 @@ void main() {
       saleDays: 14,
       investorSaleDays: investorSaleDays,
     );
-    CostDraft draft({int? feed = 30000, int utilities = 3700000}) =>
-        CostDraft(bracketId: '200-250', seedPricePerKg: 300000, feedPricePerKg: feed, utilitiesAmount: utilities);
+    CostDraft draft({int? feed = 30000, int utilities = 3700000, double? tolerance = 5}) => CostDraft(
+      bracketId: '200-250',
+      seedPricePerKg: 300000,
+      seedTolerancePct: tolerance,
+      feedPricePerKg: feed,
+      utilitiesAmount: utilities,
+    );
     CostMetrics metrics(CostDraft d, {CostNormConfig? n}) => computeCostMetrics(d, 'FatteningMudCrab', 100, 30, n ?? norms());
 
     test('chỉ nhập giá 1 kg, máy tự tính số kg và tiền thức ăn', () {
@@ -47,6 +52,15 @@ void main() {
       expect(m.targetCapital, 12034000);
       expect(m.minViableCapital, 9627200);
       expect(metrics(draft(), n: norms(pct: 10, investorSaleDays: 0)).feed.kg, 67.5);
+    });
+
+    test('sai số khối lượng cua do người nuôi tự nhập, thiếu hoặc quá mức thì báo lỗi', () {
+      expect(metrics(draft(tolerance: null)).errors, ['Nhập sai số khối lượng cua.']);
+      for (final bad in [0.0, 50.1, 7.25]) {
+        expect(metrics(draft(tolerance: bad)).seedToleranceError, 'Nhập từ 0,1% đến 50%, tối đa một chữ số lẻ.');
+      }
+      expect(metrics(draft(tolerance: 7.5)).errors, isEmpty);
+      expect(costDraftToRequest(draft(tolerance: 7.5), 'FatteningMudCrab', 100, 1)['seedWeightTolerancePct'], 7.5);
     });
 
     test('giá vượt mức tối đa thì chặn, mức tối đa lấy từ cấu hình', () {

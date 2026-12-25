@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import type { PartySiteResponse, PreorderResponse, WholesaleLot, WholesaleOrderRequest } from '../../shared/api/api.gen'
 import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpNote, OpPanel, QueryView, formatDateTime, formatVnd, useGet, useSend } from '../../shared/ui/console'
+import { BuyerApprovalNote, useBlockedBuyer } from './BuyerApproval'
 import { orderHref } from './customerData'
 import { useDeliveryAddress } from './DeliveryAddress'
 import { useSizeName } from '../../shared/api/useSizeName'
@@ -31,7 +32,7 @@ function ReceiveFields({ parts, earliest, latest, slotWindow, onChange }: {
   </div>
 }
 
-function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: WholesaleChoice[]; sites: PartySiteResponse[] }) {
+function Checkout({ lot, wanted, sites, blocked }: { lot: WholesaleLot; wanted: WholesaleChoice[]; sites: PartySiteResponse[]; blocked: boolean }) {
   const navigate = useNavigate()
   const sizeName = useSizeName(lot.crabType)
   const nameOf = (item: WholesaleLot['items'][number]) => wholesaleItemName(item.specName, item.size, sizeName)
@@ -76,7 +77,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
 
   return <>
     <OpPanel title="Đơn của bạn">
-      <h3>{lot.title}</h3><small>Lô {lot.batchCode}</small>
+      <h3>{lot.title}</h3>
       {known.map(l => <div key={l.item.specCode} className="resale-row">
         <div><b>{nameOf(l.item)}</b> {l.item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
           <p><small>{formatVnd(l.item.pricePerKg)}/kg · khoảng {l.item.averageWeightG} g mỗi con</small></p></div>
@@ -131,7 +132,7 @@ function Checkout({ lot, wanted, sites }: { lot: WholesaleLot; wanted: Wholesale
       <OpPanel title="Đặt cọc"><div className="resale-address">
         <p>Cọc {lot.depositRatePct}%: <b><Money value={deposit} /></b>. Cua được giữ {holdText(lot.holdMinutes)} để bạn chuyển cọc. Quá hạn, đơn tự huỷ và cua được bán lại.</p>
         {firstPart && <p>Cọc một lần cho cả đơn. Mỗi đợt có chuyến giao riêng, cân riêng và trả tiền riêng, đã trừ phần cọc của đợt đó.</p>}
-        <OpBtn disabled={late || tooLate || !!splitProblem || salesClosed || !address.allowed || order.isPending} onClick={() => address.siteId && order.mutate({
+        <OpBtn disabled={blocked || late || tooLate || !!splitProblem || salesClosed || !address.allowed || order.isPending} onClick={() => address.siteId && order.mutate({
           batchCode: lot.batchCode, deliverySiteId: address.siteId, receiveAt: vietnamIso(parts), acceptFreshnessRisk: address.risk,
           lines: known.map(l => ({ specCode: l.item.specCode, crabs: l.crabs })),
           ...(firstPart ? { deliveries: [
@@ -150,11 +151,13 @@ export default function WholesaleCheckoutPage() {
   const wanted = parseWholesaleLines(search.get('lines'))
   const lots = useGet<WholesaleLot[]>('/api/wholesale', undefined, { refetchInterval: 10000 })
   const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
+  const blockedBuyer = useBlockedBuyer()
   return <><OpHeading title="Đặt mua cua sỉ" />
+    {blockedBuyer && <BuyerApprovalNote party={blockedBuyer} />}
     <QueryView query={lots}>{rows => {
       const lot = rows.find(l => l.batchCode === batchCode)
       return !lot
         ? <OpEmpty title="Lô này không còn cua để mua sỉ"><Link to="/customer/direct-sales">Xem các Lô khác</Link></OpEmpty>
-        : <QueryView query={sites}>{addresses => <Checkout key={lot.batchCode} lot={lot} wanted={wanted} sites={addresses.filter(s => s.status === 'Active')} />}</QueryView>
+        : <QueryView query={sites}>{addresses => <Checkout key={lot.batchCode} lot={lot} wanted={wanted} sites={addresses.filter(s => s.status === 'Active')} blocked={!!blockedBuyer} />}</QueryView>
     }}</QueryView></>
 }

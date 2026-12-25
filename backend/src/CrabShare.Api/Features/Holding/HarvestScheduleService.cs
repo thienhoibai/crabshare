@@ -70,8 +70,8 @@ public sealed class HoldingExtensionDecisionRequest
     [StringLength(300)] public string? Note { get; set; }
 }
 
-/// <summary>Bộ lọc đề nghị gia hạn. Q tìm theo mã Lô, tên Lô, tên trại.</summary>
-public sealed class HoldingExtensionQuery : SearchQuery
+/// <summary>Bộ lọc đề nghị gia hạn. Q tìm theo tên Lô, tên trại, mã Lô; from/to là ngày gửi đề nghị.</summary>
+public sealed class HoldingExtensionQuery : DatedSearchQuery
 {
     [AllowedValues(null, "Pending", "Approved", "Rejected")]
     public string? Status { get; set; }
@@ -173,10 +173,9 @@ public sealed class HarvestScheduleService(AppDbContext db, ICurrentUser me, Tim
     {
         var changes = db.HoldingScheduleChanges.AsNoTracking().Where(c => c.Kind == "Extension");
         if (!string.IsNullOrWhiteSpace(filter.Status)) changes = changes.Where(c => c.Status == filter.Status);
-        var query = changes.Join(db.Batches.AsNoTracking(), c => c.BatchId, b => b.BatchId, (c, b) => new { c, b });
-        if (filter.Term() is { } term)
-            query = query.Where(x => x.b.BatchCode.Contains(term) || EF.Functions.Collate(x.b.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(x.b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
+        var lots = db.Batches.AsNoTracking();
+        foreach (var (word, _) in filter.Words()) lots = lots.Matching(word);
+        var query = changes.InDays(filter, c => c.RequestedAt).Join(lots, c => c.BatchId, b => b.BatchId, (c, b) => new { c, b });
         var page = await query.OrderByDescending(x => x.c.HoldingScheduleChangeId).ToPagedAsync(paging, ct);
         return page.With(page.Items.Select(x => ToResponse(x.c, x.b)).ToList());
     }

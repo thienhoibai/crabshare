@@ -7,10 +7,10 @@ enum WelcomeRole {
   customer(
     apiRole: 'Customer',
     label: 'Khách hàng mua sỉ',
-    tagline: 'Quán ăn, nhà hàng, vựa hải sản mua cua đã thu hoạch',
+    tagline: 'Hộ kinh doanh hoặc doanh nghiệp đặt mua cua theo lô',
     formHeading: 'Đăng ký mua sỉ B2B',
     speech:
-        'Dành cho quán ăn, nhà hàng, vựa hải sản hoặc công ty — đăng ký xong mua được ngay, không cần chụp CCCD hay giấy phép kinh doanh.',
+        'Dành cho quán ăn, nhà hàng, vựa hải sản có đăng ký kinh doanh. Cần mã số thuế và giấy đăng ký kinh doanh, Admin duyệt hồ sơ xong thì đặt mua được.',
     icon: Icons.storefront_outlined,
     tileStart: Color(0xFFFDE8D7),
     tileEnd: Color(0xFFF9D5BB),

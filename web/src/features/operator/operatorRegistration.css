@@ -464,7 +464,7 @@
 }
 
 /* Trong form chỉ cần nhận ra đúng tờ vừa chọn, bấm vào ảnh để đọc chữ. */
-.op-reg .op-form .op-reg__doc :is(.op-reg__preview, .op-thumb) {
+:is(.op-reg, .setup-card) .op-form .op-reg__doc :is(.op-reg__preview, .op-thumb) {
   height: 160px;
 }
 

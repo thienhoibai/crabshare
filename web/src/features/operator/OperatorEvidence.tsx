@@ -1,14 +1,15 @@
-/* /operator/evidence — Ảnh bằng chứng cần giải trình (GET /api/operators/me/evidence?status=&q=) và yêu cầu chụp hộp ngẫu nhiên
+/* /operator/evidence — Ảnh bằng chứng cần giải trình (GET /api/operators/me/evidence?status=&q=&from=&to=) và yêu cầu chụp hộp ngẫu nhiên
    (GET /api/operators/me/capture-requests). Chụp theo yêu cầu gửi qua POST /api/evidence kèm captureRequestId.
    Yêu cầu đang chờ hiện ở đầu trang; yêu cầu đã quá hạn nằm trong khối gấp. */
 import { useState } from 'react'
 import { Camera, Flag, ImageIcon } from '../../shared/ui/icons'
 import type { CaptureRequestResponse, EvidenceResponse, PagedResultOfCaptureRequestResponse, PagedResultOfOperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
-  Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime,
+  DateRange, Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime,
   tone, useGet,
 } from '../../shared/ui/console'
 import { actionError, uploadBoxPhoto, useAction, verdictLabel } from './opA'
+import { LotName } from '../../shared/lots/lots'
 
 type Status = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20
@@ -28,7 +29,7 @@ function CaptureDialog({ request, onClose }: { request: CaptureRequestResponse; 
   return (
     <OpConfirm
       title={`Chụp hộp ${request.slotCode}`}
-      sub={`Lô ${request.batchCode} · hạn ${formatDateTime(request.dueAt)}`}
+      sub={<><LotName code={request.batchCode} /> · hạn {formatDateTime(request.dueAt)}</>}
       confirmLabel="Gửi ảnh"
       pending={capture.isPending}
       disabled={!photo}
@@ -56,7 +57,7 @@ function CaptureRequests() {
           rows={waiting}
           rowKey={(r) => r.id}
           columns={[
-            { key: 'slot', header: 'Hộp', cell: (r) => <><b>{r.slotCode}</b><br /><small className="rd-muted">Lô {r.batchCode}</small></> },
+            { key: 'slot', header: 'Hộp', cell: (r) => <><b>{r.slotCode}</b><br /><small className="rd-muted"><LotName code={r.batchCode} /></small></> },
             { key: 'due', header: 'Hạn chụp', cell: (r) => formatDateTime(r.dueAt) },
             { key: 'act', header: '', cell: (r) => <OpBtn sm variant={r.id === waiting[0].id ? 'primary' : 'ghost'} onClick={() => setCapturing(r)}><Camera size={14} /> Chụp</OpBtn> },
           ]}
@@ -68,7 +69,7 @@ function CaptureRequests() {
             rows={late}
             rowKey={(r) => r.id}
             columns={[
-              { key: 'slot', header: 'Hộp', cell: (r) => <><b>{r.slotCode}</b><br /><small className="rd-muted">Lô {r.batchCode}</small></> },
+              { key: 'slot', header: 'Hộp', cell: (r) => <><b>{r.slotCode}</b><br /><small className="rd-muted"><LotName code={r.batchCode} /></small></> },
               { key: 'due', header: 'Hạn chụp', cell: (r) => formatDateTime(r.dueAt) },
             ]}
           />
@@ -82,10 +83,11 @@ function CaptureRequests() {
 export default function OperatorEvidence() {
   const [status, setStatus] = useState<Status>('Flagged')
   const [q, setQ] = useState('')
+  const [dates, setDates] = useState({ from: '', to: '' })
   const [page, setPage] = useState(1)
   // Bỏ trống status thì API mặc định lọc Flagged, nên mục "Tất cả" phải gửi status rỗng ngay trong đường dẫn.
   const url = status === 'all' ? '/api/operators/me/evidence?status=' : '/api/operators/me/evidence'
-  const evidence = useGet<PagedResultOfOperatorEvidenceItem>(url, { status: status === 'all' ? undefined : status, q: q.trim(), page, pageSize: PAGE_SIZE })
+  const evidence = useGet<PagedResultOfOperatorEvidenceItem>(url, { status: status === 'all' ? undefined : status, q: q.trim(), ...dates, page, pageSize: PAGE_SIZE })
 
   return (
     <>
@@ -105,12 +107,13 @@ export default function OperatorEvidence() {
             { key: 'all', label: 'Tất cả' },
           ]}
         />
-        <Input className="op-toolbar__grow" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Mã Lô hoặc số hộp" aria-label="Tìm ảnh bằng chứng" />
+        <Input className="op-toolbar__grow" type="search" value={q} onChange={(e) => { setQ(e.target.value); setPage(1) }} placeholder="Tên Lô hoặc số hộp" aria-label="Tìm ảnh bằng chứng" />
+        <DateRange label="Ngày nhận" from={dates.from} to={dates.to} onChange={(range) => { setDates(range); setPage(1) }} />
       </div>
 
       <QueryView query={evidence}>
         {(data) => data.items.length === 0 ? (
-          <OpEmpty title={status === 'Flagged' ? 'Không có ảnh nào cần giải trình' : 'Không có ảnh ở mục này'} icon={<Flag size={30} />} />
+          <OpEmpty title={q.trim() || dates.from || dates.to ? 'Không có ảnh nào khớp' : status === 'Flagged' ? 'Không có ảnh nào cần giải trình' : 'Không có ảnh ở mục này'} icon={<Flag size={30} />} />
         ) : (
           <OpPanel className="op-list">
             {data.items.map((e) => (
@@ -119,7 +122,7 @@ export default function OperatorEvidence() {
                 href={`/operator/evidence/${e.id}`}
                 media={<OpIcon tone={tone('evidence', e.reviewStatus)}><ImageIcon size={22} /></OpIcon>}
                 title={`Hộp ${e.slotCode ?? '—'}`}
-                sub={`Lô ${e.batchCode} · ${formatDateTime(e.capturedAt ?? e.receivedAt)}`}
+                sub={<><LotName code={e.batchCode} /> · {formatDateTime(e.capturedAt ?? e.receivedAt)}</>}
                 mid={
                   <span className="op-inline">
                     <StatusBadge kind="evidence" value={e.reviewStatus} />

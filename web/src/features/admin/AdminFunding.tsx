@@ -11,6 +11,7 @@ import {
   useUrlFilters,
 } from '../../shared/ui/console'
 import { FUNDING_STAGE_OPTIONS, FundingStageBadge } from './adminPartA'
+import { LotName } from '../../shared/lots/lots'
 
 const OUTCOME: Record<string, string> = { CapitalClosed: 'Đã chốt vốn, Lô mở', Cancelled: 'Huỷ, hoàn tiền' }
 
@@ -54,7 +55,7 @@ export default function AdminFunding() {
               rows={result.batches}
               rowKey={(r) => r.batchCode}
               columns={[
-                { key: 'code', header: 'Lô', cell: (r) => <a className="op-link op-mono" href={`/admin/batches/${encodeURIComponent(r.batchCode)}`}>{r.batchCode}</a> },
+                { key: 'code', header: 'Lô', cell: (r) => <a className="op-link" href={`/admin/batches/${encodeURIComponent(r.batchCode)}`}><LotName code={r.batchCode} bare /></a> },
                 { key: 'outcome', header: 'Kết quả', cell: (r) => <OpBadge tone={r.outcome === 'CapitalClosed' ? 'ok' : 'danger'}>{OUTCOME[r.outcome] ?? r.outcome}</OpBadge> },
                 { key: 'capital', header: 'Vốn đã xác nhận', num: true, cell: (r) => <Money value={r.confirmedCapital} /> },
                 { key: 'refunds', header: 'Lệnh hoàn', num: true, cell: (r) => r.refundCount },
@@ -65,7 +66,7 @@ export default function AdminFunding() {
       )}
 
       <div className="op-toolbar">
-        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
         <Select aria-label="Giai đoạn" value={stage} onChange={(e) => filters.set({ stage: e.target.value })}>
           <option value="">Mọi giai đoạn</option>
           {FUNDING_STAGE_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -86,7 +87,7 @@ export default function AdminFunding() {
               empty={q || stage ? 'Không có Lô nào khớp' : 'Chưa có Lô nào gọi vốn'}
               onRowClick={(r) => navigate(`/admin/batches/${encodeURIComponent(r.batchCode)}`)}
               columns={[
-                { key: 'batch', header: 'Lô', cell: (r) => <><b>{r.title}</b><br /><small className="rd-muted"><span className="op-mono">{r.batchCode}</span> · {r.operatorName}</small></> },
+                { key: 'batch', header: 'Lô', cell: (r) => <><b>{r.title}</b><br /><small className="rd-muted">{r.operatorName}</small></> },
                 { key: 'stage', header: 'Giai đoạn', cell: (r) => <><FundingStageBadge stage={r.stage} /><br /><small className="rd-muted">{stageDetail(r)}</small></> },
                 {
                   key: 'meter', header: 'Đã xác nhận trên mục tiêu', width: 280,

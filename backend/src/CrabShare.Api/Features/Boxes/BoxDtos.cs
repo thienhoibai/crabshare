@@ -43,6 +43,7 @@ public sealed class UpdateBoxRequest
 public sealed class BoxListQuery
 {
     [RegularExpression("^(Available|Occupied|Maintenance)$")] public string? Status { get; set; }
+    /// <summary>Số hộp, tên Lô hoặc mã Lô đang nuôi trong hộp. Từ chỉ gồm chữ số thì chỉ so với số hộp.</summary>
     [MaxLength(30)] public string? Search { get; set; }
     [MaxLength(20)] public string? BatchCode { get; set; }
 }

@@ -44,7 +44,7 @@ public sealed record ContractSummary(
 
 /// <summary>
 /// Bộ lọc hợp đồng của người xem: AwaitingMe = chờ tôi ký, AwaitingOther = tôi đã ký và chờ bên kia, Done = đủ chữ ký.
-/// Q tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.
+/// Q tìm theo số hợp đồng, tên nhà đầu tư, tên Lô, tên trại, mã Lô.
 /// </summary>
 public sealed class ContractListQuery : SearchQuery
 {

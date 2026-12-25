@@ -203,7 +203,7 @@ test.describe('người nuôi', () => {
     const summary = panel(page, SUMMARY)
     await expect(value(summary, 'Mốc tự mở phiếu kế tiếp')).toHaveText('50%')
     await expect(value(summary, 'Đã qua mốc')).toHaveText('70%')
-    await expect(summary.getByText(`Đang có phiếu biểu quyết mở (${decisionOpen.decisionNo}).`)).toBeVisible()
+    await expect(summary.getByText('Đang có phiếu biểu quyết mở.', { exact: true })).toBeVisible()
   })
 })
 

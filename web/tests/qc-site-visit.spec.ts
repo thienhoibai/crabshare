@@ -1,6 +1,7 @@
 /* Thăm trại giữa vụ: /qc/site-visits (lần thăm được phân cho tôi) và /qc/site-visits/:assignmentId (lập biên bản ngay tại trại).
    Biên bản gửi multipart tới POST /api/qc/site-visits/{assignmentId}/report: vị trí của máy, các hộp đã xem, số cua đã thấy,
    nhận xét và ảnh chụp tại trại. Máy chủ chỉ nhận biên bản lập gần trại; trang lấy vị trí từ trình duyệt ngay khi mở. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import type { Locator } from '@playwright/test'
 import type { QcTaskResponse, SiteVisitReportResponse } from '../src/shared/api/api.gen'
 import { expect, photo, reply, signIn, test } from './support/app'
@@ -39,7 +40,7 @@ test('danh sách có lần thăm trại được phân cho tôi, bấm vào thì
   await page.goto('/qc/site-visits')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Thăm trại giữa vụ', level: 1 })).toBeVisible()
-  const row = main.getByRole('link', { name: new RegExp(batchVisit.batchCode) })
+  const row = main.getByRole('link', { name: new RegExp(batchVisit.title) })
   await expect(row).toContainText(batchVisit.title)
   await expect(row).toContainText(`Người nuôi: ${batchVisit.executorName}`)
   await expect(main.locator('.op-list').getByRole('link')).toHaveCount(1)
@@ -63,7 +64,7 @@ test('lập biên bản tại trại: bấm các hộp đã xem, ghi số cua, n
   await page.goto(PAGE)
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: batchVisit.title, level: 1 })).toBeVisible()
-  await expect(main.getByText(`Thăm trại · Lô ${batchVisit.batchCode}`)).toBeVisible()
+  await expect(main.getByText('Thăm trại', { exact: true })).toBeVisible()
 
   // Cột bên: địa điểm, liên hệ trại, thông tin đối chiếu và biên bản của lần thăm trước gấp lại.
   const side = main.getByRole('complementary')
@@ -106,7 +107,7 @@ test('lập biên bản tại trại: bấm các hộp đã xem, ghi số cua, n
   expect(api.writes()).toEqual([])
 
   await dialog.getByRole('button', { name: 'Gửi biên bản' }).click()
-  await expect(page.getByRole('status').filter({ hasText: `Đã lập biên bản ${report.reportNo}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: `Đã lập biên bản ${shortCode(report.reportNo)}.` })).toBeVisible()
   const [sent] = api.sent('POST', REPORT)
   expect(sent.multipart).toBe(true)
   expect(sent.body).toEqual({
@@ -116,7 +117,7 @@ test('lập biên bản tại trại: bấm các hộp đã xem, ghi số cua, n
 
   // Màn hình kết quả: số biên bản, khoảng cách tới trại do máy chủ tính; form không còn để gửi lần hai.
   await expect(main.getByRole('heading', { name: 'Đã lập biên bản', level: 1 })).toBeVisible()
-  await expect(main.getByRole('heading', { name: report.reportNo, level: 2 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: shortCode(report.reportNo), level: 2 })).toBeVisible()
   await expect(valueOf(main, 'Cách trại')).toHaveText('350 m')
   await expect(valueOf(main, 'Hộp đã xem')).toHaveText('2')
   await expect(valueOf(main, 'Cua đã thấy')).toHaveText('37 con')

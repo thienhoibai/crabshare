@@ -8,6 +8,8 @@ import {
 } from '../../../../shared/ui/console'
 import { actionError, useAction, usePhotoUpload } from '../../opA'
 import { enc } from '../../sales/common'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 export type HoldingExtension = {
   id: number; batchCode: string; batchTitle: string; status: 'Pending' | 'Approved' | 'Rejected'; days: number; reasonCode: string; reason: string
@@ -76,7 +78,7 @@ export function StartHarvestDialog({ code, window: w, liquidating = false, onClo
   return (
     <OpConfirm
       title="Bắt đầu thu hoạch"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Bắt đầu thu hoạch"
       pending={start.isPending}
       disabled={!liquidating && (!w || w.tooEarly || missing)}
@@ -106,7 +108,7 @@ export function StartHarvestDialog({ code, window: w, liquidating = false, onClo
           </Field>
           <Field label="Hộp chụp ảnh" hint="Chụp cua trong một hộp của Lô làm bằng chứng.">
             <Select value={slotCode || occupied[0]?.slotCode || ''} onChange={(e) => setSlotCode(e.target.value)}>
-              {occupied.map((b) => <option key={b.slotCode} value={b.slotCode}>{b.slotCode} · {b.crabCode}</option>)}
+              {occupied.map((b) => <option key={b.slotCode} value={b.slotCode}>{b.slotCode} · {shortCode(b.crabCode)}</option>)}
             </Select>
           </Field>
           <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh cua tại hộp" />
@@ -161,7 +163,7 @@ function ExtensionDialog({ code, window: w, onClose }: { code: string; window: H
   return (
     <OpConfirm
       title="Xin gia hạn lưu nuôi"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Gửi đề nghị"
       pending={send.isPending}
       error={send.error}

@@ -82,7 +82,7 @@ public sealed class AdminSettlementQuery : SearchQuery
     public string? Group { get; set; }
 }
 
-/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo mã Lô, tên Lô.</summary>
+/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo tên Lô, tên trại, mã Lô.</summary>
 public sealed class SettlementListQuery : SearchQuery
 {
     [StringLength(20)] public string? BatchCode { get; set; }

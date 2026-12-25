@@ -3,6 +3,8 @@ import type { SessionMeasurementsResponse, SessionResponse } from '../../../shar
 import { formatDateTime, label } from '../../../shared/ui/console'
 import { ConditionFormulaLink, GradingSource } from '../../../shared/ui/GradingSource'
 import { StationResultEvidence } from './StationResultEvidence'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 const gradeName = (value: string | null) => value == null ? 'Chưa có' :
   ({ SPECIAL: 'Đạt', G1: 'Đạt', BELOW: 'Chưa đạt', OUT: 'Ngoài quy cách' }[value] ?? value)
@@ -43,9 +45,9 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
         <span className={`ga-tag ${approved ? 'ga-tag--good' : ''}`}>{state}</span>
       </div>
       {session ? <>
-        {!inPopup && <p className="ga-grading-identity"><strong>{session.gradeAiTag ?? session.crabCode}</strong> · Lô {session.batchCode}
-          <br /><small>Lượt {session.sessionNo} · {formatDateTime(session.capturedAt ?? session.openedAt)}</small></p>}
-        {previous && <p className="ga-grading-notice">Đây là kết quả lượt trước. Lượt đang mở: {activeOpen.gradeAiTag ?? activeOpen.crabCode}. Kết quả mới xuất hiện khi đã nhận số đo.</p>}
+        {!inPopup && <p className="ga-grading-identity"><strong>Con {shortCode(session.gradeAiTag) ?? shortCode(session.crabCode)}</strong> · <LotName code={session.batchCode} />
+          <br /><small>Lượt {shortCode(session.sessionNo)} · {formatDateTime(session.capturedAt ?? session.openedAt)}</small></p>}
+        {previous && <p className="ga-grading-notice">Đây là kết quả lượt trước. Lượt đang mở: {shortCode(activeOpen.gradeAiTag) ?? shortCode(activeOpen.crabCode)}. Kết quả mới xuất hiện khi đã nhận số đo.</p>}
         {error ? <p role="alert">Chưa tải được đánh giá. <button type="button" className="ga-link-accent" onClick={onRetry}>Thử lại</button></p> : !saved ?
           <p role="status">Đang nhận số đo và đề xuất của lượt này…</p> : <>
           <div className="ga-grading-grid">
@@ -72,7 +74,7 @@ export function StationGrading({ crabType, session, activeOpen, data, error, onR
             gradingLength={decision?.carapaceLengthCm} zoom={!inPopup} />}
         {decision && <p className="ga-grading-basis">
           {decision.cIndex != null && <>Số dùng tính C · {number(decision.weightG, 1)} g · Dài mai {number(decision.carapaceLengthCm)} cm. </>}
-          Bộ quy tắc v{decision.ruleSetVersion} · Quyết định {decision.decisionNo}, lần {decision.versionNo}.
+          Bộ quy tắc v{decision.ruleSetVersion} · Quyết định {shortCode(decision.decisionNo)}, lần {decision.versionNo}.
         </p>}
       </> : <p>Cân và chụp ảnh xong một lượt để xem đánh giá. Cũng có thể chọn lượt cũ trong lịch sử.</p>}
       {session && <p className="ga-grading-footnote"><ConditionFormulaLink /> · Chỉ số hình thái thử nghiệm, chưa xác nhận độ chắc thịt hoặc phần trăm thịt.</p>}

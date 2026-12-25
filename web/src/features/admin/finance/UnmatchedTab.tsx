@@ -5,10 +5,12 @@ import type {
   MatchedOrderResponse, MatchOrderOption, MatchOrderRequest, PagedResultOfUnmatchedTransactionResponse, UnmatchedTransactionResponse,
 } from '../../../shared/api/api.gen'
 import {
-  Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpNote, OpPanel, OpTable,
+  DateRange, Field, Money, OpBadge, OpBtn, OpConfirm, OpDl, OpNote, OpPanel, OpTable,
   Pager, QueryView, SearchBox, Select, StatusBadge, formatDateTime, formatVnd, label, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 function MatchDialog({ transaction, onClose, onMatched }: {
   transaction: UnmatchedTransactionResponse
@@ -24,7 +26,7 @@ function MatchDialog({ transaction, onClose, onMatched }: {
     quietError: true, onSuccess: onMatched,
   })
   return (
-    <OpConfirm title="Đối soát tiền vào" sub={`Lô ${transaction.batchCode} · ${transaction.providerTxnId}`}
+    <OpConfirm title="Đối soát tiền vào" sub={<><LotName code={transaction.batchCode} /> · {transaction.providerTxnId}</>}
       confirmLabel="Xác nhận ghép" pending={match.isPending} error={match.error}
       disabled={!selected || options.isError} onClose={() => { if (!match.isPending) onClose() }}
       onConfirm={() => { if (selected) match.mutate({ orderNo: selected.orderNo }) }}>
@@ -36,7 +38,7 @@ function MatchDialog({ transaction, onClose, onMatched }: {
                 <Select value={selected?.orderNo ?? ''} disabled={match.isPending}
                   onChange={e => { match.reset(); setOrderNo(e.target.value) }}>
                   {list.length > 1 && <option value="">Chọn mã đơn</option>}
-                  {list.map(o => <option key={o.orderNo} value={o.orderNo}>{o.orderNo}</option>)}
+                  {list.map(o => <option key={o.orderNo} value={o.orderNo}>Đơn {shortCode(o.orderNo)}</option>)}
                 </Select>
               </Field>
               {selected && <OpDl items={[
@@ -56,10 +58,20 @@ export default function UnmatchedTab({ query }: { query: UseQueryResult<PagedRes
   const [matched, setMatched] = useState<MatchedOrderResponse | null>(null)
   const filters = useUrlFilters()
   const q = filters.get('q')
+  const matchStatus = filters.get('matchStatus')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || matchStatus || from || to)
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm giao dịch" placeholder="Nội dung chuyển khoản, mã giao dịch, mã Lô hoặc số tiền" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm giao dịch" placeholder="Nội dung chuyển khoản, số tiền, tên Lô hoặc mã giao dịch" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select aria-label="Phân loại" value={matchStatus} onChange={(e) => filters.set({ matchStatus: e.target.value })}>
+          <option value="">Mọi phân loại</option>
+          {['Unmatched', 'LatePayment'].map((s) => <option key={s} value={s}>{label('match', s)}</option>)}
+        </Select>
+        <DateRange label="Ngày tiền vào" from={from} to={to} onChange={filters.set} />
+        {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, matchStatus: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
       </div>
       <QueryView query={query}>
         {(page) => (
@@ -69,16 +81,16 @@ export default function UnmatchedTab({ query }: { query: UseQueryResult<PagedRes
             action={page.items.some((t) => t.matchStatus === 'LatePayment') ? <a className="op-link" href="/admin/finance?type=Refund">Xem lệnh hoàn tiền</a> : undefined}
           >
             {matched && <div role="status"><OpNote tone="ok">
-              Đã ghép giao dịch vào đơn {matched.orderNo}.{' '}
+              Đã ghép giao dịch vào đơn {shortCode(matched.orderNo)}.{' '}
               {matched.settlementId != null && <Link className="op-link" to={`/admin/settlements/${matched.settlementId}`}>Mở bảng quyết toán</Link>}
             </OpNote></div>}
             <OpTable
               rows={page.items}
               rowKey={(t) => t.transactionId}
-              empty={q ? 'Không có giao dịch nào khớp từ khoá' : 'Mọi giao dịch tiền vào đều đã khớp'}
+              empty={filtered ? 'Không có giao dịch nào khớp bộ lọc' : 'Mọi giao dịch tiền vào đều đã khớp'}
               columns={[
                 { key: 'txn', header: 'Giao dịch', cell: (t) => <Cell main={<span className="ab-wrap">{t.content ?? 'Không có nội dung'}</span>} sub={<span className="op-mono ab-wrap">{t.providerTxnId}</span>} /> },
-                { key: 'batch', header: 'Lô', cell: (t) => t.batchCode },
+                { key: 'batch', header: 'Lô', cell: (t) => <LotName code={t.batchCode} bare /> },
                 { key: 'amount', header: 'Số tiền vào', num: true, cell: (t) => <Money value={t.amount} /> },
                 { key: 'status', header: 'Phân loại', cell: (t) => <StatusBadge kind="match" value={t.matchStatus} /> },
                 { key: 'time', header: 'Thời điểm', cell: (t) => formatDateTime(t.occurredAt) },

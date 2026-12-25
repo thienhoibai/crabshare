@@ -20,14 +20,15 @@ const norms: CostNormConfig = {
 const metricsOf = (d: RasCostPlanDraft, qty = 40, days: number | null = 25, n: CostNormConfig | null = norms) => computeCostPlanMetrics(d, qty, days, n)
 
 const empty = initialCostPlanDraft(null)
-const draft = { ...empty, seedPricePerKg: 320_000, feedPricePerKg: 30_000, utilitiesAmount: 448_000 }
+const draft = { ...empty, seedPricePerKg: 320_000, seedTolerancePct: 5, feedPricePerKg: 30_000, utilitiesAmount: 448_000 }
 
 describe('Chi phí cả vụ', () => {
-  it('starts blank and requires all three costs', () => {
+  it('starts blank and requires all three costs and the weight tolerance', () => {
     assert.equal(empty.feedPricePerKg, null)
     assert.equal(empty.feedKgOverride, null)
     assert.equal(empty.utilitiesAmount, null)
-    assert.equal(metricsOf(empty).errors.length, 3)
+    assert.equal(empty.seedTolerancePct, null)
+    assert.equal(metricsOf(empty).errors.length, 4)
     assert.equal(metricsOf({ ...draft, feedPricePerKg: null }).feed.error, 'Nhập giá một kg thức ăn.')
     assert.ok(metricsOf({ ...draft, utilitiesAmount: 999 }).utilities.error?.includes('1.000'))
     assert.ok(metricsOf({ ...draft, feedPricePerKg: 3 }).feed.error?.includes('thiếu số 0'))
@@ -101,7 +102,7 @@ describe('Chi phí cả vụ', () => {
       assert.deepEqual(plan.items.slice(1).map((i) => [i.quantity, i.unit, i.unitPrice]),
         [[feedKg, 'kg', 30_000], [1, 'vụ', 448_000]])
       const items = plan.items.map((i) => ({ ...i, quantity: i.quantity!, unitPrice: i.unitPrice!, basis: i.basis ?? null }))
-      const restored = initialCostPlanDraft({ plannedQuantity: qty, holdingDays: 30, crabType: 'RoeCrab', costPlan: { items } })
+      const restored = initialCostPlanDraft({ plannedQuantity: qty, holdingDays: 30, crabType: 'RoeCrab', costPlan: { items, seedWeightTolerancePct: plan.seedWeightTolerancePct } })
       assert.deepEqual(restored, changed)
     }
   })
@@ -127,7 +128,28 @@ describe('Chi phí cả vụ', () => {
     assert.equal(highUtil.errors.length, 1)
     assert.equal(highUtil.utilities.requiresBasis, true)
     assert.equal(metricsOf(empty).utilities.reference, 448_000)
-    assert.equal(metricsOf(empty).utilities.chillerReference, 1_024_000)
+  })
+
+  it('uses only the weight tolerance typed by the farmer', () => {
+    // 50 con cỡ 200 – 250g: ước tính 11,25 kg, người nuôi khai ±8%.
+    const of = (seedTolerancePct: number | null) =>
+      metricsOf({ ...draft, seedBracketId: '200-250' as const, seedPricePerKg: 200_000, seedTolerancePct }, 50, 25)
+    const typed = of(8)
+    assert.equal(typed.totalSeedKg, 11.25)
+    assert.deepEqual(typed.seedRange, { tolerancePct: 8, minKg: 10.35, maxKg: 12.15, minAmount: 2_070_000, maxAmount: 2_430_000 })
+    assert.equal(typed.feed.tolerancePct, 20)
+    // Chưa nhập thì máy không tự điền, chỉ báo thiếu; vốn gọi vẫn tính được vì không phụ thuộc sai số.
+    const blank = of(null)
+    assert.equal(blank.seedRange, null)
+    assert.deepEqual(blank.errors, ['Nhập sai số khối lượng cua.'])
+    assert.equal(blank.targetCapital, typed.targetCapital)
+    for (const bad of [0, -5, 50.1, 7.25]) {
+      assert.deepEqual([of(bad).seedRange, of(bad).seedToleranceError], [null, 'Nhập từ 0,1% đến 50%, tối đa một chữ số lẻ.'])
+    }
+    assert.equal(of(50).seedToleranceError, undefined)
+    assert.equal(of(8.3).seedToleranceError, undefined)
+    assert.equal(restoreCostDraft({ seedTolerancePct: 8 }).seedTolerancePct, 8)
+    assert.equal(restoreCostDraft({}).seedTolerancePct, null)
   })
 
   it('validates seed costs and rounds fractional kg to the đồng', () => {

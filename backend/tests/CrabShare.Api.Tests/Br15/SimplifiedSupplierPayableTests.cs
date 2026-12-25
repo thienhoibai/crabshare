@@ -199,7 +199,7 @@ public sealed class SimplifiedSupplierPayableTests : IClassFixture<SimplifiedPay
 
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = bracketId,
+            inputWeightBracketId = bracketId, seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },

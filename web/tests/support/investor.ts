@@ -416,9 +416,9 @@ export const readiness = (batchCode: string, batchStatus: string, pending: numbe
 
 export const notifications: NotificationPage = {
   items: [
-    { id: 'AlertRaised:88', type: 'AlertRaised', title: 'Cảnh báo vận hành', body: `Lô ${RUN} có cảnh báo mới. Mở danh mục để theo dõi lô.`, at: daysFromNow(-0.2), batchCode: RUN, canOpenPortfolio: true, amount: null },
-    { id: 'PaymentConfirmed:731', type: 'PaymentConfirmed', title: 'Đã nhận tiền', body: `Khoản góp 10.000.000 đ cho lô ${OPEN} đã được xác nhận.`, at: daysFromNow(-1), batchCode: OPEN, canOpenPortfolio: true, amount: 10_000_000 },
-    { id: 'PayoutSucceeded:31', type: 'PayoutSucceeded', title: 'Đã chi trả', body: `Lệnh chi trả 21.757.500 đ cho phần của bạn trong lô ${DONE} đã thành công.`, at: daysFromNow(-12), batchCode: DONE, canOpenPortfolio: true, amount: 21_757_500 },
+    { id: 'AlertRaised:88', type: 'AlertRaised', title: 'Cảnh báo vận hành', body: `Lô ${running.batch.title} có cảnh báo mới. Mở danh mục để theo dõi lô.`, at: daysFromNow(-0.2), batchCode: RUN, canOpenPortfolio: true, amount: null },
+    { id: 'PaymentConfirmed:731', type: 'PaymentConfirmed', title: 'Đã nhận tiền', body: `Khoản góp 10.000.000 đ cho Lô ${open.batch.title} đã được xác nhận.`, at: daysFromNow(-1), batchCode: OPEN, canOpenPortfolio: true, amount: 10_000_000 },
+    { id: 'PayoutSucceeded:31', type: 'PayoutSucceeded', title: 'Đã chi trả', body: `Lệnh chi trả 21.757.500 đ cho phần của bạn trong Lô ${closed.batch.title} đã thành công.`, at: daysFromNow(-12), batchCode: DONE, canOpenPortfolio: true, amount: 21_757_500 },
   ],
   page: 1, pageSize: 20, total: 3, asOf: daysFromNow(0),
 }

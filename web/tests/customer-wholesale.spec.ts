@@ -2,7 +2,7 @@
    nơi nhận, giờ nhận và đặt cọc nằm ở bước chốt đơn (/customer/direct-sales/wholesale/:batchCode). */
 import type { PreorderResponse, WholesaleLot } from '../src/shared/api/api.gen'
 import { expect, signIn, test } from './support/app'
-import { mockCustomer, noDeliveries, orderPending } from './support/customer'
+import { buyer, mockCustomer, noDeliveries, orderPending } from './support/customer'
 import { noDevReload } from './support/operator'
 
 const wholesaleLot: WholesaleLot = {
@@ -48,13 +48,13 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; để
   api.get('/api/wholesale', [wholesaleLot, secondLot])
   await page.goto('/customer/direct-sales')
   await expect(page.getByRole('heading', { name: 'Cua sỉ theo Lô' })).toBeVisible()
-  const lot = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
-  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' })).toBeVisible()
+  const lot = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF4' })
+  await expect(page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' })).toBeVisible()
   await expect(lot.getByRole('heading', { name: wholesaleLot.title })).toBeVisible()
   await expect(lot.getByText('Loại 2', { exact: true })).toBeVisible()
   // Khách chỉ thấy khoảng cân, không thấy chữ cỡ M/L/XL.
   await expect(lot.getByText('Cua gạch 300–<350 g có gạch')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' }).getByText('Cua gạch 350–<400 g có gạch')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' }).getByText('Cua gạch 350–<400 g có gạch')).toBeVisible()
   await expect(page.getByText(/size [MLX]/i)).toHaveCount(0)
   // Nơi nhận, giờ nhận chưa xuất hiện ở trang danh sách.
   await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
@@ -78,11 +78,11 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; để
 test('danh sách: Lô còn từ mức Admin đặt trở xuống thì bán nguyên gói cuối, không nhập số con', async ({ page, api }) => {
   api.get('/api/wholesale', [{ ...wholesaleLot, lastPackCrabs: 18 }, { ...secondLot, lastPackCrabs: 18 }])
   await page.goto('/customer/direct-sales')
-  const lot = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
+  const lot = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF4' })
   await expect(lot.getByText('Gói cuối 18 con, bán nguyên gói')).toBeVisible()
   await expect(lot.getByRole('spinbutton')).toHaveCount(0)
   // Đúng mức 18 con đã thành gói; Lô kia còn 30 con thì khách vẫn chọn số con.
-  const second = page.getByRole('region', { name: 'Lô CS-2612-WF6' })
+  const second = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' })
   await expect(second.getByText('Mỗi đơn từ 10 con')).toBeVisible()
   await expect(second.getByRole('spinbutton')).toHaveCount(1)
   await lot.getByRole('button', { name: 'Chọn gói cuối 18 con' }).click()
@@ -97,8 +97,8 @@ test('danh sách: Lô còn từ mức Admin đặt trở xuống thì bán nguy�
 test('danh sách: chọn ở Lô khác thì phần đã chọn ở Lô trước biến mất', async ({ page, api }) => {
   api.get('/api/wholesale', [wholesaleLot, secondLot])
   await page.goto('/customer/direct-sales')
-  const first = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
-  const second = page.getByRole('region', { name: 'Lô CS-2612-WF6' })
+  const first = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF4' })
+  const second = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' })
   await first.getByRole('button', { name: 'Mua hết 18 con' }).click()
   await expect(first.getByText(/Đã chọn 18 con/)).toBeVisible()
   await second.getByRole('button', { name: /^Mua hết \d+ con$/ }).click()
@@ -146,6 +146,24 @@ test('chốt đơn: xem lại số con, chọn nơi và giờ nhận rồi đặ
     },
   ])
   await expect(page).toHaveURL(/\/customer\/orders\/WS26120001#deposit$/)
+})
+
+test('hồ sơ chờ duyệt hoặc bị từ chối thì xem được Lô nhưng chưa đặt mua được, duyệt xong thì đặt được', async ({ page, api }) => {
+  const order = page.getByRole('button', { name: /^Đặt mua · cọc/ })
+  api.get('/api/me/party', { ...buyer, verificationStatus: 'Pending', canBuyWholesale: false })
+  await page.goto(CHECKOUT)
+  await expect(page.getByText('Hồ sơ mua sỉ đang chờ Admin duyệt.')).toBeVisible()
+  await expect(order).toBeDisabled()
+
+  api.get('/api/me/party', { ...buyer, verificationStatus: 'Rejected', rejectReason: 'Ảnh giấy chứng nhận bị mờ', canBuyWholesale: false })
+  await page.goto('/customer/direct-sales')
+  await expect(page.getByText('Hồ sơ mua sỉ bị từ chối: Ảnh giấy chứng nhận bị mờ.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Sửa và gửi lại hồ sơ' })).toHaveAttribute('href', '/profile-setup')
+
+  api.get('/api/me/party', buyer)
+  await page.goto(CHECKOUT)
+  await expect(order).toBeEnabled()
+  await expect(page.getByText(/^Hồ sơ mua sỉ/)).toHaveCount(0)
 })
 
 test('chốt đơn: chia 2 đợt giao, mỗi đợt một giờ nhận và đủ số con tối thiểu', async ({ page, api }) => {
