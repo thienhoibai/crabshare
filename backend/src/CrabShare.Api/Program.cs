@@ -40,16 +40,17 @@ builder.Services.AddAppSecurity(builder.Configuration, builder.Environment);
 builder.Services.AddAppAuth(builder.Configuration);
 
 // 3. Controller (Features/<Module>/<Module>Controller.cs) — tự tìm, không cần đăng ký.
-//    Enum nhận và trả dạng chữ ("Investor"); DTO sai DataAnnotations → [ApiController] tự trả 400.
+//    Enum nhận và trả dạng chữ ("Investor"); DTO sai DataAnnotations → [ApiController] tự trả 400 với câu báo tiếng Việt (Common/Errors/ValidationMessages).
 builder.Services.AddControllers()
+    .AddVietnameseValidation()
     .AddJsonOptions(o => o.JsonSerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter())); // để /scalar cũng hiện enum dạng chữ
 
 // 4. Service của từng tính năng — tính năng mới thì đăng ký trong Common/FeatureRegistry.cs
 builder.Services.AddFeatureServices();
 
-// 5. Lỗi trả về theo chuẩn ProblemDetails
-builder.Services.AddProblemDetails();
+// 5. Lỗi trả về theo chuẩn ProblemDetails; lỗi nào cũng có code và câu báo tiếng Việt (Common/Errors/ProblemDefaults)
+builder.Services.AddProblemDetails(o => o.CustomizeProblemDetails = ProblemDefaults.Fill);
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
 // 6. Tài liệu API (OpenAPI) — xem tại /swagger

@@ -19,15 +19,17 @@ public sealed partial class GlobalExceptionHandler(IProblemDetailsService proble
         var (status, code, detail) = ex switch
         {
             AppException app => (app.StatusCode, app.Code, app.Message),
-            DbUpdateException { InnerException: SqlException sql } => MapSql(sql),
-            SqlException sql => MapSql(sql),
-            _ => (StatusCodes.Status500InternalServerError, "server_error", "Có lỗi không mong muốn. Thử lại sau."),
+            DbUpdateConcurrencyException => (StatusCodes.Status409Conflict, "db.concurrency", "Dữ liệu vừa được người khác thay đổi. Tải lại trang rồi thử lại."),
+            BadHttpRequestException bad => Default(bad.StatusCode),
+            _ when SqlCause(ex) is { } sql => MapSql(sql),
+            _ => Default(StatusCodes.Status500InternalServerError),
         };
 
         if (status >= 500) logger.LogError(ex, "Unhandled exception");
 
         http.Response.StatusCode = status;
         if (status == 429) http.Response.Headers.RetryAfter = "900";
+        if (status == 503) http.Response.Headers.RetryAfter = "30";
         var context = new ProblemDetailsContext
         {
             HttpContext = http,
@@ -44,8 +46,24 @@ public sealed partial class GlobalExceptionHandler(IProblemDetailsService proble
         return await problems.TryWriteAsync(context);
     }
 
+    private static (int, string, string) Default(int status)
+    {
+        var (code, detail) = ProblemDefaults.For(status);
+        return (status, code, detail);
+    }
+
+    // EF bọc lỗi SQL trong DbUpdateException, và trong RetryLimitExceededException khi đã thử lại đủ số lần.
+    private static SqlException? SqlCause(Exception? ex)
+    {
+        for (; ex is not null; ex = ex.InnerException)
+            if (ex is SqlException sql) return sql;
+        return null;
+    }
+
     private (int, string, string) MapSql(SqlException sql)
     {
+        if (IsUnavailable(sql.Number, sql.Class))
+            return (StatusCodes.Status503ServiceUnavailable, "db.unavailable", ProblemDefaults.For(StatusCodes.Status503ServiceUnavailable).Detail);
         switch (sql.Number)
         {
             case 2627 or 2601:
@@ -53,15 +71,26 @@ public sealed partial class GlobalExceptionHandler(IProblemDetailsService proble
                 logger.LogWarning("Trùng dữ liệu ở ràng buộc duy nhất {Index}", UniqueIndexName(sql.Message) ?? "(không rõ)");
                 return (StatusCodes.Status409Conflict, "db.unique", DuplicateMessage(sql.Message));
             case 547:
-                var constraint = ConstraintName(sql.Message);
-                return (StatusCodes.Status422UnprocessableEntity, "db.constraint",
-                    constraint is null ? "Dữ liệu chưa hợp lệ với ràng buộc của hệ thống." : $"Vi phạm ràng buộc: {constraint}");
+                logger.LogWarning("Vi phạm ràng buộc {Constraint}", ConstraintName(sql.Message) ?? "(không rõ)");
+                return (StatusCodes.Status422UnprocessableEntity, "db.constraint", ConstraintMessage(sql.Message));
+            case 2628 or 8152:
+                return (StatusCodes.Status422UnprocessableEntity, "db.too_long", "Nội dung nhập vào quá dài. Rút ngắn rồi thử lại.");
             case >= 50000:
                 return (StatusCodes.Status422UnprocessableEntity, "db.rule", sql.Message); // THROW 5000x trong trigger
             default:
-                return (StatusCodes.Status500InternalServerError, "db.error", "Lỗi cơ sở dữ liệu.");
+                return (StatusCodes.Status500InternalServerError, "db.error", ProblemDefaults.For(StatusCodes.Status500InternalServerError).Detail);
         }
     }
+
+    /// <summary>Lỗi tạm thời của SQL Server: khoá chéo, hết giờ chờ, hết tài nguyên, mất kết nối (mức từ 20 trở lên). Thử lại sau có thể được.</summary>
+    public static bool IsUnavailable(int number, byte severity)
+        => severity >= 20 || number is 1205 or -2 or 258 or 4060 or 40197 or 40501 or 40613 or 49918 or 49919 or 49920;
+
+    /// <summary>Câu báo khi vi phạm CHECK hoặc khoá ngoại, không lộ tên ràng buộc.</summary>
+    public static string ConstraintMessage(string sqlMessage)
+        => sqlMessage.Contains("REFERENCE constraint", StringComparison.OrdinalIgnoreCase) ? "Dữ liệu này đang được dùng ở nơi khác nên chưa xoá được."
+            : sqlMessage.Contains("FOREIGN KEY constraint", StringComparison.OrdinalIgnoreCase) ? "Thông tin liên quan không còn tồn tại. Tải lại trang rồi thử lại."
+            : "Dữ liệu chưa hợp lệ. Kiểm tra lại thông tin vừa nhập.";
 
     /// <summary>Lời báo trùng dữ liệu cho những chỉ mục duy nhất mà người dùng có thể chạm tới; còn lại dùng câu chung.</summary>
     private static readonly Dictionary<string, string> DuplicateMessages = new(StringComparer.OrdinalIgnoreCase)
