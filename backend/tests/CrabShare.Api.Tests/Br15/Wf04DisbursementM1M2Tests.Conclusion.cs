@@ -45,7 +45,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         return page.GetProperty("items").EnumerateArray().Where(t => t.GetProperty("trancheNo").GetInt32() == 2).Select(t => (JsonElement?)t.Clone()).SingleOrDefault();
     }
 
-    private async Task<DisbursementTranche> TrancheAsync(BatchCtx ctx, int no = 2)
+    private async Task<DisbursementTranche> MilestoneAsync(BatchCtx ctx, int no = 2)
     {
         await using var db = f.OpenDb();
         return await db.DisbursementTranches.AsNoTracking().SingleAsync(t => t.BatchId == ctx.BatchId && t.TrancheNo == no);
@@ -177,7 +177,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         var ctx = await PrepareM2ReadyBatchAsync();
         var id = await RequestM2Async(ctx);
         var submitted = await LastDossierAsync(id);
-        var requestedAt = (await TrancheAsync(ctx)).RequestedAt;
+        var requestedAt = (await MilestoneAsync(ctx)).RequestedAt;
         f.Clock.Advance(TimeSpan.FromHours(5));
         await DecideM2Async(id, "block", "Nghi ảnh dựng lại, cần đối chiếu");
         Assert.Equal("tranche.not_requested", await Br15Fixture.ErrorCode(await ReleaseAsync(id)));
@@ -189,7 +189,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         // Kết luận chỉ đưa về hàng chờ duyệt, chưa lập lệnh chi; giờ gửi và hồ sơ gốc giữ nguyên.
         Assert.Equal("Requested", row.GetProperty("status").GetString());
         Assert.Equal(JsonValueKind.Null, row.GetProperty("instructionId").ValueKind);
-        var tranche = await TrancheAsync(ctx);
+        var tranche = await MilestoneAsync(ctx);
         Assert.Equal(requestedAt, tranche.RequestedAt);
         var kept = await LastDossierAsync(id);
         Assert.Equal(submitted.FirstSubmittedAt, kept.FirstSubmittedAt);
@@ -223,8 +223,8 @@ public sealed partial class Wf04DisbursementM1M2Tests
         Assert.Null(await MidCycleReasonAsync(ctx));
         await SetBatchStatusAsync(ctx, "AwaitingSettlement");
         var settlement = await SettleAsync(ctx);
-        var m1 = (long)(await TrancheAsync(ctx, 1)).PlannedAmount;
-        var capital = m1 + (long)(await TrancheAsync(ctx)).PlannedAmount;
+        var m1 = (long)(await MilestoneAsync(ctx, 1)).PlannedAmount;
+        var capital = m1 + (long)(await MilestoneAsync(ctx)).PlannedAmount;
         Assert.Equal((m1, 0L, capital - m1), (settlement.GetProperty("lockedStandardCost").GetInt64(), Undisbursed(settlement), settlement.GetProperty("totalNetPayout").GetInt64()));
         Assert.Equal(0, await PaidToFarmerAtSettlementAsync(ctx));
     }
@@ -244,7 +244,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
             Assert.Equal("tranche.explanation_expired", await Br15Fixture.ErrorCode(
                 await Br15Fixture.PostJson(farmer, $"/api/batches/{ctx.Code}/tranches/2/request", new { explanationNote = "Trả lời muộn" })));
         // Quá hạn thì chờ Admin, hệ thống không tự duyệt và cũng không tự dừng.
-        Assert.Equal("NeedsExplanation", (await TrancheAsync(ctx)).Status);
+        Assert.Equal("NeedsExplanation", (await MilestoneAsync(ctx)).Status);
 
         Assert.Equal("Requested", (await Br15Fixture.Body(await ConcludeAsync(id, accepted: true))).GetProperty("status").GetString());
         await Br15Fixture.Body(await ReleaseAsync(id));
@@ -263,7 +263,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         Assert.Contains("0001", Assert.Single(row.GetProperty("conclusion").GetProperty("issues").EnumerateArray()).GetString());
 
         Assert.Equal("tranche.conclusion_evidence_required", await Br15Fixture.ErrorCode(await ConcludeAsync(id, accepted: true)));
-        Assert.Equal("Requested", (await TrancheAsync(ctx)).Status);
+        Assert.Equal("Requested", (await MilestoneAsync(ctx)).Status);
         await Br15Fixture.Body(await ConcludeAsync(id, accepted: true, UnlikeAnyOtherJpeg()));
 
         // Kết luận chỉ gỡ đúng ảnh đã xét: ảnh khác bị bác sau đó vẫn chặn duyệt.
@@ -330,7 +330,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         Assert.Equal(10, snapshot.Boxes.Count);
         Assert.All(snapshot.Boxes.SelectMany(b => b.Photos), p => Assert.True(p.CapturedAt <= dossier.FirstSubmittedAt));
         Assert.Equal(DateOnly.FromDateTime(snapshot.MidAt!.Value.ToOffset(Vn).DateTime).AddDays(-1), snapshot.JournalTo);
-        Assert.Equal(f.Clock.GetUtcNow(), (await TrancheAsync(ctx)).RequestedAt!.Value, TimeSpan.FromSeconds(1));
+        Assert.Equal(f.Clock.GetUtcNow(), (await MilestoneAsync(ctx)).RequestedAt!.Value, TimeSpan.FromSeconds(1));
         await Br15Fixture.Body(await ReleaseAsync(id));
     }
 
@@ -344,7 +344,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         var ctx = await PrepareM2ReadyBatchAsync(siteVisit: missing != "visit");
         await DeferPayablesAsync(ctx);
         long id;
-        if (missing == "visit") id = (await TrancheAsync(ctx)).PaymentRecordId;
+        if (missing == "visit") id = (await MilestoneAsync(ctx)).PaymentRecordId;
         else
         {
             id = await RequestM2Async(ctx);
@@ -358,24 +358,58 @@ public sealed partial class Wf04DisbursementM1M2Tests
             await db.Evidences.Where(e => e.EvidenceRecordId == other).ExecuteUpdateAsync(u => u.SetProperty(e => e.ReviewStatus, "Flagged"));
         }
         if (missing == "visit") await StartHarvestAsync(ctx);
-        var before = (await TrancheAsync(ctx)).Status;
+        var before = (await MilestoneAsync(ctx)).Status;
 
         var refused = await ConcludeAsync(id, accepted: true, UnlikeAnyOtherJpeg());
 
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(refused));
-        Assert.Equal(before, (await TrancheAsync(ctx)).Status);
+        Assert.Equal(before, (await MilestoneAsync(ctx)).Status);
         var row = (await AdminM2Async(ctx, before))!.Value;
         Assert.Contains(said, row.GetProperty("conclusion").GetProperty("cannotAccept").GetString(), StringComparison.OrdinalIgnoreCase);
         // Dừng hẳn thì luôn kết luận được, để Lô không kẹt.
         Assert.Equal("Stopped", (await Br15Fixture.Body(await ConcludeAsync(id, accepted: false))).GetProperty("status").GetString());
     }
 
+    /// <summary>Lô trả thẳng nhà cung cấp (V117): kết luận không bỏ qua tiền cua chưa trả, và mốc dừng hẳn vẫn ở lại cho Lô khi quyết toán.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Conclude_OnALotThatPaysItsSupplierDirectlyTheSupplierComesFirst(bool accepted)
+    {
+        ResetClock();
+        var ctx = await PrepareM2ReadyBatchAsync(opened: await OpenDirectBatchAsync());
+        await StartHarvestAsync(ctx);
+        await SellOutAsync(ctx);
+
+        var row = (await AdminM2Async(ctx))!.Value;
+        var id = row.GetProperty("trancheId").GetInt64();
+        Assert.Contains("cho nhà cung cấp", row.GetProperty("conclusion").GetProperty("cannotAccept").GetString());
+        Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await ConcludeAsync(id, accepted: true, UnlikeAnyOtherJpeg())));
+
+        using var admin = f.Admin();
+        var poNo = (await SupplierPayoutAsync(ctx)).GetProperty("poNo").GetString();
+        await Br15Fixture.Body(await admin.PostAsync($"/api/admin/supplier-payouts/{poNo}/pay", null));
+        await Br15Fixture.Body(await ConcludeAsync(id, accepted, UnlikeAnyOtherJpeg()));
+        if (accepted)
+        {
+            var instruction = (await Br15Fixture.Body(await ReleaseAsync(id))).GetProperty("instructionId").GetInt64();
+            await Br15Fixture.Body(await admin.PostAsync($"/api/admin/payment-instructions/{instruction}/send", null));
+        }
+
+        // Vốn 2.000.000 đ: tiền cua 1.000.000 đ đi thẳng tới nhà cung cấp, hộ nuôi nhận hai đợt vận hành 500.000 đ.
+        await SetBatchStatusAsync(ctx, "AwaitingSettlement");
+        var settlement = await SettleAsync(ctx);
+        var cost = accepted ? 2_000_000L : 1_500_000L;
+        Assert.Equal((cost, 0L, 2_000_000L - cost), (settlement.GetProperty("lockedStandardCost").GetInt64(), Undisbursed(settlement), settlement.GetProperty("totalNetPayout").GetInt64()));
+        Assert.Equal(0, await PaidToFarmerAtSettlementAsync(ctx));
+    }
+
     [Fact]
     public async Task Conclude_IsOnlyForAStuckMidCycleMilestoneAndOnlyOnce()
     {
         var ctx = await PrepareM2ReadyBatchAsync();
-        var m1 = (await TrancheAsync(ctx, 1)).PaymentRecordId;
-        var m2 = (await TrancheAsync(ctx)).PaymentRecordId;
+        var m1 = (await MilestoneAsync(ctx, 1)).PaymentRecordId;
+        var m2 = (await MilestoneAsync(ctx)).PaymentRecordId;
         async Task<string> Refused(long id) => await Br15Fixture.ErrorCode(await ConcludeAsync(id, accepted: false));
 
         Assert.Equal("tranche.not_concludable", await Refused(m1));
@@ -417,7 +451,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
 
         await Br15Fixture.Body(await ConcludeAsync(id, accepted, UnlikeAnyOtherJpeg()));
 
-        Assert.Equal(accepted ? ("Released", "Created") : ("Stopped", "Cancelled"), ((await TrancheAsync(ctx)).Status, await InstructionStatusAsync(instruction)));
+        Assert.Equal(accepted ? ("Released", "Created") : ("Stopped", "Cancelled"), ((await MilestoneAsync(ctx)).Status, await InstructionStatusAsync(instruction)));
         if (accepted) await Br15Fixture.Body(await SendAsync());
         else Assert.Equal("payment.instruction_already_sent", await Br15Fixture.ErrorCode(await SendAsync()));
         Assert.Equal(accepted ? "Succeeded" : "Cancelled", await InstructionStatusAsync(instruction));
@@ -444,7 +478,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         await RequestM2Async(ctx, new { explanationNote = "Cua hộp 0001 đã giao ngày hôm trước, gửi kèm ảnh gốc trong máy", explanationEvidenceId = proof });
 
         // Giải trình không tự gỡ được ảnh bị bác: Admin phải kết luận, và bằng chứng hộ nuôi gửi kèm là căn cứ.
-        Assert.Equal("Requested", (await TrancheAsync(ctx)).Status);
+        Assert.Equal("Requested", (await MilestoneAsync(ctx)).Status);
         Assert.Equal("tranche.not_eligible", await Br15Fixture.ErrorCode(await ReleaseAsync(id)));
         await Br15Fixture.Body(await ConcludeAsync(id, accepted: true));
         await Br15Fixture.Body(await ReleaseAsync(id));
@@ -516,7 +550,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
     {
         var ctx = await PrepareM2ReadyBatchAsync();
         await DeferPayablesAsync(ctx);
-        var id = blocked ? await RequestM2Async(ctx) : (await TrancheAsync(ctx)).PaymentRecordId;
+        var id = blocked ? await RequestM2Async(ctx) : (await MilestoneAsync(ctx)).PaymentRecordId;
         if (blocked) await DecideM2Async(id, "block", "Ảnh hộp dựng lại, nghi khai khống");
         await StartHarvestAsync(ctx);
         await RejectEveryCrabAsync(ctx);
@@ -531,7 +565,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         await AdvanceReadinessAsync();
         Assert.Equal("AwaitingSettlement", await BatchStatusAsync(ctx));
         var settlement = await SettleAsync(ctx);
-        Assert.Equal((0L, (long)(await TrancheAsync(ctx)).PlannedAmount), (Undisbursed(settlement), settlement.GetProperty("totalNetPayout").GetInt64()));
+        Assert.Equal((0L, (long)(await MilestoneAsync(ctx)).PlannedAmount), (Undisbursed(settlement), settlement.GetProperty("totalNetPayout").GetInt64()));
         Assert.Equal(0, await PaidToFarmerAtSettlementAsync(ctx));
     }
 
@@ -584,7 +618,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
 
         await Br15Fixture.Body(await ConcludeAsync(id, accepted: false, reason: "Ngân hàng xác nhận chưa chuyển, Lô đã dừng nuôi"));
 
-        Assert.Equal(("Stopped", "Cancelled"), ((await TrancheAsync(ctx)).Status, await InstructionStatusAsync(instruction)));
+        Assert.Equal(("Stopped", "Cancelled"), ((await MilestoneAsync(ctx)).Status, await InstructionStatusAsync(instruction)));
         await AdvanceReadinessAsync();
         Assert.Equal("AwaitingSettlement", await BatchStatusAsync(ctx));
         await SettleAsync(ctx);
@@ -603,8 +637,8 @@ public sealed partial class Wf04DisbursementM1M2Tests
 
         Assert.Equal((PayoutWebhookResult.Confirmed, PayoutWebhookResult.Duplicate, PayoutWebhookResult.Ignored), (first.Outcome, again.Outcome, other.Outcome));
         Assert.Equal("Succeeded", await InstructionStatusAsync(instruction));
-        var m1 = (long)(await TrancheAsync(ctx, 1)).PlannedAmount;
-        var m2 = (long)(await TrancheAsync(ctx)).PlannedAmount;
+        var m1 = (long)(await MilestoneAsync(ctx, 1)).PlannedAmount;
+        var m2 = (long)(await MilestoneAsync(ctx)).PlannedAmount;
         await using (var db = f.OpenDb())
             Assert.Equal(m2, (long)await db.ProviderTransactions.Where(t => t.InstructionId == instruction && t.Direction == "Out").SumAsync(t => t.Amount));
         await AdvanceReadinessAsync();
@@ -626,7 +660,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
         await SetBatchStatusAsync(ctx, "AwaitingSettlement");
         await Br15Fixture.Body(await ConcludeAsync(id, accepted: false));
         var settlementId = (await Br15Fixture.Body(await CalculateSettlementAsync(ctx))).GetProperty("settlementId").GetInt64();
-        var m2 = (await TrancheAsync(ctx)).PlannedAmount;
+        var m2 = (await MilestoneAsync(ctx)).PlannedAmount;
         // Dựng lại đúng bảng của cách tính cũ: tổng cần chi vẫn khớp số dư, chỉ khác là mốc 2 về tay hộ nuôi thay vì nhà đầu tư.
         await using (var db = f.OpenDb())
         {

@@ -20,12 +20,15 @@ internal static class FarmStop
         return stopped;
     }
 
-    /// <summary>Chỉ huỷ lệnh chi chưa gửi ngân hàng; lệnh đã gửi vẫn tính là đã chi.</summary>
+    /// <summary>
+    /// Chỉ huỷ lệnh chi chưa gửi ngân hàng; lệnh đã gửi vẫn tính là đã chi. Tiền cua của nhà cung cấp không huỷ: QC đã nhận hàng thì phải trả,
+    /// Lô dừng nuôi sau đó không phải lỗi của họ.
+    /// </summary>
     public static async Task<List<PaymentInstruction>> CancelUnsentDisbursementsAsync(
         AppDbContext db, long batchId, string reason, DateTimeOffset now, CancellationToken ct)
     {
         var unsent = await db.PaymentInstructions
-            .Where(i => i.BatchAccount.BatchId == batchId && i.InstructionType == "Disbursement" && i.Status == "Created")
+            .Where(i => i.BatchAccount.BatchId == batchId && i.InstructionType == "Disbursement" && i.Status == "Created" && i.ProcurementOrderId == null)
             .ToListAsync(ct);
         foreach (var i in unsent)
         {

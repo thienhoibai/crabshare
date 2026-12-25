@@ -31,6 +31,8 @@ import { BatchReviewFeedback } from '../../shared/batch/batchReviewSections'
 import BatchContractPreview from './BatchContractPreview'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
+import { SupplierAccountPanel, supplierAccountReady, useSupplierAccount } from './SupplierAccountPanel'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
 import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
 import './operatorBatchForm.css'
 
@@ -114,6 +116,8 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
   const payoutReady = payoutAccount?.status === 'Active' && payoutAccount?.nameMatchStatus === 'Matched'
   const isV2 = (batch.sourcingTermsVersion ?? 1) === 2
   const st = batch.supplierTerms
+  const paysDirect = paysSupplierDirectly(batch)
+  const supplierAccount = useSupplierAccount(paysDirect ? batch.batchCode : null)
 
   // Lô đổi số liệu thì hợp đồng cũng đổi, nên phải đọc và xác nhận lại.
   const contractKey = `${batch.batchCode}-${plan?.versionNo ?? 0}-${st?.termsVersion ?? 0}`
@@ -143,6 +147,15 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           : 'Chưa khai hoặc chưa khớp tên hộ nuôi',
       state: payout.isPending ? 'todo' : payoutReady ? 'done' : 'bad',
     },
+    ...(paysDirect ? [{
+      title: 'Tài khoản nhà cung cấp',
+      sub: supplierAccount.isPending
+        ? 'Đang kiểm tra…'
+        : !supplierAccountReady(supplierAccount.data)
+          ? 'Chưa khai'
+          : supplierAccount.data?.verified ? 'Đã xác minh' : 'Đã khai, Admin xác minh khi duyệt lô',
+      state: supplierAccount.isPending ? 'todo' as const : supplierAccountReady(supplierAccount.data) ? 'done' as const : 'bad' as const,
+    }] : []),
     {
       title: 'Kế hoạch nuôi RAS',
       sub: `${batch.plannedQuantity} con · ${batch.holdingDays ?? 0} ngày${batch.plannedSupplier ? ` · ${batch.plannedSupplier.legalName}` : ''}`,
@@ -255,6 +268,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
             </a>
           </OpNote>
         )}
+        {paysDirect && <SupplierAccountPanel code={batch.batchCode} />}
         {ready ? (
           <>
             {submitAside}

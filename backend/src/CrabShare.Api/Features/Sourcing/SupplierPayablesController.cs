@@ -40,7 +40,7 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
 
     [HttpGet("api/admin/supplier-payments")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp, theo trang; q tìm theo mã báo trả, mã giao dịch, mã Lô, tên vựa, số tiền")]
+    [EndpointSummary("Hàng chờ Admin kiểm tra chứng từ báo đã trả nhà cung cấp, theo trang; q tìm theo tên vựa, tên Lô, tên trại, số tiền, mã báo trả, mã giao dịch")]
     public async Task<ActionResult<AdminSupplierPaymentPage>> AdminPayments([FromQuery] ReviewQueueQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await payables.ListAdminPaymentsAsync(filter, paging, ct));
 
@@ -60,7 +60,7 @@ public sealed class SupplierPayablesController(SupplierPayableService payables) 
 
     [HttpGet("api/admin/supplier-adjustments")]
     [Authorize(Policy = Policies.Admin)]
-    [EndpointSummary("Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp, theo trang; q tìm theo mã đề nghị, mã công nợ, mã Lô, tên vựa")]
+    [EndpointSummary("Hàng chờ Admin duyệt đề nghị gia hạn hoặc điều chỉnh công nợ nhà cung cấp, theo trang; q tìm theo tên vựa, tên Lô, tên trại, số tiền, mã đề nghị, mã công nợ")]
     public async Task<ActionResult<AdminPayableAdjustmentPage>> AdminAdjustments([FromQuery] ReviewQueueQuery filter, [FromQuery] PageQuery paging, CancellationToken ct)
         => Ok(await payables.ListAdminAdjustmentsAsync(filter, paging, ct));
 

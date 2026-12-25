@@ -1,8 +1,8 @@
-/* /admin/claims — Khiếu nại và trả hàng của mọi Lô (GET /api/admin/claims?q=&group=&page=). Admin quyết định cuối khi người nuôi quá hạn phản hồi
+/* /admin/claims — Khiếu nại và trả hàng của mọi Lô (GET /api/admin/claims?q=&group=&issueType=&from=&to=&page=). Admin quyết định cuối khi người nuôi quá hạn phản hồi
    hoặc khách không đồng ý với phản hồi (BR-174). Mới nhất trước. */
 import type { ClaimPage } from '../../../shared/api/api.gen'
 import {
-  OpBadge, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge, formatDateTime, formatVnd, label, useGet, useUrlFilters,
+  DateRange, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge, formatDateTime, formatVnd, label, options, useGet, useUrlFilters,
 } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
 import EscalatedReturns from './EscalatedReturns'
@@ -24,7 +24,11 @@ export default function ClaimsPage() {
   const filters = useUrlFilters()
   const tab: Tab = filters.get('tab') in GROUPS ? filters.get('tab') as Tab : 'waiting'
   const q = filters.get('q')
-  const claims = useGet<ClaimPage>('/api/admin/claims', { q, group: GROUPS[tab], page: filters.page, pageSize: 20 })
+  const issueType = filters.get('issueType')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || issueType || from || to)
+  const claims = useGet<ClaimPage>('/api/admin/claims', { q, group: GROUPS[tab], issueType, from, to, page: filters.page, pageSize: 20 })
   const { specName } = useSpecName()
 
   return (
@@ -42,7 +46,13 @@ export default function ClaimsPage() {
         ]}
       />
       <div className="op-toolbar">
-        <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, đơn, chuyến giao, Lô hoặc hộ nuôi" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm khiếu nại" placeholder="Người nhận, số điện thoại, tên Lô, tên trại hoặc mã đơn" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <Select aria-label="Vấn đề" value={issueType} onChange={(e) => filters.set({ issueType: e.target.value })}>
+          <option value="">Mọi vấn đề</option>
+          {options('issueType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+        </Select>
+        <DateRange label="Ngày gửi" from={from} to={to} onChange={filters.set} />
+        {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, issueType: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
       </div>
       <QueryView query={claims}>
         {(page) => (
@@ -50,7 +60,7 @@ export default function ClaimsPage() {
             <OpTable
               rows={page.items}
               rowKey={(c) => c.claimNo}
-              empty={q ? 'Không có khiếu nại nào khớp' : EMPTY[tab]}
+              empty={filtered ? 'Không có khiếu nại nào khớp' : EMPTY[tab]}
               columns={[
                 { key: 'no', header: 'Khiếu nại', cell: (c) => <Cell main={<b>{label('issueType', c.issueType)}</b>} sub={`${label('claimType', c.claimType)} · ${c.claimNo}`} /> },
                 { key: 'order', header: 'Đơn', cell: (c) => <Cell main={c.orderNo} sub={specName(c.specCode)} /> },

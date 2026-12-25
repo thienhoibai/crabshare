@@ -1,5 +1,6 @@
 using System.Linq.Expressions;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -16,6 +17,7 @@ public sealed class PaymentInstructionQueryService(AppDbContext db)
             : i.OrderId != null ? i.Order!.RecipientName
             : i.SettlementLineId != null ? i.SettlementLine!.Investor.User.FullName
             : i.TrancheId != null ? i.BatchAccount.Batch.Operator.LegalName
+            : i.ProcurementOrderId != null ? i.PayoutAccount!.AccountHolderName
             : null,
         i.ContributionId, i.OrderId, i.TrancheId, i.Tranche != null ? i.Tranche.TrancheNo : null, i.SettlementLineId,
         i.BeneficiaryNote, i.CreatedAt, i.SentAt, i.CompletedAt);
@@ -38,15 +40,17 @@ public sealed class PaymentInstructionQueryService(AppDbContext db)
         if (!string.IsNullOrWhiteSpace(query.Type)) rows = rows.Where(i => i.InstructionType == query.Type);
         if (!string.IsNullOrWhiteSpace(query.Status)) rows = rows.Where(i => i.Status == query.Status);
         if (!string.IsNullOrWhiteSpace(query.BatchCode)) rows = rows.Where(i => i.BatchAccount.Batch.BatchCode == query.BatchCode);
-        if (query.Term() is { } term)
+        rows = rows.InDays(query, i => i.CreatedAt);
+        foreach (var (word, code) in query.Words())
         {
-            var id = PagingExtensions.AsId(term);
-            rows = rows.Where(i => i.PaymentRecordId == id || i.BatchAccount.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(i.BeneficiaryNote!, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(i.Contribution!.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(i.Order!.RecipientName, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(i.SettlementLine!.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term)
-                || (i.TrancheId != null && EF.Functions.Collate(i.BatchAccount.Batch.Operator.LegalName, PagingExtensions.NoAccent).Contains(term)));
+            var id = PagingExtensions.AsId(code);
+            var amount = PagingExtensions.AsAmount(word);
+            var lots = db.Batches.Matching(word);
+            rows = rows.Where(i => i.PaymentRecordId == id || i.Amount == amount || lots.Any(b => b.BatchId == i.BatchAccount.BatchId)
+                || EF.Functions.Collate(i.BeneficiaryNote!, PagingExtensions.NoAccent).Contains(word)
+                || EF.Functions.Collate(i.Contribution!.Investor.User.FullName, PagingExtensions.NoAccent).Contains(word)
+                || EF.Functions.Collate(i.Order!.RecipientName, PagingExtensions.NoAccent).Contains(word)
+                || EF.Functions.Collate(i.SettlementLine!.Investor.User.FullName, PagingExtensions.NoAccent).Contains(word));
         }
         var page = await rows.OrderByDescending(i => i.PaymentRecordId).Select(Projection).ToPagedAsync(paging, ct);
         var totals = await db.PaymentInstructions.Where(i => i.Status == "Created" || i.Status == "Failed")

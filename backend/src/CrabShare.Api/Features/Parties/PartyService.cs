@@ -346,11 +346,9 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
     {
         if (roleType is not (PartnerRoleTypes.Supplier or PartnerRoleTypes.OfftakeBuyer))
             throw new BusinessRuleException("party.directory_role", "Chỉ tra cứu được nhà cung cấp hoặc bên cam kết thu mua.");
-        var term = search?.Trim();
-        return await db.Parties.AsNoTracking()
+        return await Search(db.Parties.AsNoTracking(), search)
             .Where(p => p.VerificationStatus == "Verified" &&
-                        p.Roles.Any(r => r.RoleType == roleType && r.Status == "Active" && r.ValidTo == null) &&
-                        (term == null || p.LegalName.Contains(term) || p.PartyCode == term))
+                        p.Roles.Any(r => r.RoleType == roleType && r.Status == "Active" && r.ValidTo == null))
             .OrderBy(p => p.LegalName).Take(50)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
                 p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
@@ -358,13 +356,20 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             .ToListAsync(ct);
     }
 
+    /// <summary>Mỗi từ phải có trong tên pháp lý, số điện thoại hoặc mã đối tác. Số đăng ký có thể là số giấy tờ cá nhân nên chỉ Admin tìm được.</summary>
+    private static IQueryable<Party> Search(IQueryable<Party> rows, string? text, bool byRegistrationNo = false)
+    {
+        foreach (var (word, code) in PagingExtensions.Words(text))
+            rows = rows.Where(p => EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(word) || p.PartyCode.Contains(code)
+                || (p.Phone != null && p.Phone.Contains(code)) || (byRegistrationNo && p.RegistrationNo == word));
+        return rows;
+    }
+
     // ---------- Admin ----------
     public Task<PagedResult<PartySummaryResponse>> ListAsync(PartyListQuery filter, PageQuery paging, CancellationToken ct)
     {
-        var term = filter.Search?.Trim();
-        return db.Parties.AsNoTracking()
-            .Where(p => (term == null || p.LegalName.Contains(term) || p.PartyCode == term || p.RegistrationNo == term) &&
-                        (filter.VerificationStatus == null || p.VerificationStatus == filter.VerificationStatus) &&
+        return Search(db.Parties.AsNoTracking(), filter.Search, byRegistrationNo: true)
+            .Where(p => (filter.VerificationStatus == null || p.VerificationStatus == filter.VerificationStatus) &&
                         (filter.RoleType == null || p.Roles.Any(r => r.RoleType == filter.RoleType && r.ValidTo == null)))
             .OrderByDescending(p => p.PartyId)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,

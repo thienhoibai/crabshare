@@ -1183,6 +1183,8 @@ class MilestoneTrancheItem {
     this.explanationExpired,
     this.m1InstructionStatus,
     this.awaitsConclusion = false,
+    this.paysSupplierDirectly = false,
+    this.directOperatorAmount = 0,
   });
 
   final int trancheId;
@@ -1209,6 +1211,19 @@ class MilestoneTrancheItem {
   /// Đã thu hoạch mà hồ sơ mốc giữa vụ còn vướng: Admin kết luận theo những gì đã có.
   final bool awaitsConclusion;
 
+  /// Lô trả tiền cua thẳng cho nhà cung cấp: phần về hộ nuôi nhỏ hơn plannedAmount ở đợt 1.
+  final bool paysSupplierDirectly;
+  final int directOperatorAmount;
+
+  /// Số tiền về tài khoản hộ nuôi.
+  int get operatorAmount => paysSupplierDirectly ? directOperatorAmount : plannedAmount;
+
+  String get displayName => paysSupplierDirectly && milestoneKind == 'Receipt'
+      ? 'Đợt 1 · Thức ăn, điện nước đầu vụ'
+      : (milestoneName ?? '').isNotEmpty
+      ? milestoneName!
+      : 'Mốc $trancheNo';
+
   bool get needsAction => canRequest || status == 'NeedsExplanation';
 
   factory MilestoneTrancheItem.fromJson(Json j) => MilestoneTrancheItem(
@@ -1233,6 +1248,8 @@ class MilestoneTrancheItem {
     explanationExpired: j['explanationExpired'] is bool ? j['explanationExpired'] as bool : null,
     m1InstructionStatus: strOrNull(j, 'm1InstructionStatus'),
     awaitsConclusion: j['conclusion'] != null,
+    paysSupplierDirectly: boolOf(j, 'paysSupplierDirectly'),
+    directOperatorAmount: intOf(j, 'operatorAmount'),
   );
 }
 
@@ -1630,6 +1647,7 @@ class BatchDetailModel {
     this.sourcingTermsVersion = 1,
     this.supplierTerms,
     this.allowRestock = true,
+    this.seedPayoutMode,
   });
 
   /// Nơi bán cua đầu vào người nuôi khai khi tạo Lô (tên, số điện thoại).
@@ -1673,7 +1691,12 @@ class BatchDetailModel {
   final SupplierTermsSummaryModel? supplierTerms;
   final bool allowRestock;
 
+  final String? seedPayoutMode;
+
   bool get isSingleSupplierV2 => sourcingTermsVersion == 2;
+
+  /// CrabShare trả tiền cua thẳng cho nhà cung cấp; Lô cũ hoàn tiền qua hộ nuôi.
+  bool get paysSupplierDirectly => seedPayoutMode == 'DirectToSupplier';
 
   factory BatchDetailModel.fromJson(Json j) {
     final site = j['dispatchSite'] as Json?;
@@ -1720,6 +1743,7 @@ class BatchDetailModel {
       sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
       supplierTerms: j['supplierTerms'] is Json ? SupplierTermsSummaryModel.fromJson(asJson(j['supplierTerms'])) : null,
       allowRestock: boolOf(j, 'allowRestock', true),
+      seedPayoutMode: strOrNull(j, 'seedPayoutMode'),
     );
   }
 }
@@ -2019,8 +2043,14 @@ class BatchSupplierPayablesModel {
     this.overdueCount = 0,
     this.canReportPayment = false,
     this.blockedReason,
+    this.paysSupplierDirectly = false,
+    this.platformPayVnd = 0,
   });
 
+  final bool paysSupplierDirectly;
+
+  /// Phần tiền cua CrabShare còn phải trả thẳng nhà cung cấp.
+  final int platformPayVnd;
   final int sourcingTermsVersion;
   final int payablePolicyVersion;
   final int seedBudgetVnd;
@@ -2057,5 +2087,37 @@ class BatchSupplierPayablesModel {
     overdueCount: intOf(j, 'overdueCount'),
     canReportPayment: boolOf(j, 'canReportPayment'),
     blockedReason: strOrNull(j, 'blockedReason'),
+    paysSupplierDirectly: boolOf(j, 'paysSupplierDirectly'),
+    platformPayVnd: intOf(j, 'platformPayVnd'),
   );
+}
+
+/// Tài khoản nhận tiền của nhà cung cấp cua: bản đang dùng và bản vừa khai.
+class SupplierAccountModel {
+  const SupplierAccountModel({required this.supplierName, this.verified = false, this.line, this.state, this.reviewNote});
+
+  final String supplierName;
+  final bool verified;
+
+  /// Ngân hàng và bốn số cuối.
+  final String? line;
+
+  /// Pending, Verified, Rejected; null khi chưa khai.
+  final String? state;
+  final String? reviewNote;
+
+  bool get ready => verified || state == 'Pending';
+
+  factory SupplierAccountModel.fromJson(Json j) {
+    final verified = j['verified'] is Json ? asJson(j['verified']) : null;
+    final proposed = j['proposed'] is Json ? asJson(j['proposed']) : null;
+    final shown = proposed ?? verified;
+    return SupplierAccountModel(
+      supplierName: str(j, 'supplierName'),
+      verified: verified != null,
+      line: shown == null ? null : '${str(shown, 'bankCode')} · ${str(shown, 'accountNo')}',
+      state: shown == null ? null : str(shown, 'state'),
+      reviewNote: shown == null ? null : strOrNull(shown, 'reviewNote'),
+    );
+  }
 }

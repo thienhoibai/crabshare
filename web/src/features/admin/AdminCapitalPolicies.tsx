@@ -159,10 +159,10 @@ function PolicyEditor({
 
         <div className="op-stack" style={{ gap: 8 }}>
           <Checkbox checked={allowDirect} onChange={setAllowDirect}>
-            Cho phép chi trả thẳng Nhà cung cấp sau QC (DirectToSupplier)
+            Trả tiền cua thẳng cho nhà cung cấp sau khi QC nhận xong cua
           </Checkbox>
           <Checkbox checked={allowCredit} onChange={setAllowCredit}>
-            Cho phép hoàn ứng / mua chịu xoay vòng theo đợt QC (CreditReimburseOperator)
+            Cho phép cách cũ: mua chịu, tiền về hộ nuôi rồi hộ nuôi trả nhà cung cấp
           </Checkbox>
         </div>
 

@@ -84,6 +84,9 @@ export interface DisbursementTranche {
   explanationEvidenceId?: number | null
   explanationExpired?: boolean | null
   m1InstructionStatus?: string | null
+  /** Lô trả tiền cua thẳng cho nhà cung cấp: lệnh chi của đợt chỉ gồm operatorAmount cho hộ nuôi. */
+  paysSupplierDirectly?: boolean
+  operatorAmount?: number
   /** Hồ sơ mốc giữa vụ chốt lúc gửi: giờ gửi đầu tiên, khoảng nhật ký và số hộp có ảnh. */
   dossier?: { version: number; submittedAt: string; journalFrom: string; journalTo: string; boxCount: number; source: string } | null
   conclusion?: TrancheConclusionCase | null

@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../../shared/survival.dart';
+import '../../account/data/payout_repository.dart';
 import '../../investor/data/device_repository.dart';
 import '../../investor/data/settlement_repository.dart';
 import '../batches/ras_batch_model.dart';
@@ -119,6 +120,8 @@ abstract interface class OperatorExtendedRepository {
     required String reason,
   });
   Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode);
+  Future<SupplierAccountModel> supplierAccount(String batchCode);
+  Future<SupplierAccountModel> saveSupplierAccount(String batchCode, PayoutInput input);
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -635,6 +638,14 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
   @override
   Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode) async =>
       BatchSupplierPayablesModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-payables'));
+
+  @override
+  Future<SupplierAccountModel> supplierAccount(String batchCode) async =>
+      SupplierAccountModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-account'));
+
+  @override
+  Future<SupplierAccountModel> saveSupplierAccount(String batchCode, PayoutInput input) async =>
+      SupplierAccountModel.fromJson(await dio.putJson('${_b(batchCode)}/supplier-account', data: input.toJson()));
 
   @override
   Future<ProcurementOrderItem> createProcurementOrder(
@@ -1190,6 +1201,11 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
 final operatorProfileProvider = FutureProvider.autoDispose<OperatorProfile?>((ref) {
   ref.watch(farmAccountProvider);
   return ref.watch(operatorExtendedRepositoryProvider).myProfile();
+}, retry: (_, _) => null);
+
+final supplierAccountProvider = FutureProvider.autoDispose.family<SupplierAccountModel, String>((ref, batchCode) {
+  ref.watch(farmAccountProvider);
+  return ref.watch(operatorExtendedRepositoryProvider).supplierAccount(batchCode);
 }, retry: (_, _) => null);
 
 final operatorDevicesProvider = FutureProvider.autoDispose<List<OperatorDeviceItem>>((ref) {

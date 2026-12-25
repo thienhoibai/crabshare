@@ -81,6 +81,7 @@ public sealed class RoleChangeRequest
 
 public sealed class PartyListQuery
 {
+    /// <summary>Tên pháp lý (không phân biệt dấu), số điện thoại, mã đối tác hoặc số đăng ký.</summary>
     [MaxLength(100)] public string? Search { get; set; }
     [RegularExpression("^(Farmer|Investor|Customer|Supplier|OfftakeBuyer)$")] public string? RoleType { get; set; }
     [RegularExpression("^(Unverified|Pending|Verified|Rejected)$")] public string? VerificationStatus { get; set; }

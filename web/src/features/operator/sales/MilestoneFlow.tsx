@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { HandCoins } from '../../../shared/ui/icons'
 import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, plainText, useSend, type FlowStep } from '../../../shared/ui/console'
-import { batchHref, dueText, enc, type MilestoneTranche } from './common'
+import { batchHref, dueText, enc, operatorAmount, type MilestoneTranche } from './common'
 
 const DONE = ['Released']
 const DEAD = ['Blocked', 'Stopped']
@@ -26,9 +26,9 @@ function instructionLabel(status: string | null | undefined): string {
 }
 
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
-  const resolvedName = name ?? t.milestoneName ?? undefined
+  const resolvedName = t.paysSupplierDirectly && t.milestoneKind === 'Receipt' ? 'Đợt 1 · Thức ăn, điện nước đầu vụ' : name ?? t.milestoneName ?? undefined
   const heading = resolvedName?.startsWith('Đợt ') ? resolvedName : `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''}`
-  const title = `${heading} · ${formatVnd(t.plannedAmount)}`
+  const title = `${heading} · ${formatVnd(operatorAmount(t))}`
   if (t.status === 'Released') {
     return { title, sub: `Đã duyệt ${formatDate(t.releasedAt)} · ${instructionLabel(t.instructionStatus)}`, state: 'done' }
   }
@@ -105,7 +105,7 @@ export function MilestoneFlow({ rows, owner, names }: {
           onConfirm={() => request.mutate(needsNote ? { explanationNote: noteText } : undefined)}
           onClose={() => setTarget(null)}
         >
-          <p>Gửi Admin duyệt chi <b><Money value={target.plannedAmount} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
+          <p>Gửi Admin duyệt chi <b><Money value={operatorAmount(target)} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
           {needsNote && (
             <Field label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
               <TextArea rows={3} maxLength={1000} value={explanationNote} onChange={(e) => setExplanationNote(e.target.value)} />

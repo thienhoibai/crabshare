@@ -14,7 +14,9 @@ import {
   formatDateTime, formatVnd, label, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { MilestoneFlow } from '../../sales/MilestoneFlow'
-import { dueText, enc, fmtNum, useIsOwner, type MilestoneTranche } from '../../sales/common'
+import { dueText, enc, fmtNum, isOpened, useIsOwner, type MilestoneTranche } from '../../sales/common'
+import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
+import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
 
@@ -75,7 +77,9 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         </OpPanel>
       )}
 
-      {batch.sourcingPolicy === 'CreditA1' && (
+      {paysSupplierDirectly(batch) && isOpened(batch.status) && <SupplierPayoutCard code={code} />}
+
+      {batch.sourcingPolicy === 'CreditA1' && !paysSupplierDirectly(batch) && (
         <OpNote tone="info">
           <b>Cua đầu vào mua chịu của nhà cung cấp</b>, trả trong {batch.supplierTerms?.creditDays ?? 7} ngày từ khi nhận đủ cua. Tiền giải ngân chuyển về tài khoản nhận tiền đã xác minh của hộ nuôi và <b>không tự động trả thay công nợ vựa</b>. Quản lý trả vựa và tải chứng từ tại{' '}
           <a className="op-link" href={`/operator/batches/${enc(code)}/sourcing`}>Nguồn cua &rarr; Công nợ nhà cung cấp</a>.

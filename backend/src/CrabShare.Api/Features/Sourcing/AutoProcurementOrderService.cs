@@ -72,7 +72,9 @@ public sealed class AutoProcurementOrderService(AppDbContext db, IAuditLog audit
             CreditDays = creditDays,
             AgreementRef = null,
             PaymentTerms = batch.UsesUnifiedPayablePolicy()
-                ? $"Mua chịu {creditDays} ngày sau khi hoàn tất nghiệm thu đầu vào cả lô"
+                ? batch.PaysSupplierDirectly()
+                    ? "CrabShare trả thẳng trong 24 giờ sau khi QC nhận xong cua cả lô"
+                    : $"Mua chịu {creditDays} ngày sau khi hoàn tất nghiệm thu đầu vào cả lô"
                 : $"Mua chịu {creditDays} ngày sau nghiệm thu từng phiếu",
             PayablePolicyVersion = batch.UsesUnifiedPayablePolicy() ? (byte)2 : (byte)1,
             DueDateStatus = batch.UsesUnifiedPayablePolicy() ? "Provisional" : null,

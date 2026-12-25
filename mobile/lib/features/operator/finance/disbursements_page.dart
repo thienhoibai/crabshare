@@ -27,7 +27,7 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
     final ok = await showConfirmSheet(
       context,
       title: needsNote ? 'Gửi giải trình & xin lại mốc ${item.trancheNo}' : 'Xin giải ngân mốc ${item.trancheNo}',
-      message: 'Gửi Admin duyệt chi ${formatVnd(item.plannedAmount)} về tài khoản nhận tiền của Lô ${item.batchCode}.',
+      message: 'Gửi Admin duyệt chi ${formatVnd(item.operatorAmount)} về tài khoản nhận tiền của Lô ${item.batchCode}.',
       confirmLabel: 'Gửi yêu cầu',
       reasonLabel: needsNote ? 'Nội dung giải trình bổ sung' : null,
       reasonRequired: needsNote,
@@ -66,7 +66,7 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
       for (final e in grouped.entries)
         if (!todoBatches.contains(e.key)) e.key,
     ];
-    final releasedTotal = rows.where((t) => t.status == 'Released').fold<int>(0, (n, t) => n + t.plannedAmount);
+    final releasedTotal = rows.where((t) => t.status == 'Released').fold<int>(0, (n, t) => n + t.operatorAmount);
 
     return Scaffold(
       body: SafeArea(
@@ -159,8 +159,8 @@ class _BatchMilestonePanel extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = AppPalette.of(context);
-    final total = rows.fold<int>(0, (n, t) => n + t.plannedAmount);
-    final released = rows.where((t) => t.status == 'Released').fold<int>(0, (n, t) => n + t.plannedAmount);
+    final total = rows.fold<int>(0, (n, t) => n + t.operatorAmount);
+    final released = rows.where((t) => t.status == 'Released').fold<int>(0, (n, t) => n + t.operatorAmount);
     final ready = rows.where((t) => t.canRequest).firstOrNull;
 
     return AppCard(
@@ -203,7 +203,7 @@ class _BatchMilestonePanel extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        '${(t.milestoneName ?? '').isNotEmpty ? t.milestoneName! : 'Mốc ${t.trancheNo}'} · ${formatVnd(t.plannedAmount)}',
+                        '${t.displayName} · ${formatVnd(t.operatorAmount)}',
                         style: const TextStyle(fontWeight: FontWeight.w600),
                       ),
                       Text(

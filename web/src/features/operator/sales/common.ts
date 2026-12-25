@@ -63,7 +63,13 @@ export interface MilestoneTranche {
   m1InstructionStatus?: string | null
   /** Có giá trị khi mốc giữa vụ đang chờ Admin kết luận theo hồ sơ. */
   conclusion?: { issues: string[]; cannotAccept: string | null; evidenceRequired: boolean } | null
+  /** Lô trả tiền cua thẳng cho nhà cung cấp: hộ nuôi nhận operatorAmount, nhỏ hơn plannedAmount ở đợt 1. */
+  paysSupplierDirectly?: boolean
+  operatorAmount?: number
 }
+
+/** Số tiền về tài khoản hộ nuôi ở đợt này. */
+export const operatorAmount = (t: MilestoneTranche) => (t.paysSupplierDirectly ? t.operatorAmount ?? t.plannedAmount : t.plannedAmount)
 
 const NOT_OPENED = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled']
 

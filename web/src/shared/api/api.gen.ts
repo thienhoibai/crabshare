@@ -746,6 +746,8 @@ export interface BatchSupplierPayablesResponse {
   canRequestExtension?: boolean
   blockedReason?: string | null
   paymentReports?: SupplierPaymentReportResponse[] | null
+  paysSupplierDirectly?: boolean
+  platformPayVnd?: number
 }
 
 export interface BoxEvidenceResponse {
@@ -4956,6 +4958,30 @@ export interface SubmitRemoteReceiptRequest {
   expectedSubmissionVersion?: number | null
 }
 
+export interface SupplierAccountResponse {
+  partyId: number
+  supplierName: string
+  representative: string | null
+  verified: SupplierAccountView | null
+  proposed: SupplierAccountView | null
+}
+
+export interface SupplierAccountReviewRequest {
+  payoutAccountId: number
+  note?: string | null
+}
+
+export interface SupplierAccountView {
+  payoutAccountId: number
+  bankCode: string
+  accountNo: string
+  accountHolderName: string
+  state: string
+  nameMatches: boolean
+  reviewNote: string | null
+  updatedAt: string
+}
+
 export interface SupplierDocumentResponse {
   documentId: number
   docKind: string
@@ -5091,6 +5117,40 @@ export interface SupplierPaymentResponse {
   documentUrl: string | null
   note: string | null
   paymentReportId?: number | null
+}
+
+export interface SupplierPayoutPage {
+  items: SupplierPayoutResponse[]
+  page: number
+  pageSize: number
+  total: number
+  waitingCount: number
+}
+
+export interface SupplierPayoutResponse {
+  poNo: string | null
+  batchCode: string
+  batchTitle: string
+  operatorName: string
+  supplierPartyId: number | null
+  supplierName: string | null
+  status: string
+  acceptedCount: number
+  acceptedWeightKg: number
+  netPayableVnd: number
+  seedBudgetVnd: number
+  amountVnd: number
+  operatorOverageVnd: number
+  underBudgetVnd: number
+  intakeFinalizedAt: string | null
+  dueAt: string | null
+  isLate: boolean
+  blockedReason: string | null
+  bankCode: string | null
+  accountNo: string | null
+  accountHolderName: string | null
+  instructionId: number | null
+  paidAt: string | null
 }
 
 export interface SupplierRefResponse {

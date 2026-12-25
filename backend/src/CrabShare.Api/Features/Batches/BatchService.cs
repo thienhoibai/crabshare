@@ -642,6 +642,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 EnsurePayoutModeAllowed(req.SeedPayoutMode, effectivePolicy);
                 batch.SeedPayoutMode = req.SeedPayoutMode;
             }
+            else if (batch.UsesUnifiedPayablePolicy() && BatchMilestonePolicy.IsTwoMilestoneV2(batch))
+                batch.SeedPayoutMode = KeepOrDefaultPayoutMode(batch.SeedPayoutMode, effectivePolicy);
             var requestItems = req.Items.ToList();
             if (req.ContingencyAmountVnd > 0 || requestItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
             var validatedSourcingPlans = new List<(byte Seq, long? PartyId, string Name, string Phone, string BracketId, int Qty, decimal WeightKg, long PricePerKg, long AmountVnd, short OffsetDays, string PayoutMode, string? Note)>();
@@ -706,7 +708,9 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 }).ToList();
                 var moment = clock.GetUtcNow();
                 v2RepWindow = (int)decimal.Truncate(await parameters.GetOrDefaultAsync(ParamKeys.SupplierReplacementWindowHours, 24m, moment, ct));
-                v2CreditDays = (int)decimal.Truncate(await parameters.GetOrDefaultAsync(ParamKeys.SupplierCreditDays, 7m, moment, ct));
+                // Trả thẳng thì không còn mua chịu: nợ chỉ tồn tại từ lúc QC nhận xong tới lúc nền tảng chuyển tiền, hạn là ngày kế tiếp.
+                v2CreditDays = batch.PaysSupplierDirectly() ? 1
+                    : (int)decimal.Truncate(await parameters.GetOrDefaultAsync(ParamKeys.SupplierCreditDays, 7m, moment, ct));
                 batch.ExpectedAvgWeightG = v2Bracket.RepresentativeG;
                 batch.ExpectedOutputKg = authoritativeKg;
             }
@@ -772,7 +776,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 cost.TranchePlans.Clear();
                 cost.UpdatedAt = now;
             }
-            var activeSeedMode = batch.SeedPayoutMode ?? "CreditReimburseOperator";
+            var activeSeedMode = batch.SeedPayoutMode ?? SeedPayoutModes.Credit;
             foreach (var item in normalizedItems)
                 cost.StandardCostItems.Add(new StandardCostItem
                 {
@@ -1026,6 +1030,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             throw new BusinessRuleException("batch.payout_mode_disabled", "Chính sách loại cua hiện tại tạm tắt hoàn ứng / mua chịu theo đợt.");
     }
 
+    /// <summary>Lô giữ cách chi đã chọn nếu chính sách còn cho phép; chưa chọn thì trả thẳng nhà cung cấp (chủ dự án chốt 25/12/2026).</summary>
+    private static string KeepOrDefaultPayoutMode(string? current, CapitalPolicyResponse policy) => current switch
+    {
+        SeedPayoutModes.Direct when policy.AllowDirectSupplierPayout => SeedPayoutModes.Direct,
+        SeedPayoutModes.Credit when policy.AllowCreditReimbursePayout => SeedPayoutModes.Credit,
+        _ => policy.AllowDirectSupplierPayout ? SeedPayoutModes.Direct : SeedPayoutModes.Credit,
+    };
+
     /// <summary>Quỹ dự phòng sự cố đã bỏ ở Lô mới (20/12/2026). Lô đã duyệt trước đó vẫn giữ quỹ và quyết toán như cũ.</summary>
     private static BusinessRuleException ContingencyDisabled() => new("batch.contingency_disabled",
         "Lô mới không còn quỹ dự phòng sự cố. Mở lại bước kế hoạch sử dụng vốn và lưu lại để bỏ khoản này.");
@@ -1151,6 +1163,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                 if (cost.SeedWeightTolerancePct is null)
                     throw new BusinessRuleException("batch.seed_tolerance_required",
                         "Vui lòng nhập sai số khối lượng cua (±%) ở phần chi phí rồi lưu lại Lô. Số này được ghi vào hợp đồng để nhà đầu tư xem trước khi ký.");
+                if (batch.UsesUnifiedPayablePolicy() && BatchMilestonePolicy.IsTwoMilestoneV2(batch) &&
+                    KeepOrDefaultPayoutMode(batch.SeedPayoutMode, await capitalPolicies.GetEffectiveAsync(batch.CrabType, now, ct)) != (batch.SeedPayoutMode ?? SeedPayoutModes.Credit))
+                    throw new BusinessRuleException("batch.payout_mode_outdated",
+                        "Cách trả tiền cua đã đổi: CrabShare trả thẳng cho nhà cung cấp, không còn mua chịu. Lưu lại Lô để cập nhật rồi gửi duyệt.");
+                if (batch.PaysSupplierDirectly() && batch.SupplierPartyId is { } supplierId &&
+                    await Accounts.SupplierAccountService.StateForPartyAsync(db, supplierId, ct) is null or Accounts.SupplierAccountService.Rejected)
+                    throw new BusinessRuleException("batch.supplier_account_required",
+                        "Vui lòng khai tài khoản ngân hàng của nhà cung cấp. QC nhận cua xong, tiền cua được chuyển thẳng vào tài khoản này.");
             }
             await ValidateForReviewAsync(batch, cost, ct);
             if (cost.StandardCostItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
@@ -1583,13 +1603,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
         var actor = await ActorAsync(ct);
         if (actor.OperatorId is not { } operatorId)
             throw new ForbiddenException("batch.access_denied", "Bạn chưa thuộc hộ nuôi nào.");
-        var phaseStatuses = filter.PhaseStatusList();
-        var query = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId &&
-            (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
-        if (phaseStatuses != null) query = query.Where(b => phaseStatuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        var page = await db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId).Filter(filter).OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         return page.With(await ResponsesAsync(page.Items, b => b.BatchMode == "P" && actor.IsOwner, includeCost: false, ct));
     }
 

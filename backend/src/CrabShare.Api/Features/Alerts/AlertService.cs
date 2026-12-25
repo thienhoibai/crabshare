@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -68,12 +69,24 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
             "Open" => mine.Where(a => a.Status == "Open" || a.Status == "Escalated"),
             var status => mine.Where(a => a.Status == status),
         };
-        if (filter.Term() is { } term)
-            query = query.Where(a => a.Batch.BatchCode.Contains(term) || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.Include(a => a.Batch).ThenInclude(b => b.Operator)
+        if (filter.Type is not null) query = query.Where(a => a.AlertType == filter.Type);
+        if (filter.Severity is not null) query = query.Where(a => a.Severity == filter.Severity);
+        var page = await Search(query, filter).Include(a => a.Batch).ThenInclude(b => b.Operator)
             .OrderByDescending(a => a.RaisedAt).ThenByDescending(a => a.CareRecordId).ToPagedAsync(paging, ct);
         var statuses = await mine.GroupBy(a => a.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
         return new AlertPage(page.Items.Select(Response).ToList(), page.Page, page.PageSize, page.Total, statuses);
+    }
+
+    /// <summary>Từ khoá và ngày phát sinh, chung cho danh sách của hộ nuôi và của Admin.</summary>
+    private IQueryable<Alert> Search(IQueryable<Alert> alerts, DatedSearchQuery filter)
+    {
+        foreach (var (word, code) in filter.Words())
+        {
+            var id = PagingExtensions.AsId(code);
+            var lots = db.Batches.Matching(word);
+            alerts = alerts.Where(a => a.CareRecordId == id || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(word) || lots.Any(b => b.BatchId == a.BatchId));
+        }
+        return alerts.InDays(filter, a => a.RaisedAt);
     }
 
     public async Task<IReadOnlyList<AlertResponse>> ListInvestorAsync(string code, string? status, CancellationToken ct)

@@ -52,6 +52,7 @@ public sealed class SettlementPayoutService(
             await SettlementService.CancelDebtCodesAsync(db, s.BatchId, now, ct);
         }
 
+        if (isP) await DirectSupplierPay.RequirePaidAsync(db, s.Batch, ct);
         await settlements.RequireCurrentMidCycleAsync(s.Batch, s, ct);
 
         // 4B / GN18–GN19: chặn duyệt quyết toán khi còn lệnh giải ngân đang chờ/lỗi/tranh chấp hoặc còn tiền tiết kiệm mua cua chưa đối soát đủ.

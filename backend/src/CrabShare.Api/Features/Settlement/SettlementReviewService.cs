@@ -2,6 +2,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -147,8 +148,11 @@ public sealed class SettlementReviewService(AppDbContext db, ICurrentUser me, IA
     {
         var query = db.Settlements.AsNoTracking().Where(s => s.Status != "Draft");
         if (!string.IsNullOrWhiteSpace(filter.BatchCode)) query = query.Where(s => s.Batch.BatchCode == filter.BatchCode);
-        if (filter.Term() is { } term)
-            query = query.Where(s => s.Batch.BatchCode.Contains(term) || EF.Functions.Collate(s.Batch.Title, PagingExtensions.NoAccent).Contains(term));
+        foreach (var (word, _) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            query = query.Where(s => lots.Any(b => b.BatchId == s.BatchId));
+        }
         return query;
     }
 

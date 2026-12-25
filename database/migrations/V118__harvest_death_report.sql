@@ -1,4 +1,4 @@
--- V117 — Người nuôi báo cua chết trong buổi kiểm thu hoạch (WF03): báo cáo chờ người kiểm kết luận, chưa trừ tồn, chưa đóng hộp.
+-- V118 — Người nuôi báo cua chết trong buổi kiểm thu hoạch (WF03): báo cáo chờ người kiểm kết luận, chưa trừ tồn, chưa đóng hộp.
 -- Dùng lại bảng sự cố của V111. Ảnh là ảnh bằng chứng người nuôi đã chụp trong ứng dụng.
 
 ALTER TABLE dbo.harvest_incident ADD

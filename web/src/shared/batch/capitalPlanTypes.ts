@@ -107,8 +107,8 @@ export interface CapitalPlanSummaryResponse {
 export const MIN_FEED_PRICE_PEERS = 5
 
 export const PAYOUT_MODE_LABEL: Record<string, string> = {
-  DirectToSupplier: 'Trả thẳng Nhà cung cấp (sau QC)',
-  CreditReimburseOperator: 'Hoàn ứng / Mua chịu theo đợt QC',
+  DirectToSupplier: 'CrabShare trả thẳng nhà cung cấp',
+  CreditReimburseOperator: 'Mua chịu, tiền về hộ nuôi',
 }
 
 export const COST_BEHAVIOR_LABEL: Record<string, string> = {

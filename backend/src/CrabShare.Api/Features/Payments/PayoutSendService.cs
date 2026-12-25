@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Features.Holding;
 using CrabShare.Api.Features.Sourcing;
 using CrabShare.Api.Infrastructure.Email;
@@ -63,10 +64,19 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 if (await db.ProcurementOrders.AnyAsync(po => po.BatchId == batch.BatchId &&
                     (po.ProcurementCaseStatus == "Reconciliation" || po.ProcurementCaseStatus == "ManualReview" || po.ProcurementCaseStatus == "Closed"), ct))
                     throw new BusinessRuleException("payment.procurement_stopped", "Lô đang đối soát dừng mua nguồn.");
-                if (batch.LiquidationStartedAt is not null || batch.Status == "Liquidating")
+                if (instruction.ProcurementOrderId is not null)
+                {
+                    // Tiền cua của hàng QC đã nhận: Lô thanh lý, đang biểu quyết hay cua chết sau đó vẫn phải trả nhà cung cấp.
+                    var supplier = await DirectSupplierPay.EvaluateAsync(db, batch, ct);
+                    if (supplier.Instruction?.PaymentRecordId != instruction.PaymentRecordId || supplier.OnHold || supplier.AwaitingReview
+                        || supplier.PlatformDue != (long)instruction.Amount)
+                        throw new BusinessRuleException("payment.supplier_amount_changed",
+                            "Số tiền phải trả nhà cung cấp đã đổi từ lúc duyệt. Mở Giải ngân, mục Trả nhà cung cấp để duyệt lại.");
+                }
+                else if (batch.LiquidationStartedAt is not null || batch.Status == "Liquidating")
                     throw new BusinessRuleException("payment.batch_liquidating",
                         "Lô đã chuyển thanh lý sớm; không gửi lệnh giải ngân thường chưa chuyển.");
-                if (await LiquidationHold.CheckAsync(db, batch, ct) is { } hold)
+                else if (await LiquidationHold.CheckAsync(db, batch, ct) is { } hold)
                     throw new BusinessRuleException("payment.liquidation_vote_pending", hold);
 
                 DisbursementTranche? tranche = instruction.TrancheId is { } tid
@@ -79,7 +89,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                     throw new BusinessRuleException("payment.batch_stopped",
                         "Lô đã dừng nuôi vì không còn cua sống; không gửi lệnh mốc giữa vụ chưa chuyển. Admin đối soát rồi kết luận ở màn Duyệt giải ngân.");
 
-                if (batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
+                if (instruction.ProcurementOrderId is null && batch is { BatchMode: "P", HasHolding: true } && batch.IsCreditA1())
                 {
                     var (mmBlocking, mmReason, _) = await HoldingService.CheckUnresolvedMassMortalityAsync(db, batch.BatchId, parameters, sendNow, ct);
                     if (mmBlocking)
@@ -91,12 +101,13 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                             .FirstOrDefaultAsync(t => t.BatchId == batch.BatchId && t.MilestoneKind == "Receipt", ct);
                         if (receiptTranche is not null)
                         {
+                            var m1Amount = await DirectSupplierPay.OperatorAmountAsync(db, batch, receiptTranche, ct);
                             var m1Ok = await db.PaymentInstructions.AsNoTracking().AnyAsync(i =>
                                 i.TrancheId == receiptTranche.PaymentRecordId
                                 && i.InstructionType == "Disbursement"
                                 && i.Status == "Succeeded"
                                 && i.BatchAccountId == instruction.BatchAccountId
-                                && i.Amount == receiptTranche.PlannedAmount, ct);
+                                && i.Amount == m1Amount, ct);
                             if (!m1Ok)
                                 throw new BusinessRuleException("payment.m1_not_succeeded",
                                     "Chưa thể gửi lệnh mốc 2 vì lệnh giải ngân mốc 1 chưa xác nhận chuyển tiền thành công.");
@@ -106,6 +117,8 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                                     "Bằng chứng ảnh thả của mốc 1 bị từ chối hoặc gắn cờ; Admin kết luận ở màn Duyệt giải ngân trước khi gửi lệnh mốc 2.");
                         }
 
+                        if (batch.PaysSupplierDirectly() && (await DirectSupplierPay.EvaluateAsync(db, batch, ct)).PlatformDue > 0)
+                            throw new BusinessRuleException("payment.supplier_unpaid", "Tiền cua chưa chuyển xong cho nhà cung cấp; trả nhà cung cấp trước khi gửi lệnh mốc 2.");
                         var payables = await SupplierPayableService.EvaluateBatchPayablesAsync(db, batch.BatchId, sendNow, ct);
                         if (payables.HasBlockingOverdue)
                             throw new BusinessRuleException("payment.payable_overdue",
@@ -126,11 +139,13 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                         "Tài khoản nhận tiền cần đang hoạt động và đã đối chiếu tên.");
                 var recipient = payout.OwnerUserId is { } userId
                     ? await recipients.ForUserAsync(userId, ct)
+                    : payout.OwnerPartyId is { } partyId
+                    ? await recipients.ForPartyAsync(partyId, ct)
                     : await recipients.ForOperatorAsync(payout.OwnerOperatorId!.Value, ct);
                 if (!recipient.Verified)
                     throw new BusinessRuleException("payment.recipient_unverified",
                         "Hồ sơ người nhận tiền cần được xác minh trước khi gửi lệnh chi.");
-                if (!LegalNames.Match(recipient.LegalName, payout.AccountHolderName))
+                if (payout.OwnerPartyId is null && !LegalNames.Match(recipient.LegalName, payout.AccountHolderName))
                     throw new BusinessRuleException("payment.payout_name_mismatch",
                         "Tên chủ tài khoản chưa khớp tên pháp lý hiện tại. Cần đối chiếu lại tài khoản nhận tiền.");
             }
@@ -178,7 +193,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
 
             if (paid)
             {
-                await AfterPaidAsync(instruction, now, ct);
+                await AfterPaidAsync(instruction, reference, now, ct);
                 notify = await NotifyInfoAsync(instruction, payout, reference, ct);
             }
 
@@ -260,7 +275,7 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
                 instruction.Status, type = instruction.InstructionType, amount = (long)instruction.Amount, reference = n.Reference,
                 providerTransactionId = n.ProviderTxnId, n.OccurredAt,
             }, now, ct);
-            await AfterPaidAsync(instruction, now, ct);
+            await AfterPaidAsync(instruction, n.Reference, now, ct);
             notify = await NotifyInfoAsync(instruction, await ResolvePayoutAsync(instruction, ct), n.Reference, ct);
             return new PayoutWebhookResult(PayoutWebhookResult.Confirmed, instruction.PaymentRecordId, instruction.Status, transaction.PaymentRecordId);
         }, ct);
@@ -287,9 +302,14 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
         return payout;
     }
 
-    /// <summary>Việc theo sau khi trung gian xác nhận đã chi: khoản góp của lô huỷ sang Refunded, đóng quyết toán và Lô.</summary>
-    private async Task AfterPaidAsync(PaymentInstruction instruction, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Việc theo sau khi trung gian xác nhận đã chi: khép công nợ nhà cung cấp, khoản góp của lô huỷ sang Refunded, đóng quyết toán và Lô.</summary>
+    private async Task AfterPaidAsync(PaymentInstruction instruction, string reference, DateTimeOffset now, CancellationToken ct)
     {
+        if (instruction.ProcurementOrderId is not null)
+        {
+            await DirectSupplierPay.RecordPaidAsync(db, audit, instruction, reference, now, ct);
+            return;
+        }
         if (instruction.InstructionType == "Refund" && instruction.BatchAccount.Batch.Status == "Cancelled" &&
             await db.ProcurementOrders.AnyAsync(po => po.BatchId == instruction.BatchAccount.BatchId && po.ProcurementCaseStatus == "Closed", ct))
         {
@@ -371,14 +391,18 @@ public sealed class PayoutSendService(AppDbContext db, IAuditLog audit, TimeProv
     }
 
     /// <summary>Giao dịch tiền vào chưa khớp được khoản thu, hoặc đến trễ (đã lập lệnh hoàn), để admin đối soát tay.</summary>
-    public async Task<PagedResult<UnmatchedTransactionResponse>> ListUnmatchedAsync(SearchQuery filter, PageQuery paging, CancellationToken ct)
+    public async Task<PagedResult<UnmatchedTransactionResponse>> ListUnmatchedAsync(UnmatchedTransactionQuery filter, PageQuery paging, CancellationToken ct)
     {
         var rows = db.ProviderTransactions.AsNoTracking().Where(t => t.Direction == "In" && t.MatchStatus != "Matched");
-        if (filter.Term() is { } term)
+        if (filter.MatchStatus is not null) rows = rows.Where(t => t.MatchStatus == filter.MatchStatus);
+        rows = rows.InDays(filter, t => t.OccurredAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var id = PagingExtensions.AsId(term);
-            rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == id || t.ProviderTxnId.Contains(term) || t.BatchAccount.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(term) || t.PaymentRequest!.ReferenceCode.Contains(term));
+            var id = PagingExtensions.AsId(code);
+            var amount = PagingExtensions.AsAmount(word);
+            var lots = db.Batches.Matching(word);
+            rows = rows.Where(t => t.PaymentRecordId == id || t.Amount == amount || t.ProviderTxnId.Contains(code) || lots.Any(b => b.BatchId == t.BatchAccount.BatchId)
+                || EF.Functions.Collate(t.ReferenceCode!, PagingExtensions.NoAccent).Contains(word) || t.PaymentRequest!.ReferenceCode.Contains(code));
         }
         return await rows.OrderByDescending(t => t.PaymentRecordId)
             .Select(t => new UnmatchedTransactionResponse(

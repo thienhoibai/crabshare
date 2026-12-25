@@ -89,7 +89,8 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         long pricePerKg = 250_000L,
         long feedVnd = 500_000L,
         long utilitiesVnd = 500_000L,
-        object[]? milestones = null)
+        object[]? milestones = null,
+        Func<Br15Fixture.Farmer, string, long, Task>? beforeSubmit = null)
     {
         var farmer = await f.CreateFarmerAsync(slots: slots);
         await f.CreateUserAsync($"QC GN {f.Next()}", Roles.QcInspector);
@@ -135,6 +136,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var withProof = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/supplier-agreement-proof", form));
         var termsVersion = withProof.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
 
+        if (beforeSubmit is not null) await beforeSubmit(farmer, code, supId);
         await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new
         {
             termsVersion,
@@ -436,10 +438,10 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         return await PostSiteVisitReportAsync(visit, string.Join(',', visit.RequiredBoxes), visit.RequiredBoxes.Length);
     }
 
-    private async Task<BatchCtx> PrepareMidCycleBatchAsync(int count = 10, int days = 30, long feedVnd = 500_000L, long utilitiesVnd = 500_000L)
+    private async Task<BatchCtx> PrepareMidCycleBatchAsync(int count = 10, int days = 30, long feedVnd = 500_000L, long utilitiesVnd = 500_000L, BatchCtx? opened = null)
     {
         ResetClock();
-        var ctx = await OpenV2BatchAsync(planned: count, funded: count, slots: count + 5, holdingDays: days, feedVnd: feedVnd, utilitiesVnd: utilitiesVnd);
+        var ctx = opened ?? await OpenV2BatchAsync(planned: count, funded: count, slots: count + 5, holdingDays: days, feedVnd: feedVnd, utilitiesVnd: utilitiesVnd);
         await StockOnSiteAsync(ctx, count);
         var (_, inst1) = await ReleaseM1Async(ctx);
         await SetInstructionStatusAsync(inst1, "Succeeded", writeOutTxn: true);
@@ -1092,9 +1094,9 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
     // ==================== GN21–GN24: ẢNH HỘP TRỐNG & GHI LÙI GIỜ CHẾT KHÔNG MỞ ĐƯỢC M2 ====================
 
     /// <summary>Lô đã đủ mọi điều kiện M2; mỗi ca chỉ làm hỏng đúng một điều kiện.</summary>
-    private async Task<BatchCtx> PrepareM2ReadyBatchAsync(bool siteVisit = true)
+    private async Task<BatchCtx> PrepareM2ReadyBatchAsync(bool siteVisit = true, BatchCtx? opened = null)
     {
-        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L);
+        var ctx = await PrepareMidCycleBatchAsync(count: 10, days: 20, feedVnd: 400_000L, utilitiesVnd: 600_000L, opened: opened);
         await using (var db = f.OpenDb())
         {
             foreach (var p in await db.SupplierPayables.Where(x => x.BatchId == ctx.BatchId).ToListAsync())
@@ -1503,7 +1505,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         Assert.True((await Br15Fixture.Body(await farmer.GetAsync($"/api/operators/me/evidence/{flagged}"))).GetProperty("canReplace").GetBoolean());
 
         f.Clock.Advance(TimeSpan.FromMinutes(20));
-        var replacement = (await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg(), replaces: flagged))).GetProperty("id").GetInt64();
+        var replacement = (await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", UnlikeAnyOtherJpeg(), replaces: flagged))).GetProperty("id").GetInt64();
 
         // Hộp đã có ảnh hợp lệ nhưng ảnh gốc vẫn bị cờ cho tới khi Kiểm định viên kết luận.
         await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");

@@ -54,9 +54,9 @@ public sealed class HarvestIncident
     [Column("note"), MaxLength(500)] public string? Note { get; set; }
     [Column("photo_uri"), MaxLength(500)] public string? PhotoUri { get; set; }
     [Column("photo_type"), MaxLength(100), Unicode(false)] public string? PhotoType { get; set; }
-    /// <summary>V117 — Báo cua chết: ảnh bằng chứng người nuôi gửi. Cùng ảnh gửi lại không mở thêm báo cáo.</summary>
+    /// <summary>V118 — Báo cua chết: ảnh bằng chứng người nuôi gửi. Cùng ảnh gửi lại không mở thêm báo cáo.</summary>
     [Column("evidence_id")] public long? EvidenceId { get; set; }
-    /// <summary>V117 — Báo cua chết: thời điểm chết người nuôi khai, thành giờ của sự kiện khi người kiểm xác nhận.</summary>
+    /// <summary>V118 — Báo cua chết: thời điểm chết người nuôi khai, thành giờ của sự kiện khi người kiểm xác nhận.</summary>
     [Column("occurred_at"), Precision(3)] public DateTimeOffset? OccurredAt { get; set; }
     [Column("latitude"), Precision(9, 6)] public decimal? Latitude { get; set; }
     [Column("longitude"), Precision(9, 6)] public decimal? Longitude { get; set; }
