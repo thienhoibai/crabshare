@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Infrastructure.Email;
@@ -33,7 +34,7 @@ public sealed class HarvestOutbox(AppDbContext db, InboxWriter inbox, IEmailSend
     {
         var queued = pending.ToList();
         pending.Clear();
-        foreach (var (to, id, message, mail) in queued)
+        foreach (var (to, id, original, mail) in queued)
         {
             try
             {
@@ -45,8 +46,10 @@ public sealed class HarvestOutbox(AppDbContext db, InboxWriter inbox, IEmailSend
                         .Select(m => m.UserId).ToListAsync(ct),
                     _ => [id],
                 };
-                var fresh = await inbox.PushAsync(me.IsAuthenticated ? users.Where(u => u != me.UserId) : users, message, ct);
+                var fresh = await inbox.PushAsync(me.IsAuthenticated ? users.Where(u => u != me.UserId) : users, original, ct);
                 if (!mail || fresh.Count == 0) continue;
+                var named = await LotNames.ForAsync(db, [original.Title, original.Body], ct);
+                var message = original with { Title = named(original.Title), Body = named(original.Body) };
                 var baseUrl = (options.Value.WebBaseUrl ?? "").TrimEnd('/');
                 foreach (var u in await db.AppUsers.AsNoTracking().Where(u => fresh.Contains(u.UserId) && u.Status == "Active")
                              .Select(u => new { u.Email, u.FullName }).ToListAsync(ct))
@@ -58,7 +61,7 @@ public sealed class HarvestOutbox(AppDbContext db, InboxWriter inbox, IEmailSend
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                log.LogWarning(ex, "Không gửi được thông báo thu hoạch '{Title}'", message.Title);
+                log.LogWarning(ex, "Không gửi được thông báo thu hoạch '{Title}'", original.Title);
             }
         }
     }

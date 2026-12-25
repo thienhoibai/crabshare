@@ -7,6 +7,7 @@ import type { AdminVisitActionRequest, AdminVisitResponse, AdminVisitSlotOption 
 import {
   DateInput, Field, OpBtn, OpConfirm, OpError, OpKv, OpLoading, OpNote, RadioCards, Select, formatDate, formatDateTime, useGet, useSend,
 } from '../../../shared/ui/console'
+import { useLotNames } from '../../../shared/lots/lots'
 import { ReasonField, vnDate } from '../adminPartA'
 
 export type VisitAction = 'Arrange' | 'Retry' | 'Reschedule' | 'Revoke' | 'Recheck'
@@ -63,6 +64,7 @@ function slotHint(slot: AdminVisitSlotOption) {
 
 export default function VisitActionDialog({ batchCode, action, onClose }: VisitTarget & { onClose: () => void }) {
   const text = ACTIONS[action]
+  const lot = useLotNames().lot(batchCode)
   const base = `/api/admin/batches/${encodeURIComponent(batchCode)}/mid-cycle-visit`
   // Luôn hỏi lại khi mở hộp thoại: phiên bản đang nằm trong bộ nhớ đệm có thể đã cũ.
   const visit = useGet<AdminVisitResponse>(base, undefined, { staleTime: 0 })
@@ -79,7 +81,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
   // Đổi khung thì giữ người đã chọn; người đó kín lịch thì báo tại chỗ, không lặng lẽ quay về bốc ngẫu nhiên.
   const named = slot?.qcs.find((q) => String(q.qcUserId) === qcUserId)
   const send = useSend<AdminVisitResponse, AdminVisitActionRequest>('post', `${base}/actions`, {
-    quietError: true, success: `${text.done} · Lô ${batchCode}.`, onSuccess: onClose,
+    quietError: true, success: `${text.done} · ${lot}.`, onSuccess: onClose,
   })
 
   const allowed = v?.allowedActions.includes(action) ?? false
@@ -94,7 +96,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
   return (
     <OpConfirm
       title={text.title}
-      sub={`Lô ${batchCode}${v?.siteName ? ` · ${v.siteName}` : ''}`}
+      sub={`${lot}${v?.siteName ? ` · ${v.siteName}` : ''}`}
       confirmLabel={text.confirm}
       variant={text.variant}
       pending={send.isPending}

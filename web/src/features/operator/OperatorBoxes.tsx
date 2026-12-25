@@ -604,7 +604,7 @@ export default function OperatorBoxes() {
         >
           <option value="">Mọi Lô</option>
           {activeHoldingBatches.map((b) => (
-            <option key={b.batchCode} value={b.batchCode}>{b.batchCode}</option>
+            <option key={b.batchCode} value={b.batchCode}>{b.title}</option>
           ))}
         </Select>
         <Input
@@ -672,7 +672,7 @@ export default function OperatorBoxes() {
             <OpBtn onClick={() => { setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
         ) : batchCode && visibleItems.length === 0 ? (
-          <OpEmpty title={`Lô ${batchCode} chưa có hộp nào đang sử dụng`}>
+          <OpEmpty title="Lô này chưa có hộp nào đang sử dụng">
             <p className="rd-muted">Chọn lại “Mọi Lô” để xem hết hộp của trại, hoặc vào tab Lưu nuôi để xếp cua vào hộp.</p>
             <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
               <OpBtn type="button" variant="ghost" onClick={() => setBatchCode('')}>Xem mọi Lô</OpBtn>

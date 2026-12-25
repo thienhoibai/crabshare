@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { OpBadge, OpBtn, OpNote, OpPanel, OpTable, errorMessage, formatDateTime, formatVnd, http, useGet } from '../../shared/ui/console'
+import { shortCode } from '../../shared/lib/shortCode'
 
 interface CaseSummary {
   batchCode: string
@@ -107,7 +108,7 @@ function CaseCard({ row, refresh }: { row: CaseSummary; refresh: () => void }) {
   }
 
   return (
-    <OpPanel title={`Hồ sơ mua nguồn · ${row.poNo}`} subtitle={row.initialDeliveryDueAt ? `Hạn giao lần đầu ${formatDateTime(row.initialDeliveryDueAt)}` : undefined}>
+    <OpPanel title={`Hồ sơ mua nguồn · ${shortCode(row.poNo)}`} subtitle={row.initialDeliveryDueAt ? `Hạn giao lần đầu ${formatDateTime(row.initialDeliveryDueAt)}` : undefined}>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         {row.procurementCaseStatus && <OpBadge tone="warn">{row.procurementCaseStatus}</OpBadge>}
         {row.procurementEscalatedAt && <OpBadge tone="danger">Đã chuyển cấp SLA</OpBadge>}

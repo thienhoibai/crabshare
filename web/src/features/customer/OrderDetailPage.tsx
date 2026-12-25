@@ -21,6 +21,8 @@ import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
 
@@ -218,9 +220,9 @@ export default function OrderDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href={inInvestorPortal() ? `/investor/portfolio/${encodeURIComponent(o.batchCode)}?tab=offtake` : ordersHref()}><ArrowLeft size={16} /> {inInvestorPortal() ? `Lô ${o.batchCode}` : ordersTitle()}</OpBack>}
-        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
-        title={`Đơn ${o.orderNo}`}
+        crumb={<OpBack href={inInvestorPortal() ? `/investor/portfolio/${encodeURIComponent(o.batchCode)}?tab=offtake` : ordersHref()}><ArrowLeft size={16} /> {inInvestorPortal() ? <LotName code={o.batchCode} title={batch.data?.title} /> : ordersTitle()}</OpBack>}
+        eyebrow={<>{o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · <LotName code={o.batchCode} title={batch.data?.title} /></>}
+        title={`Đơn ${shortCode(o.orderNo)}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
           depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : customerOrderStatus(o) ? <OpBadge tone={o.unpaidDebt ? 'danger' : undefined}>{customerOrderStatus(o)}</OpBadge> : <StatusBadge kind="order" value={o.status} />}
       />
@@ -334,11 +336,11 @@ export default function OrderDetailPage() {
           ]} />
           {traceUrl && (
             <a className="op-tile" href={`/trace/${encodeURIComponent(d?.traceCode ?? '')}`}>
-              <QRCodeSVG value={traceUrl} size={72} level="M" marginSize={1} title={`Mã QR truy xuất của đơn ${o.orderNo}`} />
+              <QRCodeSVG value={traceUrl} size={72} level="M" marginSize={1} title={`Mã QR truy xuất của đơn ${shortCode(o.orderNo)}`} />
               <span><b>QR truy xuất của đơn</b><small>Mở trang truy xuất</small></span>
             </a>
           )}
-          <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
+          <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem <LotName code={o.batchCode} /></a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
             <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>
@@ -347,7 +349,7 @@ export default function OrderDetailPage() {
       </div>
 
       {cancelling && (
-        <OpConfirm title={`Huỷ đơn ${o.orderNo}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
+        <OpConfirm title={`Huỷ đơn ${shortCode(o.orderNo)}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
           disabled={cancellationClosed} onConfirm={() => { if (cutoff === null || Date.now() < cutoff) cancel.mutate({ reason: reason.trim() || null }) }} onClose={() => setCancelling(false)}>
           <OpNote tone={cancellationClosed ? 'danger' : consequence.tone}>{cancellationClosed ? cutoffText : consequence.text}</OpNote>
           <Field label="Lý do huỷ (không bắt buộc)">

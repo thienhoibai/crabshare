@@ -10,6 +10,7 @@ import {
 import { useSpecName } from '../../../shared/api/useSizeName'
 import { dueText, enc, fmtKg } from './common'
 import './sales.css'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 type Tab = 'open' | 'answered' | 'escalated' | 'closed' | 'all'
 
@@ -60,7 +61,7 @@ export default function ClaimsPage() {
                 label="Lọc khiếu nại"
               />
               <div className="op-toolbar">
-                <SearchBox label="Tìm khiếu nại" placeholder="Người nhận, số điện thoại, tên Lô hoặc mã đơn" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm khiếu nại" placeholder="Người nhận, số điện thoại hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
                 <Select aria-label="Vấn đề" value={issueType} onChange={(e) => filters.set({ issueType: e.target.value })}>
                   <option value="">Mọi vấn đề</option>
                   {options('issueType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -81,7 +82,7 @@ export default function ClaimsPage() {
                             onClick={() => filters.set({ kn: c.claimNo, page })}
                             media={<OpIcon tone={c.status === 'Open' ? 'warn' : 'mute'}><MessageSquareWarning size={20} /></OpIcon>}
                             title={`${label('issueType', c.issueType)} · ${affected(c)}`}
-                            sub={`${label('claimType', c.claimType)} · đơn ${c.orderNo}`}
+                            sub={`${label('claimType', c.claimType)} · đơn ${shortCode(c.orderNo)}`}
                             mid={due ? <span className={due.late ? 'op-danger' : 'op-warn'}>{due.late ? 'Quá hạn' : `Phản hồi ${due.text}`}</span> : null}
                             end={<StatusBadge kind="claim" value={c.status} />}
                           />
@@ -114,12 +115,12 @@ function ClaimDetail({ claimNo }: { claimNo: string }) {
               <span className="op-inline"><OpBadge tone="info">{label('claimType', c.claimType)}</OpBadge><OpBadge tone="warn">{label('issueType', c.issueType)}</OpBadge></span>
               <StatusBadge kind="claim" value={c.status} />
             </div>
-            <AuthImage path={`/api/claims/${enc(c.claimNo)}/photo`} alt={`Ảnh khiếu nại ${c.claimNo}`} />
+            <AuthImage path={`/api/claims/${enc(c.claimNo)}/photo`} alt={`Ảnh khiếu nại ${shortCode(c.claimNo)}`} />
             <p>{c.description}</p>
             <OpDl items={[
               { label: 'Bị ảnh hưởng', value: affected(c) },
               { label: 'Quy cách', value: specName(c.specCode) },
-              { label: 'Chuyến giao', value: <a className="op-link op-mono" href={`/operator/deliveries/${enc(c.shipmentNo)}`}>{c.shipmentNo}</a> },
+              { label: 'Chuyến giao', value: <a className="op-link op-mono" href={`/operator/deliveries/${enc(c.shipmentNo)}`}>{shortCode(c.shipmentNo)}</a> },
               ...(due ? [{ label: 'Hạn phản hồi', value: <span className={due.late ? 'op-danger' : 'op-warn'}>{formatDateTime(c.responseDueAt)} ({due.text})</span> }] : []),
               ...(c.refundAmount !== null ? [{ label: `Hoàn cho khách (${fmtKg(c.refundKg)})`, value: <Money value={c.refundAmount} />, total: true }] : []),
             ]} />

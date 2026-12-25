@@ -1,6 +1,7 @@
 /* Mở các trang trong danh sách *_PAGES với dữ liệu mặc định. Kiểm tra trạng thái ban đầu của các cổng có bài kiểm tra tải trang,
-   mở hết phần giải thích sau nút (i), rồi soát toàn bộ chữ của trang để tìm các cụm hứa lợi nhuận hoặc số quy tắc nghiệp vụ.
+   mở hết phần giải thích sau nút (i), rồi soát toàn bộ chữ của trang để tìm các cụm hứa lợi nhuận hoặc số quy tắc nghiệp vụ, và tìm mã Lô: mọi trang phải gọi Lô bằng tên.
    Ngoài spec này, fixture `api` cũng soát màn hình cuối của mọi test (xem support/app.ts). */
+import { readFileSync } from 'node:fs'
 import { TOKEN, expect, forbiddenWords, signIn, test, type Api, type Page, type PageUnderTest } from './support/app'
 import { ADMIN_PAGES, mockAdmin } from './support/admin'
 import { CUSTOMER_PAGES, mockCustomer } from './support/customer'
@@ -16,6 +17,13 @@ const QC_MENU: [prefix: string, label: string][] = [
   ['/qc/standards', 'Chuẩn phân hạng'],
   ['/qc', 'Tất cả việc'],
 ]
+
+/** Máy chủ biết tên của mọi Lô trong dữ liệu mẫu, nên mã Lô còn thấy trên màn hình là chỗ quên đổi sang tên. */
+const LOT_CODE = /\b(?:[PTA]|CS)-\d{4}-[A-Z]?\d{1,2}\b/g
+const LOT_NAMES = ['admin', 'customer', 'investor', 'operator', 'public', 'qc']
+  .flatMap((file) => readFileSync(new URL(`./support/${file}.ts`, import.meta.url), 'utf8').match(LOT_CODE) ?? [])
+  .filter((code, i, all) => all.indexOf(code) === i)
+  .map((code, i) => ({ code, title: `Cua gạch vụ thứ ${i + 1}` }))
 
 const AREAS: {
   name: string
@@ -63,8 +71,9 @@ test('bộ soát chữ nhận ra đúng các cụm bị cấm', { tag: '@smoke' 
 for (const area of AREAS) {
   test.describe(`cổng ${area.name}`, () => {
     for (const target of area.pages) {
-      test(`${target.path} không có ROI, lợi suất, lợi nhuận kỳ vọng hay số quy tắc`, async ({ page, api }) => {
+      test(`${target.path} không có ROI, lợi suất, lợi nhuận kỳ vọng, số quy tắc hay mã Lô`, async ({ page, api }) => {
         area.mock(api)
+        api.get('/api/batches/names', LOT_NAMES)
         if (target.role) await signIn(page, target.role)
         await page.goto(target.path)
         // Responsive financial records have desktop and mobile markup; check the visible version.
@@ -82,6 +91,7 @@ for (const area of AREAS) {
         }
         await expect(page.locator('button.op-help:not(.bf-info__btn)[aria-expanded="false"]')).toHaveCount(0)
         expect(await forbiddenWords(page)).toEqual([])
+        await expect.poll(async () => (await page.locator('body').innerText()).match(LOT_CODE) ?? []).toEqual([])
       })
     }
   })

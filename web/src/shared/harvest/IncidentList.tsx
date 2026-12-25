@@ -3,6 +3,7 @@
 import type { ReactNode } from 'react'
 import type { HarvestIncidentView } from '../api/api.gen'
 import { AuthImage, OpBadge, formatDateTime } from '../ui/console'
+import { shortCode } from '../lib/shortCode'
 
 const RESOLUTION: Record<string, string> = {
   Accepted: 'Đã có người nhận lịch', Arrived: 'Người kiểm đã đến', Approved: 'Đã chấp nhận vị trí', Rejected: 'Không chấp nhận vị trí',
@@ -25,7 +26,7 @@ export function IncidentList({ incidents, actions }: { incidents: HarvestInciden
         return (
           <li key={i.id} className="op-stack" style={{ gap: 6 }} data-testid={`incident-${i.id}`}>
             <div className="op-inline" style={{ flexWrap: 'wrap', gap: 8 }}>
-              <b>{i.kindLabel}{i.crabCode ? ` · ${i.crabCode}` : ''}{i.slotCode ? ` · hộp ${i.slotCode}` : ''}</b>
+              <b>{i.kindLabel}{i.crabCode ? ` · ${shortCode(i.crabCode)}` : ''}{i.slotCode ? ` · hộp ${i.slotCode}` : ''}</b>
               {open
                 ? <OpBadge tone={i.overdue || i.severity === 'Urgent' ? 'danger' : 'warn'}>{i.overdue ? 'Quá hạn' : i.status === 'AwaitingDeathRecord' ? 'Chờ ghi nhận chết' : 'Đang xử lý'}</OpBadge>
                 : <OpBadge tone="mute">{RESOLUTION[i.resolution ?? ''] ?? 'Đã đóng'}</OpBadge>}
@@ -40,8 +41,8 @@ export function IncidentList({ incidents, actions }: { incidents: HarvestInciden
             {i.resolutionNote && <small className="rd-muted">Quản trị viên: {i.resolutionNote}</small>}
             {(i.hasPhoto || i.hasExplanationPhoto) && (
               <div className="op-inline" style={{ gap: 8 }}>
-                {i.hasPhoto && <AuthImage path={photo('report')} alt={`Ảnh hộp trống ${i.crabCode ?? ''}`} square />}
-                {i.hasExplanationPhoto && <AuthImage path={photo('explanation')} alt={`Ảnh giải trình ${i.crabCode ?? ''}`} square />}
+                {i.hasPhoto && <AuthImage path={photo('report')} alt={`Ảnh hộp trống ${shortCode(i.crabCode) ?? ''}`} square />}
+                {i.hasExplanationPhoto && <AuthImage path={photo('explanation')} alt={`Ảnh giải trình ${shortCode(i.crabCode) ?? ''}`} square />}
               </div>
             )}
             {actions?.(i)}

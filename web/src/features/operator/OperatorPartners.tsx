@@ -108,7 +108,7 @@ export default function OperatorPartners() {
               rows={rows}
               rowKey={(p) => p.partyId}
               columns={[
-                { key: 'name', header: 'Đối tác', cell: (p) => <><b>{p.legalName}</b><br /><small className="op-mono rd-muted">{p.partyCode}</small></> },
+                { key: 'name', header: 'Đối tác', cell: (p) => <b>{p.legalName}</b> },
                 { key: 'type', header: 'Loại', cell: (p) => label('partyType', p.partyType) },
                 { key: 'status', header: 'Xác minh', cell: (p) => <StatusBadge kind="verification" value={p.verificationStatus} /> },
               ]}

@@ -8,6 +8,7 @@ import type { ApproveDecisionRequest, GradeDecisionResponse } from '../../shared
 import { OpBtn, OpNote, http, label, toFormData, toast } from '../../shared/ui/console'
 import { RefreshCw } from '../../shared/ui/icons'
 import { useMyId } from './qc'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export type DecisionAction = 'approve' | 'hold' | 'reject'
 
@@ -79,7 +80,7 @@ export function useDecisionSend<TBody>(d: GradeDecisionResponse, action: Decisio
 
   const differs = (real: GradeDecisionResponse) => {
     setPhase('closed')
-    setNote(`Con ${d.crabCode} hiện là “${label('grade', real.status)}”, khác với thao tác vừa gửi. Xem lại bản mới nhất trước khi làm tiếp.`)
+    setNote(`Con ${shortCode(d.crabCode)} hiện là “${label('grade', real.status)}”, khác với thao tác vừa gửi. Xem lại bản mới nhất trước khi làm tiếp.`)
     void queryClient.invalidateQueries()
     options.onRefused?.()
   }

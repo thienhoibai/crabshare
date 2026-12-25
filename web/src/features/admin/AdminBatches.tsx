@@ -63,7 +63,7 @@ export default function AdminBatches() {
                 empty={status === 'PendingApproval' && !(q || batchMode || crabType || from || to) ? 'Không có Lô nào chờ duyệt' : 'Không có Lô nào khớp'}
                 onRowClick={(r) => navigate(`/admin/batches/${encodeURIComponent(r.batch.batchCode)}`)}
                 columns={[
-                  { key: 'code', header: 'Lô', cell: (r) => <><b>{r.batch.title}</b><br /><small className="rd-muted"><span className="op-mono">{r.batch.batchCode}</span> · {label('crabType', r.batch.crabType)} · {r.operatorName}</small></> },
+                  { key: 'code', header: 'Lô', cell: (r) => <><b>{r.batch.title}</b><br /><small className="rd-muted">{label('crabType', r.batch.crabType)} · {r.operatorName}</small></> },
                   { key: 'mode', header: 'Phương thức', cell: ({ batch: b }) => <StatusBadge kind="batchMode" value={b.batchMode} /> },
                   { key: 'status', header: 'Trạng thái', cell: ({ batch: b }) => <StatusBadge kind="batch" value={b.status} /> },
                   {

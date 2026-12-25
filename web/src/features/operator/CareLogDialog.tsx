@@ -5,6 +5,7 @@
 import { useState } from 'react'
 import type { ProductionLogRequest, ProductionLogResponse, WaterReadingResponse } from '../../shared/api/api.gen'
 import { DecimalInput, Field, OpConfirm, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 type Typed = number | null | undefined
 const one = (value: number | null | undefined) => (value === null || value === undefined ? null : Math.round(value * 10) / 10)
@@ -20,7 +21,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
   const readings = useGet<WaterReadingResponse[]>(`${api}/water-readings`, undefined, { retry: false })
   // Ghi bù: số cảm biến mới nhất không phải số của ngày đó nên không điền sẵn.
   const latest = !logDate && readings.data?.length ? readings.data[readings.data.length - 1] : null
-  const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, { success: `Đã ghi nhật ký Lô ${batchCode}.`, onSuccess: onClose, quietError: true })
+  const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, { success: 'Đã ghi nhật ký của Lô.', onSuccess: onClose, quietError: true })
   const ph = phTyped === undefined ? one(latest?.ph) : phTyped
   const waterTempC = tempTyped === undefined ? one(latest?.temperatureC) : tempTyped
   const salinityPpt = salinityTyped === undefined ? one(latest?.salinityPpt) : salinityTyped
@@ -29,7 +30,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
   return (
     <OpConfirm
       title={logDate ? `Ghi bù nhật ký ${formatDate(logDate)}` : 'Nhật ký hôm nay'}
-      sub={batchTitle ?? batchCode}
+      sub={<LotName code={batchCode} title={batchTitle} />}
       confirmLabel="Ghi nhật ký"
       pending={record.isPending}
       error={record.error}

@@ -7,6 +7,7 @@ import type {
 import { Field, Input, OpBtn, OpConfirm, OpKv, OpNote, OpPanel, Select, TextArea, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 import { atTime, inspectorState, useHarvestVisit, visitWhen } from '../../shared/harvest/visit'
 import { HarvestIncidentsPanel } from './HarvestIncidents'
+import { LotName } from '../../shared/lots/lots'
 
 const SLOTS = [['S06_08', '06:00–08:00'], ['S08_10', '08:00–10:00'], ['S10_12', '10:00–12:00'], ['S14_16', '14:00–16:00'], ['S16_18', '16:00–18:00']] as const
 
@@ -74,7 +75,7 @@ function VisitDialog({ mode, view: v, onClose }: { mode: 'replace' | 'reschedule
   return (
     <OpConfirm
       title={title}
-      sub={`Lô ${v.batchCode} · ${visitWhen(v)}`}
+      sub={<><LotName code={v.batchCode} /> · {visitWhen(v)}</>}
       confirmLabel={title}
       pending={active.isPending}
       error={active.error}

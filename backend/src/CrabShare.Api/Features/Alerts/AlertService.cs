@@ -176,7 +176,8 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
     private static string Snapshot(Alert a) => AuditChain.Snapshot(new { a.BatchId, a.AlertType, a.Severity, a.Message, a.Status,
         a.RaisedAt, a.AckDeadline, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt });
     private static AlertResponse Response(Alert a) => new(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName,
-        a.AlertType, a.Severity, a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt);
+        a.AlertType, a.Severity, LotNames.Use(a.Message, a.Batch.BatchCode, a.Batch.Title), a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy,
+        a.ResponseNote, a.EscalatedAt, BatchTitle: a.Batch.Title);
     private static ForbiddenException Denied() => new("alerts.access_denied", "Bạn không có quyền truy cập cảnh báo này.");
     private static NotFoundException Missing() => new("alerts.not_found", "Không tìm thấy cảnh báo của hộ nuôi.");
     private static void ValidateNote(string note)

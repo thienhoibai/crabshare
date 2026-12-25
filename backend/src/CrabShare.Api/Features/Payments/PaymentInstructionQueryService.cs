@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using System.Linq.Expressions;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Features.Batches;
@@ -56,7 +57,8 @@ public sealed class PaymentInstructionQueryService(AppDbContext db)
         var totals = await db.PaymentInstructions.Where(i => i.Status == "Created" || i.Status == "Failed")
             .GroupBy(i => i.Status).Select(g => new { Status = g.Key, Count = g.Count(), Amount = g.Sum(i => i.Amount) }).ToListAsync(ct);
         var waiting = totals.SingleOrDefault(t => t.Status == "Created");
-        return new PaymentInstructionPage(page.Items, page.Page, page.PageSize, page.Total,
+        var named = await LotNames.ForAsync(db, page.Items.Select(i => i.Note), ct);
+        return new PaymentInstructionPage(page.Items.Select(i => i with { Note = i.Note is { } note ? named(note) : null }).ToList(), page.Page, page.PageSize, page.Total,
             new PaymentInstructionSummary(waiting?.Count ?? 0, (long)(waiting?.Amount ?? 0), totals.SingleOrDefault(t => t.Status == "Failed")?.Count ?? 0),
             statuses);
     }

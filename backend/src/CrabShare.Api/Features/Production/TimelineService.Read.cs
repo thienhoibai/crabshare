@@ -1,3 +1,4 @@
+using CrabShare.Api.Features.Batches;
 using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 
@@ -35,8 +36,9 @@ public sealed partial class TimelineService
         // Same batch scope as AlertService.ListInvestorAsync; admin/audit notes are deliberately absent.
         var alerts = await db.Alerts.AsNoTracking().Where(a => a.BatchId == batchId && a.RaisedAt >= fromAt && a.RaisedAt < to)
             .Select(a => new { AlertId = a.CareRecordId, a.RaisedAt, a.AlertType, a.Severity, a.Message, a.Status, a.AcknowledgedAt, a.EscalatedAt }).ToListAsync(ct);
+        var named = await LotNames.ForAsync(db, alerts.Select(a => a.Message), ct);
         items.AddRange(alerts.Select(a => new TimelineItem($"Alert:{a.AlertId}", "Alert", Id(a.AlertId), BusinessDate(a.RaisedAt), a.RaisedAt, "Raised",
-            Alert: new(a.AlertType, a.Severity, a.Message, a.Status, a.AcknowledgedAt, a.EscalatedAt))));
+            Alert: new(a.AlertType, a.Severity, named(a.Message), a.Status, a.AcknowledgedAt, a.EscalatedAt))));
 
         // BR v1.5: sự kiện từng con cua (BR-142); bỏ phân bổ và nhả phân bổ vì là việc nội bộ của đơn hàng.
         var crabEvents = await (from e in db.InventoryEvents.AsNoTracking()

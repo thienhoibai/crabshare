@@ -8,6 +8,7 @@ import {
   DateRange, Field, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpPanel, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge, TextArea, countOf, formatDateTime, label, options, tone,
   useGet, useSend, useUrlFilters,
 } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 type Filter = 'todo' | 'Acknowledged' | 'Resolved' | 'all'
 /** Nhóm cảnh báo gửi máy chủ của từng mục; Open gồm cả cảnh báo đã chuyển cấp. */
@@ -98,7 +99,7 @@ export default function OperatorAlerts() {
                   </span>
                   <span className="rd-muted">{a.message}</span>
                   <small className={needsReply(a) && isLate(a) ? 'op-danger' : 'rd-muted'}>
-                    <a className="op-link" href={`/operator/batches/${encodeURIComponent(a.batchCode)}`}>{a.batchCode}</a>
+                    <a className="op-link" href={`/operator/batches/${encodeURIComponent(a.batchCode)}`}><LotName code={a.batchCode} /></a>
                     {` · phát lúc ${formatDateTime(a.raisedAt)}`}
                     {needsReply(a) && ` · hạn phản hồi ${formatDateTime(a.ackDeadline)}`}
                   </small>

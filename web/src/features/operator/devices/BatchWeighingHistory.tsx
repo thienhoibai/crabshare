@@ -4,6 +4,7 @@ import {
   AuthImage, Input, OpBtn, OpFacts, OpNote, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge,
   formatDateTime, useGet,
 } from '../../../shared/ui/console'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 export interface WeighingHistoryPage {
   items: SessionResponse[]
@@ -30,9 +31,9 @@ export function BatchWeighingHistory({ code, onSelect, onRemeasure, remeasureDis
     onSelect?.(row.sessionNo)
   }
 
-  return <OpPanel title="Lịch sử cân theo lô" lead={code}>
+  return <OpPanel title="Lịch sử cân của Lô">
     <form className="op-toolbar" onSubmit={(event) => { event.preventDefault(); setSearch(draft.trim()); setPage(1) }}>
-      <Input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Tìm mã cua hoặc mã lượt đo" aria-label="Tìm lượt cân" maxLength={64} />
+      <Input value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="Tìm con cua, ví dụ #004" aria-label="Tìm lượt cân" maxLength={64} />
       <Select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1) }} aria-label="Trạng thái lượt cân">
         <option value="">Tất cả lượt</option>
         <option value="Open">Đang chờ trạm</option>
@@ -48,22 +49,22 @@ export function BatchWeighingHistory({ code, onSelect, onRemeasure, remeasureDis
         <p className="rd-muted">{result.total} lượt khớp bộ lọc. Danh sách tự cập nhật khi trạm gửi kết quả.</p>
         <OpTable rows={result.items} rowKey={(row) => row.sessionNo} empty="Chưa có lượt cân trong lô này"
           columns={[
-            { key: 'crab', header: 'Mã cua', cell: (row) => <><b>{row.gradeAiTag ?? row.crabCode}</b><small className="os-sub">{row.sessionNo}</small></> },
+            { key: 'crab', header: 'Mã cua', cell: (row) => <><b>{shortCode(row.gradeAiTag) ?? shortCode(row.crabCode)}</b><small className="os-sub">{shortCode(row.sessionNo)}</small></> },
             { key: 'time', header: 'Thời điểm', cell: (row) => formatDateTime(row.capturedAt ?? row.openedAt) },
             { key: 'weight', header: 'Khối lượng', num: true, cell: (row) => row.weightG == null ? 'Chờ số cân' : `${row.weightG.toLocaleString('vi-VN', { maximumFractionDigits: 2 })} g` },
             { key: 'status', header: 'Kết quả', cell: (row) => <><StatusBadge kind="session" value={row.status} />{row.failReason && <small className="os-sub op-danger">{row.failReason}</small>}</> },
             { key: 'view', header: '', cell: (row) => <OpBtn sm variant="ghost" onClick={() => show(row)}>Xem lượt cân</OpBtn> },
             ...(onRemeasure ? [{ key: 'remeasure', header: '', cell: (row: SessionResponse) => row.status === 'Measured' && row.procedure === 'Station'
-              ? <OpBtn sm variant="ghost" disabled={remeasureDisabled} onClick={() => onRemeasure(row)} aria-label={`Cân lại ${row.gradeAiTag ?? row.crabCode}`}>Cân lại</OpBtn>
+              ? <OpBtn sm variant="ghost" disabled={remeasureDisabled} onClick={() => onRemeasure(row)} aria-label={`Cân lại ${shortCode(row.gradeAiTag ?? row.crabCode)}`}>Cân lại</OpBtn>
               : null }] : []),
           ]} />
         <Pager page={result.page} pageSize={result.pageSize} total={result.total} unit="lượt cân" onChange={setPage} />
       </>}
     </QueryView>
     {detail && !onSelect && <div className="device-history-detail">
-      <div className="op-between"><h3>{detail.gradeAiTag ?? detail.crabCode}</h3><OpBtn sm variant="ghost" onClick={() => setDetail(null)}>Đóng chi tiết</OpBtn></div>
+      <div className="op-between"><h3>Con {shortCode(detail.gradeAiTag) ?? shortCode(detail.crabCode)}</h3><OpBtn sm variant="ghost" onClick={() => setDetail(null)}>Đóng chi tiết</OpBtn></div>
       <OpFacts items={[
-        { label: 'Lượt đo', value: detail.sessionNo },
+        { label: 'Lượt đo', value: shortCode(detail.sessionNo) },
         { label: 'Trạm', value: detail.stationCode ?? 'Đo tay' },
         { label: 'Khối lượng', value: detail.weightG == null ? 'Chưa có' : `${detail.weightG.toLocaleString('vi-VN')} g` },
         { label: 'Khoảng cách', value: detail.tofMm == null ? 'Chưa có' : `${detail.tofMm} mm` },

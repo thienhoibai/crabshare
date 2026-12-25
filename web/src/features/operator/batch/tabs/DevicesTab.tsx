@@ -9,6 +9,7 @@ import DeviceList from '../../DeviceList'
 import { dayMonth, hourMinute, num } from '../../opA'
 import TrendChart from '../../TrendChart'
 import type { BatchTabProps } from '../types'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const IMAGE_PAGE_SIZE = 12
@@ -129,7 +130,7 @@ export default function DevicesTab({ code }: BatchTabProps) {
                 <div className="op-thumbs">
                   {res.items.map((img) => (
                     <figure key={img.deviceImageId} style={{ margin: 0 }}>
-                      <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Hộp ${img.slotCode}${img.crabCode ? ` · ${img.crabCode}` : ''} · ${formatDateTime(img.capturedAt)} · ${img.deviceCode}`} />
+                      <AuthImage path={`/api/device-images/${img.deviceImageId}/file`} alt={`Hộp ${img.slotCode}${img.crabCode ? ` · ${shortCode(img.crabCode)}` : ''} · ${formatDateTime(img.capturedAt)} · ${img.deviceCode}`} />
                       <figcaption>
                         <b>Hộp {img.slotCode}</b> · {formatDateTime(img.capturedAt)}
                         {img.crabDetected !== null && <><br />{img.crabDetected ? <span className="op-ok">Thấy cua</span> : <span className="op-danger">Không thấy cua</span>}</>}

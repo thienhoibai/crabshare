@@ -48,13 +48,13 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
   api.get('/api/wholesale', [wholesaleLot, secondLot])
   await page.goto('/customer/direct-sales')
   await expect(page.getByRole('heading', { name: 'Cua sỉ theo Lô' })).toBeVisible()
-  const lot = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
-  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' })).toBeVisible()
+  const lot = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF4' })
+  await expect(page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' })).toBeVisible()
   await expect(lot.getByRole('heading', { name: wholesaleLot.title })).toBeVisible()
   await expect(lot.getByText('Loại 2', { exact: true })).toBeVisible()
   // Khách chỉ thấy khoảng cân, không thấy chữ cỡ M/L/XL.
   await expect(lot.getByText('Cua gạch 300–<350 g có gạch')).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Lô CS-2612-WF6' }).getByText('Cua gạch 350–<400 g có gạch')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' }).getByText('Cua gạch 350–<400 g có gạch')).toBeVisible()
   await expect(page.getByText(/size [MLX]/i)).toHaveCount(0)
   // Nơi nhận, giờ nhận chưa xuất hiện ở trang danh sách.
   await expect(page.getByLabel('Ngày nhận')).toHaveCount(0)
@@ -76,8 +76,8 @@ test('danh sách: mỗi Lô là một thẻ riêng, chỉ chọn số con; chặ
 test('danh sách: chọn ở Lô khác thì phần đã chọn ở Lô trước biến mất', async ({ page, api }) => {
   api.get('/api/wholesale', [wholesaleLot, secondLot])
   await page.goto('/customer/direct-sales')
-  const first = page.getByRole('region', { name: 'Lô CS-2612-WF4' })
-  const second = page.getByRole('region', { name: 'Lô CS-2612-WF6' })
+  const first = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF4' })
+  const second = page.getByRole('region', { name: 'Lô Cua gạch Năm Căn WF6' })
   await first.getByRole('button', { name: 'Mua hết 18 con' }).click()
   await expect(first.getByText(/Đã chọn 18 con/)).toBeVisible()
   await second.getByRole('button', { name: /^Mua hết \d+ con$/ }).click()

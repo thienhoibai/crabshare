@@ -18,7 +18,7 @@ test('danh sách Lô đang gọi vốn: phần còn nhận, vốn đã xác nh�
   const card = cards.filter({ hasText: fundingNew.title })
   await expect(card).toHaveAttribute('href', `/investor/batches/${NEW}`)
   await expect(card).toContainText(`Còn nhận ${vnd(90_000_000)}`)
-  await expect(card).toContainText(`${NEW}, Cua gạch, HTX Phú Tân`)
+  await expect(card).toContainText('Cua gạch, HTX Phú Tân')
   await expect(card).toContainText(`${vnd(55_000_000)} / ${vnd(120_000_000)}`)
   await expect(card).toContainText(`Góp từ ${vnd(2_000_000)}`)
   await expect(card).toContainText(`Hạn ${viDate(fundingNew.fundingDeadline!)}`)
@@ -52,7 +52,7 @@ test('chưa có Lô nào mở gọi vốn', async ({ page, api }) => {
 test('trang một Lô đang gọi vốn: số liệu gọi vốn, chi phí chuẩn, điều kiện của tôi và nút góp vốn', async ({ page, api }) => {
   await page.goto(`/investor/batches/${NEW}`)
   await expect(page.getByRole('heading', { name: fundingNew.title, level: 1 })).toBeVisible()
-  await expect(page.getByText(`${NEW}, Cua gạch, HTX Phú Tân`)).toBeVisible()
+  await expect(page.getByText('Cua gạch, HTX Phú Tân')).toBeVisible()
   await expect(page.getByRole('main').getByText('Đang gọi vốn', { exact: true })).toBeVisible()
 
   const funding = panel(page, 'Gọi vốn')

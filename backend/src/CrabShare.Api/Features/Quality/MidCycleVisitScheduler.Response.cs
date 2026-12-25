@@ -120,7 +120,7 @@ public sealed partial class MidCycleVisitScheduler
         var code = await db.Batches.AsNoTracking().Where(b => b.BatchId == report.BatchId).Select(b => b.BatchCode).SingleAsync(ct);
         await notices.ToAdminsAsync($"mcv:{report.QcAssignmentId}:reported", new QcNoticeContent(QcNoticeKinds.VisitReported,
             $"Đã có biên bản thăm trại Lô {code}",
-            $"Biên bản {report.ReportNo}: thấy cua ở {report.CrabsSeen}/{report.CheckedBoxesCount} hộp đã kiểm" +
+            $"Thấy cua ở {report.CrabsSeen}/{report.CheckedBoxesCount} hộp đã kiểm" +
             (report.LateReason is null ? "." : $". Nộp muộn: {report.LateReason}."),
             AdminLink(code), report.BatchId, report.QcAssignmentId), ct);
     }

@@ -162,7 +162,6 @@ function InvestorKyc() {
                 <OpKv items={[
                   { label: 'Thời điểm', value: formatDateTime(last.checkedAt) },
                   { label: 'Kết quả', value: label('kyc', last.result) },
-                  { label: 'Mã tham chiếu', value: last.providerReference ? <span className="op-mono">{last.providerReference}</span> : null },
                 ]} />
               </OpMore>
             )}

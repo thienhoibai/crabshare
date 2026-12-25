@@ -18,6 +18,7 @@ import {
 } from '../../opA'
 import BoxPhotoForm from '../../BoxPhotoForm'
 import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 const CLOSED = ['Dead', 'Destroyed', 'Shipped', 'Delivered', 'Sold', 'Lost']
@@ -158,7 +159,7 @@ function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: (
 
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}>
-      <OpNote tone="info">Bổ sung ảnh thả cua trực tiếp cho con {crab.crabCode} tại hộp {crab.currentSlotCode ?? '—'}.</OpNote>
+      <OpNote tone="info">Bổ sung ảnh thả cua trực tiếp cho con {shortCode(crab.crabCode)} tại hộp {crab.currentSlotCode ?? '—'}.</OpNote>
       <OpPhoto value={photo} onChange={setPhoto} label={`Ảnh hộp ${crab.currentSlotCode ?? ''}`} />
       {submit.isError && <OpNote tone="danger">{actionError(submit.error)}</OpNote>}
       <div className="op-modal__foot">
@@ -175,7 +176,7 @@ function DailyPhotoForm({ crab, slotCode, onBack }: { crab: CrabUnitResponse; sl
   const current = crab.boxes.find((b) => !b.leftAt)
   return (
     <div className="op-stack">
-      <OpNote tone="info">Chụp con {crab.crabCode} tại hộp {slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.</OpNote>
+      <OpNote tone="info">Chụp con {shortCode(crab.crabCode)} tại hộp {slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.</OpNote>
       <BoxPhotoForm batchCode={crab.batchCode} slotCode={slotCode} notBefore={current && { at: current.assignedAt, why: 'cua vào hộp' }} onClose={onBack} />
     </div>
   )
@@ -208,7 +209,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
       : mode === 'exception' ? 'Hồ sơ chết trước khi có ảnh thả'
         : mode === 'stocking-photo' ? 'Bổ sung ảnh thả cua'
           : mode === 'daily-photo' ? 'Thêm ảnh hộp hôm nay'
-          : `Con cua ${crabCode}`
+          : `Con cua ${shortCode(crabCode)}`
 
   return (
     <OpModal title={title} sub={mode === 'view' ? undefined : crabCode} onClose={onClose} wide>
@@ -224,7 +225,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
               <StatusBadge kind="crabCondition" value={c.condition} />
               {c.currentSlotCode && <OpBadge tone="info">Hộp {c.currentSlotCode}</OpBadge>}
               <OpBadge>{label('sex', c.sex)} · {c.receivedWeightG} g lúc nhận</OpBadge>
-              {c.replacesCrabCode && <OpBadge tone="gold">Thả bù thay {c.replacesCrabCode}</OpBadge>}
+              {c.replacesCrabCode && <OpBadge tone="gold">Thả bù thay {shortCode(c.replacesCrabCode)}</OpBadge>}
             </span>
             <div className="op-actions">
               {!CLOSED.includes(c.inventoryStatus) && <OpBtn sm onClick={() => setMode('event')}><NotebookPen size={14} /> Ghi sự kiện</OpBtn>}
@@ -289,7 +290,7 @@ export default function CrabDetailModal({ crabCode, boxes, replaced, canRestock,
             )}
             <OpMore label="Lô nguồn">
               <OpKv items={[
-                { label: 'Mã lô nguồn', value: <span className="op-mono">{c.lotCode}</span> },
+                { label: 'Mã lô nguồn', value: <span className="op-mono">{shortCode(c.lotCode)}</span> },
                 ...(c.supplierName ? [{ label: 'Nhà cung cấp', value: c.supplierName }] : []),
                 { label: 'Vùng xuất xứ', value: c.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (c.originRegion || '—') },
                 { label: 'Ngày thu', value: formatDate(c.harvestedOn) },

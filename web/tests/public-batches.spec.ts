@@ -13,7 +13,7 @@ test.describe('/batches', () => {
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'open', page: '1', pageSize: '24' })
     // Trang công khai: không gửi token.
     expect(api.sent('GET', '/api/batches')[0].auth).toBeUndefined()
-    await expect(card).toContainText('P-2611-01 · Cua gạch · HTX Năm Căn')
+    await expect(card).toContainText('Cua gạch · HTX Năm Căn')
     await expect(card).toContainText('Đang gọi vốn')
     await expect(card).toContainText('Lô P')
     await expect(card).not.toContainText(/đặt trước/i)
@@ -62,7 +62,7 @@ test.describe('/batches/:code', () => {
     mockPublic(api)
     await page.goto(`/batches/${batchP.batchCode}`)
     await expect(page.getByText(batchP.title, { exact: true })).toBeVisible()
-    await expect(page.getByText('P-2611-01 · Cua gạch · HTX Năm Căn')).toBeVisible()
+    await expect(page.getByText('Cua gạch · HTX Năm Căn')).toBeVisible()
 
     const info = page.locator('section', { has: page.getByRole('heading', { name: 'Thông tin Lô' }) })
     await expect(info).toContainText('Số cua dự kiến600 con')
@@ -160,7 +160,7 @@ test.describe('/batches/:code', () => {
     api.get('/api/batches/P-DRAFT-9/availability', () => reply(404, { status: 404, detail: 'Không tìm thấy Lô.' }))
     await signIn(page, 'OperatorMember')
     await page.goto('/batches/P-DRAFT-9')
-    await expect(page.getByText('Lô P-DRAFT-9 chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.')).toBeVisible()
+    await expect(page.getByText('Lô này chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.')).toBeVisible()
     await expect(page.getByText('Lô đang soạn')).toHaveCount(0)
     expect(api.sent('GET', '/api/batches')[0].query).toEqual({ scope: 'all', q: 'P-DRAFT-9' })
   })

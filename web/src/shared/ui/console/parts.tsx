@@ -557,8 +557,8 @@ export function ZoomImage({ src, alt, className }: { src: string; alt: string; c
  *   disabled={!reason.trim()} onConfirm={() => m.mutate({ reason })} onClose={close}>…</OpConfirm>
  */
 export function OpConfirm({ title, sub, children, confirmLabel = 'Xác nhận', cancelLabel = 'Đóng', variant = 'primary', pending, error, disabled, onConfirm, onClose, wide }: {
-  title: string
-  sub?: string
+  title: ReactNode
+  sub?: ReactNode
   children?: ReactNode
   confirmLabel?: string
   cancelLabel?: string

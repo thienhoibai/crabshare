@@ -96,7 +96,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (!await parties.HasActiveRoleAsync(partyId, PartnerRoleTypes.Farmer, ct))
                 throw new BusinessRuleException("batch.farmer_role_inactive", "Vai trò người nuôi đang tạm dừng hoặc chưa có hiệu lực (BR-006).");
             await RequireNewBatchAllowedAsync(db, operatorId, ct);
-            var batch = NewBatch("P", operatorId, partyId);
+            var batch = NewBatch(await NextCodeAsync("P", ct), "P", operatorId, partyId);
             batch.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, batch.CreatedAt, ct);
             if (req.HasHolding)
             {
@@ -136,7 +136,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                     throw new BusinessRuleException("batch.supplier_invalid", "Nhà cung cấp phải đã xác minh và có vai trò nhà cung cấp đang hoạt động.");
                 executor = supplier;
             }
-            var batch = NewBatch(req.BatchMode, req.OperatorId, executor);
+            var batch = NewBatch(await NextCodeAsync(req.BatchMode, ct), req.BatchMode, req.OperatorId, executor);
             // Lô T, A không gọi vốn và không có thù lao người nuôi (BR-020).
             req.Terms.MinViableCapital = null;
             req.Terms.MinPreorderRatioPct = null;
@@ -161,8 +161,7 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             if (!await db.Operators.AnyAsync(o => o.OperatorId == operatorId && o.Status == "Approved", ct)
                 || !await parties.HasActiveRoleAsync(party, PartnerRoleTypes.Farmer, ct))
                 throw new BusinessRuleException("batch.farm_inactive", "Hộ nuôi chưa được duyệt hoặc đang tạm dừng.");
-            var batch = NewBatch("X", operatorId, party);
-            batch.BatchCode = Codes.New("GT-", 8);
+            var batch = NewBatch(Codes.New("GT-", 8), "X", operatorId, party);
             batch.GradeAiPrefix = batch.BatchCode;
             batch.Title = "GradeAI · Lô thử phân hạng";
             batch.Status = "GradingTest";
@@ -185,12 +184,24 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             return result;
         }, ct);
 
-    private Batch NewBatch(string mode, long operatorId, long executorPartyId)
+    /// <summary>
+    /// Mã Lô đọc được: chế độ, năm tháng, số thứ tự trong tháng (P-2612-01). Mã còn nằm trên hợp đồng, nội dung chuyển khoản và đường dẫn,
+    /// nên không dùng chuỗi ngẫu nhiên. Chỉ gọi trong <see cref="WriteAsync"/>: giao dịch đã khoá nên hai người tạo cùng lúc không trùng số (BR-027).
+    /// </summary>
+    private async Task<string> NextCodeAsync(string mode, CancellationToken ct)
+    {
+        var prefix = $"{mode}-{clock.GetUtcNow().ToOffset(VnOffset):yyMM}-";
+        var used = await db.Batches.AsNoTracking().Where(b => b.BatchCode.StartsWith(prefix)).Select(b => b.BatchCode).ToListAsync(ct);
+        var last = used.Select(c => int.TryParse(c.AsSpan(prefix.Length), out var n) ? n : 0).DefaultIfEmpty().Max();
+        return $"{prefix}{last + 1:D2}";
+    }
+
+    private Batch NewBatch(string code, string mode, long operatorId, long executorPartyId)
     {
         var now = clock.GetUtcNow();
         return new Batch
         {
-            BatchCode = "B-" + Guid.NewGuid().ToString("N")[..18], BatchMode = mode, OperatorId = operatorId, ExecutorPartyId = executorPartyId,
+            BatchCode = code, BatchMode = mode, OperatorId = operatorId, ExecutorPartyId = executorPartyId,
             Status = "Draft", FarTrancheMinVnd = 0, FrozenStockCapMonths = 4, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10,
             MinContribution = 1, MinViableCapital = 1, TargetCapital = 1, MaxCapital = 1, ExpectedOutputKg = 1,
             CreatedAt = now, UpdatedAt = now,
@@ -1700,14 +1711,14 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
             .Where(b => b.OperatorId == batch.OperatorId && b.BatchId != batch.BatchId && b.HasHolding && holdingStatuses.Contains(b.Status))
             .Select(b => new
             {
-                b.BatchCode, Target = b.FundedQuantity ?? b.SeedQuantity,
+                b.Title, Target = b.FundedQuantity ?? b.SeedQuantity,
                 Placed = db.SlotAllocations.Count(a => a.BatchId == b.BatchId && a.ReleasedAt == null),
             }).ToListAsync(ct);
-        var held = others.Select(o => new { o.BatchCode, Boxes = Math.Max(0, o.Target - o.Placed) }).Where(o => o.Boxes > 0).ToList();
+        var held = others.Select(o => new { o.Title, Boxes = Math.Max(0, o.Target - o.Placed) }).Where(o => o.Boxes > 0).ToList();
         var remaining = Math.Max(0, freeBoxes - held.Sum(o => o.Boxes));
         if (held.Count > 0 && batch.SeedQuantity > remaining)
             throw new BusinessRuleException("batch.boxes_reserved",
-                $"Trại có {freeBoxes} hộp trống, nhưng {string.Join(", ", held.Select(o => $"Lô {o.BatchCode} đang giữ {o.Boxes}"))} hộp. " +
+                $"Trại có {freeBoxes} hộp trống, nhưng {string.Join(", ", held.Select(o => $"{LotNames.Call(o.Title)} đang giữ {o.Boxes}"))} hộp. " +
                 $"Lô này có {batch.SeedQuantity} con, hiện chỉ nhận được tối đa {remaining} con.");
     }
 

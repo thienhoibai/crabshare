@@ -54,11 +54,11 @@ test('QC-02: trại có trạm mà cân tay thì chỉ một thẻ tay, không h
   new GradingServer(api, { stations: true })
   await page.goto(PAGE)
   await expect(button(page, 'Dùng trạm ST-01 để cân lô này')).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Lịch sử cân theo lô' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Lịch sử cân của Lô' })).toBeVisible()
   await page.getByRole('tab', { name: 'Cân tay' }).click()
   await expect(head(page)).toHaveText('Hộp 0041 · CUB001')
   await expect(main(page).locator('.op-panel')).toHaveCount(1)
-  await expect(page.getByRole('heading', { name: 'Lịch sử cân theo lô' })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Lịch sử cân của Lô' })).toHaveCount(0)
   await expect(page.getByText(/trạm/i).filter({ visible: true })).toHaveText(['Cân bằng trạm'])
 
   await button(page, 'Cân con này').click()

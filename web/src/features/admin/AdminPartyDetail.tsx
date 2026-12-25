@@ -223,7 +223,7 @@ export default function AdminPartyDetail() {
           <>
             <OpHeading
               crumb={<OpBack href="/admin/parties"><ArrowLeft size={16} /> Đối tác</OpBack>}
-              eyebrow={`${p.partyCode} · ${label('partyType', p.partyType)}`}
+              eyebrow={label('partyType', p.partyType)}
               title={p.legalName}
               action={(
                 <span className="op-inline">

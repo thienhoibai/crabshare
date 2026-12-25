@@ -16,6 +16,7 @@ import { InvestorLines, SettlementSheet } from './SettlementSheet'
 import { BANK_POLL_MS, awaitingBank, isLocked } from './financeModel'
 import { SettlementAmountDetail } from './SettlementAmountDetail'
 import { settlementAmounts, type AmountKey } from './settlementAmounts'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'sheet' | 'investors' | 'feedback' | 'instructions'
 
@@ -99,7 +100,7 @@ export default function SettlementDetailPage() {
           <>
             <OpHeading
               crumb={crumb}
-              eyebrow={`${s.batchCode} · ${label('batchMode', s.breakdown.mode)}`}
+              eyebrow={<><LotName code={s.batchCode} /> · {label('batchMode', s.breakdown.mode)}</>}
               title={`Quyết toán ${s.batchTitle}`}
               action={<StatusBadge kind="settlement" value={s.status} />}
             />
