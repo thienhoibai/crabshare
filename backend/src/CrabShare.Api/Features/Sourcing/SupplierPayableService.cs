@@ -8,6 +8,7 @@ using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Features.Evidence;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -224,12 +225,17 @@ public sealed partial class SupplierPayableService(
         var eligibleReportable = allSummaries
             .Where(s => s.ReconciliationFlag is not ("Disputed" or "NeedsReconciliation"))
             .Sum(s => s.ReportableRemainingVnd);
+        // Lô trả thẳng: hộ nuôi chỉ báo trả phần vượt ngân sách, phần còn lại nền tảng chuyển.
+        var platformDue = batch.PaysSupplierDirectly() ? (await DirectSupplierPay.EvaluateAsync(db, batch, ct)).PlatformDue : 0L;
+        eligibleReportable = Math.Max(0L, eligibleReportable - platformDue);
         var canReport = unified && eligibleReportable > 0;
-        var canExtend = unified && groupPo is { DueDateStatus: "Locked" or "ShortCloseLocked", CommonEffectiveDueDate: not null } && allSummaries.Sum(x => x.RemainingVnd) > 0;
+        var canExtend = unified && platformDue == 0 && groupPo is { DueDateStatus: "Locked" or "ShortCloseLocked", CommonEffectiveDueDate: not null } && allSummaries.Sum(x => x.RemainingVnd) > 0;
         string? blockedReason = null;
         if (unified && eligibleReportable <= 0 && allSummaries.Sum(x => x.RemainingVnd) > 0)
         {
-            blockedReason = allSummaries.Sum(x => x.PendingPaidVnd) >= allSummaries.Sum(x => x.RemainingVnd)
+            blockedReason = platformDue > 0
+                ? "CrabShare trả tiền cua thẳng cho nhà cung cấp, bạn không phải trả khoản này."
+                : allSummaries.Sum(x => x.PendingPaidVnd) >= allSummaries.Sum(x => x.RemainingVnd)
                 ? "Đã báo trả đủ, chờ Admin kiểm tra."
                 : "Công nợ đang tạm khoá do tranh chấp hoặc cần đối soát.";
         }
@@ -266,7 +272,9 @@ public sealed partial class SupplierPayableService(
             canReport,
             canExtend,
             blockedReason,
-            reports);
+            reports,
+            batch.PaysSupplierDirectly(),
+            platformDue);
     }
 
     internal static async Task<(long SeedBudgetVnd, bool IsIntakeComplete)> ComputeBatchSeedBudgetAsync(
@@ -1336,8 +1344,12 @@ public sealed partial class SupplierPayableService(
         SupplierPayable payable,
         CancellationToken ct) => (await ComputeBalancesAsync([payable], ct))[payable.SupplyRecordId];
 
+    private Task<Dictionary<long, (long ApprovedReduction, long VerifiedPaid, long PendingPaid, long Remaining, long ReportableRemaining)>> ComputeBalancesAsync(
+        IReadOnlyCollection<SupplierPayable> payables, CancellationToken ct) => ComputeBalancesAsync(db, payables, ct);
+
     /// <summary>Số dư của nhiều khoản công nợ, chỉ hai truy vấn cho cả danh sách.</summary>
-    private async Task<Dictionary<long, (long ApprovedReduction, long VerifiedPaid, long PendingPaid, long Remaining, long ReportableRemaining)>> ComputeBalancesAsync(
+    internal static async Task<Dictionary<long, (long ApprovedReduction, long VerifiedPaid, long PendingPaid, long Remaining, long ReportableRemaining)>> ComputeBalancesAsync(
+        AppDbContext db,
         IReadOnlyCollection<SupplierPayable> payables,
         CancellationToken ct)
     {

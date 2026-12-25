@@ -816,6 +816,16 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | PUT | `/api/operators/me/devices/{code}/work` |  | StationWorkChange |  |  |
 | PUT | `/api/qc/batches/{batchCode}/devices/{code}/work` |  | StationWorkChange |  |  |
 
+## SupplierAccounts
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/parties/{id}/payout-account` |  |  | SupplierAccountResponse | Tài khoản nhận tiền của nhà cung cấp, đủ số để Admin đối chiếu |
+| GET | `/api/batches/{code}/supplier-account` |  |  | SupplierAccountResponse | Tài khoản nhận tiền của nhà cung cấp trong Lô; số tài khoản chỉ hiện bốn số cuối |
+| POST | `/api/admin/parties/{id}/payout-account/reject` |  | SupplierAccountReviewRequest | SupplierAccountResponse | Từ chối tài khoản nhà cung cấp kèm lý do |
+| POST | `/api/admin/parties/{id}/payout-account/verify` |  | SupplierAccountReviewRequest | SupplierAccountResponse | Xác minh tài khoản nhà cung cấp; tên khác nhà cung cấp thì bắt buộc ghi căn cứ |
+| PUT | `/api/batches/{code}/supplier-account` |  | PayoutAccountRequest | SupplierAccountResponse | Chủ hộ nuôi khai hoặc đổi tài khoản nhà cung cấp; Admin xác minh rồi mới dùng để trả tiền cua |
+
 ## SupplierPayables
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
@@ -834,6 +844,14 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/supplier-payables/{id}/adjustments` |  | { AdjustmentKind?: string AmountVnd?: number AfterDueDate?: string RelatedPaymentId?: number Reason?: string Proof?: IFormFile } [form] | PayableAdjustmentResponse | Gửi đề nghị gia hạn, giảm trừ, đảo ghi nhận hoặc đánh dấu tranh chấp công nợ |
 | POST | `/api/supplier-payables/{id}/documents` |  | { DocKind?: string Note?: string File?: IFormFile } [form] | SupplierDocumentResponse | Tải lên biên nhận bàn giao, xác nhận vựa hoặc báo giá gắn với khoản công nợ |
 | POST | `/api/supplier-payables/{id}/payments` |  | { AmountVnd?: number PaidAt?: string PaymentMethod?: string PaymentReference?: string ProofKind?: string IsOperatorAdvance?: boolean IdempotencyKey?: string Note?: string Proof?: IFormFile } [form] | SupplierPaymentResponse | Chủ trại báo đã thanh toán ngoài hệ thống cho nhà cung cấp (kèm chứng từ, Idempotency-Key) |
+
+## SupplierPayouts
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/admin/supplier-payouts` | Status, Q, Page, PageSize |  | SupplierPayoutPage | Các khoản tiền cua phải trả thẳng nhà cung cấp, gần hết hạn trước; status=Paid để xem khoản đã trả |
+| GET | `/api/batches/{code}/supplier-payout` |  |  | SupplierPayoutResponse | Hộ nuôi xem tiền cua của Lô đã trả nhà cung cấp chưa |
+| POST | `/api/admin/supplier-payouts/{poNo}/pay` |  |  | SupplierPayoutResponse | Duyệt và chuyển tiền cua cho nhà cung cấp; lệnh bị ngân hàng từ chối thì gọi lại để gửi tiếp |
 
 ## Timeline
 

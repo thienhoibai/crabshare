@@ -62,6 +62,7 @@ public static class FeatureRegistry
         services.AddScoped<IncomingReconciliationService>();
         services.AddScoped<CancelledBatchRefundService>(); // BR-079 tự gửi lệnh hoàn của Lô không mở
         services.AddScoped<PayoutSendService>();      // TH-10 gửi lệnh chi + đối soát (UC40)
+        services.AddScoped<SupplierPayoutService>();  // trả tiền cua thẳng cho nhà cung cấp (V117)
         services.AddScoped<IPaymentEmailNotifier, PaymentEmailNotifier>(); // gửi email thông báo giải ngân / chi trả / nộp tiền
         services.AddScoped<IWorkflowEmailNotifier, WorkflowEmailNotifier>(); // gửi email thông báo nghiệp vụ toàn hệ thống
         services.AddScoped<IPaymentPurposeHandler, ContributionPaymentHandler>(); // tiền góp vốn về → Confirmed
@@ -100,6 +101,7 @@ public static class FeatureRegistry
         services.AddScoped<KycHandoffService>();     // Features/Accounts — QR handoff KYC có ràng buộc tài khoản
         services.AddScoped<PaymentProfileService>();
         services.AddScoped<PayoutRecipientService>();
+        services.AddScoped<SupplierAccountService>(); // tài khoản nhận tiền của nhà cung cấp (V117)
         services.AddScoped<AdminAccountService>();
         services.AddScoped<EvidenceService>();      // CS-44
         services.AddScoped<CaptureRequestService>();

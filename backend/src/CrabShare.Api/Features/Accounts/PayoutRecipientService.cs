@@ -27,6 +27,14 @@ public sealed class PayoutRecipientService(AppDbContext db)
              (party.VerificationStatus == "Unverified" && LegalNames.Match(party.LegalName, user.FullName))), "Ekyc");
     }
 
+    /// <summary>Nhà cung cấp: Admin đã đối chiếu tên khi xác minh tài khoản nên không so lại tên ở đây.</summary>
+    public async Task<PayoutRecipient> ForPartyAsync(long partyId, CancellationToken ct)
+    {
+        var party = await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == partyId, ct)
+            ?? throw new NotFoundException("payment.recipient_not_found", "Không tìm thấy người nhận tiền.");
+        return new(party.LegalName, party.VerificationStatus == "Verified", "AdminReview");
+    }
+
     public async Task<PayoutRecipient> ForOperatorAsync(long operatorId, CancellationToken ct)
     {
         var farm = await db.Operators.AsNoTracking().SingleOrDefaultAsync(o => o.OperatorId == operatorId, ct)

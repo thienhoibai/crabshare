@@ -89,7 +89,8 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         long pricePerKg = 250_000L,
         long feedVnd = 500_000L,
         long utilitiesVnd = 500_000L,
-        object[]? milestones = null)
+        object[]? milestones = null,
+        Func<Br15Fixture.Farmer, string, long, Task>? beforeSubmit = null)
     {
         var farmer = await f.CreateFarmerAsync(slots: slots);
         await f.CreateUserAsync($"QC GN {f.Next()}", Roles.QcInspector);
@@ -135,6 +136,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var withProof = await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/supplier-agreement-proof", form));
         var termsVersion = withProof.GetProperty("supplierTerms").GetProperty("termsVersion").GetInt32();
 
+        if (beforeSubmit is not null) await beforeSubmit(farmer, code, supId);
         await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/batches/{code}/submit", new
         {
             termsVersion,

@@ -17,6 +17,7 @@ public sealed class PaymentInstructionQueryService(AppDbContext db)
             : i.OrderId != null ? i.Order!.RecipientName
             : i.SettlementLineId != null ? i.SettlementLine!.Investor.User.FullName
             : i.TrancheId != null ? i.BatchAccount.Batch.Operator.LegalName
+            : i.ProcurementOrderId != null ? i.PayoutAccount!.AccountHolderName
             : null,
         i.ContributionId, i.OrderId, i.TrancheId, i.Tranche != null ? i.Tranche.TrancheNo : null, i.SettlementLineId,
         i.BeneficiaryNote, i.CreatedAt, i.SentAt, i.CompletedAt);

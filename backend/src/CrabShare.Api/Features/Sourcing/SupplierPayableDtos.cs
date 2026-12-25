@@ -193,7 +193,9 @@ public sealed record BatchSupplierPayablesResponse(
     bool CanReportPayment = false,
     bool CanRequestExtension = false,
     string? BlockedReason = null,
-    IReadOnlyList<SupplierPaymentReportResponse>? PaymentReports = null);
+    IReadOnlyList<SupplierPaymentReportResponse>? PaymentReports = null,
+    bool PaysSupplierDirectly = false,
+    long PlatformPayVnd = 0);
 
 public sealed record SupplierPayableDetailResponse(
     SupplierPayableSummaryResponse Summary,

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Features.Batches;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using CrabShare.Api.Infrastructure.Storage;
@@ -303,6 +304,14 @@ public sealed partial class SupplierPayableService
                 }
 
                 var eligibleTotal = candidates.Sum(x => x.Reportable);
+                if (preBatch.PaysSupplierDirectly() && (await DirectSupplierPay.EvaluateAsync(db, preBatch, ct)).PlatformDue is > 0 and var platformDue)
+                {
+                    eligibleTotal = Math.Max(0L, eligibleTotal - platformDue);
+                    if (req.AmountVnd > eligibleTotal)
+                        throw new BusinessRuleException("payable.platform_pays_supplier", eligibleTotal == 0
+                            ? $"CrabShare trả {platformDue:N0} đ tiền cua thẳng cho nhà cung cấp. Bạn không phải trả khoản này."
+                            : $"CrabShare trả {platformDue:N0} đ tiền cua thẳng cho nhà cung cấp. Bạn chỉ trả phần vượt ngân sách {eligibleTotal:N0} đ.");
+                }
                 if (req.AmountVnd > eligibleTotal)
                 {
                     var heldNote = heldDisputed > 0 ? $" (đang giữ {heldDisputed:N0} đ do tranh chấp/đối soát)" : "";

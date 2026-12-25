@@ -51,7 +51,9 @@ public sealed class PaymentProfileService(AppDbContext db, ICurrentUser me, IBan
                 // Hồ sơ trại chưa duyệt không được giữ chỗ số tài khoản của chủ sở hữu đã xác minh.
                 var heldByUnapprovedFarm = owner.Verified && result.Matched && existing.OwnerOperatorId is { } holderId &&
                     await db.Operators.AnyAsync(o => o.OperatorId == holderId && (o.Status == "Draft" || o.Status == "Submitted" || o.Status == "Rejected"), ct);
-                if (!heldByUnapprovedFarm)
+                // Hộ nuôi khai nhầm số này làm tài khoản nhà cung cấp mà Admin chưa xác minh thì cũng không giữ chỗ được.
+                var heldByUnverifiedSupplier = owner.Verified && result.Matched && existing.OwnerPartyId is not null && existing.NameMatchStatus != "Matched";
+                if (!heldByUnapprovedFarm && !heldByUnverifiedSupplier)
                     throw new ConflictException("payout.account_taken", "Tài khoản ngân hàng này đã được đăng ký cho chủ sở hữu khác.");
                 db.PayoutAccounts.Remove(existing);
                 existing = null;
