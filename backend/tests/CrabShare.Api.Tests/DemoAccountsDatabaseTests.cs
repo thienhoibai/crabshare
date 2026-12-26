@@ -138,6 +138,38 @@ public class DemoAccountsDatabaseTests(DemoAccountsFixture fixture) : IClassFixt
         }
     }
 
+    /// <summary>Mọi nhà đầu tư mẫu góp được vào Lô mới: có số CCCD giả riêng, tài khoản tạo trước khi có tính năng này được bổ sung.</summary>
+    [Fact]
+    public async Task Demo_investors_have_their_own_id_number_and_missing_ones_are_filled_in()
+    {
+        var emails = DemoAccountsSeeder.Accounts.Where(a => a.Kind == "Investor").Select(a => a.Email)
+            .Concat(Enumerable.Range(1, 4).Select(i => $"investor{i}@crabshare.local")).ToArray();
+        async Task<Dictionary<string, string?>> DigestsAsync()
+        {
+            await using var db = fixture.OpenDb();
+            return await db.Investors.Where(i => emails.Contains(i.User.Email)).Select(i => new { i.User.Email, i.IdNumberDigest })
+                .ToDictionaryAsync(i => i.Email, i => i.IdNumberDigest);
+        }
+        var original = await DigestsAsync();
+        Assert.Equal(6, original.Count);
+        Assert.Equal(6, original.Values.OfType<string>().Distinct().Count());
+
+        var own = new string('a', 64);
+        await using (var db = fixture.OpenDb())
+        {
+            await db.Investors.Where(i => i.User.Email == "investor1@crabshare.local" || i.User.Email == "investor7@crabshare.local")
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.IdNumberDigest, (string?)null).SetProperty(i => i.IdNumberLast4, (string?)null));
+            await db.Investors.Where(i => i.User.Email == "investor8@crabshare.local")
+                .ExecuteUpdateAsync(s => s.SetProperty(i => i.IdNumberDigest, own));
+        }
+        await DemoAccountsSeeder.SeedAsync(fixture.Services);
+
+        var filled = await DigestsAsync();
+        Assert.Equal(original["investor1@crabshare.local"], filled["investor1@crabshare.local"]);
+        Assert.Equal(original["investor7@crabshare.local"], filled["investor7@crabshare.local"]);
+        Assert.Equal(own, filled["investor8@crabshare.local"]); // đã có số thì không ghi đè
+    }
+
     [Fact]
     public async Task Investors_and_customers_have_a_located_delivery_address()
     {

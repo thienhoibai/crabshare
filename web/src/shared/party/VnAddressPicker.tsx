@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
 import { ChevronDown, Search } from '../ui/icons'
 import { useQuery } from '@tanstack/react-query'
 import { geocodeNominatim } from './addressSearch'
-import { Field, Input, OpBtn, OpNote, Select } from '../ui/console'
+import { Field, Input, OpBtn, OpNote, Select, useDismissError } from '../ui/console'
 import { OptionPicker, highlightMatch, normalizeSearch } from '../ui/OptionPicker'
 import './vnAddressPicker.css'
 
@@ -335,6 +335,7 @@ export function VnAddressPicker({
   streetPlaceholder = 'Ví dụ: Số 12 đường Hùng Vương hoặc Ấp Kinh Tắc',
   streetLabel = 'Số nhà, đường / ấp, khóm',
   streetHint,
+  streetName = 'addressLine',
   searchable = false,
   searchableWard = searchable,
   errors,
@@ -347,6 +348,8 @@ export function VnAddressPicker({
   streetPlaceholder?: string
   streetLabel?: string
   streetHint?: string
+  /** Tên thuộc tính địa chỉ trong DTO của form đang dùng. */
+  streetName?: string
   searchableWard?: boolean
   searchable?: boolean
   errors?: { province?: string; ward?: string; street?: string }
@@ -354,6 +357,7 @@ export function VnAddressPicker({
   onFieldBlur?: (field: 'province' | 'ward' | 'street') => void
 }) {
   const directory = useVnProvinceDirectory()
+  const dismissError = useDismissError()
   const autoProvinceId = useId()
   const autoWardId = useId()
   const autoStreetId = useId()
@@ -380,7 +384,7 @@ export function VnAddressPicker({
         <OpNote tone="danger">Chưa tải được danh mục địa chỉ. <OpBtn type="button" variant="ghost" sm onClick={() => void directory.refetch()}>Tải lại danh mục</OpBtn></OpNote>
         : <OpNote>Đang tải danh mục địa chỉ…</OpNote>)}
       <div className="op-form__row">
-        <Field label="Tỉnh / Thành phố" required htmlFor={provinceId} error={errors?.province}>
+        <Field name="province" label="Tỉnh / Thành phố" required htmlFor={provinceId} error={errors?.province}>
           {searchable ? (
             <SearchableCombobox
               id={provinceId}
@@ -390,6 +394,7 @@ export function VnAddressPicker({
               placeholder="Chọn Tỉnh / Thành phố"
               searchPlaceholder="Tìm tỉnh, thành phố (VD: Cà Mau, Quảng Ninh)"
               onChange={(nextProvince) => {
+                dismissError('province')
                 if (nextProvince !== (matchedProvince?.name ?? value.provinceName)) {
                   onChange({ ...value, provinceName: nextProvince, wardName: '' })
                 }
@@ -438,7 +443,7 @@ export function VnAddressPicker({
         )}
       </div>
 
-      <Field label={streetLabel} required htmlFor={streetId} error={errors?.street} hint={streetHint} descriptionId={`${streetId}-description`}>
+      <Field name={streetName} label={streetLabel} required htmlFor={streetId} error={errors?.street} hint={streetHint} descriptionId={`${streetId}-description`}>
         <Input
           id={streetId}
           aria-describedby={streetHint || errors?.street ? `${streetId}-description` : undefined}

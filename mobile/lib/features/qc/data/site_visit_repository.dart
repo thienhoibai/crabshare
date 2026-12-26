@@ -67,6 +67,7 @@ class SiteVisitInput {
     required this.crabsSeen,
     required this.findings,
     this.missingBoxCodes = const [],
+    this.lateReason,
   });
   final CapturedPhoto photo;
   final List<String> boxCodes;
@@ -76,11 +77,25 @@ class SiteVisitInput {
   /// Hộp mở ra không thấy cua; lần thăm sau phải kiểm lại.
   final List<String> missingBoxCodes;
 
+  /// Bắt buộc khi gửi sau khung hẹn.
+  final String? lateReason;
+
   /// Máy chủ nhận chuỗi mã hộp cách nhau bằng dấu phẩy, dài 4 đến 4000 ký tự.
   String get boxCodesText => boxCodes.join(',');
 }
 
+/// Câu trả lời cho lịch thăm trại (SiteVisitDecisionRequest ở backend).
+abstract final class VisitDecisions {
+  static const accept = 'Accept';
+  static const decline = 'Decline';
+
+  /// Phạm vi từ chối: chỉ khung này, hoặc cả lần thăm.
+  static const scopeSlot = 'Slot';
+  static const scopeVisit = 'Visit';
+}
+
 abstract interface class SiteVisitRepository {
+  Future<void> respond(int assignmentId, {required String decision, int? scheduleVersion, String? reason, String? declineScope});
   Future<List<VisitBox>> boxes(String batchCode);
   Future<BatchProgress> progress(String batchCode);
   Future<List<SiteVisitReport>> reports(String batchCode);
@@ -92,6 +107,19 @@ class ApiSiteVisitRepository implements SiteVisitRepository {
   final Dio dio;
 
   static String _batch(String code) => '/api/batches/${Uri.encodeComponent(code)}';
+
+  @override
+  Future<void> respond(int assignmentId, {required String decision, int? scheduleVersion, String? reason, String? declineScope}) async {
+    await dio.postJson(
+      '/api/qc/site-visits/$assignmentId/response',
+      data: {
+        'decision': decision,
+        'scheduleVersion': scheduleVersion,
+        if ((reason ?? '').trim().isNotEmpty) 'reason': reason!.trim(),
+        'declineScope': ?declineScope,
+      },
+    );
+  }
 
   @override
   Future<List<VisitBox>> boxes(String batchCode) async => [for (final j in await dio.getList('${_batch(batchCode)}/boxes')) VisitBox.fromJson(j)];
@@ -115,6 +143,7 @@ class ApiSiteVisitRepository implements SiteVisitRepository {
         'CrabsSeen': '${input.crabsSeen}',
         if (input.missingBoxCodes.isNotEmpty) 'MissingBoxCodes': input.missingBoxCodes.join(','),
         'Findings': input.findings,
+        if ((input.lateReason ?? '').trim().isNotEmpty) 'LateReason': input.lateReason!.trim(),
         'Photo': photoPart(input.photo),
       }),
     ),

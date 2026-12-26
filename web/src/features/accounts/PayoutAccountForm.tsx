@@ -4,7 +4,7 @@ import { useState, type FormEvent } from 'react'
 import { Landmark } from '../../shared/ui/icons'
 import type { PayoutProfileResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { OpBadge, OpBtn, OpNote, QueryView, errorMessage, type Tone } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, OpBadge, OpBtn, OpNote, QueryView, type Tone } from '../../shared/ui/console'
 import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
 import { BankAccountFields, bankAccountErrors, type BankAccountErrors } from './BankAccountFields'
 import { usePayoutProfile, useSavePayout, type PayoutOwner } from './paymentProfilesApi'
@@ -89,7 +89,7 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
             </div>
           )}
 
-      <form className="op-form" onSubmit={submit}>
+      <form className="op-form" onSubmit={submit}><FormErrors error={save.error}>
         <BankAccountFields
           ids={ids}
           value={value}
@@ -98,11 +98,7 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
           disabled={disabled}
           onChange={(patch) => setValue((old) => ({ ...old, ...patch }))}
         />
-        {save.isError && (
-          <div role="alert">
-            <OpNote tone="danger">{errorMessage(save.error)}</OpNote>
-          </div>
-        )}
+        <ErrorNote error={save.error} />
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!valid || disabled || save.isPending}>
             {save.isPending
@@ -110,7 +106,7 @@ function Editor({ profile, owner }: { profile: PayoutProfileResponse; owner: Pay
               : <><Landmark size={17} aria-hidden="true" /> Lưu tài khoản</>}
           </OpBtn>
         </div>
-      </form>
+      </FormErrors></form>
     </div>
   )
 }

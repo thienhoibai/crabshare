@@ -12,6 +12,7 @@ import { RoeSign } from '../../shared/ui/RoeSign'
 import { nearHits, num } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
 import { belowReason, fmtC, qualityAxis } from '../../shared/harvest/quality'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const UNIT: Record<string, string> = { cm2: 'cm²', 'g/cm3': 'g/cm³' }
 const unit = (code: string) => UNIT[code] ?? code
@@ -47,8 +48,8 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
     <OpPanel accent>
       <div className="qc-head">
         <div>
-          <b className="qc-code">{d.crabCode}</b>
-          {s?.gradeAiTag && s.gradeAiTag !== d.crabCode && <small className="rd-muted">GradeAI · {s.gradeAiTag}</small>}
+          <b className="qc-code">Con <span>{shortCode(d.crabCode)}</span></b>
+          {s?.gradeAiTag && s.gradeAiTag !== d.crabCode && <small className="rd-muted">GradeAI · {shortCode(s.gradeAiTag)}</small>}
           {crab.data?.currentSlotCode && <small className="rd-muted">Hộp {crab.data.currentSlotCode}</small>}
         </div>
         <span className="op-inline">
@@ -94,11 +95,11 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
       {s && (s.hasWhiteImage || s.hasRedImage) && (
         <div className="qc-shots">
           {s.hasWhiteImage && <figure>
-            <AuthImage path={`${sessionPath}/images/white`} alt={`Ảnh đèn trắng của ${d.crabCode}`} />
+            <AuthImage path={`${sessionPath}/images/white`} alt={`Ảnh đèn trắng của ${shortCode(d.crabCode)}`} />
             <figcaption>Đèn trắng · Đo kích thước mai</figcaption>
           </figure>}
           {s.hasRedImage && <figure>
-            <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${d.crabCode}`} />
+            <AuthImage path={`${sessionPath}/images/red`} alt={`Ảnh soi gạch của ${shortCode(d.crabCode)}`} />
             <figcaption>Ảnh soi gạch · QC đánh giá<GradingSource topic="roe" alignEnd /> <RoeSign value={s.roeSign} /></figcaption>
           </figure>}
         </div>
@@ -150,7 +151,7 @@ export function DecisionCard({ decision: d, ruleSet, children, extra }: {
           { label: 'Đo lúc', value: formatDateTime(s?.capturedAt ?? s?.receivedAt) },
           { label: 'Lúc nhận', value: crab.data?.receivedWeightG != null ? `${num(crab.data.receivedWeightG, 1)} g · ${label('sex', crab.data.sex)}` : null },
           { label: 'Lô nguồn', value: crab.data?.originRegion },
-          { label: 'Lượt đo', value: <span className="op-mono">{d.sessionNo}</span> },
+          { label: 'Lượt đo', value: <span className="op-mono">{shortCode(d.sessionNo)}</span> },
           { label: 'Bộ quy tắc', value: `Phiên bản ${d.ruleSetVersion} · đề xuất ${d.versionNo}` },
         ].filter((i) => i.value !== null && i.value !== undefined && i.value !== '')} />
         {extra}

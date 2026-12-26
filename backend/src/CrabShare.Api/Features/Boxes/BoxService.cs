@@ -107,18 +107,20 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         {
             var batchCode = query.BatchCode.Trim();
             boxes = boxes.Where(b => db.SlotAllocations.Any(a => a.SlotId == b.SlotId && a.ReleasedAt == null && a.Batch.BatchCode == batchCode
-                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting")));
+                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting" || a.Batch.Status == "Selling" || a.Batch.Status == "Liquidating")));
         }
-        if (!string.IsNullOrWhiteSpace(query.Search))
+        foreach (var (word, _) in PagingExtensions.Words(query.Search))
         {
-            var search = query.Search.Trim();
-            boxes = boxes.Where(b => b.SlotCode.Contains(search));
+            // Gõ "15" là tìm hộp số 15, không phải mọi hộp của Lô có mã chứa 15.
+            boxes = word.All(char.IsAsciiDigit) ? boxes.Where(b => b.SlotCode.Contains(word))
+                : boxes.Where(b => b.SlotCode.Contains(word) || db.SlotAllocations.Any(a => a.SlotId == b.SlotId && a.ReleasedAt == null
+                    && (a.Batch.BatchCode.Contains(word) || EF.Functions.Collate(a.Batch.Title, PagingExtensions.NoAccent).Contains(word))));
         }
         var assigned = boxes.Select(b => new
         {
             Slot = b,
             Allocation = db.SlotAllocations.Where(a => a.SlotId == b.SlotId && a.ReleasedAt == null
-                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting"))
+                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting" || a.Batch.Status == "Selling" || a.Batch.Status == "Liquidating"))
                 .OrderByDescending(a => a.AllocatedAt)
                 .Select(a => new { a.BatchId, a.Batch.BatchCode, a.AllocatedAt }).FirstOrDefault(),
         });
@@ -285,7 +287,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 if (s.Status == "Maintenance")
                     phase = "Maintenance";
                 else if (crab is not null)
-                    phase = crab.InventoryStatus is "Graded" or "Allocated" ? "Graded" : "Growing";
+                    phase = crab.InventoryStatus == "Allocated" ? "Allocated" : crab.InventoryStatus == "Graded" ? "Graded" : "Growing";
                 else if (hasDead)
                     phase = "Dead";
                 else if (latestClosed.TryGetValue(s.SlotId, out var closed) && closed.LeaveReason == "Harvested" && (alloc is null || alloc.BatchId == closed.BatchId))

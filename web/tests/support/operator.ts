@@ -120,7 +120,7 @@ export const batchFunding = batchOf({
 /** Lô P nháp đã đủ điều kiện gửi duyệt. */
 export const batchDraft = batchOf({
   batchCode: 'P-2612-01', status: 'Draft', title: 'Cua gạch Năm Căn vụ Tết', fundedQuantity: null, expectedReceiptDate: dateFromNow(30),
-  fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null },
+  fundingOpenAt: null, fundingDeadline: null, preorderDeadline: null, costPlan: { ...costPlan, status: 'Draft', lockedAt: null, seedWeightTolerancePct: 5 },
   plannedSupplier: { partyId: 44, partyCode: 'PT-0044', legalName: 'Vựa cua Rạch Gốc', phone: '0912345678', verificationStatus: 'Verified' },
   canEdit: true, canSubmit: true, canCancel: true,
   sourcingTermsVersion: 2,
@@ -611,7 +611,10 @@ const viNum = (n: number) => new Intl.NumberFormat('vi-VN').format(Math.round(n)
 export function contractPreviewOf(b: BatchResponse): ContractPreviewContentResponse {
   const plan = b.costPlan ?? costPlan
   const costRows = plan.items
-    .map((it, idx) => `| ${idx + 1} | ${it.description} | ${viNum(it.quantity)} | ${it.unit} | ${viNum(it.unitPrice)} | ${viNum(it.amount)} |`)
+    .map((it, idx) => `| ${idx + 1} | ${it.description} | ${viNum(it.quantity)} | ${it.unit} | ${viNum(it.unitPrice)} | ${viNum(it.amount)} |`
+      + (it.category === 'Seed' && plan.seedWeightTolerancePct != null
+        ? `\n| | Sai số khối lượng cua do Bên A khai: cân thật khi nhận có thể từ 128,25 đến 141,75 kg. Vốn góp của Bên B không đổi; cua nặng hơn kế hoạch thì Bên A tự trả phần tiền thêm. | ±${plan.seedWeightTolerancePct}% | | | |`
+        : ''))
     .join('\n')
   const milestoneRows = plan.milestones
     .map((m) => `| ${m.no} | ${m.name} | ${m.unlockCondition} | ${m.pct.toFixed(2).replace('.', ',')}% | ${viNum(m.plannedAmount)} | Theo tiến độ Lô |`)
@@ -688,6 +691,27 @@ export function mockOperator(api: Api): void {
   // Nhật ký chăm sóc.
   api.get(/^\/api\/batches\/[^/]+\/production-thresholds$/, thresholdState)
   api.get(/^\/api\/batches\/[^/]+\/production-logs$/, (call) => paged(careLogs.filter((l) => l.batchCode === codeIn(call)), 20))
+  api.get(/^\/api\/batches\/[^/]+\/production-logs\/preview$/, (call) => {
+    const code = codeIn(call)
+    const logDate = call.query.logDate ?? BUSINESS_DATE
+    const latest = waterReadings.at(-1)
+    const lock = (value: number | null | undefined, readingId: number) => (value === null || value === undefined
+      ? { value: null, locked: false, readingId: null, measuredAt: null, deviceCode: null, deviceSource: null, quality: null, missingReason: 'Chưa có số đo cảm biến hợp lệ trong ngày.' }
+      : { value: Math.round(value * 10) / 10, locked: true, readingId, measuredAt: latest!.measuredAt, deviceCode: latest!.deviceCode ?? null, deviceSource: latest!.source ?? 'Live', quality: latest!.quality ?? 'Calibrated', missingReason: null })
+    return {
+      batchCode: code,
+      logDate,
+      canRecord: true,
+      alreadyLogged: false,
+      existingLog: null,
+      plannedFeedKg: 0.4,
+      feedPhase: 'Raising',
+      feedPlanNote: 'Định mức theo số cua đang nuôi.',
+      ph: lock(latest?.ph, 101),
+      waterTempC: lock(latest?.temperatureC, 102),
+      salinityPpt: lock(latest?.salinityPpt, 103),
+    }
+  })
   api.get(/^\/api\/batches\/[^/]+\/water-readings$/, waterReadings)
   api.get(/^\/api\/batches\/[^/]+\/timeline$/, timeline)
   api.get('/api/operators/me/production-batches', paged(productionBatches, 100))
@@ -835,7 +859,7 @@ export function mockOperator(api: Api): void {
 
 /** Mọi trang của cổng người nuôi mà các spec operator-*, dashboard, boxes, production-logs, evidence-explanation, batches mở. */
 export const OPERATOR_PAGES: PageUnderTest[] = [
-  { role: 'OperatorMember', path: '/operator', ready: `${batchRaising.batchCode}: 1 phiếu nhận chờ kiểm đầu vào` },
+  { role: 'OperatorMember', path: '/operator', ready: `Lô ${batchRaising.title}: 1 phiếu nhận chờ kiểm đầu vào` },
   { role: 'OperatorMember', path: '/operator/batches', ready: batchFunding.title },
   { role: 'OperatorMember', path: '/operator/batches/new', ready: farm.legalName },
   { role: 'OperatorMember', path: `/operator/batches/${batchDraft.batchCode}/edit`, ready: batchDraft.title },

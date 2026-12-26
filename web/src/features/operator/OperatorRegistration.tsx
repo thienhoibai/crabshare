@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
-import { Camera, Check, FileUp, Send, X } from '../../shared/ui/icons'
+import { Camera, Check, Send, X } from '../../shared/ui/icons'
 import type {
   OperatorFarmPhotoResponse, OperatorProfileRequest, OperatorResponse, PartyDocumentResponse, PartyResponse, PayoutProfileResponse, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
@@ -15,11 +15,12 @@ import type { ApiProblem } from '../../shared/api/http'
 import { compressImage } from '../../shared/lib/compressImage'
 import { sameLegalName } from '../../shared/lib/legalNames'
 import { normalizeVnBankCode } from '../../shared/lib/vnBanks'
-import { householdRegNoError, normalizeHouseholdRegNo } from '../../shared/lib/vnBusinessReg'
+import { householdRegNoError, normalizeHouseholdRegNo, partyTypeOfTaxCode, taxCodeError } from '../../shared/lib/vnBusinessReg'
 import { formatVnPhone, normalizeVnPhone, validateVnPhone } from '../../shared/lib/vnPhone'
+import { fieldErrors } from '../../shared/api/errors'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  AuthImage, ErrorNote, Field, FormErrors, Input, OpBadge, OpBtn, OpConfirm, OpError, OpFlow, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
   errorMessage, formatDateTime, http, toFormData, toast, useGet,
 } from '../../shared/ui/console'
 import { BankAccountFields, bankAccountErrors, bankShortName, type BankAccountErrors, type BankAccountValue } from '../accounts/BankAccountFields'
@@ -35,16 +36,14 @@ import { PartyDocumentFile } from '../../shared/party/PartyDocuments'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import PrimaryFarmLocation from './PrimaryFarmLocation'
-import { formatFileSize, isPdf, LocalPreview, runUploads, UploadZone } from './RegistrationUploads'
+import { CertificateField, latestCertificate, LocalPreview, MAX_FILE_BYTES, prepareCertificate, runUploads, UploadZone } from './RegistrationUploads'
 import { httpStatus } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import './operatorRegistration.css'
 
 const MAX_FARM_PHOTOS = 5
-const MAX_FILE_BYTES = 5 * 1024 * 1024
-/** Cạnh dài tối đa sau khi thu nhỏ: giấy tờ cần nét hơn để đọc chữ. */
+/** Cạnh dài tối đa sau khi thu nhỏ. */
 const FARM_PHOTO_EDGE = 2000
-const CERT_EDGE = 2400
 const PARALLEL_UPLOADS = 3
 /**
  * Mạng ở trại yếu và máy chủ có lúc chậm: mọi bước gửi hồ sơ được chờ lâu hơn các lời gọi thường (20 giây).
@@ -92,7 +91,7 @@ function clearLocalDraft(partyId: number) {
   }
 }
 
-type FormErrors = Partial<Record<
+type RegistrationErrors = Partial<Record<
   'legalName' | 'taxCode' | 'businessRegNo' | 'representative' | 'phone' | 'province' | 'ward' | 'street' | 'location' | 'businessCert' | 'farmPhoto'
   | keyof BankAccountValue,
   string
@@ -116,7 +115,7 @@ const FIELD_IDS = {
 } as const
 
 /** Lỗi máy chủ thuộc về một ô cụ thể thì hiện ngay dưới ô đó. */
-const FIELD_OF_ERROR: Record<string, keyof FormErrors> = {
+const FIELD_OF_ERROR: Record<string, keyof RegistrationErrors> = {
   'operator.business_reg_invalid': 'businessRegNo',
   'operator.business_reg_taken': 'businessRegNo',
   'party.phone_invalid': 'phone',
@@ -126,30 +125,8 @@ const FIELD_OF_ERROR: Record<string, keyof FormErrors> = {
 
 const PARTY_TYPE_LABEL: Record<OperatorGuideType, string> = { Household: 'Hộ kinh doanh', Company: 'Doanh nghiệp' }
 
-/** 12 số là CCCD chủ hộ (hộ kinh doanh), 10 số là mã số doanh nghiệp (Luật 108/2025/QH15, Thông tư 90/2026/TT-BTC). */
-function partyTypeOfTaxCode(taxCode: string): OperatorGuideType | null {
-  const clean = taxCode.trim()
-  if (/^[0-9]{12}$/.test(clean)) return 'Household'
-  if (/^[0-9]{10}$/.test(clean)) return 'Company'
-  return null
-}
-
-function taxCodeError(taxCode: string, legalName: string): string | undefined {
-  const type = partyTypeOfTaxCode(taxCode)
-  if (!type) return 'Nhập 12 số CCCD của chủ hộ, hoặc 10 số mã số thuế của doanh nghiệp.'
-  // Hộ kinh doanh trước 2026 có mã số thuế 10 số; để lọt thì hồ sơ bị nhận nhầm thành doanh nghiệp.
-  if (type === 'Company' && /^\s*(hộ kinh doanh|hkd)(\s|$)/iu.test(legalName.normalize('NFC')))
-    return 'Hộ kinh doanh dùng 12 số CCCD của chủ hộ, không dùng mã số thuế 10 số cũ.'
-  return undefined
-}
-
 function normalizeOperatorPartyType(partyType: string | null | undefined): OperatorGuideType {
   return partyType === 'Company' ? 'Company' : 'Household'
-}
-
-/** API trả giấy tờ cũ trước; tờ đang dùng để xét duyệt là tờ tải lên sau cùng. */
-function latestCertificate(documents: PartyDocumentResponse[] | undefined) {
-  return documents?.filter((d) => d.docType === 'BusinessRegistration').at(-1) ?? null
 }
 
 function apiErrorCode(err: unknown): string | undefined {
@@ -209,7 +186,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     representative: localDraft?.representative || party.representative || userFullName || '',
     phone: localDraft?.phone || party.phone || '',
   })
-  const [errors, setErrors] = useState<FormErrors>({})
+  const [errors, setErrors] = useState<RegistrationErrors>({})
   // Hồ sơ bị từ chối thì tài khoản ngân hàng vẫn sửa được dù Admin góp ý phần nào.
   const canEditBank = !app || (app.canEdit && app.memberRole === 'Owner')
   const canReadBank = useAuthStore((s) => !!s.user?.roles.includes('OperatorMember'))
@@ -289,7 +266,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
       toast('Đã xóa ảnh cơ sở nuôi.')
       void queryClient.invalidateQueries({ queryKey: ['/api/operators/me'] })
     },
-    onError: (err) => toast(errorMessage(err)),
+    onError: (err) => toast(errorMessage(err), 'danger'),
   })
 
   type PersistPayload = {
@@ -478,7 +455,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   }
 
   const validateAll = (intent: 'draft' | 'submit'): { valid: boolean; firstErrorId?: string } => {
-    const next: FormErrors = {}
+    const next: RegistrationErrors = {}
     if (!f.legalName.trim()) next.legalName = 'Vui lòng nhập tên trên giấy chứng nhận đăng ký.'
     const taxErr = taxCodeError(f.taxCode, f.legalName)
     if (taxErr) next.taxCode = taxErr
@@ -521,7 +498,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
 
     if (!canEditLegal) for (const key of ['legalName', 'taxCode', 'businessRegNo', 'representative', 'phone'] as const) delete next[key]
     setErrors(next)
-    const order: (keyof FormErrors)[] = [
+    const order: (keyof RegistrationErrors)[] = [
       'legalName', 'taxCode', 'businessRegNo', 'representative', 'phone', 'province', 'ward', 'street', 'location', 'businessCert', 'farmPhoto',
       'bankCode', 'accountNo', 'accountHolderName',
     ]
@@ -618,25 +595,12 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
     setProcessing((prev) => ({ ...prev, photos: false }))
   }
 
-  const pickBusinessCert = async ([selected]: File[]) => {
+  const pickBusinessCert = async (selected: File) => {
     setProcessing((prev) => ({ ...prev, cert: true }))
-    const ready = isPdf(selected)
-      ? selected.type === 'application/pdf' ? selected : new File([selected], selected.name, { type: 'application/pdf' })
-      : await compressImage(selected, CERT_EDGE, 0.88)
-    const tooBig = ready.size > MAX_FILE_BYTES
-    if (!tooBig) setBusinessCertFile(ready)
-    setErrors((prev) => ({ ...prev, businessCert: tooBig ? `Tệp "${ready.name}" vượt quá 5 MB.` : undefined }))
+    const { file, error } = await prepareCertificate(selected)
+    if (file) setBusinessCertFile(file)
+    setErrors((prev) => ({ ...prev, businessCert: error }))
     setProcessing((prev) => ({ ...prev, cert: false }))
-  }
-
-  const certUpload = {
-    id: FIELD_IDS.businessCert,
-    accept: 'image/jpeg,image/png,image/webp,application/pdf,.jpg,.jpeg,.png,.webp,.pdf',
-    disabled: busy,
-    processing: processing.cert,
-    invalid: Boolean(errors.businessCert),
-    describedBy: 'op-reg-business-cert-description',
-    onFiles: (files: File[]) => void pickBusinessCert(files),
   }
 
   const mutationError = save.isError ? save.error : submitApplication.isError ? submitApplication.error : null
@@ -644,7 +608,8 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   // Nút Lưu nháp, Gửi hồ sơ dính ở đáy màn hình nên có thể bấm khi khung báo lỗi cuối form đang nằm ngoài tầm nhìn.
   const errorRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (mutationError != null) errorRef.current?.scrollIntoView({ block: 'center' })
+    // Lỗi của ô nào thì con trỏ đã được đưa tới ô đó.
+    if (mutationError != null && Object.keys(fieldErrors(mutationError)).length === 0) errorRef.current?.scrollIntoView({ block: 'center' })
   }, [mutationError])
   const isRoleConflict = errorCode === 'operator.investor_role_conflict' || errorCode === 'party.investor_must_be_individual'
 
@@ -655,9 +620,9 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         onSubmit={handleSubmit}
         noValidate
         onKeyDown={searchAddressOnEnter}
-      >
+      ><FormErrors error={stepError ? null : mutationError}>
         <div className="op-reg__row">
-          <Field
+          <Field name="legalName"
             className="op-reg__wide"
             label="Tên hộ kinh doanh / doanh nghiệp"
             required
@@ -684,7 +649,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="taxCode"
             label="Mã số thuế hoặc số CCCD chủ hộ"
             required
             htmlFor={FIELD_IDS.taxCode}
@@ -728,7 +693,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="businessRegNo"
             label="Số giấy chứng nhận đăng ký kinh doanh"
             required
             htmlFor={FIELD_IDS.businessRegNo}
@@ -757,7 +722,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
               }}
             />
           </Field>
-          <Field
+          <Field name="representative"
             label="Chủ hộ / Người đại diện"
             required
             htmlFor={FIELD_IDS.representative}
@@ -779,7 +744,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             />
           </Field>
 
-          <Field
+          <Field name="phone"
             label="Số điện thoại liên hệ"
             required
             htmlFor={FIELD_IDS.phone}
@@ -855,7 +820,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             )}
           </>
         ) : (
-          <Field label="Địa chỉ cơ sở nuôi" htmlFor="op-reg-readonly-address">
+          <Field name="farmAddress" label="Địa chỉ cơ sở nuôi" htmlFor="op-reg-readonly-address">
             <Input id="op-reg-readonly-address" value={farmAddress} readOnly />
           </Field>
         )}
@@ -863,39 +828,17 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
         <div className="op-reg__files">
           <PartyVerificationGuide type={partyType} />
 
-          <Field
-            label="Giấy chứng nhận đăng ký kinh doanh"
-            required
-            htmlFor={FIELD_IDS.businessCert}
-            error={errors.businessCert ? <span role="alert">{errors.businessCert}</span> : undefined}
-            hint="Ảnh JPG, PNG, WebP hoặc PDF tối đa 5 MB. Ảnh lớn được tự thu nhỏ khi chọn."
-            descriptionId="op-reg-business-cert-description"
-          >
-            {businessCertFile ? (
-              <div className="op-reg__doc">
-                <LocalPreview file={businessCertFile} alt="Giấy chứng nhận đã chọn" />
-                <div className="op-reg__doc-bar">
-                  <span className="op-reg__doc-name"><b>{businessCertFile.name}</b><small>{formatFileSize(businessCertFile.size)} · chưa tải lên</small></span>
-                  <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />
-                  <OpBtn type="button" sm variant="ghost" disabled={busy} aria-label="Bỏ giấy chứng nhận đã chọn" onClick={() => setBusinessCertFile(null)}>
-                    <X size={16} aria-hidden="true" /> Bỏ
-                  </OpBtn>
-                </div>
-              </div>
-            ) : existingCert ? (
-              <div className="op-reg__doc">
-                <PartyDocumentFile document={existingCert} path={`/api/me/party/documents/${existingCert.documentId}/file`} />
-                <div className="op-reg__doc-bar">
-                  <span className="op-reg__doc-name"><b>Đã tải lên</b><small>{formatDateTime(existingCert.uploadedAt)}</small></span>
-                  {canEditDocuments && <UploadZone {...certUpload} variant="button" icon={<FileUp size={16} aria-hidden="true" />} title="Thay tệp" />}
-                </div>
-              </div>
-            ) : canEditDocuments ? (
-              <div>
-                <UploadZone {...certUpload} icon={<FileUp size={26} aria-hidden="true" />} title="Chọn ảnh hoặc PDF" note="Chụp đủ bốn góc giấy" />
-              </div>
-            ) : null}
-          </Field>
+          <CertificateField
+            id={FIELD_IDS.businessCert}
+            file={businessCertFile}
+            existing={existingCert}
+            error={errors.businessCert}
+            editable={canEditDocuments}
+            disabled={busy}
+            processing={processing.cert}
+            onPick={(file) => void pickBusinessCert(file)}
+            onRemove={() => setBusinessCertFile(null)}
+          />
 
           <Field
             label={`Ảnh dàn nuôi và hộp có số (${totalPhotoCount}/${MAX_FARM_PHOTOS})`}
@@ -993,9 +936,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             {isRoleConflict ? (
               <InvestorRoleConflictBanner />
             ) : (
-              <div role="alert">
-                <OpNote tone="danger">{stepError ?? errorMessage(mutationError)}</OpNote>
-              </div>
+              stepError ? <div role="alert"><OpNote tone="danger">{stepError}</OpNote></div> : <ErrorNote error={mutationError} />
             )}
           </div>
         )}
@@ -1019,7 +960,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
             </OpBtn>
           </div>
         )}
-      </form>
+      </FormErrors></form>
       {/* OpConfirm tự render <form>, phải đặt ngoài <form> của ApplicationForm để tránh nested form. */}
       {confirming && (
         <OpConfirm

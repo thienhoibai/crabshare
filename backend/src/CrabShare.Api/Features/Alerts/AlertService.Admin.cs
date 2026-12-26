@@ -2,6 +2,7 @@ using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Features.Alerts;
@@ -14,21 +15,18 @@ public sealed partial class AlertService
         var query = db.Alerts.AsNoTracking();
         if (filter.Status is not null) query = query.Where(a => a.Status == filter.Status);
         if (filter.Severity is not null) query = query.Where(a => a.Severity == filter.Severity);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
-        {
-            var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            query = query.Where(a => a.CareRecordId == id || a.Batch.BatchCode.Contains(text) || a.Batch.Operator.LegalName.Contains(text) || a.Message.Contains(text));
-        }
+        if (filter.Type is not null) query = query.Where(a => a.AlertType == filter.Type);
+        query = Search(query, filter);
         var page = await query.OrderByDescending(a => a.EscalatedAt).ThenByDescending(a => a.CareRecordId)
             .Select(a => new AlertResponse(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName, a.AlertType, a.Severity,
-                a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, null, a.ResolutionDecision))
+                a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt, null, a.ResolutionDecision, a.Batch.Title))
             .ToPagedAsync(paging, ct);
         // Không ghi đè phản hồi hộ nuôi. Kết quả xử lý quản trị được lưu bền trong audit.
         var resolvedIds = page.Items.Where(a => a.Status == "Resolved").Select(a => a.Id).ToArray();
         var decisions = await db.AuditLogs.AsNoTracking().Where(a => a.EntityType == "Alert" && a.ActionType == "ResolveAlert" && resolvedIds.Contains(a.EntityId))
             .OrderByDescending(a => a.AuditId).Select(a => new { a.EntityId, a.NewValue }).ToListAsync(ct);
         var notes = decisions.GroupBy(a => a.EntityId).ToDictionary(g => g.Key, g => ResolutionNote(g.First().NewValue));
-        return page with { Items = page.Items.Select(a => a with { ResolutionNote = notes.GetValueOrDefault(a.Id) }).ToList() };
+        return page with { Items = page.Items.Select(a => a with { ResolutionNote = notes.GetValueOrDefault(a.Id), Message = LotNames.Use(a.Message, a.BatchCode, a.BatchTitle) }).ToList() };
     }
 
     public Task<AlertResponse> ResolveAsync(long id, string note, CancellationToken ct) => ResolveAsync(id, note, null, ct);

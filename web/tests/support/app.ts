@@ -111,8 +111,10 @@ function parseMultipart(buffer: Buffer | null): Record<string, string | string[]
   return fields
 }
 
+const LOT_NAMES = '/api/batches/names'
+
 export class Api {
-  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông: chuông có ở mọi trang nên không thuộc trang nào. */
+  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông và bảng tên Lô: hai thứ này có ở mọi trang nên không thuộc trang nào. */
   readonly calls: Call[] = []
   private readonly bellCalls: Call[] = []
   /** Lời gọi không có dữ liệu giả lập: "GET /api/…". Test hỏng nếu danh sách này khác rỗng. */
@@ -125,6 +127,11 @@ export class Api {
     // Chuông của khung cổng hỏi máy chủ ở mọi trang; mặc định chưa có thông báo nào.
     this.get('/api/me/inbox/pulse', { latestId: 0, unread: 0 })
     this.get('/api/me/inbox', { items: [], hasMore: false })
+    // Cua còn lại chia cho nhà đầu tư: hiện ở trang giao hàng của Lô và trang Lô của nhà đầu tư; mặc định chưa có phần chia nào.
+    this.get('/api/me/distributions', [])
+    this.get(/^\/api\/batches\/[^/]+\/distributions$/, [])
+    // Tên Lô cũng được hỏi ở mọi trang; mặc định chưa biết tên nào nên màn hình hiện tạm mã.
+    this.get(LOT_NAMES, [])
     await this.page.route((url) => url.pathname.startsWith('/api/'), (route) => this.handle(route))
   }
 
@@ -167,9 +174,10 @@ export class Api {
       auth: request.headers()['authorization'],
       multipart,
     }
-    if (call.method === 'GET' && call.path.startsWith('/api/me/inbox')) this.bellCalls.push(call)
+    if (call.method === 'GET' && (call.path.startsWith('/api/me/inbox') || call.path === LOT_NAMES)) this.bellCalls.push(call)
     else this.calls.push(call)
-    const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path))
+    // Mẫu /api/batches/:mã của các bộ dữ liệu cũng khớp "names"; chỉ nhận dữ liệu khai đúng đường dẫn này.
+    const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path) && (call.path !== LOT_NAMES || r.pattern === LOT_NAMES))
     if (!found) {
       this.unmocked.push(`${call.method} ${call.path}`)
       return route.fulfill({ status: 404, json: { status: 404, detail: `Chưa giả lập ${call.method} ${call.path}` } })
@@ -280,6 +288,20 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
     // Hồ sơ QC và trang quản trị Pool QC tải danh mục tỉnh/thành phụ trách; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/qc/regions', { qcUserId: 101, items: [], catalog: [] })
     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+    // Lịch QC thăm trại giữa vụ: menu Admin hỏi số việc cần xử lý, tab Kiểm phẩm hỏi vòng thăm của Lô, trang Lô của chủ hộ hỏi lịch đã chốt.
+    // Mặc định chưa có gì; spec qc-schedule.spec.ts ghi đè.
+    api.get('/api/admin/qc-schedule', {
+      from: dateFromNow(0), to: dateFromNow(0), autoAssignOn: true, attention: [], items: [], page: 1, pageSize: 1, total: 0,
+      totals: { total: 0, pending: 0, accepted: 0, inProgress: 0, overdue: 0, noSlot: 0, proposed: 0, completed: 0, anomaly: 0 },
+    })
+    api.get(/^\/api\/admin\/batches\/[^/]+\/mid-cycle-visit$/, (call) => ({
+      batchCode: call.path.split('/')[4], state: 'NotDue', reason: null, reasonText: null, version: 0, roundKey: null, roundNo: null, autoAssignOn: true,
+      halfCycleAt: null, eligibleAt: null, searchUntil: null, siteName: null, siteAddress: null, requestReason: null, handledByName: null, handledAt: null,
+      current: null, history: [], alerts: [], allowedActions: [],
+    }))
+    api.get(/^\/api\/batches\/[^/]+\/mid-cycle-visit$/, {
+      state: 'None', scheduledDate: null, slotLabel: null, startsAt: null, endsAt: null, siteName: null, siteAddress: null, qcName: null,
+    })
     // Hồ sơ mua nguồn (WF-02 v2.0) và danh sách tạm khoá tạo lô của trại; spec nào kiểm chi tiết sẽ ghi đè.
     api.get('/api/admin/procurement-cases', [])
     api.get('/api/operators/me/restrictions', [])

@@ -18,8 +18,9 @@ namespace CrabShare.Api.Features.Contracts;
 
 /// <summary>
 /// UC14 hợp đồng góp vốn (TH-08, TL-19): sinh từ mẫu đang Active cho một khoản góp, xuất PDF, băm <c>draft_hash</c>; ký số lần lượt
-/// trên cùng một file qua <see cref="IDigitalSigningService"/>. Bên nào ký trước cũng được (chủ hộ nuôi hoặc nhà đầu tư); bên sau ký
-/// nối vào đúng file bên trước đã ký. Mỗi phiên bản file lưu nguyên byte theo mã băm (<see cref="ContractFileStore"/>);
+/// trên cùng một file qua <see cref="IDigitalSigningService"/>. Lô cũ: bên nào ký trước cũng được (chủ hộ nuôi hoặc nhà đầu tư). Lô có
+/// funding_policy_version: nhà đầu tư ký trước, chủ hộ nuôi ký khi tiền đã về. Bên sau ký nối vào đúng file bên trước đã ký.
+/// Mỗi phiên bản file lưu nguyên byte theo mã băm (<see cref="ContractFileStore"/>);
 /// đủ hai chữ ký → FullySigned + final_hash. Ký xong thì email báo bên kia (sau khi commit, lỗi email không làm hỏng chữ ký).
 /// Sinh và ký chạy trong transaction có khoá chuỗi audit (ghi audit cùng commit).
 /// </summary>
@@ -88,19 +89,21 @@ public sealed class ContractService(
     // ---------- Ký số ----------
 
     /// <summary>
-    /// Ký phần của người đang đăng nhập: chủ hộ nuôi của lô (ô Bên A) hoặc nhà đầu tư của khoản góp (ô Bên B). Bên nào ký trước cũng
-    /// được: Draft → OperatorSigned hoặc InvestorSigned, bên còn lại ký → FullySigned. Bên đã ký bấm lại → 409 contract.already_signed.
+    /// Ký phần của người đang đăng nhập: chủ hộ nuôi của lô (ô Bên A) hoặc nhà đầu tư của khoản góp (ô Bên B).
+    /// Draft → OperatorSigned hoặc InvestorSigned, bên còn lại ký → FullySigned. Bên đã ký bấm lại → 409 contract.already_signed.
+    /// Lô ký trước trả sau: chủ hộ nuôi ký khi tiền chưa về → 422 contract.payment_pending.
     /// Sau khi commit thì email báo bên kia: còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký.
     /// </summary>
     public async Task<ContractResponse> SignAsync(long contractId, CancellationToken ct)
     {
-        var (response, role) = await SignInTransactionAsync(contractId, ct);
-        if (emailNotifier is not null)
+        var (response, role, awaitsMoney) = await SignInTransactionAsync(contractId, ct);
+        // Nhà đầu tư vừa ký mà tiền chưa về thì người nuôi chưa ký được, chưa mời họ ký
+        if (emailNotifier is not null && !awaitsMoney)
             await emailNotifier.NotifyContractSignedAsync(response.ContractId, role, response.Status == ContractStatuses.FullySigned, ct);
         return response;
     }
 
-    private Task<(ContractResponse Response, string Role)> SignInTransactionAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    private Task<(ContractResponse Response, string Role, bool AwaitsMoney)> SignInTransactionAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var contract = await db.InvestmentContracts
@@ -125,8 +128,11 @@ public sealed class ContractService(
         if (!IsActive(contract.Contribution, now))
             throw new BusinessRuleException("contract.contribution_inactive", "Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.");
         if (contract.ContractSignatures.Any(s => s.SignerRole == role))
-            throw new ConflictException("contract.already_signed", role == ContractStatuses.Operator
-                ? "Người nuôi đã ký hợp đồng này." : "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.");
+            throw new ConflictException("contract.already_signed", role == ContractStatuses.Operator ? "Người nuôi đã ký hợp đồng này."
+                : Funding.ContributionConfirmation.AwaitsMoney(contract.Contribution) ? "Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản."
+                : "Bạn đã ký hợp đồng này, đang chờ người nuôi ký.");
+        if (role == ContractStatuses.Operator && Funding.ContributionConfirmation.AwaitsMoney(contract.Contribution))
+            throw new BusinessRuleException("contract.payment_pending", "Nhà đầu tư chưa chuyển tiền. Bạn ký được khi tiền đã về.");
         var otherSigned = contract.ContractSignatures.Any(s => s.SignerRole != role);
 
         // Ký tiếp trên đúng file hiện hành (bản nháp, hoặc bản bên kia đã ký): chữ ký sau nối vào, không tạo file mới từ mẫu
@@ -164,7 +170,7 @@ public sealed class ContractService(
         if (contract.Status == ContractStatuses.FullySigned)
             await Funding.ContributionConfirmation.TryConfirmAsync(db, audit, contract.Contribution, "contract",
                 new { contract.ContractNo, contract.FinalHash }, now, ct);
-        return (await DescribeAsync(contract.ContractRecordId, ct), role);
+        return (await DescribeAsync(contract.ContractRecordId, ct), role, Funding.ContributionConfirmation.AwaitsMoney(contract.Contribution));
     }, ct);
 
     // ---------- Xem / tải ----------
@@ -182,13 +188,13 @@ public sealed class ContractService(
         return (await files.ReadAsync(contract.ContractNo, CurrentHash(contract), ct), $"{contract.ContractNo}.pdf");
     }
 
-    /// <summary>Hợp đồng của các lô thuộc hộ nuôi của tôi: chờ tôi ký trước, rồi chờ nhà đầu tư, rồi đã xong.</summary>
+    /// <summary>Hợp đồng của các lô thuộc hộ nuôi của tôi: chờ tôi ký trước, rồi chờ nhà đầu tư (ký hoặc chuyển tiền), rồi đã xong.</summary>
     public async Task<IReadOnlyList<ContractSummary>> ListForOperatorAsync(CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        var rows = await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId)).ToListAsync(ct);
-        return rows.OrderBy(r => r.Status switch { ContractStatuses.InvestorSigned => 0, ContractStatuses.Draft => 1, ContractStatuses.OperatorSigned => 2, ContractStatuses.FullySigned => 3, _ => 4 })
-            .ThenByDescending(r => r.CreatedAt).ToList();
+        var now = clock.GetUtcNow();
+        var contracts = db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId);
+        return await Summaries(ContractGroups.For(ContractStatuses.Operator, contracts, now).InTurnOrder(ContractStatuses.Operator), now).ToListAsync(ct);
     }
 
     // ---------- Ký ngoài hệ thống + kho hợp đồng (TH-09, UC15) ----------
@@ -286,8 +292,21 @@ public sealed class ContractService(
     /// <summary>
     /// Bỏ bản quét đang chờ đối chiếu, quay lại ký số: bên đã tải (nhà đầu tư, chủ hộ nuôi) tự rút, hoặc Admin trả lại khi bản quét
     /// thiếu chữ ký. Các chữ ký số đã có giữ nguyên, file hiện hành trở về bản trước bản quét.
+    /// Lô ký trước trả sau đã có tiền: báo chủ hộ nuôi là giờ cần họ ký, vì tin báo tiền về có thể đã nói chưa cần ký gì.
     /// </summary>
-    public Task<ContractResponse> WithdrawScanAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    public async Task<ContractResponse> WithdrawScanAsync(long contractId, CancellationToken ct)
+    {
+        var (response, returned) = await WithdrawScanInTransactionAsync(contractId, ct);
+        // Bản quét đã gỡ xong: bên gọi ngắt kết nối lúc này thì vẫn phải báo, vì không gỡ lại được lần hai
+        if (emailNotifier is not null && returned is { } r)
+            await emailNotifier.NotifyScanReturnedToOperatorAsync(response.ContractId, r.ByAdmin, r.SignBefore, CancellationToken.None);
+        return response;
+    }
+
+    /// <param name="SignBefore">Hạn chủ hộ nuôi ký; null khi đã quá hạn và nhà đầu tư rút lại tiền được.</param>
+    private sealed record ScanReturned(bool ByAdmin, DateTimeOffset? SignBefore);
+
+    private Task<(ContractResponse Response, ScanReturned? Returned)> WithdrawScanInTransactionAsync(long contractId, CancellationToken ct) => db.InTransactionAsync(async () =>
     {
         await audit.LockAsync(ct);
         var contract = await LoadForScanAsync(contractId, ct);
@@ -306,7 +325,24 @@ public sealed class ContractService(
         await db.SaveChangesAsync(ct);
         await audit.WriteAsync("investment_contract", contract.ContractRecordId, admin ? "scan_reject" : "scan_withdraw", before,
             new { contract.Status, contract.SigningMethod, by = me.UserId }, now, ct);
-        return await DescribeAsync(contract.ContractRecordId, ct);
+        ScanReturned? returned = null;
+        // Chính chủ hộ nuôi rút thì họ đã biết, không báo
+        var contribution = contract.Contribution;
+        if (role != ContractStatuses.Operator && Funding.ContributionConfirmation.OperatorSignDueAt(contribution, contribution.Batch, now) is { } dueAt)
+        {
+            returned = new ScanReturned(admin, dueAt > now ? dueAt : null);
+            // Tin trả lại đã mời họ ký. Đã qua giờ nhắc thì ghi luôn mốc nhắc, để job không gửi thêm một tin gần giống hệt ngay sau đó
+            const byte reminded = Funding.OperatorSignReminderService.Reminded;
+            if (contribution.SignNoticeStage < reminded && now >= Funding.FundingPolicy.OperatorRemindAt(contribution.PaidAt!.Value, dueAt))
+            {
+                var stage = contribution.SignNoticeStage;
+                contribution.SignNoticeStage = reminded;
+                contribution.UpdatedAt = now;
+                await db.SaveChangesAsync(ct);
+                await audit.WriteAsync("contribution", contribution.ContributionId, "sign_notice", new { stage }, new { stage = reminded, DueAt = dueAt }, now, ct);
+            }
+        }
+        return (await DescribeAsync(contract.ContractRecordId, ct), returned);
     }, ct);
 
     /// <summary>
@@ -380,7 +416,9 @@ public sealed class ContractService(
         if (!me.IsInRole(Roles.Investor))
             throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
         var userId = me.UserId;
-        return await SummaryQuery(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId)).ToListAsync(ct);
+        var now = clock.GetUtcNow();
+        var rows = ContractGroups.For(ContractStatuses.Investor, db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), now);
+        return await Summaries(rows.OrderByDescending(r => r.Contract.ContractRecordId), now).ToListAsync(ct);
     }
 
     public Task<ContractPage> PageMineAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
@@ -388,33 +426,25 @@ public sealed class ContractService(
         if (!me.IsInRole(Roles.Investor))
             throw new ForbiddenException("auth.investor_only", "Chỉ nhà đầu tư mới có hợp đồng góp vốn.");
         var userId = me.UserId;
-        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), ContractStatuses.OperatorSigned, ContractStatuses.InvestorSigned, filter, paging, ct);
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.InvestorId == userId), ContractStatuses.Investor, filter, paging, clock.GetUtcNow(), ct);
     }
 
     public Task<ContractPage> PageForOperatorAsync(ContractListQuery filter, PageQuery paging, CancellationToken ct)
     {
         var operatorId = me.RequireOperatorId();
-        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId), ContractStatuses.InvestorSigned, ContractStatuses.OperatorSigned, filter, paging, ct);
+        return PageAsync(db.InvestmentContracts.Where(c => c.Contribution.Batch.OperatorId == operatorId), ContractStatuses.Operator, filter, paging, clock.GetUtcNow(), ct);
     }
 
-    /// <param name="otherSigned">Trạng thái khi chỉ bên kia đã ký (tới lượt người xem).</param>
-    /// <param name="iSigned">Trạng thái khi chỉ người xem đã ký.</param>
-    private static async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string otherSigned, string iSigned, ContractListQuery filter, PageQuery paging,
-        CancellationToken ct)
+    private async Task<ContractPage> PageAsync(IQueryable<InvestmentContract> mine, string viewer, ContractListQuery filter, PageQuery paging,
+        DateTimeOffset now, CancellationToken ct)
     {
-        // Cùng quy tắc với AwaitsSignature: hợp đồng ký số còn mở mà người xem chưa ký, bên nào ký trước cũng được.
-        var awaiting = mine.Where(c => c.SigningMethod == ContractStatuses.DigitalSignature && (c.Status == ContractStatuses.Draft || c.Status == otherSigned));
-        var query = filter.Group switch
-        {
-            "AwaitingMe" => awaiting,
-            "AwaitingOther" => mine.Where(c => c.Status == iSigned),
-            "Done" => mine.Where(c => c.Status == ContractStatuses.FullySigned),
-            _ => mine,
-        };
-        var page = await Summaries(Search(query, filter)
-            .OrderBy(c => c.Status == otherSigned ? 0 : c.Status == ContractStatuses.Draft ? 1 : c.Status == iSigned ? 2 : c.Status == ContractStatuses.FullySigned ? 3 : 4)
-            .ThenByDescending(c => c.ContractRecordId)).ToPagedAsync(paging, ct);
-        return new ContractPage(page.Items, page.Page, page.PageSize, page.Total, await awaiting.CountAsync(ct),
+        var rows = ContractGroups.For(viewer, Search(mine, filter), now);
+        if (!string.IsNullOrEmpty(filter.Group)) rows = rows.Where(r => r.Group == filter.Group);
+        var page = await Summaries(rows.InTurnOrder(viewer), now).ToPagedAsync(paging, ct);
+        // Số của tab tính trên mọi hợp đồng của người xem, không theo từ khoá đang tìm
+        var groups = await ContractGroups.For(viewer, mine, now).GroupBy(r => r.Group).Select(g => new { Group = g.Key, Count = g.Count() }).ToListAsync(ct);
+        int CountOf(string group) => groups.Where(g => g.Group == group).Sum(g => g.Count);
+        return new ContractPage(page.Items, page.Page, page.PageSize, page.Total, CountOf(ContractGroups.AwaitingMe), CountOf(ContractGroups.AwaitingOther),
             await mine.GroupBy(c => c.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct));
     }
 
@@ -423,15 +453,23 @@ public sealed class ContractService(
     {
         if (!await db.Batches.AnyAsync(b => b.BatchCode == batchCode, ct))
             throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
-        return await SummaryQuery(Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)).ToPagedAsync(paging, ct);
+        // Quản trị không phải một bên của hợp đồng nên không có nhóm
+        var rows = Search(db.InvestmentContracts.Where(c => c.Contribution.Batch.BatchCode == batchCode), filter)
+            .OrderByDescending(c => c.ContractRecordId).Select(c => new ContractGroups.Row { Contract = c, Group = null });
+        return await Summaries(rows, clock.GetUtcNow()).ToPagedAsync(paging, ct);
     }
 
-    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, mã Lô, tên Lô.</summary>
-    private static IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
-        => filter.Term() is not { } term ? contracts
-            : contracts.Where(c => c.ContractNo.Contains(term) || c.Contribution.Batch.BatchCode.Contains(term)
-                || EF.Functions.Collate(c.Contribution.Batch.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(term));
+    /// <summary>Tìm theo số hợp đồng, tên nhà đầu tư, tên Lô, tên trại, mã Lô.</summary>
+    private IQueryable<InvestmentContract> Search(IQueryable<InvestmentContract> contracts, SearchQuery filter)
+    {
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
+            contracts = contracts.Where(c => c.ContractNo.Contains(code) || lots.Any(b => b.BatchId == c.Contribution.BatchId)
+                || EF.Functions.Collate(c.Contribution.Investor.User.FullName, PagingExtensions.NoAccent).Contains(word));
+        }
+        return contracts;
+    }
 
     /// <summary>Mã băm bản trước khi thay bằng bản tải lên (bản nháp hoặc bản đã có chữ ký số gần nhất).</summary>
     private static string CurrentHashBefore(InvestmentContract c)
@@ -439,22 +477,33 @@ public sealed class ContractService(
 
     // ---------- Dùng chung ----------
 
-    internal static IQueryable<ContractSummary> SummaryQuery(IQueryable<InvestmentContract> contracts)
-        => Summaries(contracts.OrderByDescending(c => c.ContractRecordId));
+    /// <param name="rows">Hợp đồng đã sắp xếp, kèm nhóm của người xem.</param>
+    /// <param name="now">Giờ của lượt gọi, để biết khoản góp còn giữ chỗ hay không.</param>
+    private static IQueryable<ContractSummary> Summaries(IQueryable<ContractGroups.Row> rows, DateTimeOffset now) => rows
+        .Select(r => new ContractSummary(
+            r.Contract.ContractRecordId, r.Contract.ContractNo, r.Contract.Status, r.Contract.SigningMethod,
+            r.Contract.Contribution.Batch.BatchCode, r.Contract.Contribution.Batch.Title, r.Contract.Contribution.Investor.User.FullName,
+            (long)r.Contract.Contribution.Amount, r.Contract.Contribution.Status, r.Group,
+            // Cùng quy tắc với NextSigner, viết lại để chạy trong SQL
+            r.Contract.SigningMethod != ContractStatuses.DigitalSignature ? null
+                : r.Contract.Status == ContractStatuses.OperatorSigned
+                  || (r.Contract.Status == ContractStatuses.Draft && r.Contract.Contribution.Batch.FundingPolicyVersion != null) ? ContractStatuses.Investor
+                : r.Contract.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
+            // Cùng quy tắc với IsAwaitingPayment, viết lại để chạy trong SQL
+            r.Contract.SigningMethod == ContractStatuses.DigitalSignature && r.Contract.Status == ContractStatuses.InvestorSigned
+                && r.Contract.Contribution.Batch.FundingPolicyVersion != null && r.Contract.Contribution.Status == "Reserved"
+                && r.Contract.Contribution.ExpiresAt > now && r.Contract.Contribution.PaidAt == null,
+            r.Contract.CreatedAt, r.Contract.FullySignedAt));
 
-    private static IQueryable<ContractSummary> Summaries(IOrderedQueryable<InvestmentContract> contracts) => contracts
-        .Select(c => new ContractSummary(
-            c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
-            c.Contribution.Investor.User.FullName,
-            (long)c.Contribution.Amount, c.Contribution.Status,
-            c.SigningMethod != ContractStatuses.DigitalSignature ? null
-                : c.Status == ContractStatuses.OperatorSigned ? ContractStatuses.Investor
-                : c.Status == ContractStatuses.InvestorSigned ? ContractStatuses.Operator : null,
-            c.CreatedAt, c.FullySignedAt));
+    /// <summary>Nhà đầu tư đã ký số, hợp đồng còn mở, chỉ còn chờ tiền về (Lô ký trước trả sau). Có bản ký tay chờ đối chiếu thì đang chờ Admin, không tính.</summary>
+    private static bool IsAwaitingPayment(InvestmentContract c, DateTimeOffset now)
+        => c.SigningMethod == ContractStatuses.DigitalSignature && c.Status == ContractStatuses.InvestorSigned
+           && IsActive(c.Contribution, now) && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution);
 
-    /// <summary>Bên còn lại phải ký khi đã có một chữ ký số; chưa ai ký thì null (bên nào ký trước cũng được).</summary>
+    /// <summary>Bên phải ký tiếp. Chưa ai ký: Lô ký trước trả sau thì là nhà đầu tư, Lô cũ thì null (bên nào ký trước cũng được).</summary>
     private static string? NextSigner(InvestmentContract c) => c.SigningMethod != ContractStatuses.DigitalSignature ? null : c.Status switch
     {
+        ContractStatuses.Draft when c.Contribution.Batch.FundingPolicyVersion is not null => ContractStatuses.Investor,
         ContractStatuses.OperatorSigned => ContractStatuses.Investor,
         ContractStatuses.InvestorSigned => ContractStatuses.Operator,
         _ => null,
@@ -476,7 +525,11 @@ public sealed class ContractService(
             .Include(x => x.Contribution).ThenInclude(x => x.Investor).ThenInclude(i => i.User)
             .SingleAsync(x => x.ContractRecordId == contractId, ct);
         var next = NextSigner(c);
-        var canSign = IsActive(c.Contribution, clock.GetUtcNow()) && AwaitsSignature(c, await SignerRoleAsync(c, ct));
+        var now = clock.GetUtcNow();
+        var role = await SignerRoleAsync(c, ct);
+        var canSign = IsActive(c.Contribution, now) && AwaitsSignature(c, role)
+            && !(role == ContractStatuses.Operator && Funding.ContributionConfirmation.AwaitsMoney(c.Contribution));
+        var dueAt = Funding.ContributionConfirmation.OperatorSignDueAt(c.Contribution, c.Contribution.Batch, now);
         return new ContractResponse(
             c.ContractRecordId, c.ContractNo, c.Status, c.SigningMethod, c.Contribution.Batch.BatchCode, c.Contribution.Batch.Title,
             c.Contribution.Batch.Operator.LegalName, InvestorName(c.Contribution.Investor), c.ContributionId, (long)c.Contribution.Amount,
@@ -484,7 +537,30 @@ public sealed class ContractService(
             c.ContractSignatures.OrderBy(s => s.SigningOrder)
                 .Select(s => new ContractSignatureResponse(s.SignerRole, s.SigningOrder, s.SignerUser.FullName, s.SignedAt, s.SignedHash, s.ProviderRequestId))
                 .ToList(),
-            next, canSign, LegalNotice);
+            next, canSign, IsAwaitingPayment(c, now), dueAt, role == ContractStatuses.Investor && dueAt <= now, LegalNotice,
+            await CapitalConfirmationAsync(c, ct));
+    }
+
+    /// <summary>
+    /// Phụ lục 3 (Xác nhận chốt vốn): bản PDF đã ký để trống bảng này vì lúc ký chưa đóng gọi vốn. Lô mở rồi thì tính từ số đã chốt;
+    /// không sửa file đã ký. Null khi hợp đồng chưa đủ chữ ký hoặc Lô chưa đóng gọi vốn.
+    /// </summary>
+    private async Task<CapitalConfirmationResponse?> CapitalConfirmationAsync(InvestmentContract c, CancellationToken ct)
+    {
+        var batch = c.Contribution.Batch;
+        if (c.Status != ContractStatuses.FullySigned || batch.CapitalClosedAt is not { } closedAt || batch.TotalConfirmedCapital is not > 0) return null;
+        var counted = await db.Contributions.AsNoTracking()
+            .Where(x => x.BatchId == batch.BatchId && x.ConfirmedAt != null && x.ConfirmedAt <= closedAt)
+            .Select(x => new { x.ContributionId, x.InvestorId, x.Amount }).ToListAsync(ct);
+        var total = (long)counted.Sum(x => x.Amount);
+        // Khoản góp không nằm trong đợt chốt, hoặc dữ liệu mẫu cũ thiếu khoản góp: không đủ căn cứ để lập phụ lục
+        if (total < (long)batch.TotalConfirmedCapital || counted.All(x => x.ContributionId != c.ContributionId)) return null;
+        var kept = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId && s.InvestorId == c.Contribution.InvestorId)
+            .Select(s => (decimal?)s.ConfirmedAmount).SingleOrDefaultAsync(ct);
+        if (kept is null) return null;
+        var mine = counted.Where(x => x.InvestorId == c.Contribution.InvestorId).Sum(x => x.Amount);
+        return new CapitalConfirmationResponse(closedAt, total, (long)c.Contribution.Amount,
+            Math.Round(c.Contribution.Amount * 100m / total, 4), batch.FundedQuantity, (long)(mine - kept.Value));
     }
 
     /// <summary>Ai được xem: nhà đầu tư của khoản góp, thành viên hộ nuôi của lô, admin. Người khác → 404 (không lộ là có hợp đồng).</summary>
@@ -527,10 +603,17 @@ public sealed class ContractService(
 
     private const string DraftNo = "BẢN NHÁP";
     private const string Blank = "…………";
+
+    /// <summary>Phụ lục 1 của Lô trả thẳng (V117): nói rõ tiền cua đi tới ai và phần không dùng hết thuộc về ai, thay cho câu chung ở khoản 3 Điều 8 và khoản 1 Điều 9.</summary>
+    private const string DirectSeedPayRow =
+        "\n| | Tiền cua được chuyển từ Tài khoản của Lô thẳng cho nhà cung cấp cua theo khối lượng cân thật, không vượt dòng trên, không chuyển qua Bên A (áp dụng thay khoản 1 Điều 9 cho phần tiền cua). " +
+        "Phần tiền cua không dùng hết ở lại Tài khoản của Lô và tính vào Quỹ doanh thu, không thuộc riêng Bên A (áp dụng thay khoản 3 Điều 8 cho phần tiền cua). | | | | |";
     private static readonly string[] PreviewInvestorPendingKeys =
     [
         "investor.full_name",
         "investor.id_or_tax_code",
+        "investor.address",
+        "investor.phone",
         "investor.payout_account",
         "contribution.amount",
         "contribution.amount_words",
@@ -606,7 +689,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-07). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-10). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -621,7 +704,7 @@ public sealed class ContractService(
         var cost = await db.StandardCostVersions.AsNoTracking()
             .Where(v => v.BatchId == batch.BatchId && (preview || v.Status == "Locked"))
             .OrderByDescending(v => v.VersionNo)
-            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
+            .Select(v => new { v.CostRecordId, v.VersionNo, v.LockedAt, v.SeedWeightTolerancePct, Items = v.StandardCostItems.OrderBy(i => i.CostRecordId)
                 .Select(i => new { i.Category, i.Description, i.Quantity, i.Unit, i.UnitPrice, i.TrancheNo, i.CostBearer }).ToList() })
             .FirstOrDefaultAsync(ct);
         var batchItems = cost?.Items.Where(i => i.CostBearer is null or "Batch").ToList() ?? [];
@@ -650,6 +733,9 @@ public sealed class ContractService(
         var investorAccountText = investor is null ? Blank : await ReadPayoutTextAsync(
             q => q.Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active"),
             "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare", ct);
+        var operatorPhone = batch.Operator.PartyId is { } operatorPartyId
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == operatorPartyId).Select(p => p.Phone).SingleOrDefaultAsync(ct) : null;
+        var (investorId, investorAddress, investorPhone) = investor is null ? (Blank, Blank, Blank) : await InvestorIdentityAsync(investor, ct);
         // Tham số nền tảng đọc theo lúc Lô mở gọi vốn (BR-218); thiếu tham số thì để trống, không chặn việc lập hợp đồng
         var paramsAt = await parameters.SnapshotAsync(batch.FundingOpenAt ?? now, ct);
         string Param(string key) => paramsAt.TryGetValue(key, out var v) ? v.ToString("0.##", Vi) : "";
@@ -675,6 +761,7 @@ public sealed class ContractService(
                 v2Amounts = [exact.M1, exact.M2];
             }
         }
+        var seedAmount = batchItems.Where(i => i.Category == "Seed").Sum(i => BatchService.Amount(i.Quantity, i.UnitPrice));
         var allocated = 0L;
         for (var i = 0; i < plans.Count; i++)
         {
@@ -687,7 +774,33 @@ public sealed class ContractService(
             var pctText = p.Pct is { } pct
                 ? (v2Amounts is not null && amount is > 0 && amount.Value * 10000m / fullAmount < 1m ? "< 0,01%" : pct.ToString("0.00", Vi) + "%")
                 : "—";
+            // Trả thẳng (V117): tách phần tiền cua thành dòng riêng để Bên B thấy tiền đi tới ai, khi nào.
+            if (batch.PaysSupplierDirectly() && p.MilestoneKind == "Receipt" && seedAmount > 0 && seedAmount < amount && p.Pct is { } fullPct)
+            {
+                var seedPct = decimal.Round(seedAmount * 100m / fullAmount, 2, MidpointRounding.AwayFromZero);
+                milestoneRows.Add($"| {p.TrancheNo} | Đợt 1 · Tiền cua, chuyển thẳng cho nhà cung cấp cua (không qua Bên A) | Nhân viên kiểm phẩm cân kiểm và nhận xong cua của cả Lô; tài khoản nhà cung cấp đã được CrabShare xác minh | {seedPct.ToString("0.00", Vi)}% | {seedAmount.ToString("N0", Vi)} | Trong 24 giờ sau khi nhận xong cua |");
+                milestoneRows.Add($"| {p.TrancheNo} | Đợt 1 · Thức ăn, điện nước đầu vụ, chuyển cho Bên A | {Cell(p.UnlockCondition)} | {(fullPct - seedPct).ToString("0.00", Vi)}% | {(amount.Value - seedAmount).ToString("N0", Vi)} | {when} |");
+                continue;
+            }
             milestoneRows.Add($"| {p.TrancheNo} | {Cell(p.MilestoneName ?? MilestoneLabel(p.MilestoneKind))} | {Cell(p.UnlockCondition)} | {pctText} | {(amount is { } a ? a.ToString("N0", Vi) : "—")} | {when} |");
+        }
+
+        // Lô chưa duyệt sẽ là Lô ký trước trả sau khi được duyệt, nên bản nháp in sẵn điều khoản mới. Lô cũ là Lô đã qua duyệt mà không có
+        // funding_policy_version.
+        var unapproved = batch.FundingPolicyVersion is null && batch.Status is "Draft" or "PendingApproval" or "NeedsRevision" or "Rejected";
+        var signFirst = batch.FundingPolicyVersion is not null || unapproved;
+        long? minContribution = batch.FundingOpenAt is null ? (long?)ParamValue(ParamKeys.MinContributionVnd) : (long)batch.MinContribution;
+        var maxContribution = (long?)batch.MaxInvestorContribution;
+        if (unapproved)
+        {
+            // Đúng phép tính lúc Admin duyệt (BatchReviewService). Chưa tính được (chưa có kế hoạch chi phí, vốn chưa chia được) thì để chấm.
+            (minContribution, maxContribution) = (null, null);
+            if (fullAmount > 0 && ParamValue(ParamKeys.MinContributionVnd) is { } minParam
+                && ParamValue(ParamKeys.MaxInvestorsPerBatch) is { } maxInvestors && ParamValue(ParamKeys.MaxInvestorPct) is { } maxPct)
+            {
+                var (min, max) = Funding.FundingPolicy.Limits(fullAmount, (long)batch.MinViableCapital, (long)minParam, (int)maxInvestors, maxPct);
+                if (max >= min) (minContribution, maxContribution) = (min, max);
+            }
         }
 
         return new Dictionary<string, string>
@@ -700,12 +813,12 @@ public sealed class ContractService(
             ["operator.tax_code"] = batch.Operator.TaxCode,
             ["operator.farm_address"] = batch.Operator.FarmAddress,
             ["operator.representative"] = representative is null ? "" : $"{representative}, chủ hộ nuôi trên CrabShare",
+            ["operator.phone"] = operatorPhone ?? "",
             ["operator.payout_account"] = operatorAccountText,
             ["investor.full_name"] = investor is null ? "(điền khi nhà đầu tư giữ chỗ)" : InvestorName(investor),
-            ["investor.id_or_tax_code"] = investor is null ? Blank
-                : investor.VerifiedAt is { } verified
-                    ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}"
-                    : "chưa xác minh danh tính",
+            ["investor.id_or_tax_code"] = investorId,
+            ["investor.address"] = investorAddress,
+            ["investor.phone"] = investorPhone,
             ["investor.payout_account"] = investorAccountText,
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,
@@ -743,7 +856,21 @@ public sealed class ContractService(
                 : $"Trong vòng {batch.SourcingLeadDays} ngày sau hạn gọi vốn",
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
             ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
-            ["batch.min_contribution"] = Vnd(batch.FundingOpenAt is null ? ParamValue(ParamKeys.MinContributionVnd) : batch.MinContribution),
+            ["batch.min_contribution"] = minContribution is null && unapproved ? Blank : Vnd(minContribution),
+            // Điều khoản khác nhau theo loại Lô (từ mẫu CT-2026-10): mẫu chọn theo ngày nên Lô cũ còn gọi vốn cũng dùng, phải giữ câu cũ.
+            ["batch.max_contribution"] = signFirst ? $"{(maxContribution is null ? Blank : Vnd(maxContribution))} đ" : "không áp dụng",
+            ["batch.remainder_rule"] = signFirst
+                ? "Khi phần vốn còn thiếu nhỏ hơn mức tối thiểu, người góp nhận đúng phần còn thiếu"
+                : "Một khoản góp phải lấy hết phần vốn Lô còn nhận, hoặc để lại phần còn lại không nhỏ hơn mức góp tối thiểu",
+            ["batch.signing_order"] = signFirst
+                ? "Bên B ký trước, sau đó mới nhận được mã thanh toán. "
+                  + "Bên B không trả đủ tiền trong thời gian giữ chỗ thì lượt giữ chỗ kết thúc và Hợp đồng chấm dứt. "
+                  + $"Khi tiền đã về, Bên A ký trong {Funding.FundingPolicy.OperatorSignHours} giờ và không muộn hơn hạn gọi vốn. "
+                  + $"Quá {Funding.FundingPolicy.OperatorSignHours} giờ mà Hợp đồng chưa đủ chữ ký của hai Bên, kể cả khi bản ký tay chưa được đối chiếu xong, "
+                  + "Bên B có quyền rút lại khoản góp, được hoàn đủ 100% và Hợp đồng chấm dứt. "
+                  + "Nếu Bên B chưa ký số mà hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay."
+                : "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.",
+            ["batch.signing_sequence"] = signFirst ? "Bên B ký trước, Bên A ký sau khi khoản góp đã được trả đủ" : "Bên nào ký trước cũng hợp lệ",
             ["batch.delivery_radius_km"] = Pct(batch.DeliveryRadiusKm),
             ["batch.standard_cost_per_crab"] = Vnd(perCrab > 0 ? perCrab : null),
             ["batch.settlement_basis"] = batch.SettlementBasis == "ActualCost" ? "chi phí thực tế hợp lệ có chứng từ" : "Chi phí chuẩn đã khoá",
@@ -777,7 +904,8 @@ public sealed class ContractService(
             // Phụ lục: dòng bảng Markdown
             ["annex.cost_rows"] = batchItems.Count == 0 ? "| | Chưa có kế hoạch chi phí đã khoá | | | | |"
                 : string.Join("\n", batchItems.Select((it, k) =>
-                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |")),
+                    $"| {k + 1} | {Cell(it.Description)} | {it.Quantity.ToString("#,0.##", Vi)} | {Cell(it.Unit)} | {it.UnitPrice.ToString("N0", Vi)} | {BatchService.Amount(it.Quantity, it.UnitPrice).ToString("N0", Vi)} |"
+                    + (it.Category == "Seed" ? SeedToleranceRow(it.Quantity, it.Unit, cost?.SeedWeightTolerancePct) + (batch.PaysSupplierDirectly() ? DirectSeedPayRow : "") : ""))),
             ["annex.milestone_rows"] = milestoneRows.Count == 0 ? "| | Chưa có mốc giải ngân | | | | |" : string.Join("\n", milestoneRows),
             ["annex.tier_rows"] = tiers.Count == 0 ? "| Chưa có bậc thù lao | — |"
                 : string.Join("\n", tiers.Select(t => $"| {TierRange(t.SurvivalFromPct, t.SurvivalToPct)} | {t.RatePct.ToString("0.##", Vi)}% |")),
@@ -788,6 +916,12 @@ public sealed class ContractService(
         static string SurvivalMarks(string? first, string? second, string? third)
             => $"{first}%, {second}% và {third}% tỷ lệ sống lũy kế";
 
+        // V116: sai số do Bên A tự khai, nằm ngay dưới dòng cua đầu vào để Bên B đọc trước khi ký. Lô cũ chưa khai thì không in.
+        static string SeedToleranceRow(decimal kg, string unit, decimal? tolerancePct)
+            => tolerancePct is { } pct && CostNormEvaluator.IsKg(unit)
+                ? $"\n| | Sai số khối lượng cua do Bên A khai: cân thật khi nhận có thể từ {(kg * (100 - pct) / 100).ToString("#,0.##", Vi)} đến {(kg * (100 + pct) / 100).ToString("#,0.##", Vi)} kg. Vốn góp của Bên B không đổi; cua nặng hơn kế hoạch thì Bên A tự trả phần tiền thêm. | ±{pct.ToString("0.#", Vi)}% | | | |"
+                : "";
+
         static string TierRange(decimal from, decimal to)
             => to >= 100 ? $"Từ {from.ToString("0.##", Vi)}% đến 100%" : $"Từ {from.ToString("0.##", Vi)}% đến dưới {to.ToString("0.##", Vi)}%";
 
@@ -795,10 +929,32 @@ public sealed class ContractService(
         {
             "Receipt" => "Nhận cua xong", "MidCycle" => "Giữa vụ", "Settlement" => "Quyết toán", _ => kind ?? "",
         };
-
-        // Ô bảng không được chứa dấu | hay xuống dòng
-        static string Cell(string? value) => (value ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ').Trim();
     }
+
+    /// <summary>
+    /// Thông tin Bên B in trên hợp đồng: giấy tờ (số che bớt, giống tài khoản nhận tiền), địa chỉ liên hệ và điện thoại lấy từ hồ sơ đối tác.
+    /// Địa chỉ là địa điểm mặc định trong sổ địa chỉ của nhà đầu tư; chưa khai thì ghi rõ là chưa khai.
+    /// </summary>
+    private async Task<(string Id, string Address, string Phone)> InvestorIdentityAsync(Investor investor, CancellationToken ct)
+    {
+        var party = investor.User.PartyId is { } partyId
+            ? await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == partyId, ct) : null;
+        var site = party is null ? null : await db.PartySites.AsNoTracking()
+            .Where(s => s.PartyId == party.PartyId && s.Status == "Active" && s.SiteType == "DeliveryAddress")
+            .OrderByDescending(s => s.IsDefault).ThenBy(s => s.PartyRecordId).FirstOrDefaultAsync(ct);
+        var verified = investor.VerifiedAt is { } at
+            ? $"đã xác minh danh tính (eKYC) ngày {at.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}" : "chưa xác minh danh tính";
+        // Cá nhân: in 4 số cuối của đúng số CCCD đã xác minh. Số trong hồ sơ đối tác do người dùng tự khai nên chỉ dùng khi chưa có số đó.
+        var last4 = investor.InvestorKind != "Organization" && investor.IdNumberLast4 is { } checkedLast4 ? checkedLast4
+            : party?.RegistrationNo?.Trim() is { Length: >= 9 } declared ? declared[^4..] : null;
+        return (
+            last4 is null ? verified : $"CCCD/MST ••••{last4}, {verified}",
+            site is null ? "Bên B chưa khai địa chỉ trên CrabShare" : Cell(site.FullAddress),
+            party?.Phone ?? investor.User.Phone ?? "");
+    }
+
+    /// <summary>Ô bảng Markdown không được chứa dấu | hay xuống dòng.</summary>
+    private static string Cell(string? value) => (value ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ').Trim();
 
     /// <summary>Đọc mô tả tài khoản nhận tiền cho hợp đồng; nếu bản ghi cũ không giải mã được số tài khoản thì vẫn giữ ngân hàng và tên chủ tài khoản để không làm gián đoạn lập hợp đồng.</summary>
     private async Task<string> ReadPayoutTextAsync(Func<IQueryable<PayoutAccount>, IQueryable<PayoutAccount>> filter, string fallback, CancellationToken ct)

@@ -4,6 +4,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -20,9 +21,11 @@ public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess a
         e.EvidenceReviews.OrderByDescending(r => r.ReviewedAt).ThenByDescending(r => r.EvidenceRecordId)
             .Select(r => new OperatorEvidenceReview(r.Verdict, r.Note, r.ReviewedAt)).FirstOrDefault(),
         e.ReviewStatus == "Flagged",
-        // Chỉ chụp thay được khi hộp còn nuôi cua của Lô, cùng điều kiện với lúc nhận ảnh ở EvidenceService.
+        // Chỉ chụp thay được khi hộp còn nuôi/giữ cua của Lô, cùng điều kiện với lúc nhận ảnh ở EvidenceService.
         EvidenceReplacements.Replaceable(db).Any(r => r.EvidenceRecordId == e.EvidenceRecordId)
-            && (e.Batch.Status == "Stocked" || e.Batch.Status == "InProduction" || e.Batch.Status == "Harvesting")
+            && ((e.Batch.Status == "Stocked" || e.Batch.Status == "InProduction" || e.Batch.Status == "Harvesting")
+                || ((e.Batch.Status == "Selling" || e.Batch.Status == "Liquidating")
+                    && db.BoxAssignments.Any(a => a.BatchId == e.BatchId && a.SlotId == e.SlotId && a.LeftAt == null)))
             && e.Slot!.Status == "Occupied"
             && db.SlotAllocations.Any(a => a.BatchId == e.BatchId && a.SlotId == e.SlotId && a.ReleasedAt == null),
         e.EvidenceKind == null ? e.ParentEvidenceId : null, Array.Empty<EvidenceReplacement>());
@@ -32,10 +35,12 @@ public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess a
         var operatorId = await access.RequireOperatorAsync(ct);
         var rows = db.Evidences.AsNoTracking().Where(e => e.Batch.OperatorId == operatorId);
         if (filter.Status is not null) rows = rows.Where(e => e.ReviewStatus == filter.Status);
-        if (!string.IsNullOrWhiteSpace(filter.Q))
+        rows = rows.InDays(filter, e => e.ReceivedAt);
+        foreach (var (word, code) in filter.Words())
         {
-            var text = filter.Q.Trim(); var id = long.TryParse(text, out var parsed) ? parsed : -1;
-            rows = rows.Where(e => e.EvidenceRecordId == id || e.Batch.BatchCode.Contains(text) || (e.Slot != null && e.Slot.SlotCode.Contains(text)));
+            var id = PagingExtensions.AsId(code);
+            var lots = db.Batches.Matching(word);
+            rows = rows.Where(e => e.EvidenceRecordId == id || lots.Any(b => b.BatchId == e.BatchId) || (e.Slot != null && e.Slot.SlotCode.Contains(word)));
         }
         return await rows.OrderByDescending(e => e.ReceivedAt).ThenByDescending(e => e.EvidenceRecordId).Select(Projection).ToPagedAsync(paging, ct);
     }

@@ -10,6 +10,7 @@ import {
 import { DecisionDialog } from './DecisionDialogs'
 import { FOOD_SAFETY, LIVE_STATUS, num } from './qc'
 import { useSizeName, useSpecName } from '../../shared/api/useSizeName'
+import { shortCode } from '../../shared/lib/shortCode'
 
 function FinalBadges({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: string | null | undefined) => string }) {
   if (d.status !== 'Approved') return <StatusBadge kind="grade" value={d.status} />
@@ -36,7 +37,7 @@ function Version({ d, sizeName }: { d: GradeDecisionResponse; sizeName: (s: stri
       {(d.reason || d.sensoryNote) && <p>{[d.reason, d.sensoryNote].filter(Boolean).join(' · ')}</p>}
       {d.hasPhoto && (
         <div className="op-thumbs">
-          <AuthImage path={`/api/grade-decisions/${encodeURIComponent(d.decisionNo)}/photo`} alt={`Ảnh quyết định phiên bản ${d.versionNo} của ${d.crabCode}`} />
+          <AuthImage path={`/api/grade-decisions/${encodeURIComponent(d.decisionNo)}/photo`} alt={`Ảnh quyết định phiên bản ${d.versionNo} của ${shortCode(d.crabCode)}`} />
         </div>
       )}
       <OpMore label="Chi tiết">
@@ -61,7 +62,7 @@ function CrabHistory({ crabCode, crabType, onBack }: { crabCode: string; crabTyp
   const [dialog, setDialog] = useState<'revise' | 'reject' | null>(null)
   const sizeName = useSizeName(crabType)
   return (
-    <OpPanel title={crabCode} action={<OpBtn variant="ghost" sm onClick={onBack}><ArrowLeft size={15} /> Danh sách</OpBtn>}>
+    <OpPanel title={`Con ${shortCode(crabCode)}`} action={<OpBtn variant="ghost" sm onClick={onBack}><ArrowLeft size={15} /> Danh sách</OpBtn>}>
       <QueryView query={history} empty="Con cua này chưa có quyết định">
         {(list) => {
           const current = list.find((d) => d.isCurrent) ?? list[list.length - 1]
@@ -99,7 +100,7 @@ export function HandledDecisions({ decisions, bySpec, crabType }: { decisions: G
       <div className="qc-lines">
         {decisions.map((d) => (
           <button key={d.decisionNo} type="button" onClick={() => setCrab(d.crabCode)}>
-            <span><b className="op-mono">{d.crabCode}</b><small>{num(d.weightG, 1)} g{d.versionNo > 1 ? ` · phiên bản ${d.versionNo}` : ''}</small></span>
+            <span>Con <b className="op-mono">{shortCode(d.crabCode)}</b><small>{num(d.weightG, 1)} g{d.versionNo > 1 ? ` · phiên bản ${d.versionNo}` : ''}</small></span>
             <span className="qc-lines__end"><FinalBadges d={d} sizeName={sizeName} /></span>
           </button>
         ))}

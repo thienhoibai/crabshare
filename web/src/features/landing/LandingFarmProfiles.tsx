@@ -155,7 +155,7 @@ function layoutOf(view: MapView, farms: Located[], width: number, height: number
   return { tiles, pins }
 }
 
-type FarmAction = { label: string; url: string; code: string }
+type FarmAction = { label: string; url: string; title: string }
 
 function FarmPopover({ item, actions, x, y, width, height }: { item: Located; actions: FarmAction[]; x: number; y: number; width: number; height: number }) {
   const { farm, batches } = item
@@ -179,7 +179,7 @@ function FarmPopover({ item, actions, x, y, width, height }: { item: Located; ac
           {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && <li>Đã giao <b>{weight(farm.deliveredKg)}</b></li>}
           <li>Đang chạy <b>{fmt(batches.length, 0)} lô</b></li>
         </ul>
-        {actions.map(action => <a key={action.url} href={action.url}>{action.label} · {action.code}<ArrowRight aria-hidden="true" /></a>)}
+        {actions.map(action => <a key={action.url} href={action.url}>{action.label} · {action.title}<ArrowRight aria-hidden="true" /></a>)}
         {!actions.length && <small>Chưa có lô đang nhận vốn hoặc đặt mua.</small>}
         {!actions.length && batches[0] && <a href={href(batches[0].batchCode)}>Xem lô của trại <ArrowRight aria-hidden="true" /></a>}
       </div>
@@ -381,7 +381,7 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
       const id = batch.publicFarm.id
       const rows = byFarm.get(id) ?? []
       const url = '/login?next=' + encodeURIComponent(path)
-      if (!rows.some(row => row.url === url)) rows.push({ label, url, code: batch.batchCode })
+      if (!rows.some(row => row.url === url)) rows.push({ label, url, title: batch.title })
       byFarm.set(id, rows)
     }
     for (const batch of data.eligibleFunding) append(batch, 'Đầu tư', '/investor/contribute/' + encodeURIComponent(batch.batchCode))

@@ -87,13 +87,15 @@ public sealed partial class HarvestVisitService
             query = query.Where(i => db.Batches.Any(b => b.BatchId == i.BatchId && b.BatchCode == filter.BatchCode));
         if (!string.IsNullOrWhiteSpace(filter.Kind)) query = query.Where(i => i.Kind == filter.Kind);
         var current = HarvestQcGate.Current(db);
-        if (filter.Term() is { } term)
+        foreach (var (word, code) in filter.Words())
+        {
+            var lots = db.Batches.Matching(word);
             query = query.Where(i =>
-                db.Batches.Any(b => b.BatchId == i.BatchId &&
-                    (b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term))) ||
-                db.CrabUnits.Any(c => c.CrabUnitId == i.CrabUnitId && c.CrabCode.Contains(term)) ||
+                lots.Any(b => b.BatchId == i.BatchId) ||
+                db.CrabUnits.Any(c => c.CrabUnitId == i.CrabUnitId && c.CrabCode.Contains(code)) ||
                 current.Any(a => a.TargetId == i.BatchId &&
-                    db.AppUsers.Any(u => u.UserId == a.QcUserId && EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(term))));
+                    db.AppUsers.Any(u => u.UserId == a.QcUserId && EF.Functions.Collate(u.FullName, PagingExtensions.NoAccent).Contains(word))));
+        }
         var page = await query.OrderByDescending(i => i.Severity == "Urgent").ThenBy(i => i.DueAt ?? DateTimeOffset.MaxValue)
             .ThenByDescending(i => i.HarvestIncidentId).ToPagedAsync(paging, ct);
         var rows = page.Items;

@@ -1,9 +1,11 @@
+using CrabShare.Api.Features.Batches;
 using System.Globalization;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Jobs;
 using CrabShare.Api.Common.Parameters;
 using CrabShare.Api.Features.Delivery;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
@@ -21,6 +23,7 @@ public enum Notice
     ScheduleReplied, DispatchShortage, ShipmentArrived, ShortageReplied, BuyerReceipt, BuyerReceiptReplied, ReturnDecided, AcceptanceConfirmed, AcceptanceRefused, HandoverExtended, OfftakeShortageAnswered,
     SettlementFeedback, SettlementAnswered, SettlementApproved,
     SupplierPaymentReported, SupplierPayableRequested, SupplierPaymentReviewed, SupplierReportReviewed, SupplierAdjustmentReviewed, IntakeExceptionReviewed,
+    SupplierAccountDeclared, SupplierAccountReviewed,
 }
 
 /// <summary>
@@ -78,14 +81,41 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                     $"/admin/batches/{Uri.EscapeDataString(id)}", EmailTone.Warning, Key("batch-submit", b.BatchId, b.UpdatedAt)), mail: true, ct);
                 return;
             }
+            case Notice.SupplierAccountDeclared:
+            {
+                // Lô đang soạn thì Admin xác minh lúc duyệt Lô; chỉ báo khi hộ nuôi đổi tài khoản sau khi đã gửi duyệt.
+                var a = await (from b in db.Batches.AsNoTracking()
+                               join p in db.PayoutAccounts on b.SupplierPartyId equals p.OwnerPartyId
+                               where b.BatchCode == id && b.Status != "Draft" && b.Status != "NeedsRevision" && p.Status == "Locked" && p.NameMatchStatus == "Pending"
+                               select new { p.UserRecordId, p.UpdatedAt, b.SupplierPartyId }).FirstOrDefaultAsync(ct);
+                if (a is null) return;
+                await SendAsync(await AdminsAsync(ct), new("Nhà cung cấp", "Có tài khoản nhà cung cấp chờ xác minh", $"Hộ nuôi của Lô {id} vừa khai tài khoản mới. Xác minh xong mới trả được tiền cua.",
+                    $"/admin/parties/{a.SupplierPartyId}", EmailTone.Warning, Key("supplier-account", a.UserRecordId, a.UpdatedAt)), mail: true, ct);
+                return;
+            }
+            case Notice.SupplierAccountReviewed:
+            {
+                var party = long.Parse(id, CultureInfo.InvariantCulture);
+                var a = await db.PayoutAccounts.AsNoTracking().Where(x => x.OwnerPartyId == party && x.Status != "Closed").OrderByDescending(x => x.UpdatedAt)
+                    .Select(x => new { x.UserRecordId, x.Status, x.ReviewNote, x.UpdatedAt }).FirstOrDefaultAsync(ct);
+                if (a is null) return;
+                var ok = a.Status == "Active";
+                foreach (var b in await db.Batches.AsNoTracking().Where(b => b.SupplierPartyId == party && b.SeedPayoutMode == SeedPayoutModes.Direct
+                             && (b.Status == "Draft" || b.Status == "PendingApproval" || b.Status == "NeedsRevision" || b.Status == "Funding" || b.Status == "Sourcing"))
+                             .Select(b => new { b.BatchCode, b.Title, b.OperatorId }).ToListAsync(ct))
+                    await SendAsync(await OwnerAsync(b.OperatorId, ct), new("Nhà cung cấp", ok ? $"Tài khoản nhà cung cấp của Lô \"{b.Title}\" đã được xác minh" : $"Tài khoản nhà cung cấp của Lô \"{b.Title}\" bị từ chối",
+                        ok ? "QC nhận cua xong, tiền cua sẽ chuyển thẳng vào tài khoản này." : $"Lý do: {a.ReviewNote}. Khai lại tài khoản đúng của nhà cung cấp.",
+                        $"/operator/batches/{Uri.EscapeDataString(b.BatchCode)}", ok ? EmailTone.Success : EmailTone.Danger, Key($"supplier-account-reviewed:{b.BatchCode}", a.UserRecordId, a.UpdatedAt)), mail: !ok, ct);
+                return;
+            }
             case Notice.TrancheRequested:
             {
                 var t = await db.DisbursementTranches.AsNoTracking().Where(x => x.Batch.BatchCode == id && x.Status == "Requested")
-                    .OrderByDescending(x => x.UpdatedAt).Select(x => new { x.PaymentRecordId, x.TrancheNo, x.PlannedAmount, x.UpdatedAt, x.ExplanationSubmittedAt }).FirstOrDefaultAsync(ct);
+                    .Include(x => x.Batch).OrderByDescending(x => x.UpdatedAt).FirstOrDefaultAsync(ct);
                 if (t is null) return;
                 var again = t.ExplanationSubmittedAt is not null;
                 await SendAsync(await AdminsAsync(ct), new("Giải ngân", again ? $"Lô {id} đã gửi giải trình giải ngân" : $"Lô {id} xin giải ngân đợt {t.TrancheNo}",
-                    $"Đợt {t.TrancheNo}, số tiền {Vnd(t.PlannedAmount)}. Kiểm tra điều kiện mốc rồi duyệt, yêu cầu giải trình hoặc dừng chi.",
+                    $"Đợt {t.TrancheNo}, số tiền {Vnd(await DirectSupplierPay.OperatorAmountAsync(db, t.Batch, t, ct))}. Kiểm tra điều kiện mốc rồi duyệt, yêu cầu giải trình hoặc dừng chi.",
                     "/admin/tranches", EmailTone.Warning, Key("tranche-request", t.PaymentRecordId, t.UpdatedAt)), mail: true, ct);
                 return;
             }
@@ -355,6 +385,8 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                 : new("Nghiệm thu", $"Khách chưa trả tiền đơn {d.OrderNo}, đã quá hạn", $"Khách còn phải trả {Vnd(d.BalanceDue!.Value)}. Mở chuyến để chọn chờ thêm hoặc mang cua về.",
                     $"/operator/deliveries/{Uri.EscapeDataString(d.ShipmentNo)}", EmailTone.Warning, Key("handover-overdue", d.DeliveryRecordId, d.BalanceDueAt)), mail: false, ct);
 
+        await DistributionSweepAsync(since, ct);
+
         foreach (var s in await db.ShortageResponses.AsNoTracking().Where(s => s.Status == "Pending" && s.IssuedAt >= since)
                      .Join(db.SalesOrders, s => s.OrderId, o => o.OrderId, (s, o) => new { s.ShortageId, s.MissingCrabs, s.OrderedCrabs, s.ExpiresAt, o.OrderNo, o.CustomerId }).ToListAsync(ct))
             await SendAsync([s.CustomerId], new("Đơn bao tiêu", $"Đơn {s.OrderNo} thiếu {s.MissingCrabs} con, cần bạn chọn", $"Bạn đặt {s.OrderedCrabs} con. Chọn nhận phần có hoặc huỷ dòng thiếu trước {Time(s.ExpiresAt)}.",
@@ -399,17 +431,48 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
         foreach (var d in await db.CollectiveDecisions.AsNoTracking().Where(d => d.DecidedAt >= since && (d.Status == "Passed" || d.Status == "Rejected"))
                      .Join(db.Batches, d => d.BatchId, b => b.BatchId, (d, b) => new { d.DecisionNo, d.DecisionKind, d.Status, d.BatchId, b.BatchCode, b.OperatorId }).ToListAsync(ct))
         {
-            var kind = d.DecisionKind == "SurplusSale" ? "bán phần dư" : "thanh lý sớm";
             var passed = d.Status == "Passed";
-            var title = $"Lô {d.BatchCode}: biểu quyết {kind} {(passed ? "được thông qua" : "không được thông qua")}";
-            await SendAsync(await InvestorsAsync(d.BatchId, ct), new("Biểu quyết", title, passed ? "Người nuôi sẽ thực hiện theo kết quả này." : d.DecisionKind == "SurplusSale" ? "Quản trị viên sẽ quyết định cách xử lý số cua còn lại." : "Lô tiếp tục như kế hoạch.",
+            if (d.DecisionKind == "SurplusSale")
+            {
+                // Cua còn lại lúc hết hạn bán: thông qua = giảm giá bán thêm, không thông qua = dừng bán và chia cua. Không còn bước Admin xử lý.
+                var chosen = $"Lô {d.BatchCode}: cua còn lại sẽ {(passed ? "bán giảm giá thêm một đợt" : "chia cho nhà đầu tư")}";
+                await SendAsync(await InvestorsAsync(d.BatchId, ct), new("Biểu quyết", chosen, passed
+                        ? "Lô bán thêm một đợt giảm giá trên trang mua sỉ. Hết đợt mà còn cua thì chia cho nhà đầu tư theo vốn góp."
+                        : "Lô dừng bán khi hết hạn bán. Cua còn lại chia cho nhà đầu tư theo vốn góp; bạn sẽ được báo khi chia xong.",
+                    "/investor/decisions", EmailTone.Success, $"vote-result:{d.DecisionNo}"), mail: true, ct);
+                await SendAsync(await OwnerAsync(d.OperatorId, ct), new("Biểu quyết", chosen, passed
+                        ? "Giá trên trang mua sỉ tự giảm. Chi phí nuôi trong đợt này do bạn chịu."
+                        : "Hệ thống tự chia cua khi hết hạn bán, sau đó bạn hẹn giờ giao cho từng nhà đầu tư.",
+                    $"/operator/batches/{Uri.EscapeDataString(d.BatchCode)}", EmailTone.Success, $"vote-result:{d.DecisionNo}"), mail: true, ct);
+                continue;
+            }
+            var title = $"Lô {d.BatchCode}: biểu quyết thanh lý sớm {(passed ? "được thông qua" : "không được thông qua")}";
+            await SendAsync(await InvestorsAsync(d.BatchId, ct), new("Biểu quyết", title, passed ? "Người nuôi sẽ thực hiện theo kết quả này." : "Lô tiếp tục như kế hoạch.",
                 "/investor/decisions", passed ? EmailTone.Success : EmailTone.Warning, $"vote-result:{d.DecisionNo}"), mail: true, ct);
             await SendAsync(await OwnerAsync(d.OperatorId, ct), new("Biểu quyết", title, passed ? "Mở Lô để làm bước tiếp theo." : "Mở Lô để xem hướng xử lý.",
                 $"/operator/batches/{Uri.EscapeDataString(d.BatchCode)}", passed ? EmailTone.Success : EmailTone.Warning, $"vote-result:{d.DecisionNo}"), mail: true, ct);
-            if (!passed && d.DecisionKind == "SurplusSale")
-                await SendAsync(await AdminsAsync(ct), new("Biểu quyết", $"Lô {d.BatchCode} cần bạn xử lý phần cua dư", "Nhà đầu tư không thông qua bán phần dư. Ghi hướng xử lý trong 24 giờ.",
-                    $"/admin/batches/{Uri.EscapeDataString(d.BatchCode)}", EmailTone.Warning, $"surplus-case:{d.DecisionNo}"), mail: true, ct);
         }
+
+        // Trả thẳng nhà cung cấp: QC nhận xong cua thì Admin có 24 giờ để chuyển tiền, quá hạn nhắc lại một lần; chuyển xong báo hộ nuôi.
+        foreach (var o in await (from p in db.ProcurementOrders.AsNoTracking()
+                                 join b in db.Batches on p.BatchId equals b.BatchId
+                                 where b.SeedPayoutMode == SeedPayoutModes.Direct && b.PayablePolicyVersion >= 2 && p.IntakeFinalizedAt != null
+                                     && p.Status != "Cancelled" && p.ProcurementCaseStatus != "Closed"
+                                     && !db.PaymentInstructions.Any(i => i.ProcurementOrderId == p.SupplyRecordId && (i.Status == "Succeeded" || i.Status == "Sent"))
+                                 select b).ToListAsync(ct))
+        {
+            var pay = await DirectSupplierPay.EvaluateAsync(db, o, ct);
+            if (pay.PlatformDue <= 0 || pay.DueAt is not { } dueAt) continue;
+            var late = dueAt < clock.GetUtcNow();
+            await SendAsync(await AdminsAsync(ct), new("Giải ngân", late ? $"Quá hạn trả tiền cua cho nhà cung cấp, Lô {o.BatchCode}" : $"Cần trả tiền cua cho nhà cung cấp, Lô {o.BatchCode}",
+                $"QC đã nhận xong cua. Số tiền {Vnd(pay.PlatformDue)}, hạn trả {Time(dueAt)}.", "/admin/tranches", late ? EmailTone.Danger : EmailTone.Warning,
+                $"supplier-payout:{pay.Order!.PoNo}:{(late ? "late" : "due")}"), mail: true, ct);
+        }
+        foreach (var i in await db.PaymentInstructions.AsNoTracking().Where(i => i.ProcurementOrderId != null && i.Status == "Succeeded" && i.CompletedAt >= since)
+                     .Select(i => new { i.PaymentRecordId, i.Amount, i.BatchAccount.Batch.BatchCode, i.BatchAccount.Batch.OperatorId, i.PayoutAccount!.AccountHolderName }).ToListAsync(ct))
+            await SendAsync(await OwnerAsync(i.OperatorId, ct), new("Giải ngân", $"Đã trả tiền cua cho nhà cung cấp, Lô {i.BatchCode}",
+                $"{Vnd(i.Amount)} đã chuyển tới tài khoản {i.AccountHolderName}. Bạn không phải trả khoản này.", $"/operator/batches/{Uri.EscapeDataString(i.BatchCode)}",
+                EmailTone.Success, $"supplier-paid:{i.PaymentRecordId}"), mail: true, ct);
 
         foreach (var b in await db.Batches.AsNoTracking().Where(b => b.Status == "Funding" && b.CapitalClosedAt == null && b.TargetCapital > 0
                          && b.Contributions.Any(c => c.Status == "Confirmed" && c.ConfirmedAt >= since)
@@ -419,10 +482,119 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                 $"/operator/batches/{Uri.EscapeDataString(b.BatchCode)}", EmailTone.Success, $"full:{b.BatchId}"), mail: true, ct);
     }
 
+    /// <summary>
+    /// Cua còn lại được chia cho nhà đầu tư: báo lúc chia (nhà đầu tư biết phần của mình, trại phải hẹn giờ), lúc trại báo giờ
+    /// (nhà đầu tư còn 24 giờ để đổi một lần), lúc nhà đầu tư đổi giờ, và khi trại quá hạn hẹn giờ mà chưa báo.
+    /// </summary>
+    private async Task DistributionSweepAsync(DateTimeOffset since, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var orders = await db.SalesOrders.AsNoTracking()
+            .Where(o => o.OrderType == Distribution.OrderType && (o.Status == "Confirmed" || o.Status == "Delivered" || o.CreatedAt >= since || o.UpdatedAt >= since))
+            .Select(o => new { o.OrderId, o.OrderNo, o.CustomerId, o.Status, o.TotalAmount, o.CreatedAt, o.DeliveryBasisJson, o.ShippingAddress, o.RecipientName, o.RecipientPhone, o.Batch.OperatorId, o.Batch.BatchCode })
+            .ToListAsync(ct);
+        var orderIds = orders.Select(o => o.OrderId).ToList();
+        var topUps = (await db.PaymentRequests.AsNoTracking().Where(r => r.OrderId != null && orderIds.Contains(r.OrderId.Value)
+                && r.Purpose == Payments.PaymentPurposes.DistributionTopUp && r.Status != "Cancelled").ToListAsync(ct))
+            .GroupBy(r => r.OrderId!.Value).ToDictionary(g => g.Key, g => g.MaxBy(r => r.PaymentRecordId)!);
+        foreach (var o in orders)
+        {
+            var plan = o.DeliveryBasisJson is { } json ? JsonSerializer.Deserialize<DistributionPlan>(json) : null;
+            if (plan is null) continue;
+            var batch = Uri.EscapeDataString(o.BatchCode);
+            var toInvestor = $"/investor/portfolio/{batch}";
+            var toFarm = $"/operator/batches/{batch}/deliveries";
+            if (o.CreatedAt >= since)
+            {
+                await SendAsync([o.CustomerId], new("Chia cua", $"Lô {o.BatchCode}: bạn được chia cua còn lại",
+                    $"Lô dừng bán, phần cua của bạn trị giá {Vnd(o.TotalAmount)} theo giá đã giảm. Trại sẽ báo giờ giao trước {Time(plan.ProposeBy)}; bạn được đổi giờ một lần. Mở Lô để chọn cách nhận: tới trại lấy, giao tận nơi hoặc nhờ người khác lấy thay.",
+                    toInvestor, EmailTone.Brand, $"dist-split:{o.OrderNo}"), mail: true, ct);
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Lô {o.BatchCode}: hẹn giờ giao cua đã chia",
+                    $"Đơn {o.OrderNo}. Báo giờ giao cho nhà đầu tư trước {Time(plan.ProposeBy)}.", toFarm, EmailTone.Warning, $"dist-split:{o.OrderNo}"), mail: true, ct);
+            }
+            if (o.Status == "Confirmed" && topUps.GetValueOrDefault(o.OrderId) is { } topUp)
+            {
+                if (topUp.Status == "Paid" && topUp.UpdatedAt >= since)
+                    await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Nhà đầu tư đã trả thêm cho đơn {o.OrderNo}",
+                        $"Lô {o.BatchCode}. Tiền {Vnd(topUp.Amount)} đã về, bạn giao cua được.", toFarm, EmailTone.Success, $"dist-topup-paid:{o.OrderNo}"), mail: false, ct);
+                else if (topUp.Status != "Paid" && topUp.CreatedAt >= since)
+                    await SendAsync([o.CustomerId], new("Chia cua", $"Trả thêm {Vnd(topUp.Amount)} trước khi nhận cua",
+                        $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Cua không cắt được nên bạn nhận nhiều hơn phần theo vốn góp, và tiền chia ước tính không đủ để trừ. Trại giao cua khi khoản này đã về, hạn {Time(topUp.ExpiresAt)}.",
+                        toInvestor, EmailTone.Warning, $"dist-topup:{topUp.ReferenceCode}"), mail: true, ct);
+            }
+            if (plan.UpheldAt >= since && plan.Compensation is > 0)
+            {
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Đền {Vnd(plan.Compensation.Value)} cho đơn chia cua {o.OrderNo}",
+                    $"Lô {o.BatchCode}. Quản trị viên xác nhận nhà đầu tư chưa nhận được cua. Chuyển khoản đền trên trang giao hàng của Lô; chưa đền thì Lô chưa quyết toán được.",
+                    toFarm, EmailTone.Danger, $"dist-comp:{o.OrderNo}"), mail: true, ct);
+                await SendAsync([o.CustomerId], new("Chia cua", $"Bạn được đền {Vnd(plan.Compensation.Value)} cho phần cua chưa nhận",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Trại chuyển tiền vào tài khoản Lô, khoản này được cộng vào tiền chia khi quyết toán.",
+                    toInvestor, EmailTone.Brand, $"dist-comp:{o.OrderNo}"), mail: true, ct);
+            }
+            if (plan.MovedAt >= since)
+            {
+                var text = o.Status == "Cancelled"
+                    ? $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Quá hạn trả thêm nên con cua vượt phần đã chuyển cho nhà đầu tư khác; bạn không phải trả."
+                    : $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Số cua của đơn vừa đổi vì có người quá hạn trả thêm; xem lại trên web. Trại sẽ báo giờ giao.";
+                await SendAsync([o.CustomerId], new("Chia cua", "Phần cua được chia đã thay đổi", text, toInvestor, EmailTone.Warning, Key("dist-crab-moved", o.OrderId, plan.MovedAt)), mail: true, ct);
+                if (o.Status == "Confirmed")
+                    await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Đơn chia cua {o.OrderNo} đổi số con", text, toFarm, EmailTone.Warning, Key("dist-crab-moved", o.OrderId, plan.MovedAt)), mail: false, ct);
+            }
+            if (plan.MethodChosenAt >= since && o.Status == "Confirmed")
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Nhà đầu tư đã chọn cách nhận cua, đơn {o.OrderNo}",
+                    plan.Method switch
+                    {
+                        DistributionMethods.Delivery => $"Giao tận nơi: {o.ShippingAddress}.",
+                        DistributionMethods.Authorized => $"{o.RecipientName} tới trại lấy thay, số điện thoại {o.RecipientPhone}.",
+                        _ => "Nhà đầu tư tự tới trại lấy.",
+                    }, toFarm, EmailTone.Brand, Key("dist-method", o.OrderId, plan.MethodChosenAt)), mail: false, ct);
+            if (plan.ProposedAt >= since && plan.HandoverAt is { } at)
+                await SendAsync([o.CustomerId], new("Chia cua", $"Trại hẹn giao cua lúc {Time(at)}",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Giờ này không hợp thì đổi một lần trên web trước {Time(plan.RescheduleBy)}; không đổi thì giao theo giờ trại đã báo.",
+                    toInvestor, EmailTone.Brand, Key("dist-time", o.OrderId, plan.ProposedAt)), mail: true, ct);
+            if (plan.RescheduledAt >= since && plan.HandoverAt is { } moved)
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Nhà đầu tư đổi giờ nhận cua sang {Time(moved)}",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Đây là lần đổi duy nhất.", toFarm, EmailTone.Warning, Key("dist-moved", o.OrderId, plan.RescheduledAt)), mail: true, ct);
+            if (plan.ProposedAt is null && plan.ProposeBy <= now)
+            {
+                var late = new InboxMessage("Chia cua", $"Đơn chia cua {o.OrderNo} quá hạn hẹn giờ",
+                    $"Lô {o.BatchCode}. Trại chưa báo giờ giao cho nhà đầu tư dù đã qua hạn {Time(plan.ProposeBy)}.", toFarm, EmailTone.Danger, Key("dist-late", o.OrderId, plan.ProposeBy));
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), late, mail: true, ct);
+                await SendAsync(await AdminsAsync(ct), late with { Link = $"/admin/batches/{batch}" }, mail: false, ct);
+            }
+            if (plan.HandedAt >= since && o.Status == "Delivered")
+                await SendAsync([o.CustomerId], new("Chia cua", "Trại đã giao phần cua được chia",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Bấm Đã nhận trên web, hoặc báo chưa nhận trước {Time(plan.ReceiveBy)}; quá hạn thì tính là bạn đã nhận.",
+                    toInvestor, EmailTone.Brand, $"dist-handed:{o.OrderNo}"), mail: true, ct);
+            if (plan.Misses is { Count: 1 } one && one[0].At >= since)
+            {
+                await SendAsync([o.CustomerId], new("Chia cua", "Trại tới giao cua nhưng không có ai nhận",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Trại sẽ hẹn lại một lần nữa. Lần sau vẫn không ai nhận thì bạn mất phần cua này, không được bồi hoàn.",
+                    toInvestor, EmailTone.Warning, $"dist-miss1:{o.OrderNo}"), mail: true, ct);
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), new("Chia cua", $"Đơn chia cua {o.OrderNo}: hẹn lại giờ giao",
+                    $"Lô {o.BatchCode}. Không ai nhận lần đầu; báo giờ giao mới trước {Time(plan.ProposeBy)}.", toFarm, EmailTone.Warning, $"dist-miss1:{o.OrderNo}"), mail: true, ct);
+            }
+            if (plan.ForfeitedAt >= since)
+                await SendAsync([o.CustomerId], new("Chia cua", "Bạn mất phần cua được chia vì không nhận",
+                    $"Đơn {o.OrderNo}, Lô {o.BatchCode}. Trại đã tới hai lần mà không có ai nhận. Phần cua trị giá {Vnd(o.TotalAmount)} vẫn tính là bạn đã nhận khi quyết toán.",
+                    toInvestor, EmailTone.Danger, $"dist-forfeit:{o.OrderNo}"), mail: true, ct);
+            if (plan.NotReceivedAt >= since && o.Status == "Delivered")
+            {
+                var dispute = new InboxMessage("Chia cua", $"Nhà đầu tư báo chưa nhận phần cua {o.OrderNo}",
+                    $"Lô {o.BatchCode}. Nhà đầu tư ghi: {plan.NotReceivedNote}. Xem ảnh lúc giao và xác nhận.", $"/admin/batches/{batch}", EmailTone.Danger, $"dist-dispute:{o.OrderNo}");
+                await SendAsync(await AdminsAsync(ct), dispute, mail: true, ct);
+                await SendAsync(await OwnerAsync(o.OperatorId, ct), dispute with { Link = toFarm }, mail: true, ct);
+            }
+        }
+    }
+
     private async Task SendAsync(IReadOnlyList<long> userIds, InboxMessage message, bool mail, CancellationToken ct)
     {
         var fresh = await inbox.PushAsync(me.IsAuthenticated ? userIds.Where(u => u != me.UserId) : userIds, message, ct);
         if (!mail || fresh.Count == 0) return;
+        // Tin lưu trong hộp thư giữ mã Lô (đổi sang tên lúc đọc); email gửi đi thì ghi tên luôn.
+        var named = await LotNames.ForAsync(db, [message.Title, message.Body], ct);
+        message = message with { Title = named(message.Title), Body = named(message.Body) };
         var baseUrl = (options.Value.WebBaseUrl ?? "").TrimEnd('/');
         foreach (var u in await db.AppUsers.AsNoTracking().Where(u => fresh.Contains(u.UserId) && u.Status == "Active").Select(u => new { u.Email, u.FullName }).ToListAsync(ct))
         {

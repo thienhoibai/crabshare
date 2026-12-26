@@ -192,7 +192,7 @@ const MAPS = {
     Rejected: ['Không thông qua', 'danger'],
     Cancelled: ['Đã huỷ', 'mute'],
   },
-  decisionKind: { EarlyLiquidation: ['Thanh lý sớm', 'danger'], SurplusSale: ['Bán phần dư', 'info'] },
+  decisionKind: { EarlyLiquidation: ['Thanh lý sớm', 'danger'], SurplusSale: ['Cua chưa bán hết', 'info'] },
   /** Hồ sơ đối tác và vai trò. */
   verification: {
     Unverified: ['Chưa xác minh', 'mute'],
@@ -460,6 +460,54 @@ const MAPS = {
     UrgentWindow: ['Cận giờ (< 2 giờ)', 'danger'],
     InsufficientBusinessTime: ['Không đủ giờ phản hồi', 'danger'],
     MissingSiteProvince: ['Thiếu tỉnh/thành trại', 'warn'],
+  },
+  /** Tình trạng một việc trên trang Lịch QC của Admin và thẻ lịch thăm trại của QC. */
+  qcScheduleState: {
+    Pending: ['Chờ xác nhận', 'warn'],
+    Accepted: ['Đã nhận lịch', 'ok'],
+    InProgress: ['Đang kiểm', 'info'],
+    Overdue: ['Quá giờ chưa có biên bản', 'danger'],
+    NoSlot: ['Chưa có khung giờ', 'mute'],
+    Proposed: ['Đề xuất đổi lịch', 'info'],
+    Completed: ['Hoàn tất', 'ok'],
+    Anomaly: ['Có bất thường', 'danger'],
+    Ended: ['Đã thay hoặc huỷ', 'mute'],
+  },
+  /** Vòng thăm trại giữa vụ của một Lô khi chưa có ai giữ lịch. */
+  visitRound: {
+    NotDue: ['Chưa tới kỳ', 'mute'],
+    Waiting: ['Đang tìm QC', 'info'],
+    Open: ['Đã mời QC', 'info'],
+    NeedsAdmin: ['Cần bố trí', 'danger'],
+    Completed: ['Hoàn tất', 'ok'],
+    Stopped: ['Đã dừng', 'mute'],
+  },
+  /** Mức và loại của một việc trong khối "Cần xử lý" ở trang Lịch QC. */
+  qcAlertLevel: { Urgent: ['Khẩn', 'danger'], Early: ['Cảnh báo sớm', 'warn'], Normal: ['Cần xử lý', 'info'] },
+  qcAttention: {
+    NoConfirmedQc: ['Chưa có QC xác nhận', 'danger'],
+    ReceiptPending: ['Mốc nhận cua chưa giải ngân', 'warn'],
+    DataError: ['Thiếu dữ liệu tính ngày thăm', 'warn'],
+    Anomaly: ['Biên bản có bất thường', 'danger'],
+    ReportMissing: ['Quá giờ chưa có biên bản', 'danger'],
+    Overdue: ['Quá giờ chưa có kết quả', 'danger'],
+    IncomingNeedsQc: ['Đơn mua cần QC', 'warn'],
+    NoSlot: ['Chưa có khung giờ', 'mute'],
+  },
+  schedulePurpose: {
+    Initial: ['Giao lần đầu', 'mute'],
+    Replacement: ['Giao bù', 'info'],
+    RemoteVerify: ['Xác minh phiếu từ xa', 'warn'],
+    MidCycle: ['Giữa vụ', 'mute'],
+    Harvest: ['Thu hoạch', 'mute'],
+  },
+  assignmentSource: {
+    AutoSchedule: ['Hệ thống tự phân', 'mute'],
+    AutoReassign: ['Hệ thống phân lại', 'mute'],
+    AdminManual: ['Admin bố trí', 'info'],
+    AdminUrgent: ['Admin bố trí khẩn', 'warn'],
+    RescheduleProposal: ['Đề nghị đổi lịch', 'info'],
+    RestoreAfterCancel: ['Khôi phục sau khi huỷ', 'mute'],
   },
   qcRegionStatus: {
     Pending: ['Chờ duyệt', 'warn'],

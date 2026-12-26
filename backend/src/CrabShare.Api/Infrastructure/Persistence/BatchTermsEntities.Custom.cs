@@ -78,6 +78,14 @@ public partial class Batch
     public bool IsCreditA1() => string.Equals(SourcingPolicy, "CreditA1", StringComparison.Ordinal);
     public bool IsSingleSupplierV2() => IsCreditA1() && SourcingTermsVersion == 2;
     public bool UsesUnifiedPayablePolicy() => IsSingleSupplierV2() && PayablePolicyVersion >= 2;
+    /// <summary>Tiền cua đi thẳng từ tài khoản của Lô tới nhà cung cấp; người nuôi chỉ nhận phần vận hành.</summary>
+    public bool PaysSupplierDirectly() => UsesUnifiedPayablePolicy() && SeedPayoutMode == SeedPayoutModes.Direct;
+}
+
+public static class SeedPayoutModes
+{
+    public const string Direct = "DirectToSupplier";
+    public const string Credit = "CreditReimburseOperator";
 }
 
 public partial class StandardCostVersion
@@ -93,6 +101,8 @@ public partial class StandardCostVersion
     [Column("supplier_credit_days")] public int? SupplierCreditDays { get; set; }
     [Column("supplier_price_valid_until")] public DateOnly? SupplierPriceValidUntil { get; set; }
     [Column("supplier_agreement_doc_id")] public long? SupplierAgreementDocId { get; set; }
+    /// <summary>V116: sai số khối lượng cua đầu vào (±%) người nuôi tự khai, in vào hợp đồng; Lô cũ là null.</summary>
+    [Column("seed_weight_tolerance_pct"), Precision(4, 1)] public decimal? SeedWeightTolerancePct { get; set; }
 }
 
 public partial class StandardCostItem
@@ -122,6 +132,10 @@ public partial class PaymentInstruction
 {
     [Column("cancelled_at"), Precision(3)] public DateTimeOffset? CancelledAt { get; set; }
     [Column("cancel_reason"), MaxLength(300)] public string? CancelReason { get; set; }
+    /// <summary>Đơn mua được trả thẳng cho nhà cung cấp (V117); null với mọi lệnh chi khác.</summary>
+    [Column("procurement_order_id")] public long? ProcurementOrderId { get; set; }
+    /// <summary>Admin duyệt lệnh trả nhà cung cấp; đứng tên trên khoản đã trả ghi vào công nợ.</summary>
+    [Column("approved_by")] public long? ApprovedBy { get; set; }
 }
 
 public partial class ProviderTransaction

@@ -15,6 +15,7 @@ import '../data/site_visit_repository.dart';
 import '../widgets/qc_parts.dart';
 import 'box_picker.dart';
 import 'required_box_list.dart';
+import 'visit_schedule_card.dart';
 
 /// Biên bản thăm trại giữa vụ, lập ngay tại trại: chụp một ảnh (ảnh mang theo vị trí), ghi có cua hay không cho từng hộp hệ
 /// thống giao, nhận xét rồi gửi. Việc không giao sẵn hộp thì tự bấm hộp đã xem và ghi số cua. Nút gửi nêu rõ còn thiếu gì.
@@ -38,6 +39,7 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
   final _typed = TextEditingController();
   final _crabs = TextEditingController();
   final _findings = TextEditingController();
+  final _lateReason = TextEditingController();
   bool _busy = false;
   String? _error;
   SiteVisitReport? _done;
@@ -47,10 +49,11 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
     _typed.dispose();
     _crabs.dispose();
     _findings.dispose();
+    _lateReason.dispose();
     super.dispose();
   }
 
-  Future<void> _submit(String batchCode, List<String> codes, int crabs, List<String> noCrab) async {
+  Future<void> _submit(QcTask task, List<String> codes, int crabs, List<String> noCrab) async {
     final photo = _photo;
     if (photo == null || _busy) return;
     final ok = await showConfirmSheet(
@@ -73,14 +76,21 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
           .read(siteVisitRepositoryProvider)
           .submit(
             widget.assignmentId,
-            SiteVisitInput(photo: photo, boxCodes: codes, crabsSeen: crabs, findings: _findings.text.trim(), missingBoxCodes: noCrab),
+            SiteVisitInput(
+              photo: photo,
+              boxCodes: codes,
+              crabsSeen: crabs,
+              findings: _findings.text.trim(),
+              missingBoxCodes: noCrab,
+              lateReason: task.lateReasonRequired ? _lateReason.text.trim() : null,
+            ),
           );
       if (!mounted) return;
       setState(() {
         _done = report;
         _busy = false;
       });
-      ref.invalidate(pastVisitsProvider(batchCode));
+      ref.invalidate(pastVisitsProvider(task.batchCode));
       ref.invalidate(qcTasksProvider);
     } catch (error) {
       if (mounted) {
@@ -120,7 +130,9 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
                           padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
                           child: task == null
                               ? const EmptyState(icon: Icons.place_outlined, title: 'Việc này đã xong hoặc không phân cho bạn')
-                              : _form(context, task),
+                              : task.canSubmitReport
+                              ? _form(context, task)
+                              : VisitScheduleCard(task: task, showReport: false),
                         );
                       },
                     ),
@@ -134,10 +146,13 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
   Widget _form(BuildContext context, QcTask task) {
     final batchCode = task.batchCode;
     final required = task.requiredBoxCodes;
+    final eligibleCount = task.eligibleLiveBoxCount;
+    final isSampled = eligibleCount != null || required.isNotEmpty;
+    final noEligibleBoxes = isSampled && required.isEmpty;
     final assigned = required.isNotEmpty;
     final head = ref.watch(batchHeadProvider(batchCode)).value;
     final progress = ref.watch(batchProgressProvider(batchCode)).value;
-    final boxes = assigned ? const AsyncData(<VisitBox>[]) : ref.watch(visitBoxesProvider(batchCode));
+    final boxes = isSampled ? const AsyncData(<VisitBox>[]) : ref.watch(visitBoxesProvider(batchCode));
     final past = ref.watch(pastVisitsProvider(batchCode)).value ?? const <SiteVisitReport>[];
     final hasGrid = (boxes.value ?? const <VisitBox>[]).isNotEmpty;
     final codes = assigned
@@ -153,17 +168,25 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
     ];
     final crabs = assigned ? required.length - unmarked - noCrab.length : int.tryParse(_crabs.text.trim());
     final missing = [
+      if (noEligibleBoxes) 'không còn hộp đủ điều kiện',
       if (_photo == null) 'ảnh',
-      if (boxText.length > 4000) 'bớt hộp' else if (boxText.length < 4) 'hộp đã xem',
+      if (!noEligibleBoxes && boxText.length > 4000) 'bớt hộp' else if (!noEligibleBoxes && boxText.length < 4) 'hộp đã xem',
       if (unmarked > 0) '$unmarked hộp chưa ghi',
-      if (crabs == null || crabs > 100000) 'số cua',
+      if (!noEligibleBoxes && (crabs == null || crabs > 100000)) 'số cua',
       if (_findings.text.trim().length < 3) 'nhận xét',
+      if (task.lateReasonRequired && _lateReason.text.trim().isEmpty) 'lý do nộp muộn',
     ];
+    final place = visitPlace(task);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(['Lô $batchCode', ?head?.title].join(' · '), style: Theme.of(context).textTheme.bodySmall),
+        if (task.isScheduledVisit) ...[
+          const SizedBox(height: 2),
+          Text(visitSlot(task), style: const TextStyle(fontWeight: FontWeight.w600)),
+          if (place.isNotEmpty) Text(place, style: Theme.of(context).textTheme.bodySmall),
+        ],
         const SizedBox(height: 12),
         PhotoField(photo: _photo, label: 'Chụp ảnh tại trại', onChanged: (p) => setState(() => _photo = p)),
         if (_photo != null) ...[
@@ -179,16 +202,21 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                assigned
-                    ? 'Hộp phải kiểm · ${required.length - unmarked}/${required.length}'
+                noEligibleBoxes
+                    ? 'Hộp phải kiểm'
+                    : assigned
+                    ? 'Đã kiểm ${required.length - unmarked}/${required.length} hộp'
                     : (hasGrid ? 'Hộp đã xem · ${codes.length}' : 'Hộp đã xem'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 10),
-              if (assigned)
+              if (noEligibleBoxes)
+                const QcNote('Không còn hộp đang nuôi đủ điều kiện kiểm. Liên hệ Admin để xử lý ngoại lệ.', color: AppColors.warning)
+              else if (assigned)
                 RequiredBoxList(
                   codes: required,
                   recheck: task.recheckBoxCodes,
+                  eligibleLiveBoxCount: eligibleCount,
                   marks: _marks,
                   onMark: (code, hasCrab) => setState(() => _marks[code] = hasCrab),
                 )
@@ -212,7 +240,7 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
             ],
           ),
         ),
-        if (!assigned) ...[
+        if (!isSampled) ...[
           const SizedBox(height: 12),
           QcNumberField(
             controller: _crabs,
@@ -235,6 +263,20 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
           onChanged: (_) => setState(() {}),
           decoration: const InputDecoration(labelText: 'Nhận xét', alignLabelWithHint: true, counterText: ''),
         ),
+        if (task.lateReasonRequired) ...[
+          const SizedBox(height: 12),
+          const QcNote('Khung hẹn đã qua. Biên bản vẫn gửi được nhưng phải ghi lý do.', color: AppColors.warning),
+          const SizedBox(height: 10),
+          TextField(
+            controller: _lateReason,
+            minLines: 1,
+            maxLines: 3,
+            maxLength: 300,
+            textCapitalization: TextCapitalization.sentences,
+            onChanged: (_) => setState(() {}),
+            decoration: const InputDecoration(labelText: 'Lý do nộp muộn', alignLabelWithHint: true, counterText: ''),
+          ),
+        ],
         if (_error != null)
           Padding(
             padding: const EdgeInsets.only(top: 12),
@@ -242,7 +284,7 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
           ),
         const SizedBox(height: 16),
         FilledButton(
-          onPressed: missing.isNotEmpty || _busy ? null : () => _submit(batchCode, codes, crabs!, noCrab),
+          onPressed: missing.isNotEmpty || _busy ? null : () => _submit(task, codes, crabs!, noCrab),
           child: Text(_busy ? 'Đang gửi…' : (missing.isEmpty ? 'Gửi biên bản' : 'Còn thiếu: ${missing.join(', ')}')),
         ),
         if (past.isNotEmpty)

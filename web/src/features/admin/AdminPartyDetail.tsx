@@ -13,6 +13,7 @@ import {
 } from '../../shared/ui/console'
 import { SectionPicker, type OperatorSection } from '../../shared/party/operatorSections'
 import { ReasonField } from './adminPartA'
+import { SupplierAccountReview } from './SupplierAccountReview'
 import { FarmEvidenceSection, PartyDossier, ReviewCheckBar, scrollToReviewSection } from './PartyDossier'
 
 type Dialog =
@@ -222,7 +223,7 @@ export default function AdminPartyDetail() {
           <>
             <OpHeading
               crumb={<OpBack href="/admin/parties"><ArrowLeft size={16} /> Đối tác</OpBack>}
-              eyebrow={`${p.partyCode} · ${label('partyType', p.partyType)}`}
+              eyebrow={label('partyType', p.partyType)}
               title={p.legalName}
               action={(
                 <span className="op-inline">
@@ -300,6 +301,8 @@ export default function AdminPartyDetail() {
                     } : undefined}
                   />
                 )}
+
+                {p.roles.some((r) => r.roleType === 'Supplier' && r.validTo === null && r.status !== 'Revoked') && <SupplierAccountReview partyId={p.partyId} />}
 
                 {op && (
                   <OpPanel
@@ -535,14 +538,14 @@ export default function AdminPartyDetail() {
                 )}
                 {!dialog.fixedRole && (
                   <div className="op-form__row">
-                    <Field label="Vai trò đối tác ngoài">
+                    <Field name="roleType" label="Vai trò đối tác ngoài">
                       <Select value={dialog.roleType} onChange={(e) => setDialog({ ...dialog, roleType: e.target.value })}>
                         {availableExternalRoles.map((roleType) => (
                           <option key={roleType} value={roleType}>{label('roleType', roleType)}</option>
                         ))}
                       </Select>
                     </Field>
-                    <Field label="Trạng thái">
+                    <Field name="status" label="Trạng thái">
                       <Select value={dialog.status} onChange={(e) => setDialog({ ...dialog, status: e.target.value })}>
                         {verified && <option value="Active">{label('partyRole', 'Active')}</option>}
                         <option value="Pending">{label('partyRole', 'Pending')}</option>

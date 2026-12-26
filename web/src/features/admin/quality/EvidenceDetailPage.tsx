@@ -9,6 +9,7 @@ import {
   formatDateTime, useGet, useSend,
 } from '../../../shared/ui/console'
 import { extraLabel, formatNumber, riskText } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Verdict = 'Pass' | 'Fail' | 'NeedMoreEvidence'
 
@@ -40,7 +41,7 @@ function VerdictDialog({ id, verdict, onClose }: { id: number; verdict: Verdict;
       onClose={onClose}
       onConfirm={() => send.mutate({ verdict, note: note.trim() })}
     >
-      <Field label="Ghi chú thẩm định" required hint="Nêu căn cứ. Người nuôi đọc được.">
+      <Field name="note" label="Ghi chú thẩm định" required hint="Nêu căn cứ. Người nuôi đọc được.">
         <TextArea rows={4} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -68,7 +69,7 @@ export default function EvidenceDetailPage() {
         <>
           <OpHeading
             crumb={crumb}
-            eyebrow={`${d.evidence.batchCode} · ${d.evidence.farmName}`}
+            eyebrow={<><LotName code={d.evidence.batchCode} /> · {d.evidence.farmName}</>}
             title={`Bằng chứng #${d.evidence.id}`}
             action={<StatusBadge kind="evidence" value={d.evidence.reviewStatus} />}
           />

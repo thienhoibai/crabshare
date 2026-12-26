@@ -14,11 +14,13 @@ public sealed class CalculateSettlementRequest
 }
 
 /// <param name="DebtOffset">Tiền cua người này còn nợ ở chính Lô, đã trừ khỏi NetPayout.</param>
+/// <param name="DistributionOffset">Tiền bù khi chia cua còn lại: dương là được cộng (nhận ít cua hơn phần theo vốn), âm là bị trừ.</param>
+/// <param name="InKindKg">Số kg cua người này được chia.</param>
 /// <param name="IsMine">Dòng của người đang xem (nhà đầu tư chỉ thấy dòng của mình).</param>
 /// <param name="PayoutStatus">Trạng thái lệnh chi trả của dòng này sau khi duyệt (TH-14).</param>
 public sealed record SettlementLineResponse(
     long SettlementLineId, long InvestorId, string InvestorName, long CapitalReturn, long ProfitShare, long TaxWithheld, long NetPayout,
-    bool IsMine, string? PayoutStatus, long DebtOffset = 0);
+    bool IsMine, string? PayoutStatus, long DebtOffset = 0, long DistributionOffset = 0, decimal InKindKg = 0);
 
 /// <param name="Status">Open, Answered, Withdrawn, Unresolved.</param>
 public sealed record SettlementFeedbackResponse(
@@ -80,7 +82,7 @@ public sealed class AdminSettlementQuery : SearchQuery
     public string? Group { get; set; }
 }
 
-/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo mã Lô, tên Lô.</summary>
+/// <summary>Bộ lọc bảng quyết toán đã công bố. Q tìm theo tên Lô, tên trại, mã Lô.</summary>
 public sealed class SettlementListQuery : SearchQuery
 {
     [StringLength(20)] public string? BatchCode { get; set; }

@@ -8,6 +8,7 @@ import {
 } from '../../shared/ui/console'
 import { shipmentBadge, unpaidReturn } from '../operator/sales/common'
 import { DELIVERY_ORDER, awaitingHandover, fmtKg, inReturnWindow, needsBuyer, orderHref, ordersHref, shipmentStage, useDeliveriesOf, useOpenOrders, type ShipmentStage } from './customerData'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Tab = 'todo' | 'moving' | 'done'
 
@@ -34,8 +35,8 @@ function ShipmentRow({ s }: { s: ShipmentResponse }) {
     <OpRow
       href={orderHref(s.orderNo, `shipment-${s.shipmentNo}`)}
       media={<OpIcon tone={STAGE[stage].tone}><Icon size={22} /></OpIcon>}
-      title={`Đơn ${s.orderNo}`}
-      sub={`Chuyến ${s.shipmentNo} · đợt ${s.trancheSeq}`}
+      title={`Đơn ${shortCode(s.orderNo)}`}
+      sub={`Chuyến ${shortCode(s.shipmentNo)} · đợt ${s.trancheSeq}`}
       mid={
         <>
           <span>{awaitingHandover(s) ? 'Trả tiền để nhận cua' : STAGE[stage].text}</span>

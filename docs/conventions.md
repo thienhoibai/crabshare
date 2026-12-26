@@ -32,12 +32,21 @@
 | 404 | Không tìm thấy | `throw new NotFoundException("batch.not_found", "Không tìm thấy lô.")` |
 | 409 | Trùng (email, mã...) | `throw new ConflictException("auth.email_taken", "...")` hoặc để CSDL báo unique → 409 `db.unique` |
 | 422 | Vi phạm quy tắc nghiệp vụ | `throw new BusinessRuleException("batch.invalid_transition", "...")` |
+| 503 | CSDL quá tải, mất kết nối | Tự động, kèm `Retry-After` |
 
 Mọi exception đều nhận **(code, message)** theo đúng thứ tự đó.
 
 - Mã lỗi `code` dạng `<module>.<lý_do>`: `funding.reservation_expired`, `order.out_of_stock`. Web/mobile dựa vào `code` để hiện câu báo lỗi phù hợp.
+- Mọi lỗi trả về cùng một dạng: `{ status, code, detail, errors?, details?, traceId }`. `detail` là câu tiếng Việt hiện thẳng cho người dùng: nói chuyện gì xảy ra và làm gì tiếp, không ghi mã nội bộ, tên bảng hay số quy tắc.
+- Lỗi của từng ô nằm trong `errors`, khoá là tên thuộc tính DTO. DataAnnotations không cần ghi `ErrorMessage`: `Common/Errors/ValidationMessages.cs` tự soạn câu từ tên ô trong `FieldLabels.cs`. Thêm thuộc tính có ràng buộc thì thêm tên tiếng Việt vào `FieldLabels.cs`; chỉ ghi `ErrorMessage` khi câu chung chưa đủ rõ.
+- Web hiện lỗi bằng `FormErrors`, `Field name="…"` và `ErrorNote`, xem `web/src/shared/ui/console/README.md`.
 - Danh sách có phân trang dùng `PageQuery` + `ToPagedAsync()` (`Common/Paging`).
-- Danh sách có thể dài ra theo thời gian thì phải phân trang và tìm được ở máy chủ: bộ lọc kế thừa `SearchQuery` (tham số `q`), sắp xếp có khoá chính làm tiêu chí cuối, dữ liệu kèm theo nạp một lần cho cả trang. Web dùng `SearchBox`, `Pager`, `useUrlFilters` trong `shared/ui/console`. Endpoint ứng dụng mobile đang đọc ở dạng mảng thì giữ nguyên, thêm đường dẫn `/paged` cho web.
+- Danh sách có thể dài ra theo thời gian thì phải phân trang và tìm được ở máy chủ: bộ lọc kế thừa `SearchQuery` (tham số `q`), sắp xếp có khoá chính làm tiêu chí cuối, dữ liệu kèm theo nạp một lần cho cả trang. Web dùng `SearchBox`, `DateRange`, `Pager`, `useUrlFilters` trong `shared/ui/console`. Endpoint ứng dụng mobile đang đọc ở dạng mảng thì giữ nguyên, thêm đường dẫn `/paged` cho web.
+- Danh sách phải tìm được nhiều tiêu chí cùng lúc, các tiêu chí cộng dồn:
+  - Từ khoá: `foreach (var (word, code) in filter.Words())`, mỗi từ thêm một `Where`, nên "tên Lô + tên trại" vẫn ra. Tên và nội dung so với `word`; mã, số điện thoại, email so với `code`, để "tháng 12" không kéo theo mọi mã có số 12. Tên người, tên Lô so bằng `PagingExtensions.NoAccent`; số tiền so bằng `PagingExtensions.AsAmount(word)`.
+  - Dòng thuộc về một Lô thì tìm được theo tên Lô, tên trại qua `db.Batches.Matching(word)` (`Features/Batches/BatchSearch.cs`), không chép lại điều kiện.
+  - Khoảng ngày: bộ lọc kế thừa `DatedSearchQuery` (`from`, `to`, giờ Việt Nam, tính cả hai đầu) và gọi `rows.InDays(filter, x => x.CreatedAt)`.
+  - Ô tìm trên web gợi ý bằng tên, người, số tiền; không bắt người dùng nhớ mã Lô.
 
 ## 3. Thêm một tính năng — từng bước
 

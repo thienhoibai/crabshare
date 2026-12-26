@@ -6,8 +6,10 @@ import type { BoxStateResponse } from '../../../../shared/api/api.gen'
 import {
   Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpNote, OpPanel, OpPhoto, Select, TextArea, formatDate, http, useGet, useSend,
 } from '../../../../shared/ui/console'
-import { actionError, useAction, usePhotoUpload } from '../../opA'
+import { useAction, usePhotoUpload } from '../../opA'
 import { enc } from '../../sales/common'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 export type HoldingExtension = {
   id: number; batchCode: string; batchTitle: string; status: 'Pending' | 'Approved' | 'Rejected'; days: number; reasonCode: string; reason: string
@@ -76,15 +78,15 @@ export function StartHarvestDialog({ code, window: w, liquidating = false, onClo
   return (
     <OpConfirm
       title="Bắt đầu thu hoạch"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Bắt đầu thu hoạch"
       pending={start.isPending}
+      error={start.error}
       disabled={!liquidating && (!w || w.tooEarly || missing)}
       onConfirm={() => start.mutate()}
       onClose={onClose}
       wide={needReason}
     >
-      {start.isError && <OpNote tone="danger">{actionError(start.error)}</OpNote>}
       {w && (w.tooEarly ? (
         <OpNote tone="danger">
           Lô phải nuôi tối thiểu {w.minDays} ngày, thu hoạch được từ {formatDate(w.earliestDate)}. Nếu cua có bệnh hoặc gặp sự cố,
@@ -95,18 +97,18 @@ export function StartHarvestDialog({ code, window: w, liquidating = false, onClo
           <OpNote tone="warn">
             Sớm {w.daysToDue} ngày so với ngày đến hạn {formatDate(w.dueDate)}. Admin, nhà đầu tư và khách đặt trước sẽ được báo kèm lý do của bạn.
           </OpNote>
-          <Field label="Lý do thu hoạch sớm" required>
+          <Field name="reasonCode" label="Lý do thu hoạch sớm" required>
             <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
               <option value="">Chọn lý do</option>
               {EARLY_REASONS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             </Select>
           </Field>
-          <Field label="Ghi chú" required={reasonCode === 'Other'}>
+          <Field name="reasonNote" label="Ghi chú" required={reasonCode === 'Other'}>
             <TextArea rows={2} value={reasonNote} maxLength={300} onChange={(e) => setReasonNote(e.target.value)} />
           </Field>
           <Field label="Hộp chụp ảnh" hint="Chụp cua trong một hộp của Lô làm bằng chứng.">
             <Select value={slotCode || occupied[0]?.slotCode || ''} onChange={(e) => setSlotCode(e.target.value)}>
-              {occupied.map((b) => <option key={b.slotCode} value={b.slotCode}>{b.slotCode} · {b.crabCode}</option>)}
+              {occupied.map((b) => <option key={b.slotCode} value={b.slotCode}>{b.slotCode} · {shortCode(b.crabCode)}</option>)}
             </Select>
           </Field>
           <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh cua tại hộp" />
@@ -161,7 +163,7 @@ function ExtensionDialog({ code, window: w, onClose }: { code: string; window: H
   return (
     <OpConfirm
       title="Xin gia hạn lưu nuôi"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Gửi đề nghị"
       pending={send.isPending}
       error={send.error}
@@ -170,16 +172,16 @@ function ExtensionDialog({ code, window: w, onClose }: { code: string; window: H
       onClose={onClose}
     >
       <p className="rd-muted">Mỗi Lô được gia hạn một lần, tổng số ngày nuôi không quá {w.maxDays} ngày. Admin duyệt; khi được duyệt, nhà đầu tư và khách đặt trước được báo ngày mới.</p>
-      <Field label="Số ngày thêm" required error={daysError} hint={newDue ? `Ngày đến hạn mới: ${formatDate(newDue)}` : undefined}>
+      <Field name="days" label="Số ngày thêm" required error={daysError} hint={newDue ? `Ngày đến hạn mới: ${formatDate(newDue)}` : undefined}>
         <NumberInput value={days} onChange={setDays} unit="ngày" min={1} max={w.maxExtensionDays} />
       </Field>
-      <Field label="Lý do" required>
+      <Field name="reasonCode" label="Lý do" required>
         <Select value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
           <option value="">Chọn lý do</option>
           {EXTENSION_REASONS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </Select>
       </Field>
-      <Field label="Ghi chú" required={reasonCode === 'Other'}>
+      <Field name="reasonNote" label="Ghi chú" required={reasonCode === 'Other'}>
         <TextArea rows={2} value={reasonNote} maxLength={300} onChange={(e) => setReasonNote(e.target.value)} />
       </Field>
     </OpConfirm>

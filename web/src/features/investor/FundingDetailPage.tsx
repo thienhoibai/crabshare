@@ -37,7 +37,7 @@ export default function FundingDetailPage() {
           <>
             <OpHeading
               crumb={<OpBack href="/investor/batches"><ArrowLeft size={16} /> Lô đang gọi vốn</OpBack>}
-              description={`${f.batchCode}, ${label('crabType', f.crabType)}, ${f.operatorName}`}
+              description={`${label('crabType', f.crabType)}, ${f.operatorName}`}
               title={f.title}
               action={<StatusBadge kind="batch" value={f.status} />}
             />
@@ -129,17 +129,30 @@ export default function FundingDetailPage() {
                   <OpFlow steps={[
                     { title: verificationTitle, state: verified ? 'done' : 'now' },
                     { title: 'Xác nhận công bố rủi ro', state: f.me.riskAcknowledged ? 'done' : verified ? 'now' : 'todo' },
-                    { title: 'Giữ chỗ và chuyển khoản', sub: reservation ? `Đang giữ ${formatVnd(reservation.amount)}` : undefined, state: reservation ? 'now' : 'todo' },
-                    { title: 'Ký hợp đồng', sub: 'Có thể ký trong lúc chờ chuyển khoản' },
+                    ...(f.signFirst ? [
+                      {
+                        title: 'Giữ chỗ và ký hợp đồng', sub: reservation ? `Đang giữ ${formatVnd(reservation.amount)}` : undefined,
+                        state: !reservation ? 'todo' as const : reservation.investorSigned ? 'done' as const : 'now' as const,
+                      },
+                      {
+                        title: 'Chuyển khoản', sub: reservation?.paid ? 'Đã nhận tiền, chờ người nuôi ký' : 'Sau khi bạn ký hợp đồng',
+                        state: reservation?.paid ? 'done' as const : reservation?.investorSigned ? 'now' as const : 'todo' as const,
+                      },
+                    ] : [
+                      { title: 'Giữ chỗ và chuyển khoản', sub: reservation ? `Đang giữ ${formatVnd(reservation.amount)}` : undefined, state: reservation ? 'now' as const : 'todo' as const },
+                      { title: 'Ký hợp đồng', sub: 'Có thể ký trong lúc chờ chuyển khoản' },
+                    ]),
                   ]} />
 
-                  {reservation && (
+                  {reservation && !(f.signFirst && reservation.paid) && (
                     <OpDl items={[{ label: 'Hết hạn giữ chỗ', value: formatDateTime(reservation.expiresAt) }]} />
                   )}
 
                   {f.isOpen || reservation ? (
                     <a className="rd-btn rd-btn--primary rd-btn--block" href={contributeHref(f.batchCode)}>
-                      <HandCoins size={17} /> {reservation ? 'Tiếp tục chuyển khoản' : 'Góp vốn vào Lô'}
+                      <HandCoins size={17} /> {!reservation ? 'Góp vốn vào Lô'
+                        : !f.signFirst ? 'Tiếp tục chuyển khoản'
+                          : reservation.paid ? 'Xem khoản đang chờ ký' : reservation.investorSigned ? 'Tiếp tục chuyển khoản' : 'Tiếp tục ký hợp đồng'}
                     </a>
                   ) : (
                     <OpNote tone="info">Lô đã hết hạn hoặc đã chốt vốn.</OpNote>

@@ -64,7 +64,7 @@ test('form chung cho hộ kinh doanh và doanh nghiệp: tự nhận loại hìn
   await expect(page.getByLabel('Tìm nhanh Phường / Xã')).toHaveCount(0)
 
   // Hướng dẫn giấy tờ pháp lý chỉ hiện một mẫu theo loại hình đã nhận + lưu ý Thông tư 25/2025/TT-NHNN
-  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý hộ nuôi' })
+  const guide = page.getByRole('complementary', { name: 'Hướng dẫn giấy tờ pháp lý' })
   await expect(guide).toBeVisible()
   await expect(guide.getByRole('img', { name: 'Giấy chứng nhận đăng ký hộ kinh doanh, ảnh mẫu' })).toHaveAttribute('src', '/profile-samples/household.jpg')
   await expect(guide.getByRole('img')).toHaveCount(1)
@@ -310,7 +310,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(api.sent('PUT', '/api/me/payout-account').map((c) => [c.query.ownerType, c.body])).toEqual([['Operator', { ...BANK_INPUT, accountHolderName: draftApp.legalName }]])
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Đang chờ Admin xét duyệt')).toBeVisible()
-  await expect(page.getByText(party.partyCode)).toBeVisible()
+  await expect(page.getByText(party.partyCode)).toHaveCount(0)
 
   await expect(page.getByText(/Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Thêm', exact: true })).toHaveCount(0)

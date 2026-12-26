@@ -189,6 +189,22 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
 
     private static List<string> ExcludedCodes(DeliveryAcceptance acceptance) => JsonSerializer.Deserialize<List<string>>(acceptance.ExcludedCodesJson ?? "[]")!;
 
+    /// <summary>Đơn khách đã trả trước toàn bộ: đợt giảm giá (đơn ghi tỷ lệ cọc 100%) hoặc gói mua lại cua mất cọc.</summary>
+    public static bool IsFullyPrepaid(SalesOrder order) => order.IsPrepaidResale || order.DepositRatePct >= 100;
+
+    /// <summary>
+    /// Số tiền khách mất khi đổi ý, trên phần tiền đã trả mà chưa dùng cho cua đã nhận. Đơn cọc thường mất cả phần đó.
+    /// Đơn trả trước 100% chỉ mất như đơn thường: tỷ lệ cọc của Lô (mặc định 20%) trên giá trị phần chưa nhận; phần còn lại được hoàn.
+    /// Tỷ lệ lấy theo Lô vì đơn giảm giá ghi tỷ lệ 100%.
+    /// </summary>
+    public async Task<decimal> ForfeitedPartAsync(SalesOrder order, decimal credit, CancellationToken ct)
+    {
+        if (credit <= 0 || !IsFullyPrepaid(order)) return Math.Max(0, credit);
+        var batch = await db.Batches.AsNoTracking().SingleAsync(b => b.BatchId == order.BatchId, ct);
+        var rate = await parameters.GetAsync(ParamKeys.DepositRatePct, batch.FundingOpenAt ?? batch.ApprovedAt ?? clock.GetUtcNow(), ct);
+        return Math.Min(credit, Money(credit * rate / 100m));
+    }
+
     /// <summary>
     /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc. Cua chưa giao (còn phân bổ hoặc đang trên đường) được nhả về tồn
     /// để bán lại qua đơn có hoá đơn (ForfeitResale); các đợt chưa giao bị huỷ.
@@ -247,7 +263,18 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         order.ForfeitedAt = order.UpdatedAt = now;
         order.CancelReason = reason.Length > 300 ? reason[..300] : reason;
         await db.SaveChangesAsync(ct);
-        await RecognizeAsync(order.BatchId, "ForfeitedDeposit", order.OrderId, credit, $"Mất cọc đơn {order.OrderNo}", now, ct);
+        var kept = await ForfeitedPartAsync(order, credit, ct);
+        if (credit - kept > 0)
+        {
+            // Trả trước 100% rồi đổi ý: hoàn phần vượt mức mất như đơn cọc thường.
+            var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
+            await refunds.CreateRefundAsync(account.BatchRecordId, Money(credit - kept), null, order.OrderId,
+                $"Hoàn phần đã trả trước của đơn {order.OrderNo} sau khi trừ phần mất khi đổi ý", now, ct, refundsResaleGoods: order.IsPrepaidResale);
+        }
+        // Gói mua lại cua mất cọc đã ghi doanh thu lúc khách trả; lệnh hoàn ở trên trừ lại, phần giữ lại vẫn nằm trong doanh thu đó.
+        if (!order.IsPrepaidResale)
+            await RecognizeAsync(order.BatchId, "ForfeitedDeposit", order.OrderId, kept, $"Mất cọc đơn {order.OrderNo}", now, ct);
+        credit = kept;
         // Đợt đã giao là doanh thu của đơn đã giao (tách phụ phí giao xa khỏi doanh thu Lô), trừ phần tiền hàng khách còn nợ chưa thu được
         // (khoản nợ trừ vào phụ phí giao xa trước) và tiền khiếu nại đã chấp nhận (BR-175).
         var delivered = await db.Invoices.Where(i => i.OrderId == order.OrderId && i.Status == "Active")

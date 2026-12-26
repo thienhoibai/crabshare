@@ -11,12 +11,13 @@ import type {
 } from '../../shared/api/api.gen'
 import QuickAddPartnerDialog from '../../shared/party/QuickAddPartnerDialog'
 import {
-  Checkbox, DecimalInput, Field, Input, MoneyInput, NumberInput, OpBack, OpBtn, OpHeading, OpMore, OpNote, OpPanel, OpSteps, RadioCards, Select,
+  ErrorNote, FormErrors, Checkbox, DecimalInput, Field, Input, MoneyInput, NumberInput, OpBack, OpBtn, OpHeading, OpMore, OpNote, OpPanel, OpSteps, RadioCards, Select,
   errorMessage, formatVnd, label, useGet, useSend,
 } from '../../shared/ui/console'
 import { settlementBasisLabel, vnDate } from './adminPartA'
 import { useSpecName } from '../../shared/api/useSizeName'
 import AdminBatchOffersEditor, { offersFromDrafts, offersProblem, type OfferDrafts } from './AdminBatchOffersEditor'
+import { lotLabel } from '../../shared/lots/lots'
 
 /** Bảng phân loại cua đang dùng (BR-028). */
 const CRAB_TYPES = ['FatteningMudCrab', 'RoeCrab', 'YoungFemaleCrab', 'OilRoeCrab']
@@ -61,7 +62,7 @@ export default function AdminBatchCreate() {
   const buyerId = buyerPick || only(buyers.data?.items.map((p) => p.partyId))
 
   const create = useSend<BatchResponse, AdminBatchRequest>('post', '/api/admin/batches', {
-    success: (b) => `Đã tạo Lô ${b.batchCode}.`,
+    success: (b) => `Đã tạo ${lotLabel(b.title)}.`,
     quietError: true,
     onSuccess: (b) => navigate(`/admin/batches/${encodeURIComponent(b.batchCode)}`),
   })
@@ -129,8 +130,8 @@ export default function AdminBatchCreate() {
 
   const loadError = farms.error ?? suppliers.error ?? buyers.error
   const lacking = (buyers.data?.items.length === 0 && createdBuyers.length === 0) ? 'bên cam kết thu mua' : mode === 'A' && (suppliers.data?.items.length === 0 && createdSuppliers.length === 0) ? 'nhà cung cấp' : null
-  // Một ghi chú mỗi bước: lỗi nhập, lỗi tải danh sách, hoặc lỗi nghiệp vụ từ API khi tạo.
-  const danger = message || (step === 1 && loadError ? errorMessage(loadError) : '') || (create.isError ? errorMessage(create.error) : '')
+  // Một ghi chú mỗi bước: lỗi nhập, lỗi tải danh sách, hoặc lỗi từ API khi tạo.
+  const danger = message || (step === 1 && loadError ? errorMessage(loadError) : '')
 
   return (
     <>
@@ -140,7 +141,7 @@ export default function AdminBatchCreate() {
         title="Tạo Lô T hoặc Lô A"
       />
 
-      <form className="op-form" onSubmit={submit} noValidate>
+      <form className="op-form" onSubmit={submit} noValidate><FormErrors error={create.error}>
         <OpSteps step={step} total={3} />
         <OpPanel title={`Bước ${step}/3 · ${STEPS[step - 1]}`}>
           {step === 1 && (
@@ -154,7 +155,7 @@ export default function AdminBatchCreate() {
                 ]}
               />
               <div className="op-form__row">
-                <Field label="Hộ nuôi vận hành" required>
+                <Field name="operatorId" label="Hộ nuôi vận hành" required>
                   <Select value={operatorId} onChange={(e) => setOperatorPick(e.target.value)}>
                     <option value="">Chọn hộ nuôi</option>
                     {farms.data?.items.map((f) => <option key={f.operatorId} value={f.operatorId}>{f.legalName}</option>)}
@@ -193,7 +194,7 @@ export default function AdminBatchCreate() {
                       </OpBtn>
                     </div>
                   </div>
-                  <Field label="Tỷ lệ hoa hồng" hint="Bỏ trống là 0%">
+                  <Field name="commissionPct" label="Tỷ lệ hoa hồng" hint="Bỏ trống là 0%">
                     <DecimalInput value={commissionPct} onChange={setCommissionPct} unit="%" />
                   </Field>
                 </div>
@@ -204,45 +205,45 @@ export default function AdminBatchCreate() {
           {step === 2 && (
             <>
               <div className="op-form__row">
-                <Field label="Tên Lô" required>
+                <Field name="title" label="Tên Lô" required>
                   <Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} autoFocus />
                 </Field>
-                <Field label="Loại cua">
+                <Field name="crabType" label="Loại cua">
                   <Select value={crabType} onChange={(e) => { setCrabType(e.target.value); setOffers({}) }}>
                     {CRAB_TYPES.map((c) => <option key={c} value={c}>{label('crabType', c)}</option>)}
                   </Select>
                 </Field>
               </div>
               <div className="op-form__row">
-                <Field label="Số cua kế hoạch" required>
+                <Field name="plannedQuantity" label="Số cua kế hoạch" required>
                   <NumberInput value={plannedQuantity} onChange={setPlannedQuantity} unit="con" max={100_000} />
                 </Field>
-                <Field label="Khối lượng trung bình" required>
+                <Field name="expectedAvgWeightG" label="Khối lượng trung bình" required>
                   <NumberInput value={expectedAvgWeightG} onChange={setExpectedAvgWeightG} unit="g" max={5000} />
                 </Field>
-                <Field label="Ngày nhận cua dự kiến" required>
+                <Field name="expectedReceiptDate" label="Ngày nhận cua dự kiến" required>
                   <Input type="date" value={expectedReceiptDate} min={vnDate(1)} onChange={(e) => setExpectedReceiptDate(e.target.value)} />
                 </Field>
               </div>
               <Checkbox checked={hasHolding} onChange={setHasHolding}>Có lưu nuôi ở trại trước khi giao</Checkbox>
               {hasHolding && (
-                <Field label="Số ngày lưu nuôi" required>
+                <Field name="holdingDays" label="Số ngày lưu nuôi" required>
                   <NumberInput value={holdingDays} onChange={setHoldingDays} unit="ngày" max={365} />
                 </Field>
               )}
               <OpMore label="Tuỳ chọn thêm">
                 <div className="op-form__row">
-                  <Field label="Số ngày bán">
+                  <Field name="saleDays" label="Số ngày bán">
                     <NumberInput value={saleDays} onChange={setSaleDays} unit="ngày" max={180} />
                   </Field>
-                  <Field label="Bán kính giao tối đa" hint={radiusError(deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(deliveryRadiusKm)}>
+                  <Field name="deliveryRadiusKm" label="Bán kính giao tối đa" hint={radiusError(deliveryRadiusKm) ? undefined : radiusHint} error={radiusError(deliveryRadiusKm)}>
                     <NumberInput value={deliveryRadiusKm} onChange={setDeliveryRadiusKm} unit="km" max={1000} />
                   </Field>
-                  <Field label="Hạng dự kiến">
+                  <Field name="expectedGrade" label="Hạng dự kiến">
                     <Input value={expectedGrade} maxLength={50} onChange={(e) => setExpectedGrade(e.target.value)} />
                   </Field>
                 </div>
-                <Field label="Cơ sở quyết toán">
+                <Field name="settlementBasis" label="Cơ sở quyết toán">
                   <Select value={settlementBasis} onChange={(e) => setSettlementBasis(e.target.value)}>
                     <option value="StandardCost">{settlementBasisLabel('StandardCost')}</option>
                     <option value="ActualCost">{settlementBasisLabel('ActualCost')}</option>
@@ -256,7 +257,7 @@ export default function AdminBatchCreate() {
             <>
               <AdminBatchOffersEditor crabType={crabType} defaultWeightG={expectedAvgWeightG} value={offers} onChange={setOffers} />
               <p className="rd-muted" style={{ fontSize: 13 }}>Đã chào {offeredTotal} / {plannedQuantity ?? 0} con kế hoạch.</p>
-              <Field label="Giá sàn mỗi kg của đơn hàng cuối" required hint={minOffer !== null ? `Không cao hơn ${formatVnd(minOffer)}` : undefined}>
+              <Field name="floorPricePerKg" label="Giá sàn mỗi kg của đơn hàng cuối" required hint={minOffer !== null ? `Không cao hơn ${formatVnd(minOffer)}` : undefined}>
                 <MoneyInput value={floorPricePerKg} onChange={setFloorPricePerKg} />
               </Field>
             </>
@@ -264,7 +265,7 @@ export default function AdminBatchCreate() {
 
           {step === 1 && lacking
             ? <OpNote tone="info">Chưa có {lacking} đã xác minh. <a className="op-link" href="/admin/parties">Ghi nhận đối tác</a></OpNote>
-            : danger && <OpNote tone="danger">{danger}</OpNote>}
+            : danger ? <OpNote tone="danger">{danger}</OpNote> : <ErrorNote error={create.error} />}
         </OpPanel>
 
         <div className="op-formfoot">
@@ -273,7 +274,7 @@ export default function AdminBatchCreate() {
             : <a className="rd-btn rd-btn--ghost" href="/admin/batches">Huỷ</a>}
           <OpBtn type="submit" disabled={create.isPending}>{step < 3 ? 'Tiếp tục' : create.isPending ? 'Đang tạo Lô…' : 'Tạo Lô nháp'}</OpBtn>
         </div>
-      </form>
+      </FormErrors></form>
       {addingRole && (
         <QuickAddPartnerDialog
           endpoint="/api/admin/parties"

@@ -10,20 +10,23 @@ import {
 } from '../../../../shared/ui/console'
 import { boxPlace, holdingStatusLabel, plannedMaxRestock } from '../../opA'
 import { acceptsBoxPhoto } from '../../BoxPhotoForm'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BoxLayoutItem, BoxLayoutResponse, BoxPhase } from '../../boxes/boxTypes'
 import '../../boxes/boxes.css'
 import './boxGridPicker.css'
 import type { BatchTabProps } from '../types'
 import AssignBoxDialog from './AssignBoxDialog'
 import CrabDetailModal from './CrabDetailModal'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 const CAN_BOX = ['Sourcing', 'InProduction']
 const PAGE_SIZE = 25
 const BOX_LIST_PAGE_SIZE = 100
 const Rack3DView = lazy(() => import('../../boxes/twin3d/Rack3DView'))
-const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Graded', 'Dead', 'Maintenance', 'Empty']
-/** Cua đã duyệt hạng mà còn trong hộp thì đang chờ giao, không còn là đang nuôi (quyết định 4A). */
-const occupiedPhase = (status: string | null | undefined): BoxPhase => (status === 'Graded' || status === 'Allocated' ? 'Graded' : 'Growing')
+const HOLDING_PHASES: BoxPhase[] = ['Growing', 'Graded', 'Allocated', 'Dead', 'Maintenance', 'Empty']
+/** Cua đã duyệt hạng mà còn trong hộp thì phân biệt chờ bán (Graded) và đã có đơn chờ giao (Allocated). */
+const occupiedPhase = (status: string | null | undefined): BoxPhase =>
+  status === 'Allocated' ? 'Allocated' : status === 'Graded' ? 'Graded' : 'Growing'
 type HoldingBox = BoxStateResponse & { rowCode?: string | null; evidenceId?: number | null }
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
 type ActiveRackScan = { deviceCode: string; rackCode: string; startedAt: string; targetSlots: string[] }
@@ -223,10 +226,10 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
     [all],
   )
   const pendingVerifyCount = pendingVerifySlots.size
-  const term = search.trim().toUpperCase()
+  const term = search.trim().replace(/^#/, '').toUpperCase()
   const shown = all.filter((c) => (!status || c.inventoryStatus === status) && (!term || c.crabCode.includes(term) || (c.currentSlotCode ?? '').includes(term)))
   const h = holding.data
-  const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'PendingVerification').length
+  const boxedCount = h?.boxed ?? all.filter((c) => c.inventoryStatus === 'Holding' || c.inventoryStatus === 'Graded' || c.inventoryStatus === 'Allocated' || c.inventoryStatus === 'PendingVerification').length
   const shortfall = Math.max(0, targetCount - boxedCount - waiting)
   const allowRestock = b.allowRestock ?? h?.allowRestock ?? (b.sourcingPolicy !== 'CreditA1')
   const maxRestock = allowRestock ? (h?.maxRestock ?? plannedMaxRestock(b)) : 0
@@ -322,6 +325,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
 
   return (
     <>
+      <FarmVisitCard batch={b} />
       <OpFacts items={[
         { label: 'Đang ở hộp', value: `${boxedCount} con`, tone: 'ok' },
         // Thanh lý sớm không xếp hộp nữa: cua chưa xếp được cân thẳng.
@@ -437,7 +441,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                     type="search"
                     value={boxSearch}
                     onChange={(e) => handleBoxSearchChange(e.target.value)}
-                    placeholder="Tìm nhanh số hộp hoặc mã cua…"
+                    placeholder="Tìm theo số hộp…"
                     aria-label="Tìm hộp trong Lô"
                   />
                 )}
@@ -467,14 +471,18 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                       const needsRestock = !box.crabCode && !!deadCrab
                       const needsPhoto = !!box.crabCode && unverifiedSlots.has(box.slotCode)
                       const pendingVerify = !!box.crabCode && pendingVerifySlots.has(box.slotCode)
+                      const phaseLabel = box.crabStatus === 'Allocated' ? 'Chờ giao' : box.crabStatus === 'Graded' ? 'Chờ bán' : null
                       const smallText = box.crabCode
-                        ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : label('crabCondition', box.crabCondition))
+                        ? (pendingVerify && needsPhoto ? 'Chờ quét & duyệt' : pendingVerify ? 'Chờ QC duyệt' : needsPhoto ? 'Chờ quét ảnh' : phaseLabel ?? label('crabCondition', box.crabCondition))
                         : needsRestock ? 'Chờ thả bù' : box.slotStatus === 'Maintenance' ? 'Bảo trì' : 'Trống'
+                      const phaseStyle = box.crabStatus === 'Allocated' ? { borderColor: '#2563eb', background: '#eff6ff', color: '#1d4ed8' }
+                        : box.crabStatus === 'Graded' ? { borderColor: '#b7791f', background: '#fdf3e1', color: '#9a5b00' } : undefined
                       return (
                         <button
                           key={box.slotCode}
                           type="button"
                           className={boxClass(box, needsRestock, needsPhoto || pendingVerify)}
+                          style={phaseStyle}
                           title={[boxPlace(box), box.crabCode ?? (needsRestock ? `Cua ${deadCrab} đã chết` : 'Trống'), pendingVerify ? 'Chờ QC duyệt từ xa' : '', needsPhoto ? 'Chờ quét ảnh xác nhận' : ''].filter(Boolean).join(' · ')}
                           disabled={!box.crabCode && !needsRestock && (!canBox || box.slotStatus === 'Maintenance')}
                           onClick={() => openBox(box)}
@@ -505,7 +513,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
                 <option value="">Mọi trạng thái</option>
                 {options('crabInventory').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
-              <Input className="op-toolbar__grow" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Mã cua hoặc số hộp" aria-label="Tìm con cua" />
+              <Input className="op-toolbar__grow" type="search" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1) }} placeholder="Tìm theo số hộp" aria-label="Tìm con cua" />
             </div>
             <OpTable
               rows={shown.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)}
@@ -513,7 +521,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               onRowClick={(c) => setViewing(c.crabCode)}
               empty="Không có con cua nào khớp bộ lọc"
               columns={[
-                { key: 'code', header: 'Mã cua', cell: (c) => <><b className="op-mono">{c.crabCode}</b>{c.replacesCrabCode && <><br /><small className="rd-muted">Thả bù</small></>}</> },
+                { key: 'code', header: 'Mã cua', cell: (c) => <><b className="op-mono">{shortCode(c.crabCode)}</b>{c.replacesCrabCode && <><br /><small className="rd-muted">Thả bù</small></>}</> },
                 { key: 'box', header: 'Hộp', cell: (c) => c.currentSlotCode ?? '—' },
                 { key: 'weight', header: 'Lúc nhận', num: true, cell: (c) => `${c.receivedWeightG} g` },
                 { key: 'condition', header: 'Tình trạng', cell: (c) => <StatusBadge kind="crabCondition" value={c.condition} /> },
@@ -534,7 +542,7 @@ export default function HoldingTab({ code, batch: b }: BatchTabProps) {
               ...(legacyRestock ? [{ label: 'Hạn thả bù', value: `${b.restockCutoffDays} ngày đầu` }] : []),
               { label: 'Đã nhận vào tồn', value: `${h.received} con` },
               { label: 'Cách nuôi', value: h.method },
-              { label: 'Mã đợt', value: <span className="op-mono">{h.holdingCode}</span> },
+              { label: 'Mã đợt', value: <span className="op-mono">{shortCode(h.holdingCode)}</span> },
             ]} />
           </OpMore>
         )}

@@ -18,6 +18,7 @@ import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, num, requiresRoeAssessment, showsRoeAssessment,
 } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise'
 
@@ -39,12 +40,12 @@ function ApproveDialog({ decision: d, crabType, onClose, onCommitted, onRefused 
   const sizeName = useSizeName(crabType)
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
+    success: (res) => `Đã duyệt ${shortCode(res.crabCode)}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
   })
   return (
     <OpConfirm
-      title={`Duyệt ${d.crabCode}`}
+      title={`Duyệt ${shortCode(d.crabCode)}`}
       sub={sizeName(d.proposedSize)}
       confirmLabel="Duyệt hạng"
       pending={form.send.busy}
@@ -68,7 +69,7 @@ function HoldDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProp
   })
   return (
     <OpConfirm
-      title={`Giữ lại ${d.crabCode}`}
+      title={`Giữ lại ${shortCode(d.crabCode)}`}
       sub="Người kiểm thứ hai sẽ quyết định con này."
       confirmLabel="Giữ lại"
       variant="primary"
@@ -78,7 +79,7 @@ function HoldDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProp
       onConfirm={() => send.run({ reason: reason.trim() })}
       onClose={closeOrRecheck(send, onClose)}
     >
-      <Field label="Lý do" required>
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={3} maxLength={300} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       <SendNote send={send} />
@@ -94,7 +95,7 @@ function ConfirmHoldDialog({ decision: d, onClose }: DialogProps) {
   })
   return (
     <OpConfirm
-      title={`Xác nhận giữ ${d.crabCode}`}
+      title={`Xác nhận giữ ${shortCode(d.crabCode)}`}
       sub="Sau đó bạn duyệt hoặc loại con này."
       confirmLabel="Xác nhận giữ"
       pending={send.isPending}
@@ -115,13 +116,13 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
   const healthy = live === 'Alive' && safety === 'Pass'
   const send = useDecisionSend<{ LiveStatus: string; FoodSafety: string; Reason: string; Photo: File }>(d, 'reject', {
     form: true,
-    success: (res) => `Đã loại bỏ ${res.crabCode}.`,
+    success: (res) => `Đã loại bỏ ${shortCode(res.crabCode)}.`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
     onRefused,
   })
   return (
     <OpConfirm
-      title={`Loại bỏ ${d.crabCode}`}
+      title={`Loại bỏ ${shortCode(d.crabCode)}`}
       sub="Cua bị loại sẽ tiêu huỷ, không hoàn lại được."
       confirmLabel="Loại bỏ"
       variant="danger"
@@ -139,11 +140,11 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
-      <Field label="Lý do" required>
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán trên trang mua sỉ với giá loại 2.</OpNote>}
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label="Ảnh con cua" required>
+      <Field name="photo" label="Ảnh con cua" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
       <SendNote send={send} />
@@ -184,12 +185,12 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const send = useSend<GradeDecisionResponse, Record<string, string | File>>('post', url(d, 'revise'), {
     form: true,
     quietError: true,
-    success: (res) => `Đã đổi ${res.crabCode} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
+    success: (res) => `Đã đổi ${shortCode(res.crabCode)} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
     onSuccess: onClose,
   })
   return (
     <OpConfirm
-      title={`Đổi hạng ${d.crabCode}`}
+      title={`Đổi hạng ${shortCode(d.crabCode)}`}
       sub={`Hiện tại: ${gradeText(d.finalSize, d.finalGrade)}${d.roeAssessment ? ` · ${label('roeAssessment', d.roeAssessment)}` : ''}`}
       confirmLabel="Lưu"
       variant="primary"
@@ -218,7 +219,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
           </Select>
         </Group>
       )}
-      <Field label="Hạng">
+      <Field name="finalGrade" label="Hạng">
         <Select value={picked} onChange={(e) => setGrade(e.target.value)}>
           {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
         </Select>
@@ -226,19 +227,19 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       <OpNote>Khoảng cân tính từ số gram ({num(weight ?? d.weightG, 1)} g). Muốn đổi khoảng thì cân lại con cua.</OpNote>
       <OpMore label="Cân lại">
         <div className="op-form__row">
-          <Field label="Khối lượng cân lại" error={errors.weightG}>
+          <Field name="weightG" label="Khối lượng cân lại" error={errors.weightG}>
             <DecimalInput value={weight} onChange={setWeight} unit="g" />
           </Field>
-          <Field label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
+          <Field name="carapaceLengthCm" label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
             <DecimalInput value={length} onChange={setLength} unit="cm" />
           </Field>
         </div>
       </OpMore>
       {!same && isSubstandard(reweighed ? null : d.finalSize, picked) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
-      <Field label="Lý do" required>
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label="Ảnh căn cứ" required>
+      <Field name="photo" label="Ảnh căn cứ" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
     </OpConfirm>
@@ -274,7 +275,7 @@ export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRe
   const conflicted = refused || (changed && !send.isPending && !send.isSuccess)
   return (
     <OpConfirm
-      title={supplement ? `Bổ sung chiều dài mai · ${d.crabCode}` : `Thước kẹp ${d.crabCode}`}
+      title={supplement ? `Bổ sung chiều dài mai · ${shortCode(d.crabCode)}` : `Thước kẹp ${shortCode(d.crabCode)}`}
       confirmLabel="Ghi số đo"
       variant="primary"
       pending={send.isPending}
@@ -285,16 +286,16 @@ export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRe
         : { carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band, ...versionKeys(d) })}
       onClose={onClose}
     >
-      <Field label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
+      <Field name="carapaceLengthCm" label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
         <DecimalInput value={length} onChange={setLength} unit="cm" autoFocus />
       </Field>
       {supplement ? <OpNote>Khối lượng và lý do giữ lại được giữ nguyên.</OpNote> : (
         <OpMore label="Tuỳ chọn thêm">
           <div className="op-form__row">
-            <Field label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
+            <Field name="carapaceWidthCm" label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
               <DecimalInput value={width} onChange={setWidth} unit="cm" />
             </Field>
-            <Field label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
+            <Field name="edgeBandMm" label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
               <DecimalInput value={band} onChange={setBand} unit="mm" />
             </Field>
           </div>

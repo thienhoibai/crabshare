@@ -33,7 +33,7 @@ export default function SettlementPage() {
           : (
             <>
               <div className="op-toolbar">
-                <SearchBox label="Tìm bảng quyết toán" placeholder="Mã hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm bảng quyết toán" placeholder="Tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
               </div>
               <OpPanel>
                 <OpTable
@@ -42,7 +42,7 @@ export default function SettlementPage() {
                   empty="Không có bảng quyết toán nào khớp"
                   onRowClick={(s) => setParams({ id: String(s.settlementId) })}
                   columns={[
-                    { key: 'batch', header: 'Lô', cell: (s) => <><b>{s.batchTitle}</b><span className="os-sub">{s.batchCode}</span></> },
+                    { key: 'batch', header: 'Lô', cell: (s) => <b>{s.batchTitle}</b> },
                     { key: 'pool', header: 'Còn lại sau chi phí', num: true, cell: (s) => <Money value={s.revenuePool} /> },
                     {
                       key: 'feedback', header: 'Góp ý', cell: (s) => {
@@ -84,6 +84,7 @@ function Statement({ s }: { s: SettlementResponse }) {
   const due = s.feedbackDeadline && (s.status === 'Proposed' || s.status === 'Disputed') ? dueText(s.feedbackDeadline) : null
   const showPayout = s.lines.some((l) => l.payoutStatus)
   const debtTotal = s.lines.reduce((n, l) => n + (l.debtOffset ?? 0), 0)
+  const shared = s.lines.some((l) => l.inKindKg || l.distributionOffset)
   const result = b.mode === 'T' ? 'Kết quả thương vụ' : 'Còn lại sau phí và chi phí'
   const openFeedback = s.feedback.filter((f) => f.status === 'Open')
   const closedFeedback = s.feedback.filter((f) => f.status !== 'Open')
@@ -92,7 +93,7 @@ function Statement({ s }: { s: SettlementResponse }) {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/settlement"><ArrowLeft size={16} /> Quyết toán</OpBack>}
-        eyebrow={`${s.batchCode} · ${label('batchMode', b.mode)}${s.revisionNo > 1 ? ` · lần tính ${s.revisionNo}` : ''}`}
+        eyebrow={`${label('batchMode', b.mode)}${s.revisionNo > 1 ? ` · lần tính ${s.revisionNo}` : ''}`}
         title={s.batchTitle}
         action={
           <>
@@ -133,8 +134,8 @@ function Statement({ s }: { s: SettlementResponse }) {
         <OpPanel className="op-span-6" title="Doanh thu">
           <OpDl items={[
             { label: 'Đơn đặt trước', value: formatVnd(b.preOrderRevenue) },
-            { label: 'Đơn có hoá đơn', value: formatVnd(b.invoicedSaleRevenue) },
-            { label: 'Đơn hàng cuối', value: formatVnd(b.finalOrderRevenue) },
+            ...(b.invoicedSaleRevenue ? [{ label: 'Đơn có hoá đơn (Lô cũ)', value: formatVnd(b.invoicedSaleRevenue) }] : []),
+            ...(b.finalOrderRevenue ? [{ label: 'Đơn hàng cuối (Lô cũ)', value: formatVnd(b.finalOrderRevenue) }] : []),
             { label: 'Cọc khách bị mất', value: formatVnd(b.forfeitedDeposits) },
             { label: 'Hoàn tiền khiếu nại', value: neg(b.customerRefunds) },
             { label: 'Doanh thu thực thu', value: formatVnd(s.actualRevenue), total: true },
@@ -182,6 +183,8 @@ function Statement({ s }: { s: SettlementResponse }) {
               { key: 'capital', header: 'Vốn hoàn', num: true, cell: (l) => <Money value={l.capitalReturn} /> },
               { key: 'share', header: 'Phần chia', num: true, cell: (l) => <span className={l.profitShare < 0 ? 'op-danger' : ''}><Money value={l.profitShare} /></span> },
               ...(debtTotal > 0 ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
+              ...(shared ? [{ key: 'kind', header: 'Cua được chia', num: true, cell: (l: SettlementResponse['lines'][number]) => (l.inKindKg ? `${l.inKindKg.toLocaleString('vi-VN')} kg` : '—') },
+                { key: 'even', header: 'Bù chênh lệch chia cua', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.distributionOffset ?? 0} /> }] : []),
               { key: 'net', header: 'Thực nhận', num: true, cell: (l) => <b><Money value={l.netPayout} /></b> },
               ...(showPayout ? [{ key: 'pay', header: 'Lệnh chi', cell: (l: SettlementResponse['lines'][number]) => <StatusBadge kind="instruction" value={l.payoutStatus} /> }] : []),
             ]}
@@ -191,6 +194,7 @@ function Statement({ s }: { s: SettlementResponse }) {
                 <td className="is-num"><Money value={s.totalCapital} /></td>
                 <td className="is-num"><Money value={s.lines.reduce((n, l) => n + l.profitShare, 0)} /></td>
                 {debtTotal > 0 && <td className="is-num"><Money value={-debtTotal} /></td>}
+                {shared && <><td /><td className="is-num"><Money value={s.lines.reduce((n, l) => n + (l.distributionOffset ?? 0), 0)} /></td></>}
                 <td className="is-num"><b><Money value={s.totalNetPayout} /></b></td>
                 {showPayout && <td />}
               </tr>

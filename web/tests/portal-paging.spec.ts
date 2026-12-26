@@ -1,10 +1,11 @@
 /* Danh sách của cổng Nhà đầu tư, cổng Khách hàng và trang Lô công khai: tìm kiếm, phân trang và số đếm đều do máy chủ làm. */
-import type { ContractSummary, ExploreBatchResponse, PreorderResponse, SettlementSummary } from '../src/shared/api/api.gen'
+import { shortCode } from '../src/shared/lib/shortCode'
+import type { ExploreBatchResponse, PreorderResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { expect, signIn, test, type Api, type Call, type Page, type Role } from './support/app'
 import { deliveriesToAccept, mockCustomer, noDeliveries, orderDelivering, orderPending } from './support/customer'
 import { RUN, contractDetail, contracts, lot, mockInvestor, settlementPaid } from './support/investor'
 import { batchP, batchT, mockPublic } from './support/public'
-import { contractListReply, customerOrderListReply, listReply, settlementSummaryListReply } from './support/lists'
+import { contractListReply, customerOrderListReply, listReply, settlementSummaryListReply, type ContractRow } from './support/lists'
 
 const CONTRACTS = '/api/me/contracts/paged'
 const SETTLEMENTS = '/api/me/settlements/paged'
@@ -18,7 +19,7 @@ const pager = (page: Page) => page.getByRole('navigation', { name: 'Chuyển tra
 const next = (page: Page) => page.getByRole('button', { name: 'Trang sau' })
 const many = <T>(count: number, make: (n: number) => T) => Array.from({ length: count }, (_, i) => make(i + 1))
 
-const contract = (n: number, extra: Partial<ContractSummary> = {}): ContractSummary => ({ ...contracts[1], contractId: 1000 + n, contractNo: `HD-${n}`, ...extra })
+const contract = (n: number, extra: Partial<ContractRow> = {}): ContractRow => ({ ...contracts[1], contractId: 1000 + n, contractNo: `HD-${n}`, ...extra })
 const settlement = (n: number, extra: Partial<SettlementSummary> = {}): SettlementSummary => ({ ...settlementPaid, settlementId: 1000 + n, batchCode: `P-${n}`, ...extra })
 const order = (n: number, extra: Partial<PreorderResponse> = {}): PreorderResponse => ({ ...orderPending, orderNo: `PO-M-${n}`, ...extra })
 const lots = (n: number, extra: Partial<ExploreBatchResponse> = {}): ExploreBatchResponse => ({ ...batchP, batchCode: `P-${n}`, title: `Lô số ${n}`, ...extra })
@@ -95,7 +96,7 @@ test('đơn của khách: số trên từng mục và việc cần làm tính tr
   await expect(page.getByRole('tab', { name: /Đã xong/ })).toHaveText('Đã xong3')
   expect(last(api, ORDERS)).toEqual({ state: 'Open', page: '1', pageSize: '20' })
   await expect(page.getByRole('link', { name: /Nghiệm thu chuyến/ })).toBeVisible()
-  await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${orderDelivering.orderNo}`) })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: new RegExp(`Xem đơn ${shortCode(orderDelivering.orderNo)}`) })).toHaveCount(0)
 
   await page.getByRole('tab', { name: /Đã xong/ }).click()
   await expect(page.getByRole('link', { name: /Xem đơn PO-M-31/ })).toBeVisible()

@@ -4,17 +4,19 @@ import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
-  formatDateTime, http, label, useGet, useSend,
+  ErrorNote, FormErrors, AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  LocalError, formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
+  RECORDABLE_EVENTS, useAction, usePhotoUpload, type RecordableEvent,
 } from '../opA'
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
 import { acceptsBoxPhoto } from '../BoxPhotoForm'
 import { PHASE_STYLES } from './boxPalette'
 import type { BoxLayoutItem, BulkBoxItemPatch } from './boxTypes'
 import { findDuplicateSlotCode, isValidSlotCode } from './numberingEngine'
+import { LotName } from '../../../shared/lots/lots'
+import { matchCode, shortCode } from '../../../shared/lib/shortCode'
 
 interface Props {
   box: BoxLayoutItem
@@ -99,11 +101,7 @@ export default function BoxDetailPanel({
     () => (batchCrabs.data ?? []).filter((c) => c.inventoryStatus === 'Received'),
     [batchCrabs.data],
   )
-  const matchedCrab = useMemo(() => {
-    const code = crabInput.trim().toUpperCase()
-    if (!code) return null
-    return waitingCrabs.find((c) => c.crabCode.toUpperCase() === code) ?? null
-  }, [crabInput, waitingCrabs])
+  const matchedCrab = useMemo(() => matchCode(waitingCrabs, crabInput, (c) => c.crabCode), [crabInput, waitingCrabs])
 
   const assign = useAction(async (payload: { slotCode: string; crabCode: string; batchCode: string; replaces: string | null }) => {
     let evidenceId: number | null = null
@@ -149,7 +147,7 @@ export default function BoxDetailPanel({
     if (!box.crabCode || !box.batchCode || !box.slotCode) throw new LocalError('Thiếu thông tin cua hoặc hộp.')
     let evidenceId: number | null = null
     if (eventType === 'Died') {
-      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto })
+      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto, mortality: true, crabCode: box.crabCode })
     }
     const body: CrabEventRequest = { eventType, evidenceId, note: eventNote.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(box.crabCode)}/events`, body)).data
@@ -220,7 +218,7 @@ export default function BoxDetailPanel({
   const submitStock = (e?: FormEvent) => {
     e?.preventDefault()
     if (!box.slotCode || !stockBatchCode) return
-    const code = (crabInput.trim() || waitingCrabs[0]?.crabCode || '').toUpperCase()
+    const code = (matchedCrab?.crabCode ?? (crabInput.trim() || waitingCrabs[0]?.crabCode || '')).toUpperCase()
     if (!code) return
     assign.reset()
     assign.mutate({
@@ -403,10 +401,10 @@ export default function BoxDetailPanel({
         {
           label: 'Lô',
           value: box.batchCode
-            ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/holding`}>{box.batchCode}</a>
+            ? <a className="op-link" href={`/operator/batches/${encodeURIComponent(box.batchCode)}/holding`}><LotName code={box.batchCode} /></a>
             : null,
         },
-        { label: 'Mã cua', value: box.crabCode ? <span className="op-mono">{box.crabCode}</span> : null },
+        { label: 'Mã cua', value: box.crabCode ? <span className="op-mono">{shortCode(box.crabCode)}</span> : null },
         { label: 'Cân lúc nhận', value: box.crabWeightG !== null ? `${box.crabWeightG} g` : null },
         { label: 'Thả vào hộp', value: box.assignedAt ? formatDateTime(box.assignedAt) : null },
         { label: 'Tình trạng cua', value: box.crabCondition ? <StatusBadge kind="crabCondition" value={box.crabCondition} /> : null },
@@ -453,12 +451,12 @@ export default function BoxDetailPanel({
               Chưa có Lô có lưu nuôi đang nhận cua hoặc đang nuôi.
             </p>
           ) : (
-            <form className="op-form" onSubmit={submitStock}>
+            <form className="op-form" onSubmit={submitStock}><FormErrors error={assign.error}>
               {eligibleBatches.length > 1 && (
-                <Field label="Lô thả cua">
+                <Field name="batchCode" label="Lô thả cua">
                   <Select value={stockBatchCode} onChange={(e) => setStockBatchCode(e.target.value)}>
                     {eligibleBatches.map((b) => (
-                      <option key={b.batchCode} value={b.batchCode}>{b.batchCode} · {b.title}</option>
+                      <option key={b.batchCode} value={b.batchCode}>{b.title}</option>
                     ))}
                   </Select>
                 </Field>
@@ -466,10 +464,10 @@ export default function BoxDetailPanel({
 
 
               {batchCrabs.isSuccess && waitingCrabs.length === 0 ? (
-                <OpNote>Không còn con cua nào ở trạng thái chờ xếp hộp trong Lô {stockBatchCode}.</OpNote>
+                <OpNote>Không còn con cua nào ở trạng thái chờ xếp hộp trong <LotName code={stockBatchCode} />.</OpNote>
               ) : (
                 <>
-                  <Field
+                  <Field name="crabCode"
                     label="Mã cua"
                     required
                     hint={
@@ -486,12 +484,12 @@ export default function BoxDetailPanel({
                       list={`crab-wait-${box.slotId}`}
                       value={crabInput}
                       onChange={(e) => setCrabInput(e.target.value)}
-                      placeholder={waitingCrabs[0] ? `VD: ${waitingCrabs[0].crabCode}` : 'Nhập mã cua'}
+                      placeholder={waitingCrabs[0] ? `VD: ${shortCode(waitingCrabs[0].crabCode)}` : 'Nhập mã cua'}
                     />
                     <datalist id={`crab-wait-${box.slotId}`}>
                       {waitingCrabs.map((c) => (
                         <option key={c.crabCode} value={c.crabCode}>
-                          {c.crabCode} · {c.receivedWeightG} g · {label('sex', c.sex)}
+                          {shortCode(c.crabCode)} · {c.receivedWeightG} g · {label('sex', c.sex)}
                         </option>
                       ))}
                     </datalist>
@@ -506,7 +504,7 @@ export default function BoxDetailPanel({
                         <option value="">-- Chọn cua ({waitingCrabs.length} con) --</option>
                         {waitingCrabs.map((c) => (
                           <option key={c.crabCode} value={c.crabCode}>
-                            {c.crabCode} · {c.receivedWeightG} g · {label('sex', c.sex)}
+                            {shortCode(c.crabCode)} · {c.receivedWeightG} g · {label('sex', c.sex)}
                           </option>
                         ))}
                       </Select>
@@ -518,10 +516,9 @@ export default function BoxDetailPanel({
                   </OpMore>
 
                   {assign.isError && (
-                    <OpNote tone="danger">
-                      {actionError(assign.error)}{' '}
-                      <button type="button" className="op-link" onClick={() => submitStock()}>Thử lại</button>
-                    </OpNote>
+                    <ErrorNote error={assign.error}>
+                      {' '}<button type="button" className="op-link" onClick={() => submitStock()}>Thử lại</button>
+                    </ErrorNote>
                   )}
 
                   <OpBtn
@@ -533,7 +530,7 @@ export default function BoxDetailPanel({
                   </OpBtn>
                 </>
               )}
-            </form>
+            </FormErrors></form>
           )}
         </div>
       )}
@@ -557,22 +554,22 @@ export default function BoxDetailPanel({
           </div>
 
           {crabAction === 'event' && (
-            <form className="op-form" onSubmit={(e) => { e.preventDefault(); recordEvent.mutate() }}>
+            <form className="op-form" onSubmit={(e) => { e.preventDefault(); recordEvent.mutate() }}><FormErrors error={recordEvent.error}>
               <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={[...RECORDABLE_EVENTS]} />
               {eventType === 'Died' && <OpPhoto value={eventPhoto} onChange={setEventPhoto} label={`Chụp hộp ${box.slotCode ?? ''}`} />}
-              <Field label="Ghi chú">
+              <Field name="note" label="Ghi chú">
                 <Input value={eventNote} maxLength={300} onChange={(e) => setEventNote(e.target.value)} />
               </Field>
-              {recordEvent.isError && <OpNote tone="danger">{actionError(recordEvent.error)}</OpNote>}
+              <ErrorNote error={recordEvent.error} />
               <OpBtn type="submit" sm variant={eventType === 'Died' ? 'danger' : 'primary'} disabled={recordEvent.isPending || (eventType === 'Died' && !eventPhoto)}>
                 {recordEvent.isPending ? 'Đang lưu…' : eventType === 'Died' ? 'Báo cua chết' : 'Lưu sự kiện'}
               </OpBtn>
-            </form>
+            </FormErrors></form>
           )}
 
           {crabAction === 'move' && (
-            <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}>
-              <Field label="Chuyển sang hộp trống" required>
+            <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}><FormErrors error={moveCrab.error}>
+              <Field name="slotCode" label="Chuyển sang hộp trống" required>
                 <Select value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>
                   <option value="">-- Chọn hộp trống --</option>
                   {emptyBoxesForMove.map((s) => (
@@ -582,14 +579,14 @@ export default function BoxDetailPanel({
                   ))}
                 </Select>
               </Field>
-              <Field label="Lý do">
+              <Field name="reason" label="Lý do">
                 <Input value={moveReason} maxLength={300} onChange={(e) => setMoveReason(e.target.value)} placeholder="Hộp rò nước, cần bảo trì" />
               </Field>
-              {moveCrab.isError && <OpNote tone="danger">{actionError(moveCrab.error)}</OpNote>}
+              <ErrorNote error={moveCrab.error} />
               <OpBtn type="submit" sm disabled={!moveTarget || moveCrab.isPending}>
                 {moveCrab.isPending ? 'Đang chuyển…' : 'Xác nhận chuyển hộp'}
               </OpBtn>
-            </form>
+            </FormErrors></form>
           )}
         </div>
       )}

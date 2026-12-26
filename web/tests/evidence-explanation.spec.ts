@@ -141,7 +141,7 @@ test.describe('một ảnh bằng chứng', () => {
     await expect(page.getByText('Ảnh trùng với ảnh hộp 0102, cần giải thích.')).toBeVisible()
 
     // Ảnh lấy qua API cần đăng nhập rồi hiện bằng blob.
-    const image = page.getByRole('img', { name: `Ảnh hộp 0101 của Lô ${CODE}` })
+    const image = page.getByRole('img', { name: 'Ảnh hộp 0101' })
     await expect(image).toHaveAttribute('src', /^blob:/)
     await expect.poll(() => image.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
     expect(api.sent('GET', `${DETAIL}/image`).map((c) => c.auth)).toEqual([`Bearer ${TOKEN}`])

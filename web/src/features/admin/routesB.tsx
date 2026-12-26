@@ -8,6 +8,7 @@ import { adminOnly } from './routesA'
 
 const RuleSetsPage = lazy(() => import('./quality/RuleSetsPage'))
 const RuleSetDetailPage = lazy(() => import('./quality/RuleSetDetailPage'))
+const QcSchedulePage = lazy(() => import('./quality/QcSchedulePage'))
 const DevicesPage = lazy(() => import('./quality/DevicesPage'))
 const EvidenceQueuePage = lazy(() => import('./quality/EvidenceQueuePage'))
 const EvidenceDetailPage = lazy(() => import('./quality/EvidenceDetailPage'))
@@ -26,6 +27,7 @@ export const adminRoutesB: RouteObject[] = [
   { path: '/admin/grading', element: adminOnly(<AdminHub hub="quality"><RuleSetsPage /></AdminHub>) },
   { path: '/admin/grading/:id', element: adminOnly(<RuleSetDetailPage />) },
   { path: '/admin/devices', element: adminOnly(<AdminHub hub="quality"><DevicesPage /></AdminHub>) },
+  { path: '/admin/qc-schedule', element: adminOnly(<AdminHub hub="quality"><QcSchedulePage /></AdminHub>) },
   // Thẩm định bằng chứng chỉ dành cho vai trò Kiểm định bằng chứng (API cũng chặn theo vai trò này).
   { path: '/admin/evidence', element: <RequireRole roles={['EvidenceReviewer']}><EvidenceQueuePage /></RequireRole> },
   { path: '/admin/evidence/:id', element: <RequireRole roles={['EvidenceReviewer']}><EvidenceDetailPage /></RequireRole> },

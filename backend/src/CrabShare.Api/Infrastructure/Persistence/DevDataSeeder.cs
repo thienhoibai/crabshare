@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
@@ -20,6 +21,10 @@ public static class DevDataSeeder
 {
     /// <summary>Mật khẩu chung của mọi tài khoản demo do seeder tạo ra.</summary>
     public const string DemoPassword = "CrabShare@2026";
+
+    /// <summary>Các nhà đầu tư mẫu do seeder này tạo.</summary>
+    internal static readonly string[] InvestorEmails =
+        ["investor1@crabshare.local", "investor2@crabshare.local", "investor3@crabshare.local", "investor4@crabshare.local"];
 
     public static async Task SeedAsync(IServiceProvider services, bool topUp = false)
     {
@@ -93,10 +98,10 @@ public static class DevDataSeeder
 
         var investors = new[]
         {
-            await UserAsync("investor1@crabshare.local", "Nguyễn Minh Đầu Tư", "0912345678", Roles.Investor, Roles.Customer),
-            await UserAsync("investor2@crabshare.local", "Phạm Thu Góp Vốn", "0987654321", Roles.Investor, Roles.Customer),
-            await UserAsync("investor3@crabshare.local", "Lê Văn Vốn", "0903111222", Roles.Investor, Roles.Customer),
-            await UserAsync("investor4@crabshare.local", "Hoàng Thị Hợp Tác", "0938222333", Roles.Investor, Roles.Customer),
+            await UserAsync(InvestorEmails[0], "Nguyễn Minh Đầu Tư", "0912345678", Roles.Investor, Roles.Customer),
+            await UserAsync(InvestorEmails[1], "Phạm Thu Góp Vốn", "0987654321", Roles.Investor, Roles.Customer),
+            await UserAsync(InvestorEmails[2], "Lê Văn Vốn", "0903111222", Roles.Investor, Roles.Customer),
+            await UserAsync(InvestorEmails[3], "Hoàng Thị Hợp Tác", "0938222333", Roles.Investor, Roles.Customer),
         };
         var buyer = await UserAsync("customer@crabshare.local", "Võ Khách Hàng", "0901234567", Roles.Customer);
 
@@ -108,9 +113,12 @@ public static class DevDataSeeder
                 inv.Investor.VerificationStatus = "Verified";
                 inv.Investor.VerifiedAt ??= now.AddDays(-190);
             }
+            if (inv.Investor.IdNumberDigest is null)
+                InvestorIdNumbers.Assign(db, inv.Investor, DemoAccountsSeeder.DemoIdNumber(inv.Email));
             inv.Customer ??= new Customer { DisplayName = inv.FullName, CreatedAt = inv.CreatedAt };
         }
         buyer.Customer ??= new Customer { DisplayName = buyer.FullName, CreatedAt = buyer.CreatedAt };
+        buyer.CustomerProfileCompletedAt ??= buyer.CreatedAt; // Khách mẫu mua được ngay, không phải chờ duyệt hồ sơ.
 
         async Task<CustomerAddress> AddressAsync(AppUser user, string phone, string line, string province)
         {

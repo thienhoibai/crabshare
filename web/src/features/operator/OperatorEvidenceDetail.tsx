@@ -6,10 +6,11 @@ import { useParams } from 'react-router'
 import { ArrowLeft, Camera, ImageIcon, Send } from '../../shared/ui/icons'
 import type { EvidenceExplanationRequest, OperatorEvidenceItem } from '../../shared/api/api.gen'
 import {
-  AuthImage, OpAside, OpBack, OpBtn, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpRow, QueryView, StatusBadge, TextArea, errorMessage, formatDateTime, useGet, useSend,
+  ErrorNote, AuthImage, OpAside, OpBack, OpBtn, OpHeading, OpKv, OpMore, OpNote, OpPanel, OpRow, QueryView, StatusBadge, TextArea, formatDateTime, useGet, useSend,
 } from '../../shared/ui/console'
 import BoxPhotoForm from './BoxPhotoForm'
 import { verdictLabel } from './opA'
+import { LotName } from '../../shared/lots/lots'
 
 function ExplanationForm({ item }: { item: OperatorEvidenceItem }) {
   const [text, setText] = useState(item.explanation ?? '')
@@ -18,7 +19,7 @@ function ExplanationForm({ item }: { item: OperatorEvidenceItem }) {
   return (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (text.trim() && !unchanged) explain.mutate({ text: text.trim() }) }}>
       <TextArea rows={5} value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} placeholder="Vì sao ảnh bị gắn cờ và bạn đã làm gì" aria-label="Giải trình của người nuôi" />
-      {explain.isError && <OpNote tone="danger">{errorMessage(explain.error)}</OpNote>}
+      <ErrorNote error={explain.error} />
       <OpBtn type="submit" full disabled={!text.trim() || unchanged || explain.isPending}><Send size={16} /> {explain.isPending ? 'Đang gửi…' : item.explanation ? 'Gửi lại' : 'Gửi giải trình'}</OpBtn>
     </form>
   )
@@ -60,7 +61,7 @@ export default function OperatorEvidenceDetail() {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/evidence"><ArrowLeft size={16} /> Bằng chứng</OpBack>}
-        title={evidence.data ? `Hộp ${evidence.data.slotCode ?? '—'} · Lô ${evidence.data.batchCode}` : 'Ảnh bằng chứng'}
+        title={evidence.data ? <>Hộp {evidence.data.slotCode ?? '—'} · <LotName code={evidence.data.batchCode} /></> : 'Ảnh bằng chứng'}
         action={evidence.data ? <StatusBadge kind="evidence" value={evidence.data.reviewStatus} /> : undefined}
       />
       {!valid ? <OpNote tone="danger">Đường dẫn không đúng.</OpNote> : (
@@ -69,7 +70,7 @@ export default function OperatorEvidenceDetail() {
             <div className="op-split">
               <div>
                 <OpPanel>
-                  <AuthImage path={`/api/operators/me/evidence/${e.id}/image`} alt={`Ảnh hộp ${e.slotCode ?? ''} của Lô ${e.batchCode}`} />
+                  <AuthImage path={`/api/operators/me/evidence/${e.id}/image`} alt={`Ảnh hộp ${e.slotCode ?? ''}`} />
                   <OpMore label="Thông tin ảnh">
                     <OpKv items={[
                       { label: 'Giờ chụp', value: formatDateTime(e.capturedAt) },

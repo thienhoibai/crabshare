@@ -1,6 +1,5 @@
 import '../../../core/api/json.dart';
 import '../../../shared/survival.dart';
-import '../../customer/data/customer_models.dart';
 
 /// Hồ sơ hộ nuôi: GET /api/operators/me, POST /api/operators, PUT /api/operators/me.
 class OperatorProfile {
@@ -950,7 +949,7 @@ class StationCommandStatus {
       StationCommandStatus(id: intOf(j, 'id'), status: str(j, 'status'), message: strOrNull(j, 'message'));
 }
 
-/// Đặt trước, Báo giá giao xa, Khiếu nại, Bán trực tiếp.
+/// Đặt trước, Báo giá giao xa, Khiếu nại.
 class OperatorPreorderItem {
   const OperatorPreorderItem({
     required this.orderNo,
@@ -1087,78 +1086,6 @@ class OperatorClaimItem {
   );
 }
 
-class SellableCrabItem {
-  const SellableCrabItem({
-    required this.crabCode,
-    required this.finalSize,
-    required this.finalGrade,
-    required this.isSubstandard,
-    this.weightG,
-  });
-
-  final String crabCode;
-  final String finalSize;
-  final String finalGrade;
-  final bool isSubstandard;
-  final double? weightG;
-
-  factory SellableCrabItem.fromJson(Json j) => SellableCrabItem(
-    crabCode: str(j, 'crabCode'),
-    finalSize: str(j, 'finalSize'),
-    finalGrade: str(j, 'finalGrade'),
-    isSubstandard: boolOf(j, 'isSubstandard'),
-    weightG: doubleOrNull(j, 'weightG'),
-  );
-}
-
-class DirectSaleItem {
-  const DirectSaleItem({
-    required this.orderNo,
-    required this.orderType,
-    this.saleReason,
-    required this.buyerName,
-    required this.crabs,
-    required this.kg,
-    required this.pricePerKg,
-    required this.totalAmount,
-    required this.status,
-    this.invoiceNo,
-    this.placedAt,
-    this.payment,
-  });
-
-  final String orderNo;
-  final String orderType;
-  final String? saleReason;
-  final String buyerName;
-  final int crabs;
-  final double kg;
-  final int pricePerKg;
-  final int totalAmount;
-  final String status;
-  final String? invoiceNo;
-  final DateTime? placedAt;
-  final PaymentStart? payment;
-
-  bool get isPendingPayment => status == 'PendingPayment';
-  bool get isFinalOrder => orderType == 'FinalOrder';
-
-  factory DirectSaleItem.fromJson(Json j) => DirectSaleItem(
-    orderNo: str(j, 'orderNo'),
-    orderType: str(j, 'orderType'),
-    saleReason: strOrNull(j, 'saleReason'),
-    buyerName: str(j, 'buyerName'),
-    crabs: intOf(j, 'crabs'),
-    kg: doubleOf(j, 'kg'),
-    pricePerKg: intOf(j, 'pricePerKg'),
-    totalAmount: intOf(j, 'totalAmount'),
-    status: str(j, 'status'),
-    invoiceNo: strOrNull(j, 'invoiceNo'),
-    placedAt: dateOrNull(j, 'placedAt'),
-    payment: j['payment'] is Json ? PaymentStart.fromJson(asJson(j['payment'])) : null,
-  );
-}
-
 /// Tài chính, Giải ngân, Hợp đồng, Quyết toán, Biểu quyết, Thăm trại.
 class MilestoneTrancheItem {
   const MilestoneTrancheItem({
@@ -1182,6 +1109,8 @@ class MilestoneTrancheItem {
     this.overduePayableVnd,
     this.explanationExpired,
     this.m1InstructionStatus,
+    this.paysSupplierDirectly = false,
+    this.directOperatorAmount = 0,
   });
 
   final int trancheId;
@@ -1204,6 +1133,19 @@ class MilestoneTrancheItem {
   final int? overduePayableVnd;
   final bool? explanationExpired;
   final String? m1InstructionStatus;
+
+  /// Lô trả tiền cua thẳng cho nhà cung cấp: phần về hộ nuôi nhỏ hơn plannedAmount ở đợt 1.
+  final bool paysSupplierDirectly;
+  final int directOperatorAmount;
+
+  /// Số tiền về tài khoản hộ nuôi.
+  int get operatorAmount => paysSupplierDirectly ? directOperatorAmount : plannedAmount;
+
+  String get displayName => paysSupplierDirectly && milestoneKind == 'Receipt'
+      ? 'Đợt 1 · Thức ăn, điện nước đầu vụ'
+      : (milestoneName ?? '').isNotEmpty
+      ? milestoneName!
+      : 'Mốc $trancheNo';
 
   bool get needsAction => canRequest || status == 'NeedsExplanation';
 
@@ -1228,6 +1170,8 @@ class MilestoneTrancheItem {
     overduePayableVnd: j['overduePayableVnd'] is num ? (j['overduePayableVnd'] as num).toInt() : null,
     explanationExpired: j['explanationExpired'] is bool ? j['explanationExpired'] as bool : null,
     m1InstructionStatus: strOrNull(j, 'm1InstructionStatus'),
+    paysSupplierDirectly: boolOf(j, 'paysSupplierDirectly'),
+    directOperatorAmount: intOf(j, 'operatorAmount'),
   );
 }
 
@@ -1239,6 +1183,10 @@ class OperatorContractSummary {
     required this.investorName,
     required this.amount,
     required this.status,
+    this.signingMethod = '',
+    this.group,
+    this.nextSigner,
+    this.awaitingPayment = false,
   });
 
   final int contractId;
@@ -1247,6 +1195,24 @@ class OperatorContractSummary {
   final String investorName;
   final int amount;
   final String status;
+  final String signingMethod;
+
+  /// Nhóm do máy chủ chia: AwaitingMe (người nuôi ký được ngay), AwaitingOther, Done.
+  /// null (không thuộc nhóm nào) thì người nuôi không có việc gì.
+  final String? group;
+  final String? nextSigner;
+
+  /// Lô ký trước trả sau: nhà đầu tư đã ký, tiền chưa về nên người nuôi chưa ký được.
+  final bool awaitingPayment;
+
+  /// Lô ký trước trả sau và nhà đầu tư chưa ký. Ở Lô cũ, bản chưa ai ký không ghi người ký tiếp theo.
+  bool get awaitingInvestor => status == 'Draft' && nextSigner == 'Investor';
+
+  /// Người nuôi ký được ngay.
+  bool get waitsForMe => group == 'AwaitingMe';
+
+  /// Bản ký tay đang chờ Admin đối chiếu.
+  bool get scanPending => signingMethod == 'OfflineUpload' && status != 'FullySigned' && status != 'Void';
 
   factory OperatorContractSummary.fromJson(Json j) => OperatorContractSummary(
     contractId: intOf(j, 'contractId'),
@@ -1255,6 +1221,10 @@ class OperatorContractSummary {
     investorName: str(j, 'investorName'),
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
+    signingMethod: str(j, 'signingMethod'),
+    group: strOrNull(j, 'group'),
+    nextSigner: strOrNull(j, 'nextSigner'),
+    awaitingPayment: boolOf(j, 'awaitingPayment'),
   );
 }
 
@@ -1523,6 +1493,7 @@ class BatchCostPlanModel {
     required this.items,
     required this.milestones,
     this.lockedAt,
+    this.seedWeightTolerancePct,
   });
 
   final int versionNo;
@@ -1534,6 +1505,9 @@ class BatchCostPlanModel {
   final List<CostMilestoneModel> milestones;
   final DateTime? lockedAt;
 
+  /// Sai số khối lượng cua (±%) người nuôi đã khai; lô cũ không có.
+  final double? seedWeightTolerancePct;
+
   factory BatchCostPlanModel.fromJson(Json j) => BatchCostPlanModel(
     versionNo: intOf(j, 'versionNo', 1),
     status: str(j, 'status', 'Draft'),
@@ -1541,6 +1515,7 @@ class BatchCostPlanModel {
     costPerCrab: intOf(j, 'costPerCrab'),
     lockedTotal: intOf(j, 'lockedTotal'),
     lockedAt: dateOrNull(j, 'lockedAt'),
+    seedWeightTolerancePct: doubleOrNull(j, 'seedWeightTolerancePct'),
     items: [for (final i in asJsonList(j['items'])) CostPlanItemModel.fromJson(i)],
     milestones: [for (final m in asJsonList(j['milestones'])) CostMilestoneModel.fromJson(m)],
   );
@@ -1620,6 +1595,7 @@ class BatchDetailModel {
     this.sourcingTermsVersion = 1,
     this.supplierTerms,
     this.allowRestock = true,
+    this.seedPayoutMode,
   });
 
   /// Nơi bán cua đầu vào người nuôi khai khi tạo Lô (tên, số điện thoại).
@@ -1663,7 +1639,12 @@ class BatchDetailModel {
   final SupplierTermsSummaryModel? supplierTerms;
   final bool allowRestock;
 
+  final String? seedPayoutMode;
+
   bool get isSingleSupplierV2 => sourcingTermsVersion == 2;
+
+  /// CrabShare trả tiền cua thẳng cho nhà cung cấp; Lô cũ hoàn tiền qua hộ nuôi.
+  bool get paysSupplierDirectly => seedPayoutMode == 'DirectToSupplier';
 
   factory BatchDetailModel.fromJson(Json j) {
     final site = j['dispatchSite'] as Json?;
@@ -1710,6 +1691,7 @@ class BatchDetailModel {
       sourcingTermsVersion: intOf(j, 'sourcingTermsVersion', 1),
       supplierTerms: j['supplierTerms'] is Json ? SupplierTermsSummaryModel.fromJson(asJson(j['supplierTerms'])) : null,
       allowRestock: boolOf(j, 'allowRestock', true),
+      seedPayoutMode: strOrNull(j, 'seedPayoutMode'),
     );
   }
 }
@@ -1831,6 +1813,7 @@ class SourcingConfirmPreviewModel {
     this.minWeightG,
     this.maxWeightG,
     this.representativeWeightG,
+    this.seedWeightTolerancePct,
     required this.pricePerKgVnd,
     required this.estimatedWeightKg,
     required this.seedBudgetVnd,
@@ -1886,6 +1869,7 @@ class SourcingConfirmPreviewModel {
   final int? minWeightG;
   final int? maxWeightG;
   final int? representativeWeightG;
+  final double? seedWeightTolerancePct;
   final int pricePerKgVnd;
   final double estimatedWeightKg;
   final int seedBudgetVnd;
@@ -1941,6 +1925,7 @@ class SourcingConfirmPreviewModel {
     minWeightG: intOrNull(j, 'minWeightG'),
     maxWeightG: intOrNull(j, 'maxWeightG'),
     representativeWeightG: intOrNull(j, 'representativeWeightG'),
+    seedWeightTolerancePct: doubleOrNull(j, 'seedWeightTolerancePct'),
     pricePerKgVnd: intOf(j, 'pricePerKgVnd'),
     estimatedWeightKg: doubleOf(j, 'estimatedWeightKg'),
     seedBudgetVnd: intOf(j, 'seedBudgetVnd'),
@@ -2006,8 +1991,14 @@ class BatchSupplierPayablesModel {
     this.overdueCount = 0,
     this.canReportPayment = false,
     this.blockedReason,
+    this.paysSupplierDirectly = false,
+    this.platformPayVnd = 0,
   });
 
+  final bool paysSupplierDirectly;
+
+  /// Phần tiền cua CrabShare còn phải trả thẳng nhà cung cấp.
+  final int platformPayVnd;
   final int sourcingTermsVersion;
   final int payablePolicyVersion;
   final int seedBudgetVnd;
@@ -2044,5 +2035,37 @@ class BatchSupplierPayablesModel {
     overdueCount: intOf(j, 'overdueCount'),
     canReportPayment: boolOf(j, 'canReportPayment'),
     blockedReason: strOrNull(j, 'blockedReason'),
+    paysSupplierDirectly: boolOf(j, 'paysSupplierDirectly'),
+    platformPayVnd: intOf(j, 'platformPayVnd'),
   );
+}
+
+/// Tài khoản nhận tiền của nhà cung cấp cua: bản đang dùng và bản vừa khai.
+class SupplierAccountModel {
+  const SupplierAccountModel({required this.supplierName, this.verified = false, this.line, this.state, this.reviewNote});
+
+  final String supplierName;
+  final bool verified;
+
+  /// Ngân hàng và bốn số cuối.
+  final String? line;
+
+  /// Pending, Verified, Rejected; null khi chưa khai.
+  final String? state;
+  final String? reviewNote;
+
+  bool get ready => verified || state == 'Pending';
+
+  factory SupplierAccountModel.fromJson(Json j) {
+    final verified = j['verified'] is Json ? asJson(j['verified']) : null;
+    final proposed = j['proposed'] is Json ? asJson(j['proposed']) : null;
+    final shown = proposed ?? verified;
+    return SupplierAccountModel(
+      supplierName: str(j, 'supplierName'),
+      verified: verified != null,
+      line: shown == null ? null : '${str(shown, 'bankCode')} · ${str(shown, 'accountNo')}',
+      state: shown == null ? null : str(shown, 'state'),
+      reviewNote: shown == null ? null : strOrNull(shown, 'reviewNote'),
+    );
+  }
 }

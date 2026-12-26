@@ -9,7 +9,7 @@ import type {
   GradeDecisionResponse, MeasurementValuesRequest, SessionMeasurementsResponse, SessionResponse,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, StatusBadge,
+  ErrorNote, FormErrors, AuthImage, DecimalInput, Field, OpBadge, OpBtn, OpNote, OpConfirm, OpFlow, OpKv, OpMore, OpPanel, OpTable, QueryView, StatusBadge,
   formatDateTime, label, useGet, useSend, type FlowStep,
 } from '../../../shared/ui/console'
 import { errorMessage } from '../../../shared/api/http'
@@ -19,6 +19,7 @@ import { enc, fmtNum } from './common'
 import './sales.css'
 import { useSizeName } from '../../../shared/api/useSizeName'
 import { belowReason, fmtC, qualityAxis } from '../../../shared/harvest/quality'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 /** Lý do giữ lại gỡ được bằng thước kẹp. */
 const CALIPER_HOLDS = ['CaliperRequired', 'ImageQuality', 'LowConfidence']
@@ -101,15 +102,15 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
         return (
           <OpPanel
             accent
-            title={`Cua ${s.crabCode}`}
+            title={`Cua ${shortCode(s.crabCode)}`}
             action={<span className="op-inline"><StatusBadge kind="session" value={s.status} /><OpBtn sm variant="ghost" onClick={onClose}>Đóng</OpBtn></span>}
           >
             {decision ? <Result d={decision} weightG={s.weightG} crabType={crabType} /> : s.status !== 'Cancelled' && <OpFlow steps={waitingSteps(s)} />}
 
             {(s.hasWhiteImage || s.hasRedImage) && (
               <div className="op-thumbs">
-                {s.hasWhiteImage && <figure><AuthImage path={`${path}/images/white`} alt={`Ảnh đèn trắng của ${s.crabCode}`} /><figcaption>Đèn trắng</figcaption></figure>}
-                {s.hasRedImage && <figure><AuthImage path={`${path}/images/red`} alt={`Ảnh soi đỏ của ${s.crabCode}`} /><figcaption>Soi đỏ</figcaption></figure>}
+                {s.hasWhiteImage && <figure><AuthImage path={`${path}/images/white`} alt={`Ảnh đèn trắng của ${shortCode(s.crabCode)}`} /><figcaption>Đèn trắng</figcaption></figure>}
+                {s.hasRedImage && <figure><AuthImage path={`${path}/images/red`} alt={`Ảnh soi đỏ của ${shortCode(s.crabCode)}`} /><figcaption>Soi đỏ</figcaption></figure>}
               </div>
             )}
 
@@ -127,7 +128,7 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
               <OpMore label="Số đo chi tiết" count={values.length}>
                 <div className="op-stack">
                   <OpKv items={[
-                    { label: 'Lượt đo', value: <span className="op-mono">{s.sessionNo}</span> },
+                    { label: 'Lượt đo', value: <span className="op-mono">{shortCode(s.sessionNo)}</span> },
                     { label: 'Trạm đo', value: s.stationCode ?? 'Đo tay' },
                     { label: 'Mở lúc', value: formatDateTime(s.openedAt) },
                     { label: 'Nhận bản tin lúc', value: formatDateTime(s.receivedAt) },
@@ -168,7 +169,7 @@ export function SessionView({ sessionNo, roe, crabType, readOnly = false, onClos
             {cancelling && (
               <OpConfirm
                 title="Huỷ lượt đo"
-                sub={`Cua ${s.crabCode}`}
+                sub={`Cua ${shortCode(s.crabCode)}`}
                 confirmLabel="Huỷ lượt đo"
                 variant="danger"
                 pending={cancel.isPending}
@@ -269,9 +270,9 @@ function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewL
   const conflicted = refused || (changed && !save.isPending && !save.isSuccess)
   const valid = any && !hasError && !conflicted && (!needWeight || weightG !== null)
   const numberProps = { maxLength: 8 }
-  const band = <Field label="Dải mép khi soi đỏ" error={errors.bandMm} hint="0–20 mm">
+  const band = <Field name="edgeBandMm" label="Dải mép khi soi đỏ" error={errors.bandMm} hint="0–20 mm">
     <DecimalInput value={bandMm} onChange={typed(setBandMm)} unit="mm" {...numberProps} /></Field>
-  const length = <Field label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
+  const length = <Field name="carapaceLengthCm" label="Chiều dài mai" error={errors.lengthCm} hint="3–20 cm">
     <DecimalInput value={lengthCm} onChange={typed(setLengthCm)} unit="cm" {...numberProps} /></Field>
 
   return (
@@ -286,7 +287,7 @@ function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewL
           ? { carapaceLengthCm: lengthCm, ...seen }
           : { weightG: manual ? weightG : null, carapaceLengthCm: lengthCm, carapaceWidthCm: widthCm, edgeBandMm: bandMm, ...seen })
       }}
-    >
+    ><FormErrors error={save.error}>
       {lengthOnly ? (
         <>
           <OpNote tone="warn">Thiếu chiều dài mai. Chỉ bổ sung đúng số này; khối lượng và lý do giữ lại được giữ nguyên.</OpNote>
@@ -295,7 +296,7 @@ function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewL
       ) : (
         <>
           <div className="op-form__row">
-            {manual && <Field label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–1.500 g">
+            {manual && <Field name="weightG" label="Khối lượng cân tay" required={needWeight} error={errors.weightG} hint="30–1.500 g">
               <DecimalInput value={weightG} onChange={typed(setWeightG)} unit="g" {...numberProps} /></Field>}
             {length}
             {roe && band}
@@ -303,7 +304,7 @@ function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewL
           <ManualWarnings weightG={weightG} lengthCm={lengthCm} />
           <OpMore label="Tuỳ chọn thêm" defaultOpen={!!errors.widthCm || (!roe && !!errors.bandMm)}>
             <div className="op-form__row">
-              <Field label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
+              <Field name="carapaceWidthCm" label="Chiều rộng mai" error={errors.widthCm} hint="4–28 cm, lớn hơn chiều dài">
                 <DecimalInput value={widthCm} onChange={typed(setWidthCm)} unit="cm" {...numberProps} /></Field>
               {!roe && band}
             </div>
@@ -311,11 +312,11 @@ function ManualValuesForm({ session, roe, decision, lengthOnly, onSaved, onViewL
         </>
       )}
       {conflicted && <div role="alert"><OpNote tone="warn">{refused ? errorMessage(save.error) : MEASUREMENT_CONFLICT}</OpNote></div>}
-      {!conflicted && save.isError && <div role="alert"><OpNote tone="danger">{errorMessage(save.error)}</OpNote></div>}
+      {!conflicted && <ErrorNote error={save.error} />}
       <div className="op-formfoot">
         {conflicted && <OpBtn type="button" variant="ghost" onClick={onViewLatest}><RefreshCw size={15} /> Xem bản mới</OpBtn>}
         <OpBtn type="submit" variant="primary" disabled={!valid || save.isPending}><Ruler size={17} /> {save.isPending ? 'Đang ghi…' : 'Ghi số đo'}</OpBtn>
       </div>
-    </form>
+    </FormErrors></form>
   )
 }

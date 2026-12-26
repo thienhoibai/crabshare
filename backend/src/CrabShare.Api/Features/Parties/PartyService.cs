@@ -24,12 +24,12 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
     public async Task<PartyResponse> GetMineAsync(CancellationToken ct)
     {
         var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
-        return await GetAsync(partyId, ct);
+        return await GetAsync(partyId, ct) with { CanBuyWholesale = await parties.CanBuyAsync(me.UserId, ct) };
     }
 
     public async Task<PartyResponse> UpdateMineAsync(UpdatePartyRequest req, CancellationToken ct)
     {
-        var id = await db.InTransactionAsync(async () =>
+        await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
             var partyId = await parties.PartyIdOfUserAsync(me.UserId, ct);
@@ -156,17 +156,32 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
 
             if (req.CompleteCustomerProfile && me.IsInRole(Roles.Customer))
             {
+                // Khách mua sỉ là hộ kinh doanh hoặc doanh nghiệp: gửi hồ sơ như chủ trại. Nhà đầu tư và chủ trại đã có luồng xác minh riêng.
+                var mustSendDossier = !isInvestor && !isOperator && !await parties.IsLegacyBuyerAsync(user.UserId, ct);
+                if (mustSendDossier && req.PartyType == "Individual")
+                    throw new BusinessRuleException("party.customer_business_required", "Khách mua sỉ phải là hộ kinh doanh hoặc doanh nghiệp.");
+                if (mustSendDossier && regNo is null)
+                    throw new BusinessRuleException("party.tax_code_required", "Vui lòng nhập mã số thuế của hộ kinh doanh hoặc doanh nghiệp.");
                 if (!await db.PartySites.AnyAsync(s => s.PartyId == partyId && s.SiteType == "DeliveryAddress" && s.Status == "Active" && s.DeliveryPinConfirmed, ct))
                     throw new BusinessRuleException("party.delivery_site_required", "Vui lòng thêm và ghim vị trí ít nhất 1 địa chỉ giao hàng trước khi hoàn tất.");
-
-                user.CustomerProfileCompletedAt ??= now;
+                if (mustSendDossier)
+                {
+                    if (!await db.PartyDocuments.AnyAsync(d => d.PartyId == partyId && d.DocType == "BusinessRegistration" && d.RemovedAt == null, ct))
+                        throw new BusinessRuleException("party.documents_required", "Vui lòng gửi giấy chứng nhận đăng ký kinh doanh trước khi hoàn tất.");
+                    if (party.VerificationStatus is "Unverified" or "Rejected")
+                    {
+                        party.VerificationStatus = "Pending";
+                        party.RejectReason = null;
+                    }
+                }
+                // Nhà đầu tư, chủ trại chưa xác minh thì không ghi mốc, nếu không họ sẽ được tính là khách cũ và mua được khi chưa ai duyệt.
+                if (mustSendDossier || party.VerificationStatus == "Verified") user.CustomerProfileCompletedAt ??= now;
             }
 
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("party", party.PartyId, "update", before, Snapshot(party), ct);
-            return party.PartyId;
         }, ct);
-        return await GetAsync(id, ct);
+        return await GetMineAsync(ct);
     }
 
     // ---------- địa điểm ----------
@@ -331,11 +346,9 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
     {
         if (roleType is not (PartnerRoleTypes.Supplier or PartnerRoleTypes.OfftakeBuyer))
             throw new BusinessRuleException("party.directory_role", "Chỉ tra cứu được nhà cung cấp hoặc bên cam kết thu mua.");
-        var term = search?.Trim();
-        return await db.Parties.AsNoTracking()
+        return await Search(db.Parties.AsNoTracking(), search)
             .Where(p => p.VerificationStatus == "Verified" &&
-                        p.Roles.Any(r => r.RoleType == roleType && r.Status == "Active" && r.ValidTo == null) &&
-                        (term == null || p.LegalName.Contains(term) || p.PartyCode == term))
+                        p.Roles.Any(r => r.RoleType == roleType && r.Status == "Active" && r.ValidTo == null))
             .OrderBy(p => p.LegalName).Take(50)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,
                 p.Roles.Where(r => r.Status == "Active" && r.ValidTo == null).Select(r => r.RoleType).ToList(),
@@ -343,13 +356,20 @@ public sealed class PartyService(AppDbContext db, ICurrentUser me, PartyDirector
             .ToListAsync(ct);
     }
 
+    /// <summary>Mỗi từ phải có trong tên pháp lý, số điện thoại hoặc mã đối tác. Số đăng ký có thể là số giấy tờ cá nhân nên chỉ Admin tìm được.</summary>
+    private static IQueryable<Party> Search(IQueryable<Party> rows, string? text, bool byRegistrationNo = false)
+    {
+        foreach (var (word, code) in PagingExtensions.Words(text))
+            rows = rows.Where(p => EF.Functions.Collate(p.LegalName, PagingExtensions.NoAccent).Contains(word) || p.PartyCode.Contains(code)
+                || (p.Phone != null && p.Phone.Contains(code)) || (byRegistrationNo && p.RegistrationNo == word));
+        return rows;
+    }
+
     // ---------- Admin ----------
     public Task<PagedResult<PartySummaryResponse>> ListAsync(PartyListQuery filter, PageQuery paging, CancellationToken ct)
     {
-        var term = filter.Search?.Trim();
-        return db.Parties.AsNoTracking()
-            .Where(p => (term == null || p.LegalName.Contains(term) || p.PartyCode == term || p.RegistrationNo == term) &&
-                        (filter.VerificationStatus == null || p.VerificationStatus == filter.VerificationStatus) &&
+        return Search(db.Parties.AsNoTracking(), filter.Search, byRegistrationNo: true)
+            .Where(p => (filter.VerificationStatus == null || p.VerificationStatus == filter.VerificationStatus) &&
                         (filter.RoleType == null || p.Roles.Any(r => r.RoleType == filter.RoleType && r.ValidTo == null)))
             .OrderByDescending(p => p.PartyId)
             .Select(p => new PartySummaryResponse(p.PartyId, p.PartyCode, p.LegalName, p.PartyType, p.VerificationStatus,

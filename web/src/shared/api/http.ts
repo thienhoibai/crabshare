@@ -1,5 +1,5 @@
 import axios, { AxiosError } from 'axios'
-import { useAuthStore } from '../auth/authStore'
+import { expireSession, useAuthStore } from '../auth/authStore'
 import { demoTools } from '../demoTools'
 
 /** Địa chỉ API lấy từ biến môi trường VITE_API_URL (xem web/.env.example). */
@@ -23,10 +23,14 @@ http.interceptors.response.use(
       return Promise.reject(new AxiosError('Phản hồi không phải dữ liệu của API', AxiosError.ERR_BAD_RESPONSE, res.config, res.request, res))
     return res
   },
-  (error: AxiosError) => {
+  async (error: AxiosError) => {
+    // Tải tệp bị từ chối: lời giải thích của máy chủ cũng về dưới dạng Blob, đổi lại thành JSON để đọc được.
+    if (error.response?.data instanceof Blob && error.response.data.type.includes('json')) {
+      error.response.data = await error.response.data.text().then(JSON.parse).catch(() => undefined)
+    }
     const token = useAuthStore.getState().token
     if (error.response?.status === 401 && token && error.config?.headers.Authorization === `Bearer ${token}`)
-      useAuthStore.getState().logout()
+      expireSession()
     return Promise.reject(error)
   },
 )
@@ -35,25 +39,4 @@ if (demoTools && typeof window !== 'undefined') {
   Object.assign(window, { __CRABSHARE_TEST__: { http, useAuthStore } })
 }
 
-/** Lỗi theo chuẩn ProblemDetails mà backend trả về (GlobalExceptionHandler). */
-export interface ApiProblem {
-  status: number
-  title?: string
-  detail?: string
-  code?: string
-  errors?: Record<string, string[]>
-}
-
-/** Bỏ phần dẫn số quy tắc như "(BR-164)" mà backend ghi trong câu báo lỗi: người dùng không cần thấy. */
-const plain = (text: string) => text.replace(/\s*\((?:BR|UC|TL|TH|NH)-[^)]*\)/g, '').trim()
-
-/** Lấy câu thông báo lỗi dễ đọc từ bất kỳ lỗi nào (dùng trong toast, dòng báo lỗi dưới form). */
-export function errorMessage(error: unknown): string {
-  if (axios.isAxiosError<ApiProblem>(error)) {
-    const p = error.response?.data
-    if (p?.errors) return plain(Object.values(p.errors).flat().join(' '))
-    if (p?.detail) return plain(p.detail)
-    if (!error.response) return 'Không kết nối được máy chủ. Kiểm tra API đã chạy chưa.'
-  }
-  return 'Có lỗi xảy ra, thử lại sau.'
-}
+export { errorMessage, fieldErrors, LocalError, type ApiProblem } from './errors'

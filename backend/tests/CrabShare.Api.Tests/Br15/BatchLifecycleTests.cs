@@ -216,7 +216,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var batch = approved.GetProperty("batch");
         Assert.Equal("Funding", batch.GetProperty("status").GetString());
         Assert.Equal(2m, batch.GetProperty("platformFeeRatePct").GetDecimal());
-        Assert.Equal(1_000_000, batch.GetProperty("minContribution").GetInt64());
+        var (minContribution, _) = FundingPolicy.Limits(batch.GetProperty("targetCapital").GetInt64(),
+            batch.GetProperty("minViableCapital").GetInt64(), 1_000_000, 10, 40m);
+        Assert.Equal(minContribution, batch.GetProperty("minContribution").GetInt64());
         Assert.Equal("Locked", batch.GetProperty("costPlan").GetProperty("status").GetString());
         Assert.False(batch.GetProperty("canEdit").GetBoolean());
 
@@ -442,6 +444,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     {
         var code = await FundingBatchAsync();
         var investor = await f.CreateUserAsync("NĐT góp %", Roles.Investor);
+        await f.GiveIdNumberAsync(investor);
         using var client = f.Client(investor, Roles.Investor, Roles.Customer);
         var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
         await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements", new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));
@@ -1232,16 +1235,12 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
             Assert.False(alloc.IsSubstitution); // chỉ còn hạng Đạt: cua đạt vào đúng quy cách của dòng, không phải thay thế
         }
 
-        // 6) Phần dư tự lên trang mua sỉ theo giá đã khoá; còn trong kỳ bán sỉ 14 ngày thì người nuôi không tự gõ tên khách và giá để bán, dù giá cao hơn giá sàn.
+        // 6) Phần dư tự lên trang mua sỉ theo giá đã khoá. Người nuôi không có đường tự gõ tên khách và giá để bán ngoài web.
         var typedByHand = await Br15Fixture.PostJson(farmerClient, $"/api/batches/{code}/invoiced-sales", new
         {
-            saleReason = "Surplus",
-            buyerName = "Nhà hàng Hải Sản Cà Mau",
-            crabCodes = new[] { crabCodes[3] },
-            kg = 0.32m,
-            pricePerKg = 350_000L,
+            saleReason = "Surplus", buyerName = "Nhà hàng Hải Sản Cà Mau", crabCodes = new[] { crabCodes[3] }, kg = 0.32m, pricePerKg = 350_000L,
         });
-        Assert.Equal("sale.sales_window_open", await Br15Fixture.ErrorCode(typedByHand));
+        Assert.Contains(typedByHand.StatusCode, new[] { HttpStatusCode.NotFound, HttpStatusCode.MethodNotAllowed });
         using var customerClient = (await Br15Scenario.CustomerAsync(f)).Client(f);
         var listed = (await Br15Fixture.Body(await customerClient.GetAsync("/api/wholesale"))).EnumerateArray()
             .Single(l => l.GetProperty("batchCode").GetString() == code);
@@ -1484,7 +1483,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         Assert.Equal(33.9m, feed.GetProperty("quantity").GetDecimal());
         Assert.Equal(1_017_000L, feed.GetProperty("amount").GetInt64());
         var feedPlan = saved.GetProperty("capitalPlanSummary").GetProperty("feedPlan");
-        Assert.Equal((30_000L, 275L, 37), (feedPlan.GetProperty("unitPriceVnd").GetInt64(),
+        // Tiền mỗi con và %/ngày chia theo 33,5 ngày quy đổi, nên khớp mức 4,5%/ngày hiện lúc soạn Lô.
+        Assert.Equal((4.5m, 20m), (feedPlan.GetProperty("dailyPct").GetDecimal(), feedPlan.GetProperty("estimateTolerancePct").GetDecimal()));
+        Assert.Equal((30_000L, 304L, 37), (feedPlan.GetProperty("unitPriceVnd").GetInt64(),
             feedPlan.GetProperty("perCrabPerDayVnd").GetInt64(), feedPlan.GetProperty("fundedDays").GetInt32()));
 
         // Đổi số cua thì số kg tự đổi theo: 50 con = 11,25 kg -> 17,0 kg.

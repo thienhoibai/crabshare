@@ -22,8 +22,16 @@ List<Override> _sampled(FakeSiteVisitRepository repo, FakeTaskRepository tasks) 
   siteVisitRepositoryProvider.overrideWithValue(repo),
 ];
 
-QcTask _sampledTask([List<String> required = const ['A-01-01', 'A-01-02', 'A-01-03'], List<String> recheck = const ['A-01-03']]) =>
-    QcTask.fromJson({...taskJson(12, 'SiteVisit'), 'requiredBoxCodes': required, 'recheckBoxCodes': recheck});
+QcTask _sampledTask([
+  List<String> required = const ['A-01-01', 'A-01-02', 'A-01-03'],
+  List<String> recheck = const ['A-01-03'],
+  int? eligibleLiveBoxCount,
+]) => QcTask.fromJson({
+  ...taskJson(12, 'SiteVisit'),
+  'requiredBoxCodes': required,
+  'recheckBoxCodes': recheck,
+  'eligibleLiveBoxCount': ?eligibleLiveBoxCount,
+});
 
 Future<void> _mark(WidgetTester tester, String box, String answer) async {
   final button = find.descendant(of: find.byKey(ValueKey('visit-box-$box')), matching: find.text(answer));
@@ -174,7 +182,7 @@ void main() {
     final repo = FakeSiteVisitRepository();
     await pumpQc(tester, _page, _sampled(repo, FakeTaskRepository([_sampledTask()])));
 
-    expect(find.text('Hộp phải kiểm · 0/3'), findsOneWidget);
+    expect(find.text('Đã kiểm 0/3 hộp'), findsOneWidget);
     expect(find.text('Kiểm lại'), findsOneWidget);
     expect(find.widgetWithText(TextField, 'Số cua đã thấy'), findsNothing);
     expect(find.text('Còn thiếu: ảnh, 3 hộp chưa ghi, nhận xét'), findsOneWidget);
@@ -219,8 +227,18 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: A-01-09.'), findsOneWidget);
-    expect(find.text('Hộp phải kiểm · 2/3'), findsOneWidget);
+    expect(find.text('Đã kiểm 2/3 hộp'), findsOneWidget);
     expect(find.text('Còn thiếu: 1 hộp chưa ghi'), findsOneWidget);
+  });
+
+  testWidgets('sampled visit shows eligible live box rule and blocks submit when zero boxes remain', (tester) async {
+    await pumpQc(tester, _page, _sampled(FakeSiteVisitRepository(), FakeTaskRepository([_sampledTask(const ['A-01-01', 'A-01-02'], const [], 29)])));
+    expect(find.textContaining('Lô có 29 hộp đang nuôi cua sống. Hệ thống chọn 20%, làm tròn lên, tối thiểu 5 hộp.'), findsOneWidget);
+
+    await pumpQc(tester, _page, _sampled(FakeSiteVisitRepository(), FakeTaskRepository([_sampledTask(const [], const [], 0)])));
+    expect(find.text('Không còn hộp đang nuôi đủ điều kiện kiểm. Liên hệ Admin để xử lý ngoại lệ.'), findsOneWidget);
+    expect(find.widgetWithText(TextField, 'Số cua đã thấy'), findsNothing);
+    expect(find.textContaining('không còn hộp đủ điều kiện'), findsOneWidget);
   });
 
   testWidgets('small phone: assigned boxes lay out without overflow', (tester) async {

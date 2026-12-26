@@ -113,9 +113,9 @@ export const balanceOverdue = (s: ShipmentResponse) => shipmentStage(s) === 'pay
 export const inReturnWindow = (s: ShipmentResponse) =>
   s.status === 'Accepted' && !!s.returnWindowEndsAt && Date.parse(s.returnWindowEndsAt) > Date.now()
 
-/** Đơn của tôi, mới nhất trước (GET /api/preorders); máy chủ lọc theo mục, Lô và từ khoá. Người vừa là nhà đầu tư vừa là khách
+/** Đơn của tôi, mới nhất trước (GET /api/preorders); máy chủ lọc theo mục, Lô, từ khoá và ngày đặt. Người vừa là nhà đầu tư vừa là khách
     thì cổng nhà đầu tư chỉ hiện đơn bao tiêu, cổng khách hàng chỉ hiện đơn mua sỉ và mua trực tiếp. */
-export function useMyOrders(filter: { state?: 'Open' | 'Closed' | ''; batchCode?: string; q?: string; page?: number; pageSize?: number }) {
+export function useMyOrders(filter: { state?: 'Open' | 'Closed' | ''; batchCode?: string; q?: string; from?: string; to?: string; page?: number; pageSize?: number }) {
   const investor = useAuthStore((s) => !!s.user?.roles.includes('Investor'))
   const kind = inInvestorPortal() ? 'Offtake' : investor ? 'Direct' : undefined
   return useGet<CustomerOrderPage>('/api/preorders', { page: 1, pageSize: 20, ...filter, ...(kind ? { kind } : {}) }, {

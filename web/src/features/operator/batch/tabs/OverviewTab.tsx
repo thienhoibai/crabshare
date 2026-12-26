@@ -13,6 +13,7 @@ import type {
   MoneySummaryResponse,
   SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
+import { BEFORE_APPROVAL } from '../../../../shared/batch/batchStages'
 import { SurvivalSummary } from '../../../../shared/batch/survival'
 import {
   Field,
@@ -38,10 +39,9 @@ import {
   type KvItem,
 } from '../../../../shared/ui/console'
 import { settlementBasisLabel } from '../../opA'
-import { useDirectSale } from '../../sales/useDirectSale'
+import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BatchTabProps } from '../types'
 
-const BEFORE_OPEN = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected']
 type Next = { title: string; stage: number; links: { tab: string; text: string }[] }
 
 const filled = (items: KvItem[]) =>
@@ -105,7 +105,6 @@ function nextStep(b: BatchResponse): Next {
         stage: 4,
         links: [
           { tab: 'deliveries', text: 'Giao hàng' },
-          { tab: 'sales', text: 'Bán có hoá đơn' },
         ],
       }
     case 'ClosingNoStock':
@@ -131,7 +130,7 @@ function nextStep(b: BatchResponse): Next {
 export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   const base = `/operator/batches/${encodeURIComponent(code)}`
   const api = `/api/batches/${encodeURIComponent(code)}`
-  const opened = !BEFORE_OPEN.includes(b.status)
+  const opened = !BEFORE_APPROVAL.includes(b.status)
   const progress = useGet<BatchProgressResponse>(opened ? `${api}/progress` : null, undefined, { retry: false })
   const money = useGet<MoneySummaryResponse>(
     opened && b.batchMode === 'P' ? `${api}/money-summary` : null,
@@ -159,10 +158,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   })
   const p = progress.data
   const plan = b.costPlan
-  const step = nextStep(b)
-  // Nút "Bán có hoá đơn" chỉ hiện khi Lô có lý do lập đơn; bình thường khách tự đặt trên trang mua sỉ.
-  const direct = useDirectSale(code, b, step.links.some((l) => l.tab === 'sales'))
-  const next = { ...step, links: step.links.filter((l) => l.tab !== 'sales' || direct.canInvoice || direct.canFinal) }
+  const next = nextStep(b)
   const problem =
     b.status === 'Cancelled'
       ? b.cancelReason
@@ -188,6 +184,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   return (
     <div className="op-split">
       <div>
+        <FarmVisitCard batch={b} />
         <OpPanel
           accent={canOpenEarly}
           title={next.title}
@@ -340,7 +337,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               items={[
                 { label: 'Vốn mục tiêu', value: plan ? formatVnd(b.targetCapital) : '—' },
                 { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
-                { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+                { label: 'Góp tối thiểu', value: BEFORE_APPROVAL.includes(b.status) ? 'Chốt khi duyệt' : formatVnd(b.minContribution) },
                 ...(b.minPreorderRatioPct != null && b.minPreorderRatioPct > 0
                   ? [{ label: 'Tỷ lệ cọc tối thiểu', value: `${b.minPreorderRatioPct}%` }]
                   : []),
@@ -407,7 +404,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
           onConfirm={() => cancel.mutate({ reason: reason.trim() })}
           onClose={() => setCancelling(false)}
         >
-          <Field label="Lý do huỷ" required>
+          <Field name="reason" label="Lý do huỷ" required>
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
           <p className="rd-muted">Khoản giữ chỗ và tiền cọc đặt trước được hoàn.</p>

@@ -3,7 +3,7 @@ import { ArrowLeft, ArrowRight, LoaderCircle } from '../../shared/ui/icons'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { errorMessage } from '../../shared/api/http'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { Field, OpBtn, OpLoading, OpNote } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, Field, OpBtn, OpLoading, OpNote } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import PasswordInput from './PasswordInput'
 import { useResetPassword, useVerifyResetToken } from './authApi'
@@ -80,7 +80,7 @@ export default function ResetPasswordPage() {
         <OpLoading label="Đang kiểm tra liên kết khôi phục…" />
       ) : verify.isError ? (
         <div className="op-form">
-          <div role="alert"><OpNote tone="danger">{errorMessage(verify.error)}</OpNote></div>
+          <ErrorNote error={verify.error} />
           <Link className="auth-back-link" to="/forgot-password">Gửi lại liên kết khôi phục</Link>
         </div>
       ) : (
@@ -88,8 +88,8 @@ export default function ResetPasswordPage() {
           <p className="auth-sublead">
             Đặt mật khẩu mới cho tài khoản <b>{verify.data.maskedEmail}</b>.
           </p>
-          <form className="op-form" onSubmit={onSubmit} noValidate>
-            <Field htmlFor="reset-password" label="Mật khẩu mới" hint="Từ 8 ký tự" descriptionId="reset-password-error"
+          <form className="op-form" onSubmit={onSubmit} noValidate><FormErrors error={reset.error}>
+            <Field name="newPassword" htmlFor="reset-password" label="Mật khẩu mới" hint="Từ 8 ký tự" descriptionId="reset-password-error"
               error={errors.password && <span role="alert">{errors.password}</span>}>
               <PasswordInput id="reset-password" name="password" autoComplete="new-password" minLength={8} maxLength={100} required value={password}
                 placeholder="Nhập mật khẩu mới" aria-invalid={!!errors.password}
@@ -103,14 +103,14 @@ export default function ResetPasswordPage() {
                 aria-describedby={errors.confirm ? 'reset-confirm-error' : undefined}
                 onChange={(e) => { setConfirm(e.target.value); setErrors((c) => ({ ...c, confirm: undefined })); setMessage('') }} />
             </Field>
-            {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
+            {message && <ErrorNote error={reset.error} />}
             <OpBtn className="auth-submit" type="submit" full disabled={reset.isPending} aria-busy={reset.isPending}>
               {reset.isPending ? 'Đang cập nhật mật khẩu…' : 'Cập nhật mật khẩu'}
               {reset.isPending
                 ? <LoaderCircle className="auth-spinner" size={18} aria-hidden="true" />
                 : <ArrowRight size={18} aria-hidden="true" />}
             </OpBtn>
-          </form>
+          </FormErrors></form>
         </>
       )}
       <Link className="auth-back-link" to="/login">

@@ -1,7 +1,7 @@
 /* Ô chọn có gõ để tìm (không cần dấu): phường/xã, ngân hàng. Gõ đúng mã hoặc đúng tên rồi rời ô là chọn luôn. */
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown } from './icons'
-import { Field } from './console'
+import { Field, useDismissError } from './console'
 import './option-picker.css'
 
 export interface PickerOption {
@@ -49,7 +49,7 @@ export function highlightMatch(text: string, query: string): ReactNode {
   )
 }
 
-export function OptionPicker({ id, label, error, hint, disabled, options, selected, placeholder, noun, onChange, onBlur }: {
+export function OptionPicker({ id, name, label, error, hint, disabled, options, selected, placeholder, noun, onChange, onBlur }: {
   id: string
   label: string
   error?: string
@@ -58,11 +58,14 @@ export function OptionPicker({ id, label, error, hint, disabled, options, select
   options: readonly PickerOption[]
   selected: string
   placeholder: string
+  /** Tên thuộc tính của DTO, để lỗi máy chủ hiện đúng ô này. */
+  name?: string
   /** Tên loại đang chọn, viết thường: "phường/xã", "ngân hàng". */
   noun: string
   onChange: (value: string) => void
   onBlur?: () => void
 }) {
+  const dismissError = useDismissError()
   const listId = useId()
   const input = useRef<HTMLInputElement>(null)
   const [open, setOpen] = useState(false)
@@ -87,9 +90,10 @@ export function OptionPicker({ id, label, error, hint, disabled, options, select
   }
   function choose(value: string) {
     onChange(value)
+    dismissError(name)
     close()
   }
-  return <Field label={label} htmlFor={id} required error={error} hint={hint} descriptionId={`${id}-error`}>
+  return <Field name={name} label={label} htmlFor={id} required error={error} hint={hint} descriptionId={`${id}-error`}>
     <div className="option-picker" onBlur={(e) => {
       if (e.currentTarget.contains(e.relatedTarget)) return
       if (exact) choose(exact.value)

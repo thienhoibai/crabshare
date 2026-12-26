@@ -25,6 +25,9 @@ class _Repository implements KycRepository {
   final claimedHandoffs = <String>[];
   KycVerification value = const KycVerification(status: KycStatus.unverified);
 
+  /// Lỗi máy chủ trả cho lần gửi ảnh tới; null là đạt.
+  DioException? refusal;
+
   @override
   Future<void> claimHandoff(String token) async {
     claimedHandoffs.add(token);
@@ -45,6 +48,8 @@ class _Repository implements KycRepository {
     expect(images, hasLength(3));
     expect(images.every((image) => image.contentType == 'image/png'), isTrue);
     submissions++;
+    final refused = refusal;
+    if (refused != null) throw refused;
     return value = const KycVerification(status: KycStatus.verified);
   }
 }
@@ -129,6 +134,12 @@ void main() {
     expect(KycVerification.fromJson({'verificationStatus': 'Pending'}).status, KycStatus.pending);
   });
 
+  test('needsIdNumber comes from the API; an older server without it asks for nothing', () {
+    expect(KycVerification.fromJson({'verificationStatus': 'Verified', 'needsIdNumber': true}).needsIdNumber, isTrue);
+    expect(KycVerification.fromJson({'verificationStatus': 'Verified', 'needsIdNumber': false}).needsIdNumber, isFalse);
+    expect(KycVerification.fromJson({'verificationStatus': 'Verified'}).needsIdNumber, isFalse);
+  });
+
   test('API validation failure propagates, never maps to Verified', () async {
     final adapter = _Adapter()
       ..responseStatus = 400
@@ -206,6 +217,17 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+  }
+
+  /// Đồng ý, chụp đủ 3 ảnh rồi gửi.
+  Future<void> sendPhotos(WidgetTester tester) async {
+    for (final key in ['kyc-consent', for (var i = 0; i < 3; i++) 'kyc-capture-$i', 'kyc-submit']) {
+      final target = find.byKey(ValueKey(key));
+      await tester.ensureVisible(target);
+      await tester.pumpAndSettle();
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
   }
 
   testWidgets(
@@ -294,6 +316,60 @@ void main() {
     expect(find.text('Xác minh chưa đạt, hãy thử lại'), findsOneWidget);
     expect(find.text('Ảnh giấy tờ bị mờ.'), findsOneWidget);
     expect(find.byKey(const ValueKey('kyc-submit')), findsOneWidget);
+  });
+
+  testWidgets('a verified investor without an ID number captures again once', (tester) async {
+    final repository = _Repository()
+      ..value = const KycVerification(status: KycStatus.verified, needsIdNumber: true);
+    await showPage(tester, repository, _Camera());
+    expect(find.text('Cần xác minh lại một lần để góp vốn vào Lô mới.'), findsOneWidget);
+    expect(find.text('Đã xác minh danh tính'), findsNothing);
+    expect(
+      find.text(
+        'Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống không lưu ảnh, chỉ lưu kết quả, 4 số cuối và mã hóa một chiều của số CCCD để phát hiện tài khoản trùng.',
+      ),
+      findsOneWidget,
+    );
+
+    await sendPhotos(tester);
+    expect(repository.submissions, 1);
+    expect(find.text('Đã xác minh danh tính'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kyc-submit')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('the QR link from the computer also opens the capture form again', (tester) async {
+    final repository = _Repository()
+      ..value = const KycVerification(status: KycStatus.verified, needsIdNumber: true);
+    await showPage(tester, repository, _Camera(), handoffRef: 'qr-token-123');
+    expect(repository.claimedHandoffs, ['qr-token-123']);
+    expect(find.text('Cần xác minh lại một lần để góp vốn vào Lô mới.'), findsOneWidget);
+    expect(find.byKey(const ValueKey('kyc-submit')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an ID number of another account shows the reason once and the way to that account', (tester) async {
+    const reason =
+        'Giấy tờ này đã được dùng cho một tài khoản nhà đầu tư. Hãy đăng nhập tài khoản đó hoặc liên hệ hỗ trợ.';
+    final request = RequestOptions(path: '/api/kyc/ekyc');
+    final repository = _Repository()
+      ..refusal = DioException.badResponse(
+        statusCode: 409,
+        requestOptions: request,
+        response: Response<dynamic>(
+          requestOptions: request,
+          statusCode: 409,
+          data: {'code': 'kyc.id_already_used', 'detail': reason},
+        ),
+      );
+    await showPage(tester, repository, _Camera());
+    expect(find.text('Đăng nhập tài khoản khác'), findsNothing);
+    await sendPhotos(tester);
+    await tester.scrollUntilVisible(find.text('Đăng nhập tài khoản khác'), 200);
+    expect(find.text(reason), findsOneWidget);
+    expect(find.text('Đăng nhập tài khoản khác'), findsOneWidget);
+    expect(find.text('Đã xác minh danh tính'), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('overview asks for identity verification only while the API says it is missing', (tester) async {

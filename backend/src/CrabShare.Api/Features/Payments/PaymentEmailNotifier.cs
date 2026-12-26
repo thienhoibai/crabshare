@@ -1,4 +1,7 @@
+using CrabShare.Api.Features.Batches;
 using System.Globalization;
+using CrabShare.Api.Features.Contracts;
+using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Notifications;
 using CrabShare.Api.Infrastructure.Email;
 using CrabShare.Api.Infrastructure.Persistence;
@@ -25,7 +28,8 @@ public interface IPaymentEmailNotifier
     /// <summary>Báo nhà đầu tư tiền góp chuyển sai số tiền: khoản đã nhận được hoàn lại, giữ chỗ vẫn còn tới hạn.</summary>
     Task NotifyWrongContributionAsync(long contributionId, long received, long expected, DateTimeOffset expiresAt, CancellationToken ct) => Task.CompletedTask;
 
-    /// <summary>Báo chủ hộ nuôi mỗi khi một nhà đầu tư chuyển đủ tiền góp vào Lô của họ.</summary>
+    /// <summary>Báo chủ hộ nuôi mỗi khi một nhà đầu tư chuyển đủ tiền góp vào Lô của họ. Đây là tin duy nhất báo tiền về, cho cả Lô cũ và Lô
+    /// ký trước trả sau; Lô ký trước trả sau còn chờ chữ ký thì tin nói luôn việc còn lại: ký trước hạn nào, hay đang chờ Admin đối chiếu bản ký tay.</summary>
     Task NotifyContributionPaidToOperatorAsync(long contributionId, long amount, CancellationToken ct) => Task.CompletedTask;
 }
 
@@ -64,7 +68,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(plannedAmount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var link = $"{BaseUrl()}/operator/disbursements";
             var (tone, badge, subject, heading, detail) = newStatus switch
             {
@@ -112,7 +116,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var refDisplay = Mask(reference);
             // Đơn hàng dẫn thẳng tới đơn; trại nhận chi trả thì mở Lô của trại, không phải trang của nhà đầu tư.
             var orderNo = orderCustomerId is null ? null : await db.PaymentInstructions.AsNoTracking().Where(i => i.PaymentRecordId == instructionId)
@@ -159,7 +163,7 @@ public sealed class PaymentEmailNotifier(
             if (recipient is null) return;
 
             var money = FormatVnd(amount);
-            var code = Mask(batchCode);
+            var code = batchCode;
             var refDisplay = Mask(referenceCode);
             var orderLink = orderNo is null ? $"{BaseUrl()}/customer" : $"{BaseUrl()}/customer/orders/{orderNo}";
             var (purposeVi, link) = purpose switch
@@ -190,7 +194,8 @@ public sealed class PaymentEmailNotifier(
                 .Where(x => x.ContributionId == contributionId)
                 .Select(x => new
                 {
-                    x.Status, x.BatchId, x.Batch.BatchCode, x.Batch.OperatorId, x.Batch.TargetCapital,
+                    x.Status, x.PaidAt, x.BatchId, x.Batch.BatchCode, x.Batch.OperatorId, x.Batch.TargetCapital, x.Batch.FundingDeadline,
+                    SignFirst = x.Batch.FundingPolicyVersion != null, Contract = x.InvestmentContract,
                     InvestorName = x.Investor.InvestorKind == "Organization" && x.Investor.OrganizationName != null
                         ? x.Investor.OrganizationName : x.Investor.User.FullName,
                 })
@@ -200,11 +205,30 @@ public sealed class PaymentEmailNotifier(
             var owner = await OwnerEmailAsync(c.OperatorId, ct);
             if (owner is null) return;
 
+            var money = FormatVnd(amount);
+            if (c is { SignFirst: true, Status: "Reserved", Contract: { } contract, PaidAt: { } paidAt })
+            {
+                var lot = $"Lô {c.BatchCode}";
+                var paid = $"Nhà đầu tư {c.InvestorName} đã chuyển {money}";
+                var contractLink = $"{BaseUrl()}/operator/contract?id={contract.ContractRecordId}";
+                if (ContractService.IsScanPending(contract))
+                    await SendTemplateAsync(owner, "Góp vốn", EmailTone.Success, "Đã nhận tiền",
+                        $"[CrabShare] {paid} góp vốn {lot}", $"{paid} góp vốn",
+                        $"{lot}: tiền đã về tài khoản của Lô. Bản ký tay của hợp đồng {contract.ContractNo} đang chờ Admin đối chiếu, hiện bạn chưa cần ký gì.",
+                        "Xem hợp đồng", contractLink, ct);
+                else
+                    await SendTemplateAsync(owner, "Góp vốn", EmailTone.Brand, "Chờ bạn ký",
+                        $"[CrabShare] {paid}, chờ bạn ký hợp đồng {lot}", $"{paid}, chỉ còn chữ ký của bạn",
+                        $"{lot}: tiền đã về tài khoản của Lô. Mở hợp đồng {contract.ContractNo}, xem lại rồi bấm Ký số. " +
+                        $"Ký trước {FormatVnTime(FundingPolicy.OperatorSignDueAt(paidAt, c.FundingDeadline))}.",
+                        "Ký hợp đồng", contractLink, ct);
+                return;
+            }
+
+            var code = c.BatchCode;
             var confirmed = c.Status == "Confirmed";
             var confirmedTotal = await db.Contributions.AsNoTracking()
                 .Where(x => x.BatchId == c.BatchId && x.Status == "Confirmed").SumAsync(x => (decimal?)x.Amount, ct) ?? 0;
-            var money = FormatVnd(amount);
-            var code = Mask(c.BatchCode);
             var detail = confirmed
                 ? $"Lô {code}: khoản góp đã được xác nhận. Vốn đã xác nhận {FormatVnd(confirmedTotal)} trên {FormatVnd(c.TargetCapital)}."
                 : $"Lô {code}: tiền đã về tài khoản của Lô. Khoản góp được xác nhận khi hợp đồng đủ chữ ký hai Bên.";
@@ -251,7 +275,7 @@ public sealed class PaymentEmailNotifier(
                          $"Khoản {FormatVnd(received)} đang chờ hoàn lại đủ cho bạn. " +
                          $"Chỗ góp vốn vẫn được giữ: hãy chuyển lại đúng {FormatVnd(expected)} trước {FormatVnTime(expiresAt)}.";
             await SendTemplateAsync(recipient, "Góp vốn", EmailTone.Warning, "Cần chuyển lại",
-                $"[CrabShare] Tiền góp Lô {Mask(contribution.BatchCode)} chưa đúng số tiền",
+                $"[CrabShare] Tiền góp Lô {contribution.BatchCode} chưa đúng số tiền",
                 "Tiền góp vốn bạn chuyển chưa đúng số tiền", detail, "Xem khoản góp", $"{BaseUrl()}/investor/portfolio", ct);
         }
         catch (Exception ex)
@@ -284,6 +308,9 @@ public sealed class PaymentEmailNotifier(
     {
         if (inbox is not null)
             await inbox.PushAsync([to.UserId], new InboxMessage(category, Unmask(heading), Unmask(detail), ctaUrl[BaseUrl().Length..], tone), ct);
+        // Tin lưu trong hộp thư giữ mã Lô (đổi sang tên lúc đọc); email gửi đi thì ghi tên luôn.
+        var named = await LotNames.ForAsync(db, [subject, heading, detail], ct);
+        (subject, heading, detail) = (named(subject), named(heading), named(detail));
         var (html, text) = EmailTemplateRenderer.Render(category, tone, statusBadge, to.FullName, heading, detail, ctaLabel, ctaUrl);
         await email.SendAsync(new EmailMessage(to.Email, subject, html, text), ct);
     }

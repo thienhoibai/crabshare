@@ -6,6 +6,7 @@ import type { NotificationPage } from '../../shared/api/api.gen'
 import { OpEmpty, OpHeading, OpIcon, OpPanel, QueryView, formatDateTime, formatVnd, useGet, type Tone } from '../../shared/ui/console'
 import { portfolioHref } from './investorShared'
 import './investorPages.css'
+import { LotName } from '../../shared/lots/lots'
 
 const KIND: Record<string, [icon: LucideIcon, tone: Tone]> = {
   PaymentConfirmed: [Wallet, 'ok'],
@@ -44,7 +45,7 @@ export default function NotificationsPage() {
                           <p>{n.body}</p>
                           {n.canOpenPortfolio && <a className="op-link" href={portfolioHref(n.batchCode,
                             n.type === 'SettlementPublished' || n.type === 'PayoutSucceeded' ? 'settlement'
-                              : n.type === 'ProductionReceived' || n.type === 'AlertRaised' ? 'timeline' : undefined)}>Mở Lô {n.batchCode}</a>}
+                              : n.type === 'ProductionReceived' || n.type === 'AlertRaised' ? 'timeline' : undefined)}>Mở <LotName code={n.batchCode} /></a>}
                         </div>
                         <time dateTime={n.at}>{formatDateTime(n.at)}</time>
                       </article>

@@ -6,12 +6,13 @@ import type {
   ContractSummary, ContributionResponse, DecisionResponse, KycStatusResponse, MoneySummaryResponse, SettlementSummary,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
-import { awaitsSignature } from '../../shared/contracts/contractsApi'
+import { awaitsMySignature, scanPending } from '../../shared/contracts/contractsApi'
 import {
   OpBadge, OpBtn, OpEmpty, OpHeading, OpLoading, OpNote, OpPanel, OpRow, OpSkeleton, OpTodo, QueryView, StatusBadge, crabImg, formatDateTime, formatVnd, label, useGet,
   type Todo,
 } from '../../shared/ui/console'
 import { MoneyStat, OfftakeBadge, batchApi, contributeHref, isFrozen, portfolioHref, ratioText, sumFigures, useGetMany, usePortfolio } from './investorShared'
+import { lotLabel, useLotNames } from '../../shared/lots/lots'
 
 export default function OverviewPage() {
   const user = useAuthStore((s) => s.user)
@@ -25,10 +26,16 @@ export default function OverviewPage() {
   const contributions = useGet<ContributionResponse[]>('/api/me/contributions', undefined, { retry: false })
   const kyc = useGet<KycStatusResponse>('/api/me/kyc', undefined, { retry: false })
 
+  const lots = useLotNames()
   const mine = money.flatMap((q) => (!q.isError && q.data?.mine ? [q.data.mine] : []))
   const moneyMissing = money.filter((q) => q.isError).length
   const waiting = items.filter((p) => !isFrozen(p)).reduce((sum, p) => sum + p.confirmedAmount, 0)
 
+  const held = (contributions.data ?? []).filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
+  /** Hợp đồng chưa ký của khoản ở Lô ký trước trả sau: việc đầu tiên là ký, chuyển khoản sau. */
+  const unsigned = (contracts.data ?? []).filter((c) => awaitsMySignature(c) && c.status === 'Draft' && c.nextSigner === 'Investor')
+  /** Bản ký tay của Lô này đang chờ Admin đối chiếu: chưa mời chuyển khoản. */
+  const scanned = (batchCode: string) => (contracts.data ?? []).some((c) => c.batchCode === batchCode && scanPending(c))
   const todoSources = [kyc, contributions, contracts, settlements, ...decisions]
   const todoPending = todoSources.some((q) => q.isPending)
   const todoFailed = todoSources.filter((q) => q.isError)
@@ -36,19 +43,28 @@ export default function OverviewPage() {
     ...(kyc.data && kyc.data.verificationStatus !== 'Verified'
       ? [{ title: 'Xác minh danh tính', sub: 'Cần có trước khi góp vốn', href: '/investor/profile', tone: 'danger' as const, deadline: 0 }]
       : []),
-    ...(contributions.data ?? [])
-      .filter((c) => c.status === 'Reserved' && Date.parse(c.expiresAt) > Date.now())
-      .map((c) => ({ title: `Chuyển khoản cho Lô ${c.batchCode}`, sub: `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`, href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt) })),
+    ...held
+      // Đã trả ở Lô ký trước trả sau thì chỉ còn chờ người nuôi ký; quá hạn mới có việc: rút lại nếu muốn.
+      .filter((c) => !c.operatorSignDueAt || c.canWithdraw)
+      .map((c) => ({
+        title: c.canWithdraw ? `Hợp đồng chưa đủ chữ ký sau 24 giờ, ${lotLabel(c.batchTitle)}`
+          : unsigned.some((k) => k.batchCode === c.batchCode) ? `Ký hợp đồng rồi chuyển khoản, ${lotLabel(c.batchTitle)}`
+            // Chưa ký mà chưa có hợp đồng (Lô mới lập lúc vào bước hợp đồng) thì chưa biết việc kế tiếp là ký hay chuyển khoản.
+            : c.investorSigned && !c.paid && !scanned(c.batchCode) ? `Chuyển khoản cho ${lotLabel(c.batchTitle)}` : `Tiếp tục góp vốn ${lotLabel(c.batchTitle)}`,
+        sub: c.canWithdraw ? `${formatVnd(c.amount)}, bạn rút lại được và được hoàn đủ 100%` : `${formatVnd(c.amount)}, giữ chỗ tới ${formatDateTime(c.expiresAt)}`,
+        href: contributeHref(c.batchCode), tone: 'warn' as const, deadline: Date.parse(c.expiresAt),
+      })),
     ...(contracts.data ?? [])
-      .filter((c) => awaitsSignature(c, 'Investor'))
-      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `Lô ${c.batchCode}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
+      // Khoản chưa ký, chưa trả ở Lô ký trước trả sau đã có dòng giữ chỗ ở trên.
+      .filter((c) => awaitsMySignature(c) && !(unsigned.includes(c) && held.some((h) => h.batchCode === c.batchCode && !h.paid)))
+      .map((c) => ({ title: `Ký hợp đồng ${c.contractNo}`, sub: `${lots.lot(c.batchCode)}, ${formatVnd(c.amount)}`, href: `/investor/contracts?id=${c.contractId}`, tone: 'gold' as const })),
     ...decisions
       .flatMap((q) => q.data ?? [])
       .filter((d) => d.canVote)
-      .map((d) => ({ title: `Biểu quyết ${d.decisionNo}: ${label('decisionKind', d.kind)}`, sub: `Lô ${d.batchCode}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'decisions'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
+      .map((d) => ({ title: `Biểu quyết: ${label('decisionKind', d.kind)}`, sub: `${lots.lot(d.batchCode)}, hạn ${formatDateTime(d.closesAt)}`, href: portfolioHref(d.batchCode, 'decisions'), tone: 'gold' as const, deadline: Date.parse(d.closesAt) })),
     ...(settlements.data ?? [])
       .filter((s) => s.feedbackOpen)
-      .map((s) => ({ title: `Xem bảng quyết toán Lô ${s.batchCode}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/investor/settlements/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
+      .map((s) => ({ title: `Xem bảng quyết toán ${lots.lot(s.batchCode)}`, sub: `Góp ý tới ${formatDateTime(s.feedbackDeadline)}`, href: `/investor/settlements/${s.settlementId}`, tone: 'info' as const, deadline: s.feedbackDeadline ? Date.parse(s.feedbackDeadline) : undefined })),
   ]
   todos.sort((a, b) => (a.deadline ?? Number.MAX_SAFE_INTEGER) - (b.deadline ?? Number.MAX_SAFE_INTEGER))
 
@@ -101,7 +117,7 @@ export default function OverviewPage() {
                       href={portfolioHref(p.batch.code)}
                       media={crabImg(p.batch.crabType)}
                       title={p.batch.title}
-                      sub={p.batch.code}
+                      sub={p.batch.operatorName}
                       mid={
                         <span className="op-inline">
                           <StatusBadge kind="batch" value={p.batch.status} />

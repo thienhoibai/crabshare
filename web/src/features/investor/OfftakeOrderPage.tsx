@@ -10,8 +10,8 @@ import type {
   SpecAvailability,
 } from '../../shared/api/api.gen'
 import {
-  Field, Input, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, PageTransition, Select,
-  errorMessage, formatDateTime, formatVnd, label, toast, useGet, useSend,
+  ErrorNote, FormErrors, Field, Input, Money, NumberInput, OpAside, OpBack, OpBtn, OpDl, OpEmpty, OpError, OpHeading, OpLoading, OpModal, OpNote, OpPanel, PageTransition, Select,
+  formatDateTime, formatVnd, label, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { deliveryPolicy, LONG_DISTANCE_FROM_KM } from '../../shared/lib/delivery'
 import { preorderRemaining, preorderUnavailable } from '../public/batchView'
@@ -20,6 +20,8 @@ import { fmtKm, orderHref } from '../customer/customerData'
 import { PayBox } from '../customer/PayBox'
 import { SiteForm } from '../customer/SiteForm'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, startSplit, toTrancheRequests, type SplitLine, type TrancheDraft } from '../customer/TrancheEditor'
+import { shortCode } from '../../shared/lib/shortCode'
+import { lotLabel } from '../../shared/lots/lots'
 
 /** Tính một dòng theo số con quy đổi và đơn giá kg (BR-087, BR-092). */
 function calc(spec: SpecAvailability, crabs: number) {
@@ -80,14 +82,14 @@ export default function OfftakeOrderPage() {
   const b = batch.data
   const a = availability.data
   const lotHref = `/investor/portfolio/${encodeURIComponent(code)}?tab=offtake`
-  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về Lô {code}</OpBack>
+  const back = <OpBack href={lotHref}><ArrowLeft size={16} /> Về {lotLabel(b.title)}</OpBack>
   const mine = portfolio.data?.items.find((i) => i.batch.code === code)?.confirmedAmount
 
   if (created?.deposit) {
     const d = created.deposit
     return (
       <PageTransition key="deposit">
-        <OpHeading crumb={back} eyebrow={`Đơn ${created.orderNo}`} title="Chuyển cọc để giữ đơn" description={`Giữ đơn tới ${formatDateTime(created.holdExpiresAt)}.`} />
+        <OpHeading crumb={back} eyebrow={`Đơn ${shortCode(created.orderNo)}`} title="Chuyển cọc để giữ đơn" description={`Giữ đơn tới ${formatDateTime(created.holdExpiresAt)}.`} />
         <div className="op-split">
           <div>
             <OpPanel>
@@ -173,7 +175,7 @@ export default function OfftakeOrderPage() {
   if (unavailable) {
     return (
       <>
-        <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={b.title} />
+        <OpHeading crumb={back} eyebrow={label('crabType', b.crabType)} title="Đặt bao tiêu" description={b.title} />
         <OpPanel>
           <OpEmpty title={unavailable}>
             <a className="rd-btn rd-btn--primary" href="/investor/portfolio">Xem Lô tôi đã góp</a>
@@ -185,8 +187,9 @@ export default function OfftakeOrderPage() {
 
   return (
     <>
-      <OpHeading crumb={back} eyebrow={`${b.batchCode} · ${label('crabType', b.crabType)}`} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
+      <OpHeading crumb={back} eyebrow={label('crabType', b.crabType)} title="Đặt bao tiêu" description={`${b.title}${mine ? ` · Bạn đã góp ${formatVnd(mine)} vào Lô này. Bao tiêu là tuỳ chọn.` : ''}`} />
 
+      <FormErrors error={create.error}>
       <div className="op-split customer-checkout">
         <div>
           <OpPanel title="Quy cách và số lượng" lead={`Đơn tối thiểu ${a.minOrderCrabs} con. Tiền hàng tính theo kg thực tế khi nhận cua.`}>
@@ -286,14 +289,14 @@ export default function OfftakeOrderPage() {
             {chosen && <details key={chosen.siteId} className="customer-dispatch">
               <summary>Số liên hệ khi giao · {name} · {phone || 'Chưa có số chính'}</summary>
 
-              <Field label="Tên người nhận"><Input value={name} maxLength={100} onChange={e => editContact('name', e.target.value)} /></Field>
-              <Field label="Số liên hệ khi giao"><Input type="tel" value={phone} onChange={e => editContact('phone', e.target.value)} /></Field>
-              <Field label="Số dự phòng (tùy chọn)"><Input type="tel" value={backup} onChange={e => editContact('backup', e.target.value)} /></Field>
+              <Field name="recipientName" label="Tên người nhận"><Input value={name} maxLength={100} onChange={e => editContact('name', e.target.value)} /></Field>
+              <Field name="recipientPhone" label="Số liên hệ khi giao"><Input type="tel" value={phone} onChange={e => editContact('phone', e.target.value)} /></Field>
+              <Field name="backupRecipientPhone" label="Số dự phòng (tùy chọn)"><Input type="tel" value={backup} onChange={e => editContact('backup', e.target.value)} /></Field>
             </details>}
             <details className="customer-dispatch">
               <summary><MapPin size={16} aria-hidden="true" /><span>Giao từ <b>{area.data?.dispatchSiteName || b.publicFarm?.name || b.executorName}</b></span><ChevronDown size={16} aria-hidden="true" /></summary>
               <div>
-                <p>Lô {b.batchCode}{area.data?.dispatchAddress && <> · {area.data.dispatchAddress}</>}</p>
+                <p>{b.title}{area.data?.dispatchAddress && <> · {area.data.dispatchAddress}</>}</p>
                 {area.data?.dispatchLatitude != null && area.data.dispatchLongitude != null && (
                   <a href={`https://www.google.com/maps/search/?api=1&query=${area.data.dispatchLatitude}%2C${area.data.dispatchLongitude}`}
                     target="_blank" rel="noreferrer">Xem điểm xuất hàng trên bản đồ</a>
@@ -351,12 +354,13 @@ export default function OfftakeOrderPage() {
             { label: 'Tổng tạm tính', value: formatVnd(totalValue) },
             { label: `Tiền cọc ${a.depositRatePct}%`, value: formatVnd(deposit), total: true },
           ]} />
-          {create.isError ? <OpNote tone="danger">{errorMessage(create.error)}</OpNote>
+          {create.isError ? <ErrorNote error={create.error} />
             : problem && lines.length > 0 ? <p className="op-danger" style={{ fontSize: 14 }}>{problem}</p> : null}
           <OpBtn full onClick={() => submit()} disabled={!!problem || create.isPending}><ShoppingBag size={17} /> {create.isPending ? 'Đang gửi…' : 'Đặt bao tiêu'}</OpBtn>
           {!overLimit && <small className="rd-muted">Đơn được giữ {a.holdMinutes} phút để chuyển cọc. Cọc không tính vào vốn góp. {b.status === 'Funding' ? 'Huỷ trước khi Lô mở thì được hoàn đủ cọc, sau đó mất cọc.' : 'Lô đã mở nên huỷ đơn là mất cọc.'}</small>}
         </OpAside>
       </div>
+      </FormErrors>
 
       {confirmingRisk && area.data && (
         <OpModal title="Cam kết khi giao xa" onClose={() => setConfirmingRisk(false)}>

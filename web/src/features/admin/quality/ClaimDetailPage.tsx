@@ -10,6 +10,7 @@ import {
 import { useSpecName } from '../../../shared/api/useSizeName'
 import ClaimDecisionForm from './ClaimDecisionForm'
 import { formatKg, isPast, needsAdmin } from './shared'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 function steps(c: ClaimResponse): FlowStep[] {
   const overdue = c.status === 'Open' && isPast(c.responseDueAt)
@@ -48,8 +49,8 @@ export default function ClaimDetailPage() {
         const info = (
           <OpMore label="Thông tin đơn">
             <OpDl items={[
-              { label: 'Đơn đặt trước', value: c.orderNo },
-              { label: 'Chuyến giao', value: c.shipmentNo },
+              { label: 'Đơn đặt trước', value: shortCode(c.orderNo) },
+              { label: 'Chuyến giao', value: shortCode(c.shipmentNo) },
               { label: 'Quy cách', value: specName(c.specCode) },
               ...(line ? [
                 { label: 'Giá mỗi kg', value: formatVnd(line.pricePerKg) },
@@ -62,8 +63,8 @@ export default function ClaimDetailPage() {
           <>
             <OpHeading
               crumb={<OpBack href="/admin/claims"><ArrowLeft size={16} /> Khiếu nại</OpBack>}
-              eyebrow={`${label('claimType', c.claimType)} · đơn ${c.orderNo}`}
-              title={`Khiếu nại ${c.claimNo}`}
+              eyebrow={`${label('claimType', c.claimType)} · đơn ${shortCode(c.orderNo)}`}
+              title={`Khiếu nại ${shortCode(c.claimNo)}`}
               action={
                 <>
                   <StatusBadge kind="claim" value={c.status} />
@@ -81,7 +82,7 @@ export default function ClaimDetailPage() {
                   ]} />
                   <p className="ab-quote">{c.description}</p>
                   <div className="op-thumbs">
-                    <AuthImage path={`/api/claims/${encodeURIComponent(c.claimNo)}/photo`} alt={`Ảnh khách chụp cho khiếu nại ${c.claimNo}`} />
+                    <AuthImage path={`/api/claims/${encodeURIComponent(c.claimNo)}/photo`} alt={`Ảnh khách chụp cho khiếu nại ${shortCode(c.claimNo)}`} />
                   </div>
                 </OpPanel>
                 {c.operatorResponse && (

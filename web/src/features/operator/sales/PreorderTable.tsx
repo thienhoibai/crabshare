@@ -4,6 +4,8 @@ import { Money, OpKv, OpModal, OpTable, StatusBadge, formatDate, formatDateTime 
 import { useSpecName } from '../../../shared/api/useSizeName'
 import { batchHref, fmtKg, fmtNum } from './common'
 import './sales.css'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơn đặt trước nào' }: { rows: PreorderResponse[]; showBatch?: boolean; empty?: string }) {
   const { specName } = useSpecName()
@@ -23,8 +25,8 @@ export function PreorderTable({ rows, showBatch = false, empty = 'Chưa có đơ
                 <button type="button" className="os-order-link op-mono" aria-haspopup="dialog" onClick={e => {
                   e.stopPropagation()
                   setOrderNo(o.orderNo)
-                }}>{o.orderNo}</button>
-                <span className="os-sub">Đặt lúc {formatDateTime(o.placedAt)}{showBatch && ` · Lô ${o.batchCode}`}</span>
+                }}>{shortCode(o.orderNo)}</button>
+                <span className="os-sub">Đặt lúc {formatDateTime(o.placedAt)}{showBatch && <> · <LotName code={o.batchCode} /></>}</span>
                 <span className="os-sub">{o.deliveryDistanceKm == null ? 'Khoảng cách chưa ghi nhận' : `Cách trại ≈ ${fmtNum(o.deliveryDistanceKm, 'km')}`}{o.outsideRadius && ' · Giao xa'}</span>
               </>
             ),
@@ -57,7 +59,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
   const { specName } = useSpecName()
   const specNames = new Map(o.lines.map(l => [l.specCode, specName(l.specCode, l.specName)]))
   return (
-    <OpModal wide title={`Đơn ${o.orderNo}`} sub={`Lô ${o.batchCode} · Đặt lúc ${formatDateTime(o.placedAt)}`} onClose={onClose}>
+    <OpModal wide title={`Đơn ${shortCode(o.orderNo)}`} sub={<><LotName code={o.batchCode} /> · Đặt lúc {formatDateTime(o.placedAt)}</>} onClose={onClose}>
       <div className="op-stack">
         <OpKv items={[
           { label: 'Địa chỉ nhận đã chốt', value: o.deliveryAddress || 'Chưa ghi nhận' },
@@ -86,7 +88,7 @@ function PreorderDetails({ order: o, showBatchLink, onClose }: { order: Preorder
             ...(o.deliveryFeeTotal ? [{ key: 'fee', header: 'Phụ phí', num: true, cell: (t: PreorderResponse['tranches'][number]) => <Money value={t.deliveryFee} /> }] : []),
           ]} />
         </section>
-        {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'deliveries')}>Mở mục giao hàng của lô {o.batchCode}</a>}
+        {showBatchLink && <a className="op-link" href={batchHref(o.batchCode, 'deliveries')}>Mở mục giao hàng của <LotName code={o.batchCode} /></a>}
       </div>
     </OpModal>
   )

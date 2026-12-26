@@ -149,10 +149,14 @@ public sealed record ClaimResponse(string ClaimNo, string OrderNo, string Shipme
 
 /// <summary>
 /// Bộ lọc hàng đợi khiếu nại. Group: Waiting = Admin phải quyết định, Running = đang trong hạn phản hồi hoặc chờ khách,
-/// Answered = người nuôi đã trả lời, Closed = đã chốt. Q tìm theo mã khiếu nại, mã đơn, mã chuyến, mã Lô, tên trại.
+/// Answered = người nuôi đã trả lời, Closed = đã chốt. Q tìm theo tên và số điện thoại người nhận, tên Lô, tên trại, mã khiếu nại, mã đơn, mã chuyến,
+/// mã Lô; from/to là ngày gửi.
 /// </summary>
-public sealed class ClaimListQuery : SearchQuery
+public sealed class ClaimListQuery : DatedSearchQuery
 {
+    [AllowedValues(null, "Dead", "Weak", "WrongSize", "WrongWeight", "Late", "FoodSafety")]
+    public string? IssueType { get; set; }
+
     [AllowedValues(null, "Open", "OperatorAccepted", "OperatorRejected", "Escalated", "Accepted", "Rejected")]
     public string? Status { get; set; }
 
@@ -172,44 +176,12 @@ public sealed class RateOrderRequest
 
 public sealed record OrderRatingResponse(string OrderNo, int Stars, string? Comment, DateTimeOffset CreatedAt);
 
-// ---------- Đơn có hoá đơn, đơn hàng cuối (BR-169, BR-177 – BR-182) ----------
-
-public sealed class InvoicedSaleRequest
-{
-    [Required, RegularExpression("^(LowGrade|ForfeitResale|Surplus)$")] public string SaleReason { get; set; } = "";
-    [Required, StringLength(200, MinimumLength = 2)] public string BuyerName { get; set; } = "";
-    [StringLength(15)] public string? BuyerPhone { get; set; }
-    public long? BuyerPartyId { get; set; }
-    [Required, MinLength(1)] public List<string> CrabCodes { get; set; } = [];
-    /// <summary>Số kg do máy chủ lấy từ lần cân phân hạng, người nuôi không nhập.</summary>
-    /// <summary>Bỏ trống với cua dưới chuẩn: máy tính sẵn giá theo tỷ lệ giảm của Lô, trừ khi nhà đầu tư đã biểu quyết hoặc Lô thanh lý sớm.</summary>
-    [Range(1, 100_000_000)] public long? PricePerKg { get; set; }
-    /// <summary>Đơn mất cọc mà cua được bán lại (ForfeitResale).</summary>
-    [StringLength(20)] public string? SourceOrderNo { get; set; }
-    /// <summary>Số kg cân bàn giao thực tế (tuỳ chọn; nếu bỏ trống lấy tổng cân QC).</summary>
-    [Range(0.01, 100_000)] public decimal? ActualKg { get; set; }
-    public long? WeighingEvidenceId { get; set; }
-    public long? DeliveryEvidenceId { get; set; }
-    [StringLength(300)] public string? PriceVarianceNote { get; set; }
-}
-
-public sealed class RecordDeliveryEvidenceRequest
-{
-    [Required] public long DeliveryEvidenceId { get; set; }
-    public long? WeighingEvidenceId { get; set; }
-    [StringLength(300)] public string? Note { get; set; }
-}
+// ---------- Đơn bán trực tiếp cũ: chỉ còn Admin đối soát; không lập đơn mới ----------
 
 public sealed class AdminReconcileDirectSaleRequest
 {
     [Required, RegularExpression("^(ApproveReconciled|ReturnToPending)$")] public string Action { get; set; } = "";
     [Required, StringLength(300, MinimumLength = 3)] public string Note { get; set; } = "";
-}
-
-public sealed class FinalOrderRequest
-{
-    /// <summary>Số kg do máy chủ lấy từ lần cân phân hạng, người nuôi không nhập.</summary>
-    [Range(1, 100_000_000)] public long PricePerKg { get; set; }
 }
 
 public sealed class CancelDirectSaleRequest

@@ -15,7 +15,7 @@ import '../widgets/investor_ui.dart';
 /// Hậu quả khi cuộc biểu quyết được thông qua; chỉ hiện trong hộp xác nhận.
 const _effects = {
   'EarlyLiquidation': 'Nếu thông qua: Lô thanh lý sớm, các mốc chưa giải ngân dừng lại, cua còn lại được bán rồi quyết toán.',
-  'SurplusSale': 'Nếu thông qua: người nuôi được mở bán phần dư mà bên cam kết thu mua không mua.',
+  'SurplusSale': 'Nếu chọn giảm giá: cua còn lại được bán thêm một đợt trên trang mua sỉ với giá thấp hơn. Nếu chọn dừng bán: cua được chia cho nhà đầu tư theo tỷ lệ vốn.',
 };
 
 /// Hỏi lại trước khi gửi phiếu, rồi gửi bằng [send] và báo kết quả ở đáy màn hình.
@@ -117,9 +117,9 @@ class _DecisionCardState extends State<DecisionCard> {
                 child: const Text('Xem ảnh cua chết trong nhật trình'),
               ),
             ),
-          if (closeNotes[d.closeReason] != null) ...[
+          if (closeNote(d.kind, d.closeReason) != null) ...[
             const SizedBox(height: 8),
-            Text(closeNotes[d.closeReason]!, style: text.bodySmall),
+            Text(closeNote(d.kind, d.closeReason)!, style: text.bodySmall),
           ],
           const SizedBox(height: 12),
           _CapitalBar(label: choice['Yes']!, capital: d.yesCapital, pct: d.yesPct, eligible: d.eligibleCapital, color: liquidation ? AppColors.danger : AppColors.success),
@@ -135,8 +135,11 @@ class _DecisionCardState extends State<DecisionCard> {
           ),
           if (d.canVote) ...[
             const SizedBox(height: 12),
-            if (liquidation) ...[
-              Text(liquidationRules, style: text.bodySmall),
+            if (liquidation || d.kind == 'SurplusSale') ...[
+              Text(
+                liquidation ? liquidationRules : 'Bên nhiều vốn hơn thắng. Hoà hoặc không ai bỏ phiếu thì giảm giá.',
+                style: text.bodySmall,
+              ),
               const SizedBox(height: 10),
               // Hai nhãn dài nên xếp dọc: xếp ngang trên máy hẹp thì chữ bị gãy.
               _noButton(choice['No']!, color: AppColors.ink),

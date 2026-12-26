@@ -9,9 +9,14 @@ import { openFile } from '../../shared/api/hooks'
 import {
   Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
+import { BEFORE_APPROVAL } from '../../shared/batch/batchStages'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
+import { SupplierAccountReview } from './SupplierAccountReview'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const partyLink = (party: { partyId: number; legalName: string } | null) =>
   party ? <a className="op-link" href={`/admin/parties/${party.partyId}`}>{party.legalName}</a> : null
@@ -80,7 +85,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
             header: 'Mã đơn & Vựa',
             cell: (o) => (
               <>
-                <b className="op-mono">{o.poNo}</b>
+                Đơn mua <b className="op-mono">{shortCode(o.poNo)}</b>
                 {o.isInitialDeliveryDateExpired && <> <OpBadge tone="danger">Quá hạn ngày giao dự kiến</OpBadge></>}
                 <br /><small className="rd-muted">{o.supplierName}</small>
               </>
@@ -134,7 +139,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
       {resolving && (
         <OpConfirm
           title={resolving.decision === 'ApproveLateDelivery' ? 'Chấp thuận giao bù trễ' : 'Xác nhận vựa không thể bù đủ'}
-          sub={resolving.poNo}
+          sub={shortCode(resolving.poNo)}
           confirmLabel="Xác nhận"
           variant={resolving.decision === 'EscalateInfeasible' ? 'danger' : 'primary'}
           pending={resolve.isPending}
@@ -150,11 +155,11 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           onClose={() => setResolving(null)}
         >
           {resolving.decision === 'ApproveLateDelivery' && (
-            <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
+            <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
               <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
             </Field>
           )}
-          <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -173,10 +178,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReopeningPo(null)}
         >
-          <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
+          <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
             <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
           </Field>
-          <Field label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -184,7 +189,7 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
       {reschedulingPo && (
         <OpConfirm
           title="Đặt lại ngày giao dự kiến ban đầu"
-          sub={reschedulingPo.poNo}
+          sub={shortCode(reschedulingPo.poNo)}
           confirmLabel="Lưu ngày giao mới"
           pending={rescheduleInitial.isPending}
           error={rescheduleInitial.error}
@@ -195,10 +200,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReschedulingPo(null)}
         >
-          <Field label="Ngày giao dự kiến mới" required>
+          <Field name="newExpectedDeliveryDate" label="Ngày giao dự kiến mới" required>
             <Input type="date" max={reschedulingPo.priceValidUntil ?? undefined} value={newExpectedDate} onChange={(e) => setNewExpectedDate(e.target.value)} />
           </Field>
-          <Field label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -284,9 +289,16 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
                   : null,
               },
               { label: 'Đơn giá đầu vào', value: st.pricePerKgVnd != null ? `${formatVnd(st.pricePerKgVnd)} / kg` : null },
+              {
+                label: 'Sai số khối lượng cua',
+                value: detail.batch.costPlan?.seedWeightTolerancePct != null
+                  ? `±${detail.batch.costPlan.seedWeightTolerancePct.toLocaleString('vi-VN')}% (người nuôi khai, ghi trong hợp đồng)` : null,
+              },
               { label: 'Ngân sách mua cua dự kiến', value: st.plannedSeedBudgetVnd != null ? formatVnd(st.plannedSeedBudgetVnd) : null },
               { label: 'Thời hạn giao bù', value: st.replacementWindowHours != null ? `${st.replacementWindowHours} giờ` : null },
-              { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },
+              paysSupplierDirectly(b)
+                ? { label: 'Trả tiền cua', value: 'Chuyển thẳng cho nhà cung cấp trong 24 giờ sau khi QC nhận xong cua' }
+                : { label: 'Hạn công nợ vựa', value: st.creditDays != null ? `${st.creditDays} ngày` : null },
               { label: 'Hiệu lực báo giá tới', value: st.priceValidUntil ? formatDate(st.priceValidUntil) : 'Không giới hạn ngày' },
               { label: 'Ghi chú thoả thuận', value: st.agreementNote },
               {
@@ -301,13 +313,15 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
           </OpPanel>
         )
       })()}
+      {paysSupplierDirectly(b) && b.supplierTerms?.supplierPartyId && <SupplierAccountReview partyId={b.supplierTerms.supplierPartyId} />}
 
       {isP && (
         <OpPanel title="Vốn và thù lao người nuôi">
           <OpFacts items={[
             { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) },
             { label: 'Vốn tối thiểu khả thi', value: formatVnd(b.minViableCapital), tone: b.minViableCapital > b.targetCapital ? 'danger' : undefined },
-            { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+            // Mức góp chốt cùng lúc với phí nền tảng, khi Admin duyệt Lô.
+            { label: 'Góp tối thiểu', value: BEFORE_APPROVAL.includes(b.status) ? 'Chốt khi duyệt' : formatVnd(b.minContribution) },
             { label: 'Tỷ lệ cọc tối thiểu', value: b.minPreorderRatioPct != null ? `${formatNumber(b.minPreorderRatioPct)}%` : 'Chưa khai', tone: b.minPreorderRatioPct == null ? 'danger' : undefined },
             { label: 'Phí nền tảng', value: b.platformFeeRatePct !== null ? `${formatNumber(b.platformFeeRatePct)}% doanh thu` : 'Chốt khi duyệt' },
           ]} />
@@ -495,7 +509,7 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
                   cell: (c) => (
                     <>
                       <a className="op-link" href={`/admin/batches/${encodeURIComponent(c.batchCode)}?tab=cost`}>
-                        <b>{c.batchCode}</b>
+                        <b><LotName code={c.batchCode} bare /></b>
                       </a>
                       <br />
                       <small className="rd-muted">{c.title}</small>
@@ -519,7 +533,18 @@ export function BatchCostPanel({ detail }: { detail: AdminBatch }) {
             rows={detail.tranches}
             rowKey={(t) => t.no}
             columns={[
-              { key: 'no', header: 'Mốc', cell: (t) => <><b>{t.no}. {t.name ?? milestoneKindLabel(t.kind)}</b><br /><small className="rd-muted">{t.unlockCondition}</small></> },
+              {
+                key: 'no', header: 'Mốc',
+                cell: (t) => (
+                  <>
+                    <b>{t.no}. {t.name ?? milestoneKindLabel(t.kind)}</b><br />
+                    <small className="rd-muted">
+                      {t.unlockCondition}
+                      {t.kind === 'Receipt' && paysSupplierDirectly(detail.batch) && '. Gồm tiền cua chuyển thẳng nhà cung cấp.'}
+                    </small>
+                  </>
+                ),
+              },
               { key: 'pct', header: 'Tỷ lệ', num: true, cell: (t) => (t.pct !== null ? `${formatNumber(t.pct)}%` : '—') },
               { key: 'amount', header: 'Số tiền', num: true, cell: (t) => <Money value={t.plannedAmount} /> },
               { key: 'status', header: 'Trạng thái', cell: (t) => <StatusBadge kind="tranche" value={t.status} /> },

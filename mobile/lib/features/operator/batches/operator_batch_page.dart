@@ -18,6 +18,7 @@ import '../data/operator_repository.dart';
 import 'assign_box_sheet.dart';
 import 'box_tile.dart';
 import 'crab_sheet.dart';
+import 'farm_visit_card.dart';
 
 /// Màn một Lô của người nuôi: sơ đồ hộp là chính. Bấm hộp có cua để mở phiếu con cua; bấm hộp trống để xếp cua hoặc thả bù.
 /// Số liệu của đợt lưu nuôi (đã chết, đã thả bù, ngày thả) nằm trong khối gấp dưới sơ đồ.
@@ -30,6 +31,7 @@ class OperatorBatchPage extends ConsumerWidget {
     ref.invalidate(batchCrabsProvider(code));
     ref.invalidate(batchHoldingProvider(code));
     ref.invalidate(freeBoxesProvider);
+    ref.invalidate(farmVisitProvider(code));
     final batch = await ref.refresh(operatorBatchProvider(code).future);
     if (batch.hasHolding) await ref.read(batchBoxesProvider(code).future);
   }
@@ -213,6 +215,7 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
                 _header(context),
                 const SizedBox(height: 10),
                 _BatchToolStrip(batch: b),
+                FarmVisitCard(batch: b),
                 if (offerFarm) ...[
                   const SizedBox(height: 12),
                   AppCard(
@@ -297,6 +300,7 @@ class _BoxBoardState extends ConsumerState<_BoxBoard> {
       _header(context),
       const SizedBox(height: 12),
       _BatchToolStrip(batch: b),
+      FarmVisitCard(batch: b),
       const SizedBox(height: 12),
       const EmptyState(icon: Icons.grid_view_rounded, title: 'Lô này không lưu nuôi trong hộp'),
     ],
@@ -341,7 +345,6 @@ class _BatchToolStrip extends StatelessWidget {
       (icon: Icons.account_balance_wallet_outlined, label: 'Tiền & Chi phí', route: Routes.operatorBatchMoney(code)),
       (icon: Icons.sensors_rounded, label: 'Thiết bị & Nước', route: Routes.operatorBatchDevices(code)),
       (icon: Icons.scale_outlined, label: 'Phân hạng', route: Routes.operatorMeasure(code)),
-      (icon: Icons.receipt_long_outlined, label: 'Bán trực tiếp', route: Routes.operatorDirectSales(code)),
     ];
 
     return SingleChildScrollView(

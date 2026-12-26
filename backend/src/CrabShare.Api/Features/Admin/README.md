@@ -16,8 +16,8 @@
 | GET | `/api/admin/dashboard` | PlatformAdmin | UC42: vốn vào theo ngày, lô theo trạng thái, cảnh báo leo thang, đơn hàng, chi trả |
 | GET | `/api/operators/me/dashboard` | OperatorMember | UC42: lô đang nuôi, việc hôm nay, đơn cần xử lý |
 | GET | `/api/admin/reports/{name}.csv` | PlatformAdmin | Xuất báo cáo |
-| GET | `/api/admin/audit-log?entityType=&from=&to=&page=` | PlatformAdmin | UC43 |
-| GET | `/api/admin/audit-log/export?from=&to=` | PlatformAdmin | UC43 xuất CSV + kiểm tra chuỗi băm còn nguyên |
+| GET | `/api/admin/audit-log?q=&entityType=&from=&to=&page=` | PlatformAdmin | UC43 |
+| GET | `/api/admin/audit-log/export?q=&entityType=&from=&to=` | PlatformAdmin | UC43 xuất CSV + kiểm tra chuỗi băm còn nguyên |
 
 ## Ghi nhật ký kiểm toán (TH-02)
 Mọi thay đổi về **tiền, hợp đồng, chi phí chuẩn, trạng thái lô, quyết toán, KYC** ghi `audit_log` trong **cùng transaction** với thay đổi đó:

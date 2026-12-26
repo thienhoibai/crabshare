@@ -8,6 +8,8 @@ import {
 import { EXPLANATION, IncidentList, isOpenIncident } from '../../../../shared/harvest/IncidentList'
 import { atTime, inspectorState, visitWhen } from '../../../../shared/harvest/visit'
 import { enc } from '../../sales/common'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 const SLOTS = [['S06_08', '06:00–08:00'], ['S08_10', '08:00–10:00'], ['S10_12', '10:00–12:00'], ['S14_16', '14:00–16:00'], ['S16_18', '16:00–18:00']] as const
 
@@ -62,7 +64,7 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
   return (
     <OpConfirm
       title={reschedule ? 'Xin đổi lịch người kiểm' : 'Báo gián đoạn buổi kiểm'}
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Gửi"
       pending={send.isPending}
       error={send.error}
@@ -73,8 +75,8 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
       {reschedule && (
         <>
           <OpNote tone="info">Lịch hiện tại vẫn giữ cho tới khi Quản trị viên chốt lịch mới. Đổi giờ kiểm không đổi hạn nuôi.</OpNote>
-          <Field label="Ngày đề nghị"><DateInput value={date} onChange={setDate} /></Field>
-          <Field label="Khung giờ đề nghị">
+          <Field name="requestedDate" label="Ngày đề nghị"><DateInput value={date} onChange={setDate} /></Field>
+          <Field name="requestedSlotCode" label="Khung giờ đề nghị">
             <Select value={slot} onChange={(e) => setSlot(e.target.value)}>
               <option value="">Khung nào cũng được</option>
               {SLOTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -82,7 +84,7 @@ function ReportDialog({ path, kind, code, onClose }: { path: string; kind: 'Inte
           </Field>
         </>
       )}
-      <Field label={reschedule ? 'Lý do' : 'Mô tả'} required={reschedule}>
+      <Field name="note" label={reschedule ? 'Lý do' : 'Mô tả'} required={reschedule}>
         <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -98,7 +100,7 @@ function ExplainDialog({ incident, onClose }: { incident: HarvestIncidentView; o
   return (
     <OpConfirm
       title="Giải trình hộp trống"
-      sub={`${incident.slotCode ? `Hộp ${incident.slotCode} · ` : ''}${incident.crabCode ?? ''}`}
+      sub={`${incident.slotCode ? `Hộp ${incident.slotCode} · ` : ''}${shortCode(incident.crabCode) ?? ''}`}
       confirmLabel="Gửi giải trình"
       pending={send.isPending}
       error={send.error}
@@ -106,13 +108,13 @@ function ExplainDialog({ incident, onClose }: { incident: HarvestIncidentView; o
       onConfirm={() => send.mutate({ choice, note: note.trim() || null, photo })}
       onClose={onClose}
     >
-      <Field label="Tình hình" required>
+      <Field name="choice" label="Tình hình" required>
         <Select value={choice} onChange={(e) => setChoice(e.target.value)}>
           <option value="">Chọn</option>
           {Object.entries(EXPLANATION).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </Select>
       </Field>
-      <Field label="Ghi chú" required={choice === 'Other'}>
+      <Field name="note" label="Ghi chú" required={choice === 'Other'}>
         <TextArea rows={2} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <OpPhoto value={photo} onChange={setPhoto} label="Ảnh kèm theo (không bắt buộc)" />

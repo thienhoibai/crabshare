@@ -8,6 +8,11 @@ namespace CrabShare.Api.Features.Production;
 [ApiController, Authorize]
 public sealed class ProductionLogsController(ProductionLogService production) : ControllerBase
 {
+    [EndpointSummary("Xem trước dữ liệu ghi nhật ký chăm sóc của lô theo ngày")]
+    [HttpGet("api/batches/{code}/production-logs/preview"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<ProductionLogPreviewResponse>> Preview(string code, [FromQuery] DateOnly? logDate, CancellationToken ct)
+        => Ok(await production.PreviewAsync(code, logDate, ct));
+
     [EndpointSummary("Ghi nhật ký sản xuất của lô")]
     [HttpPost("api/batches/{code}/production-logs"), Authorize(Policy = Policies.Operator)]
     public async Task<ActionResult<ProductionLogResponse>> Record(string code, ProductionLogRequest request, CancellationToken ct)

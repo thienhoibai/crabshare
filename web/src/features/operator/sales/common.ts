@@ -1,4 +1,4 @@
-/* Phần dùng chung của nhóm trang thu hoạch, giao hàng, bán có hoá đơn và tiền trong cổng người nuôi. */
+/* Phần dùng chung của nhóm trang thu hoạch, giao hàng và tiền trong cổng người nuôi. */
 import { useQueries } from '@tanstack/react-query'
 import type { OperatorResponse, PagedResultOfBatchResponse } from '../../../shared/api/api.gen'
 import { http, useGet } from '../../../shared/ui/console'
@@ -61,7 +61,13 @@ export interface MilestoneTranche {
   explanationEvidenceId?: number | null
   explanationExpired?: boolean | null
   m1InstructionStatus?: string | null
+  /** Lô trả tiền cua thẳng cho nhà cung cấp: hộ nuôi nhận operatorAmount, nhỏ hơn plannedAmount ở đợt 1. */
+  paysSupplierDirectly?: boolean
+  operatorAmount?: number
 }
+
+/** Số tiền về tài khoản hộ nuôi ở đợt này. */
+export const operatorAmount = (t: MilestoneTranche) => (t.paysSupplierDirectly ? t.operatorAmount ?? t.plannedAmount : t.plannedAmount)
 
 const NOT_OPENED = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled']
 

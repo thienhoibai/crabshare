@@ -42,7 +42,7 @@ function CreateDraftDialog({ sets, onClose }: { sets: GradeRuleSetResponse[]; on
         note: note.trim() || null,
       })}
     >
-      <Field label="Loại cua" required>
+      <Field name="crabType" label="Loại cua" required>
         <Select value={crabType} onChange={(e) => setCrabType(e.target.value)}>
           {RULE_CRAB_TYPES.map((t) => <option key={t} value={t}>{label('crabType', t)}</option>)}
         </Select>
@@ -56,14 +56,14 @@ function CreateDraftDialog({ sets, onClose }: { sets: GradeRuleSetResponse[]; on
       )}
       <OpMore label="Tuỳ chọn thêm">
         <div className="op-form__row">
-          <Field label="Dải sát ngưỡng" error={nearInvalid ? 'Từ 0 đến 20%.' : undefined}>
+          <Field name="nearThresholdPct" label="Dải sát ngưỡng" error={nearInvalid ? 'Từ 0 đến 20%.' : undefined}>
             <DecimalInput value={nearPct} onChange={setNearPct} unit="%" />
           </Field>
-          <Field label="Áp dụng từ ngày">
+          <Field name="effectiveFrom" label="Áp dụng từ ngày">
             <Input type="date" value={effectiveFrom} onChange={(e) => setEffectiveFrom(e.target.value)} />
           </Field>
         </div>
-        <Field label="Ghi chú">
+        <Field name="note" label="Ghi chú">
           <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
         </Field>
       </OpMore>

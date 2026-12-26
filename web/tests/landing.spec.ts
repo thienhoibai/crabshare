@@ -64,7 +64,7 @@ test('bố cục mới lấy danh sách công khai, giữ hai CTA và không g�
 
 test('vốn xác nhận / mục tiêu tạo phần trăm thật, không cộng vốn giữ chỗ', async ({ page }) => {
   await page.goto('/')
-  const card = page.getByRole('article', { name: first.title })
+  const card = page.getByRole('article', { name: first.title, exact: true })
   await expect(card).toContainText(vnd(50_000_000))
   await expect(card).toContainText(vnd(200_000_000))
   await expect(card).toContainText('25%')

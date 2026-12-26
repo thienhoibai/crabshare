@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { http } from '../../shared/api/http'
 import {
+  ErrorNote,
+  FormErrors,
   Checkbox,
   DecimalInput,
   Field,
@@ -10,12 +12,10 @@ import {
   OpFacts,
   OpHeading,
   OpMore,
-  OpNote,
   OpPanel,
   OpTable,
   OpTabs,
   QueryView,
-  errorMessage,
   formatDateTime,
   label,
   toast,
@@ -135,65 +135,65 @@ function PolicyEditor({
         />
       )}
 
-      <OpPanel title={`Ban hành chính sách mới · ${label('crabType', crabType)}`}>
+      <OpPanel title={`Ban hành chính sách mới · ${label('crabType', crabType)}`}><FormErrors error={publish.error}>
         <div className="op-form__row">
-          <Field label="Tỷ lệ mở lô tối thiểu (Min %)">
+          <Field name="minViableRatioMinPct" label="Tỷ lệ mở lô tối thiểu (Min %)">
             <DecimalInput unit="%" value={minRatio} onChange={setMinRatio} />
           </Field>
-          <Field label="Mặc định (%)">
+          <Field name="minViableRatioDefaultPct" label="Mặc định (%)">
             <DecimalInput unit="%" value={defaultRatio} onChange={setDefaultRatio} />
           </Field>
-          <Field label="Tối đa (Max %)">
+          <Field name="minViableRatioMaxPct" label="Tối đa (Max %)">
             <DecimalInput unit="%" value={maxRatio} onChange={setMaxRatio} />
           </Field>
         </div>
 
         <div className="op-form__row">
-          <Field label="Tỷ lệ vận hành giải ngân Mốc 1 (%)">
+          <Field name="opsM1SharePct" label="Tỷ lệ vận hành giải ngân Mốc 1 (%)">
             <DecimalInput unit="%" value={opsM1} onChange={setOpsM1} />
           </Field>
-          <Field label="Số đợt / nguồn thu mua tối đa">
+          <Field name="maxSourcingLots" label="Số đợt / nguồn thu mua tối đa">
             <NumberInput unit="đợt" min={1} max={10} value={maxLots} onChange={setMaxLots} />
           </Field>
         </div>
 
         <div className="op-stack" style={{ gap: 8 }}>
           <Checkbox checked={allowDirect} onChange={setAllowDirect}>
-            Cho phép chi trả thẳng Nhà cung cấp sau QC (DirectToSupplier)
+            Trả tiền cua thẳng cho nhà cung cấp sau khi QC nhận xong cua
           </Checkbox>
           <Checkbox checked={allowCredit} onChange={setAllowCredit}>
-            Cho phép hoàn ứng / mua chịu xoay vòng theo đợt QC (CreditReimburseOperator)
+            Cho phép cách cũ: mua chịu, tiền về hộ nuôi rồi hộ nuôi trả nhà cung cấp
           </Checkbox>
         </div>
 
         <OpMore label="Định mức thức ăn & điện nước RAS tham chiếu">
           <div className="op-form__row">
-            <Field label="Thức ăn mặc định (%/BW/ngày)">
+            <Field name="feedPctDefaultPerDay" label="Thức ăn mặc định (%/BW/ngày)">
               <DecimalInput unit="%" value={feedDefault} onChange={setFeedDefault} />
             </Field>
-            <Field label="Trần sinh học (%/BW/ngày)">
+            <Field name="feedPctHardCapPerDay" label="Trần sinh học (%/BW/ngày)">
               <DecimalInput unit="%" value={feedCap} onChange={setFeedCap} />
             </Field>
           </div>
           <div className="op-form__row">
-            <Field label="Giá thức ăn tham chiếu (đ/kg)">
+            <Field name="feedUnitPriceRefVnd" label="Giá thức ăn tham chiếu (đ/kg)">
               <NumberInput unit="đ/kg" value={feedRefPrice} onChange={setFeedRefPrice} />
             </Field>
-            <Field label="Trần giá thức ăn (đ/kg)">
+            <Field name="feedUnitPriceHardMaxVnd" label="Trần giá thức ăn (đ/kg)">
               <NumberInput unit="đ/kg" value={feedMaxPrice} onChange={setFeedMaxPrice} />
             </Field>
           </div>
           <div className="op-form__row">
-            <Field label="Điện nước mặc định (đ/hộp/ngày)">
+            <Field name="utilitiesRateDefaultVnd" label="Điện nước mặc định (đ/hộp/ngày)">
               <NumberInput unit="đ" value={utilDefault} onChange={setUtilDefault} />
             </Field>
-            <Field label="Trần điện nước (đ/hộp/ngày)">
+            <Field name="utilitiesRateHardMaxVnd" label="Trần điện nước (đ/hộp/ngày)">
               <NumberInput unit="đ" value={utilMax} onChange={setUtilMax} />
             </Field>
           </div>
         </OpMore>
 
-        {publish.isError && <OpNote tone="danger">{errorMessage(publish.error)}</OpNote>}
+        <ErrorNote error={publish.error} />
         <div>
           <OpBtn
             type="button"
@@ -203,7 +203,7 @@ function PolicyEditor({
             {publish.isPending ? 'Đang lưu…' : 'Ban hành phiên bản mới'}
           </OpBtn>
         </div>
-      </OpPanel>
+      </FormErrors></OpPanel>
 
       <OpMore label="Lịch sử phiên bản chính sách" count={history.length}>
         <OpTable

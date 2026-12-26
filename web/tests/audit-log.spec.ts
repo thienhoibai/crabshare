@@ -100,6 +100,25 @@ test.describe('Quản trị', () => {
     expect(api.sent('GET', EXPORT).map((c) => c.query)).toEqual([{ entityType: 'AppUser', from, to, throughAuditId: '76' }])
   })
 
+  test('tìm theo người thực hiện và hành động: gửi q lên máy chủ, bỏ mốc cũ, tệp CSV cùng từ khoá', async ({ page, api }) => {
+    api.get(LOG, ({ query }) => auditPage({ page: Number(query.page), total: 120 }))
+    api.get(EXPORT, file('x', 'text/csv; charset=utf-8'))
+    await page.goto('/admin/audit-log')
+    await page.getByRole('button', { name: 'Trang sau' }).click()
+    await expect(page).toHaveURL(/through=76/)
+
+    await page.getByLabel('Tìm nhật ký').fill(' tran an approve ')
+    await expect.poll(() => api.sent('GET', LOG).at(-1)!.query).toMatchObject({ q: 'tran an approve', page: '1' })
+    await expect(page).not.toHaveURL(/through=/)
+    const downloading = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Xuất CSV' }).click()
+    await downloading
+    expect(api.sent('GET', EXPORT).map((c) => c.query)).toEqual([{ q: 'tran an approve', throughAuditId: '76' }])
+
+    await page.getByRole('button', { name: 'Bỏ lọc' }).click()
+    await expect(page.getByLabel('Tìm nhật ký')).toHaveValue('')
+  })
+
   test('Làm mới bỏ mốc cũ nên thấy dòng vừa ghi thêm', async ({ page, api }) => {
     let tail = 76
     api.get(LOG, ({ query }) => {

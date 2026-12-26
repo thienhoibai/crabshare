@@ -19,6 +19,8 @@ import {
   validateVnPhone,
 } from '../../shared/lib/vnPhone'
 import {
+  ErrorNote,
+  FormErrors,
   DateInput,
   DecimalInput,
   Field,
@@ -29,7 +31,6 @@ import {
   OpPanel,
   QueryView,
   SelectMenu,
-  errorMessage,
   formatVnd,
   isoToDmy,
   toast,
@@ -443,10 +444,10 @@ export default function BatchTermsForm({
   const showLegacyOilRoe = f.crabType === 'OilRoeCrab' || batch?.crabType === 'OilRoeCrab'
   const crabTypeOptions = showLegacyOilRoe
     ? [
-        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub })),
-        { value: 'OilRoeCrab', label: 'Cua gạch dầu', sub: 'Nuôi cua gạch dầu' },
+        ...CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label })),
+        { value: 'OilRoeCrab', label: 'Cua gạch dầu' },
       ]
-    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label, sub: a.sub }))
+    : CA_MAU_CRAB_ARCHETYPES.map((a) => ({ value: a.value, label: a.label }))
 
   const site = dispatchSites.find((s) => String(s.siteId) === f.dispatchSiteId)
     ?? dispatchSites.find((s) => s.isDefault) ?? dispatchSites[0]
@@ -474,7 +475,7 @@ export default function BatchTermsForm({
           </button>
         ))}
       </nav>
-      <div className="bf-layout">
+      <div className="bf-layout"><FormErrors error={saveAll.error}>
       <form id="bf-setup" ref={formRef} className="bf-main" onSubmit={submit} noValidate>
         <div id="plan" className={flags.has('Plan') ? 'is-flagged' : undefined}>
           <SectionFlag note={flags.get('Plan')} />
@@ -492,7 +493,7 @@ export default function BatchTermsForm({
             </div>
 
             {dispatchSites.length >= 2 && (
-              <Field label="Trại nuôi" required>
+              <Field name="dispatchSiteId" label="Trại nuôi" required>
                 <SelectMenu
                   aria-label="Trại nuôi"
                   value={f.dispatchSiteId}
@@ -521,7 +522,7 @@ export default function BatchTermsForm({
               )}
 
             <div className="bf-pair">
-              <Field htmlFor="bf-crab-type" label="Loại cua" required>
+              <Field name="crabType" htmlFor="bf-crab-type" label="Loại cua" required>
                 <SelectMenu
                   id="bf-crab-type"
                   aria-label="Loại cua"
@@ -531,7 +532,7 @@ export default function BatchTermsForm({
                 />
               </Field>
 
-              <Field
+              <Field name="title"
                 label="Tên lô"
                 required
                 error={attempted && !f.title.trim() ? 'Nhập tên Lô' : undefined}
@@ -672,7 +673,7 @@ export default function BatchTermsForm({
                 />
               </div>
               <div className="bf-pair">
-                <Field label="Tên nơi cung cấp cua" required error={showSupplierNameError} descriptionId="bf-supplier-name-error">
+                <Field name="supplierName" label="Tên nơi cung cấp cua" required error={showSupplierNameError} descriptionId="bf-supplier-name-error">
                   <Input
                     aria-label="Tên nơi cung cấp cua"
                     value={f.supplierName}
@@ -687,7 +688,7 @@ export default function BatchTermsForm({
                     }}
                   />
                 </Field>
-                <Field label="Số điện thoại nhà cung cấp" required error={showSupplierPhoneError} descriptionId="bf-supplier-phone-error">
+                <Field name="supplierPhone" label="Số điện thoại nhà cung cấp" required error={showSupplierPhoneError} descriptionId="bf-supplier-phone-error">
                   <Input
                     type="tel"
                     inputMode="tel"
@@ -750,7 +751,7 @@ export default function BatchTermsForm({
                   text="Cua loại 2 là cua duyệt bán nhưng chưa đủ thịt hoặc gạch. Giá bằng giá cua Đạt cùng khoảng cân trừ tỷ lệ này. Nhà đầu tư thấy mức giảm trước khi góp vốn và bạn không đổi được lúc bán."
                 />
               </div>
-              <Field label="Giảm giá cua loại 2" className="bf-radius-field" error={grade2Error} descriptionId="bf-grade2-error"
+              <Field name="grade2DiscountPct" label="Giảm giá cua loại 2" className="bf-radius-field" error={grade2Error} descriptionId="bf-grade2-error"
                 hint={!grade2Error && grade2Pct != null && prices.offers[0]?.pricePerKg
                   ? `Cua Đạt ${formatVnd(prices.offers[0].pricePerKg)}/kg thì cua loại 2 bán ${formatVnd(grade2Price(prices.offers[0].pricePerKg, grade2Pct))}/kg` : undefined}>
                 <DecimalInput id="bf-grade2" unit="%" value={grade2Pct} aria-label="Giảm giá cua loại 2"
@@ -767,7 +768,7 @@ export default function BatchTermsForm({
                   text={`Từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km. Giá bán đã gồm phí giao trong phạm vi này.`}
                 />
               </div>
-              <Field label="Bán kính giao hàng" className="bf-radius-field"
+              <Field name="deliveryRadiusKm" label="Bán kính giao hàng" className="bf-radius-field"
                 error={showDeliveryError} descriptionId="bf-radius-error">
                 <NumberInput id="bf-radius" unit="km" value={f.deliveryRadiusKm} aria-label="Bán kính giao hàng"
                   aria-invalid={!!showDeliveryError} aria-describedby={showDeliveryError ? 'bf-radius-error' : undefined}
@@ -824,11 +825,11 @@ export default function BatchTermsForm({
             </button>
             {termsOpen && (
               <div className="bf-pair">
-                <Field label="Tỷ lệ sống để nhận đủ công" required
+                <Field name="survivalThresholdPct" label="Tỷ lệ sống để nhận đủ công" required
                   error={survivalInvalid ? 'Nhập từ 75% đến 95%, tối đa 2 chữ số sau dấu phẩy.' : undefined}>
                   <DecimalInput unit="%" value={f.survivalThresholdPct} onChange={(v) => set('survivalThresholdPct', v)} />
                 </Field>
-                <Field label="Phần lời tối đa của người nuôi" required
+                <Field name="baseRemunerationPct" label="Phần lời tối đa của người nuôi" required
                   error={remunInvalid ? 'Nhập từ 10% đến 30%, tối đa 2 chữ số sau dấu phẩy.' : undefined}>
                   <DecimalInput unit="%" value={f.baseRemunerationPct} onChange={(v) => set('baseRemunerationPct', v)} />
                 </Field>
@@ -875,7 +876,7 @@ export default function BatchTermsForm({
             </small>
           </div>
         </div>
-        {saveAll.isError && <OpNote tone="danger">{errorMessage(saveAll.error)}</OpNote>}
+        <ErrorNote error={saveAll.error} />
         <div className="bf-sticky" role="region" aria-label="Thanh hành động">
           <span className="bf-status" role="status">
             {attempted && formInvalid ? <button type="button" onClick={focusFirstInvalid}>Kiểm tra mục còn thiếu</button>
@@ -887,7 +888,7 @@ export default function BatchTermsForm({
           </OpBtn>
         </div>
       </aside>
-      </div>
+      </FormErrors></div>
     </div>
   )
 }

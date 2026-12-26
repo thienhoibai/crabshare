@@ -3,6 +3,7 @@ using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
+using CrabShare.Api.Features.Batches;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -11,6 +12,10 @@ namespace CrabShare.Api.Features.Alerts;
 
 public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeProvider clock)
 {
+    /// <summary>Đầu câu của cảnh báo "có tiền góp cần hoàn khi Lô mở". Cảnh báo này đi theo dòng riêng: không ghi đè và không bị ghi đè bởi
+    /// cảnh báo khác cùng loại đang mở của Lô.</summary>
+    internal const string ContributionRefunds = "Hoàn tiền góp: ";
+
     /// <summary>Hàm nội bộ dùng chung; tham gia transaction của caller nếu có. Caller phải khóa
     /// AuditChain trước khi đọc/sửa nghiệp vụ để cùng thứ tự khóa với CS-25.</summary>
     public Task<AlertResponse> RaiseAsync(long batchId, AlertType type, AlertSeverity severity, string message,
@@ -24,7 +29,9 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
             var batch = await db.Batches.Include(b => b.Operator).SingleOrDefaultAsync(b => b.BatchId == batchId, ct)
                 ?? throw new NotFoundException("alerts.batch_not_found", "Không tìm thấy lô nuôi.");
             var kind = type.ToString();
-            var alert = await db.Alerts.Where(a => a.BatchId == batchId && a.AlertType == kind && (a.Status == "Open" || a.Status == "Escalated"))
+            var aboutRefunds = message.Trim().StartsWith(ContributionRefunds, StringComparison.Ordinal);
+            var alert = await db.Alerts.Where(a => a.BatchId == batchId && a.AlertType == kind && (a.Status == "Open" || a.Status == "Escalated")
+                    && a.Message.StartsWith(ContributionRefunds) == aboutRefunds)
                 .OrderByDescending(a => a.CareRecordId).FirstOrDefaultAsync(ct);
             var old = alert is null ? null : Snapshot(alert);
             var now = Now();
@@ -68,12 +75,24 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
             "Open" => mine.Where(a => a.Status == "Open" || a.Status == "Escalated"),
             var status => mine.Where(a => a.Status == status),
         };
-        if (filter.Term() is { } term)
-            query = query.Where(a => a.Batch.BatchCode.Contains(term) || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.Include(a => a.Batch).ThenInclude(b => b.Operator)
+        if (filter.Type is not null) query = query.Where(a => a.AlertType == filter.Type);
+        if (filter.Severity is not null) query = query.Where(a => a.Severity == filter.Severity);
+        var page = await Search(query, filter).Include(a => a.Batch).ThenInclude(b => b.Operator)
             .OrderByDescending(a => a.RaisedAt).ThenByDescending(a => a.CareRecordId).ToPagedAsync(paging, ct);
         var statuses = await mine.GroupBy(a => a.Status).Select(g => new StatusCount(g.Key, g.Count())).ToListAsync(ct);
         return new AlertPage(page.Items.Select(Response).ToList(), page.Page, page.PageSize, page.Total, statuses);
+    }
+
+    /// <summary>Từ khoá và ngày phát sinh, chung cho danh sách của hộ nuôi và của Admin.</summary>
+    private IQueryable<Alert> Search(IQueryable<Alert> alerts, DatedSearchQuery filter)
+    {
+        foreach (var (word, code) in filter.Words())
+        {
+            var id = PagingExtensions.AsId(code);
+            var lots = db.Batches.Matching(word);
+            alerts = alerts.Where(a => a.CareRecordId == id || EF.Functions.Collate(a.Message, PagingExtensions.NoAccent).Contains(word) || lots.Any(b => b.BatchId == a.BatchId));
+        }
+        return alerts.InDays(filter, a => a.RaisedAt);
     }
 
     public async Task<IReadOnlyList<AlertResponse>> ListInvestorAsync(string code, string? status, CancellationToken ct)
@@ -163,7 +182,8 @@ public sealed partial class AlertService(AppDbContext db, ICurrentUser me, TimeP
     private static string Snapshot(Alert a) => AuditChain.Snapshot(new { a.BatchId, a.AlertType, a.Severity, a.Message, a.Status,
         a.RaisedAt, a.AckDeadline, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt });
     private static AlertResponse Response(Alert a) => new(a.CareRecordId, a.Batch.BatchCode, a.Batch.Operator.LegalName,
-        a.AlertType, a.Severity, a.Message, a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy, a.ResponseNote, a.EscalatedAt);
+        a.AlertType, a.Severity, LotNames.Use(a.Message, a.Batch.BatchCode, a.Batch.Title), a.RaisedAt, a.AckDeadline, a.Status, a.AcknowledgedAt, a.AcknowledgedBy,
+        a.ResponseNote, a.EscalatedAt, BatchTitle: a.Batch.Title);
     private static ForbiddenException Denied() => new("alerts.access_denied", "Bạn không có quyền truy cập cảnh báo này.");
     private static NotFoundException Missing() => new("alerts.not_found", "Không tìm thấy cảnh báo của hộ nuôi.");
     private static void ValidateNote(string note)

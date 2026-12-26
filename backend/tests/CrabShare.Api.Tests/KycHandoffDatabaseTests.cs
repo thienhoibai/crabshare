@@ -90,6 +90,26 @@ public class KycHandoffDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
     }
 
     [Fact]
+    public async Task Verified_investor_without_an_id_number_verifies_again_through_the_qr()
+    {
+        var userId = await fixture.CreateInvestorAsync("Verified");
+        using var web = Client(fixture.Factory, userId);
+        using var phone = Client(fixture.Factory, userId);
+        var created = await Create(web);
+        using (var claim = await phone.PostAsJsonAsync("/api/me/kyc/handoffs/claim", new { token = created.Token }))
+            Assert.Equal(HttpStatusCode.OK, claim.StatusCode);
+        Assert.True((await web.GetFromJsonAsync<KycStatusResponse>("/api/me/kyc"))!.NeedsIdNumber);
+
+        using var images = KycControllerTests.Images();
+        using (var verify = await phone.PostAsync("/api/kyc/ekyc", images)) // FakeEkycProvider trả một số CCCD giả.
+            Assert.Equal(HttpStatusCode.OK, verify.StatusCode);
+
+        var after = (await web.GetFromJsonAsync<KycStatusResponse>("/api/me/kyc"))!;
+        Assert.Equal("Verified", after.VerificationStatus);
+        Assert.False(after.NeedsIdNumber);
+    }
+
+    [Fact]
     public async Task Expired_qr_is_reported_during_status_poll_and_cannot_be_claimed()
     {
         var userId = await fixture.CreateInvestorAsync();

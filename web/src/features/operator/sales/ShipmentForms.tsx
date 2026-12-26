@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { ClipboardCheck, MapPin, PackageCheck } from '../../../shared/ui/icons'
 import type { DispatchRequest, ExcludedCrabOutcome, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse, TrancheLineStatus } from '../../../shared/api/api.gen'
 import { DecimalInput, Field, Input, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
+import { shortCode } from '../../../shared/lib/shortCode'
 import { dueText, enc, fmtKg } from './common'
 import './sales.css'
 
@@ -58,7 +59,7 @@ export function DispatchForm({ s, mark, ordered, allocated, nameOf, tooEarly = f
           ))}
         </div>
         <OpMore label="Tuỳ chọn thêm">
-          <Field label="Điều kiện vận chuyển">
+          <Field name="transportCondition" label="Điều kiện vận chuyển">
             <Input value={transport} onChange={(e) => setTransport(e.target.value)} maxLength={300} />
           </Field>
         </OpMore>
@@ -155,7 +156,7 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { resolve.reset(); setConfirm(true) } }}>
         {codes.map((code) => (
           <div key={code} className="op-subform">
-            <div className="is-wide"><b className="op-mono">{code}</b>{specOf(code) && <span className="os-sub">{specOf(code)}</span>}</div>
+            <div className="is-wide"><b>Con {shortCode(code)}</b>{specOf(code) && <span className="os-sub">{specOf(code)}</span>}</div>
             <div className="is-wide">
               <RadioCards<Outcome>
                 name={`excluded-${code}`}

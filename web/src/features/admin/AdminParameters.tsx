@@ -158,18 +158,18 @@ function ParameterDialog({ state, states, onClose }: { state: KeyState; states: 
           Đang là {formatParameter(state.key, state.current.value)} từ {formatDate(state.current.effectiveFrom)}{state.current.note ? ` · ${state.current.note}` : ''}
         </p>
       )}
-      <Field label="Giá trị mới" required hint={range} error={valueError}>
+      <Field name="value" label="Giá trị mới" required hint={range} error={valueError}>
         {meta?.unit === 'đ'
           ? <MoneyInput value={value} onChange={setValue} autoFocus />
           : <DecimalInput value={value} onChange={setValue} unit={meta?.unit || undefined} autoFocus />}
       </Field>
       <Checkbox checked={immediately} onChange={setImmediately}>Có hiệu lực ngay khi lưu</Checkbox>
       {!immediately && (
-        <Field label="Có hiệu lực từ" required>
+        <Field name="effectiveFrom" label="Có hiệu lực từ" required>
           <Input type="datetime-local" value={effectiveFrom} min={toLocalInput(new Date())} onChange={(e) => setEffectiveFrom(e.target.value)} />
         </Field>
       )}
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <TextArea rows={2} value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

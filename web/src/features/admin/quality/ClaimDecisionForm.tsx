@@ -5,6 +5,7 @@ import { Gavel } from '../../../shared/ui/icons'
 import type { AdminClaimDecisionRequest, ClaimResponse, ShipmentLineResponse } from '../../../shared/api/api.gen'
 import { DecimalInput, Field, OpAside, OpBtn, OpConfirm, OpDl, OpNote, RadioCards, TextArea, formatVnd, useSend } from '../../../shared/ui/console'
 import { formatKg } from './shared'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 /** Ước tính theo đúng cách máy chủ tính; con số chính thức là số máy chủ trả về sau khi quyết định. */
 function estimate(claim: ClaimResponse, line: ShipmentLineResponse, refundKg: number | null) {
@@ -52,12 +53,12 @@ export default function ClaimDecisionForm({ claim, line, flow, children }: {
           ]}
         />
         {accept && (
-          <Field label="Số kg được hoàn" hint="Bỏ trống: lấy số khách khai." error={kgInvalid ? 'Số kg phải lớn hơn 0.' : undefined}>
+          <Field name="refundKg" label="Số kg được hoàn" hint="Bỏ trống: lấy số khách khai." error={kgInvalid ? 'Số kg phải lớn hơn 0.' : undefined}>
             <DecimalInput value={refundKg} onChange={setRefundKg} unit="kg" />
           </Field>
         )}
         {refund && <OpDl items={[{ label: `Ước tính hoàn cho ${formatKg(refund.kg)}`, value: formatVnd(refund.amount), total: true }]} />}
-        <Field label="Nội dung quyết định" required hint="Nêu căn cứ. Hai bên đều đọc được.">
+        <Field name="decision" label="Nội dung quyết định" required hint="Nêu căn cứ. Hai bên đều đọc được.">
           <TextArea rows={3} maxLength={500} value={decision} onChange={(e) => setDecision(e.target.value)} />
         </Field>
         <OpBtn full disabled={!ready} onClick={() => { decide.reset(); setConfirming(true) }}><Gavel size={17} /> Ra quyết định</OpBtn>
@@ -67,7 +68,7 @@ export default function ClaimDecisionForm({ claim, line, flow, children }: {
       {confirming && choice && (
         <OpConfirm
           title={accept ? 'Chấp nhận khiếu nại' : 'Không chấp nhận khiếu nại'}
-          sub={`Khiếu nại ${claim.claimNo}`}
+          sub={`Khiếu nại ${shortCode(claim.claimNo)}`}
           confirmLabel={accept ? 'Chấp nhận và hoàn tiền' : 'Chốt không chấp nhận'}
           variant={accept ? 'primary' : 'danger'}
           pending={decide.isPending}

@@ -318,7 +318,8 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
             evalPreview?.WaitingFor,
             evalPreview?.AllowedActions,
             evalPreview?.BlockedReasons,
-            existingPo?.CaseVersion ?? 0);
+            existingPo?.CaseVersion ?? 0,
+            cost?.SeedWeightTolerancePct);
     }
 
     public async Task<ProcurementOrderResponse> ConfirmOrderAsync(

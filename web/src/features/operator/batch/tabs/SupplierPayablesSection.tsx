@@ -1,7 +1,7 @@
 /* Công nợ phải trả nhà cung cấp của Lô (WF-04 Phương án A):
    - Nhóm theo từng vựa -> từng phiếu nhận (PO / GR), lọc Quá hạn / Sắp đến hạn / Thiếu chứng từ bàn giao.
    - Ghi nhận đã trả vựa (kèm Idempotency-Key + chứng từ), tải chứng từ bàn giao, xin gia hạn / giảm trừ / đảo soát / tranh chấp.
-   - Tiền giải ngân các mốc của Lô luôn về tài khoản nhận tiền của hộ nuôi, KHÔNG tự trả nhà cung cấp. */
+   - Lô trả thẳng (paysSupplierDirectly): CrabShare trả tiền cua, hộ nuôi chỉ báo trả phần vượt ngân sách. Lô cũ: tiền về hộ nuôi rồi hộ nuôi tự trả. */
 import { useMemo, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, Download, ReceiptText, Upload } from '../../../../shared/ui/icons'
 import type {
@@ -18,6 +18,8 @@ import {
   QueryView, Select, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, toast, useGet,
 } from '../../../../shared/ui/console'
 import { adjustmentKindLabel, docKindLabel, num, paymentReviewStatusLabel, proofKindLabel, todayIso, useAction } from '../../opA'
+import { LotName } from '../../../../shared/lots/lots'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 type PayableFilter = 'all' | 'overdue' | 'dueSoon' | 'missingDocs' | 'needsReconciliation'
 
@@ -82,7 +84,7 @@ function DocAttachmentLink({ fileUrl, labelText, filename }: { fileUrl: string |
         try {
           await downloadAuthFile(fileUrl, filename)
         } catch (err) {
-          toast(errorMessage(err))
+          toast(errorMessage(err), 'danger')
         } finally {
           setBusy(false)
         }
@@ -139,7 +141,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
   return (
     <OpConfirm
       title="Ghi nhận đã trả vựa"
-      sub={`${payable.payableNo} · ${payable.supplierName}`}
+      sub={`${shortCode(payable.payableNo)} · ${payable.supplierName}`}
       confirmLabel="Gửi chứng từ trả nợ"
       pending={submit.isPending}
       error={submit.error}
@@ -153,7 +155,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
         { label: 'Còn có thể báo trả', value: formatVnd(maxReportable), tone: 'ok' },
       ]} />
       <div className="op-form__row">
-        <Field
+        <Field name="amountVnd"
           label="Số tiền đã trả (đ)"
           required
           error={overMax ? `Không vượt quá phần còn có thể báo trả (${formatVnd(maxReportable)})` : undefined}
@@ -163,7 +165,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
             onChange={(v) => { setAmountVnd(v); resetIdempotency() }}
           />
         </Field>
-        <Field label="Thời điểm thanh toán" required>
+        <Field name="paidAt" label="Thời điểm thanh toán" required>
           <Input
             type="datetime-local"
             value={paidAtLocal}
@@ -172,7 +174,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
         </Field>
       </div>
       <div className="op-form__row">
-        <Field label="Hình thức trả" required>
+        <Field name="paymentMethod" label="Hình thức trả" required>
           <Select
             value={paymentMethod}
             onChange={(e) => { setPaymentMethod(e.target.value as 'BankTransfer' | 'Cash' | 'Other'); resetIdempotency() }}
@@ -182,7 +184,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
             <option value="Other">Hình thức khác</option>
           </Select>
         </Field>
-        <Field label="Loại chứng từ" required>
+        <Field name="proofKind" label="Loại chứng từ" required>
           <Select
             value={proofKind}
             onChange={(e) => { setProofKind(e.target.value as 'OperatorBankSlip' | 'OperatorCashReceipt' | 'SupplierSignedConfirmation'); resetIdempotency() }}
@@ -193,7 +195,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
           </Select>
         </Field>
       </div>
-      <Field label="Mã giao dịch / số chứng từ" hint="Không bắt buộc nếu trả tiền mặt nhưng nên nhập để đối soát">
+      <Field name="paymentReference" label="Mã giao dịch / số chứng từ" hint="Không bắt buộc nếu trả tiền mặt nhưng nên nhập để đối soát">
         <Input
           value={paymentReference}
           maxLength={100}
@@ -209,7 +211,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
         />
         <span>Chủ trại tự ứng tiền trả trước cho vựa (đối soát riêng ngoài tài khoản giải ngân Lô)</span>
       </label>
-      <Field label="Tệp chứng từ thanh toán (ảnh hoặc PDF)" required>
+      <Field name="proof" label="Tệp chứng từ thanh toán (ảnh hoặc PDF)" required>
         <input
           type="file"
           accept="image/*,application/pdf"
@@ -217,7 +219,7 @@ function ReportPaymentModal({ payable, onClose }: { payable: SupplierPayableSumm
           onChange={(e) => { setProofFile(e.target.files?.[0] ?? null); resetIdempotency() }}
         />
       </Field>
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <TextArea rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); resetIdempotency() }} />
       </Field>
     </OpConfirm>
@@ -244,7 +246,7 @@ function UploadDocModal({ payable, onClose }: { payable: SupplierPayableSummaryR
   return (
     <OpConfirm
       title="Tải chứng từ bàn giao / xác nhận"
-      sub={`${payable.payableNo} · ${payable.receiptNo}`}
+      sub={`${shortCode(payable.payableNo)} · ${shortCode(payable.receiptNo)}`}
       confirmLabel="Tải chứng từ"
       pending={upload.isPending}
       error={upload.error}
@@ -255,7 +257,7 @@ function UploadDocModal({ payable, onClose }: { payable: SupplierPayableSummaryR
       <OpNote tone="info">
         Với lô quyết toán theo Chi phí thực tế, tải ít nhất một Biên nhận bàn giao (HandoverReceipt) sẽ tự ghi nhận đúng 1 dòng chi phí Cua giống.
       </OpNote>
-      <Field label="Loại tài liệu" required>
+      <Field name="docKind" label="Loại tài liệu" required>
         <Select value={docKind} onChange={(e) => setDocKind(e.target.value as typeof docKind)}>
           <option value="HandoverReceipt">Biên nhận bàn giao cua</option>
           <option value="SupplierConfirmation">Xác nhận công nợ / thanh toán của vựa</option>
@@ -263,10 +265,10 @@ function UploadDocModal({ payable, onClose }: { payable: SupplierPayableSummaryR
           <option value="PriceQuote">Báo giá cua đầu vào</option>
         </Select>
       </Field>
-      <Field label="Tệp chứng từ (ảnh hoặc PDF)" required>
+      <Field name="file" label="Tệp chứng từ (ảnh hoặc PDF)" required>
         <input type="file" accept="image/*,application/pdf" aria-label="Tệp chứng từ bàn giao" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
       </Field>
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <Input value={note} maxLength={300} placeholder="VD: Phiếu cân bàn giao tại trại có chữ ký tài xế" onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -313,7 +315,7 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
   return (
     <OpConfirm
       title="Đề nghị điều chỉnh công nợ"
-      sub={`${payable.payableNo} · Hạn hiện tại ${payable.effectiveDueDate ? formatDate(payable.effectiveDueDate) : 'Chờ chốt'}`}
+      sub={`${shortCode(payable.payableNo)} · Hạn hiện tại ${payable.effectiveDueDate ? formatDate(payable.effectiveDueDate) : 'Chờ chốt'}`}
       confirmLabel="Gửi đề nghị duyệt"
       pending={submit.isPending}
       error={submit.error}
@@ -321,7 +323,7 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
       onClose={onClose}
       onConfirm={() => submit.mutate()}
     >
-      <Field label="Loại điều chỉnh" required>
+      <Field name="adjustmentKind" label="Loại điều chỉnh" required>
         <Select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
           <option value="DueDateExtension">Gia hạn ngày đến hạn</option>
           <option value="CreditNoteReduction">Giảm trừ công nợ (phiếu giảm giá)</option>
@@ -330,7 +332,7 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
         </Select>
       </Field>
       {needsDate && (
-        <Field
+        <Field name="afterDueDate"
           label="Ngày đến hạn mới"
           required
           error={afterDueDate && payable.effectiveDueDate != null && afterDueDate <= payable.effectiveDueDate ? `Phải sau hạn hiện tại (${formatDate(payable.effectiveDueDate)})` : undefined}
@@ -339,19 +341,19 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
         </Field>
       )}
       {kind === 'PaymentReversal' && (
-        <Field label="Giao dịch thanh toán cần đảo (tuỳ chọn)">
+        <Field name="relatedPaymentId" label="Giao dịch thanh toán cần đảo (tuỳ chọn)">
           <Select value={relatedPaymentId} onChange={(e) => setRelatedPaymentId(e.target.value)}>
             <option value="">Chọn giao dịch đã duyệt</option>
             {verifiedPayments.map((pm) => (
               <option key={pm.paymentId} value={pm.paymentId}>
-                {pm.paymentNo} · {formatVnd(pm.amountVnd)}
+                {shortCode(pm.paymentNo)} · {formatVnd(pm.amountVnd)}
               </option>
             ))}
           </Select>
         </Field>
       )}
       {needsAmount && (
-        <Field
+        <Field name="amountVnd"
           label="Số tiền điều chỉnh (đ)"
           required
           error={exceedsReduction ? `Không được vượt quá nợ gốc còn lại (${formatVnd(maxReduction)})` : undefined}
@@ -359,10 +361,10 @@ function AdjustmentModal({ payable, verifiedPayments, onClose }: {
           <MoneyInput value={amountVnd} onChange={setAmountVnd} />
         </Field>
       )}
-      <Field label="Lý do / thoả thuận" required>
+      <Field name="reason" label="Lý do / thoả thuận" required>
         <TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label={kind === 'DueDateExtension' || kind === 'CreditNoteReduction' ? 'Bằng chứng thoả thuận với vựa' : 'Tài liệu đính kèm (tuỳ chọn)'} required={kind === 'DueDateExtension' || kind === 'CreditNoteReduction'}>
+      <Field name="proof" label={kind === 'DueDateExtension' || kind === 'CreditNoteReduction' ? 'Bằng chứng thoả thuận với vựa' : 'Tài liệu đính kèm (tuỳ chọn)'} required={kind === 'DueDateExtension' || kind === 'CreditNoteReduction'}>
         <input type="file" accept="image/*,application/pdf" aria-label="Bằng chứng điều chỉnh công nợ" onChange={(e) => setProof(e.target.files?.[0] ?? null)} />
       </Field>
     </OpConfirm>
@@ -394,9 +396,9 @@ function PayableDetailModal({ payableId, onClose, onReportPayment, onUploadDoc, 
                 { label: 'Còn lại', value: formatVnd(p.remainingVnd), tone: p.remainingVnd > 0 ? 'warn' : 'ok' },
               ]} />
               <OpKv items={[
-                { label: 'Mã công nợ', value: <span className="op-mono">{p.payableNo}</span> },
+                { label: 'Mã công nợ', value: <span className="op-mono">{shortCode(p.payableNo)}</span> },
                 { label: 'Nhà cung cấp', value: p.supplierName },
-                { label: 'Đơn / Phiếu nhận', value: <span className="op-mono">{p.poNo} · {p.receiptNo}</span> },
+                { label: 'Đơn / Phiếu nhận', value: <span className="op-mono">{shortCode(p.poNo)} · {shortCode(p.receiptNo)}</span> },
                 { label: 'Vùng xuất xứ cua', value: p.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : p.originRegion },
                 { label: 'Sản lượng đạt & đơn giá', value: `${p.acceptedCount} con · ${num(p.acceptedWeightExactG)} g × ${formatVnd(p.unitPrice)}/kg` },
                 {
@@ -424,7 +426,7 @@ function PayableDetailModal({ payableId, onClose, onReportPayment, onUploadDoc, 
                     rows={d.payments}
                     rowKey={(pm) => pm.paymentId}
                     columns={[
-                      { key: 'no', header: 'Mã & hình thức', cell: (pm) => <><b className="op-mono">{pm.paymentNo}</b><br /><small className="rd-muted">{proofKindLabel(pm.proofKind)}{pm.isOperatorAdvance ? ' · Chủ trại ứng trước' : ''}</small></> },
+                      { key: 'no', header: 'Mã & hình thức', cell: (pm) => <><b className="op-mono">{shortCode(pm.paymentNo)}</b><br /><small className="rd-muted">{proofKindLabel(pm.proofKind)}{pm.isOperatorAdvance ? ' · Chủ trại ứng trước' : ''}</small></> },
                       { key: 'amt', header: 'Số tiền', num: true, cell: (pm) => formatVnd(pm.amountVnd) },
                       { key: 'ref', header: 'Tham chiếu', cell: (pm) => <>{pm.paymentReference || '—'}<br /><small className="rd-muted">{formatDateTime(pm.paidAt)}</small></> },
                       { key: 'st', header: 'Duyệt', cell: (pm) => <><OpBadge tone={pm.reviewStatus === 'Verified' ? 'ok' : pm.reviewStatus === 'Rejected' ? 'danger' : 'info'}>{paymentReviewStatusLabel(pm.reviewStatus)}</OpBadge>{pm.reviewNote && <><br /><small className="rd-muted">{pm.reviewNote}</small></>}</> },
@@ -440,7 +442,7 @@ function PayableDetailModal({ payableId, onClose, onReportPayment, onUploadDoc, 
                     rows={d.adjustments}
                     rowKey={(a) => a.adjustmentId}
                     columns={[
-                      { key: 'kind', header: 'Loại', cell: (a) => <><b className="op-mono">{a.adjustmentNo}</b><br /><small>{adjustmentKindLabel(a.adjustmentKind)}</small></> },
+                      { key: 'kind', header: 'Loại', cell: (a) => <>Đề nghị <b className="op-mono">{shortCode(a.adjustmentNo)}</b><br /><small>{adjustmentKindLabel(a.adjustmentKind)}</small></> },
                       { key: 'val', header: 'Nội dung', cell: (a) => a.afterDueDate ? `Gia hạn -> ${formatDate(a.afterDueDate)}` : a.amountVnd ? formatVnd(a.amountVnd) : a.reason },
                       { key: 'st', header: 'Trạng thái', cell: (a) => <OpBadge tone={a.reviewStatus === 'Approved' ? 'ok' : a.reviewStatus === 'Rejected' ? 'danger' : 'info'}>{paymentReviewStatusLabel(a.reviewStatus)}</OpBadge> },
                     ]}
@@ -482,7 +484,7 @@ function PayableDetailModal({ payableId, onClose, onReportPayment, onUploadDoc, 
                     rows={d.units}
                     rowKey={(u) => u.inspectionNo}
                     columns={[
-                      { key: 'no', header: 'Lượt kiểm', cell: (u) => <span className="op-mono">{u.inspectionNo}</span> },
+                      { key: 'no', header: 'Lượt kiểm', cell: (u) => <span className="op-mono">{shortCode(u.inspectionNo)}</span> },
                       { key: 'crab', header: 'Mã cua', cell: (u) => u.crabCode ?? '—' },
                       { key: 'w', header: 'Khối lượng', num: true, cell: (u) => `${num(u.weightG)} g` },
                       { key: 'res', header: 'Kết quả', cell: (u) => u.conclusion },
@@ -550,7 +552,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
   return (
     <OpConfirm
       title="Ghi nhận đã trả vựa"
-      sub={`${data.batchCode} · ${supplierName}`}
+      sub={<><LotName code={data.batchCode} /> · {supplierName}</>}
       confirmLabel="Gửi xác nhận"
       pending={submit.isPending}
       error={submit.error}
@@ -567,7 +569,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
         { label: 'Tối đa được báo', value: formatVnd(maxReportable), tone: 'ok' },
         ...(remainingAfter !== null ? [{ label: 'Còn lại sau lần báo này', value: formatVnd(remainingAfter) }] : []),
       ]} />
-      <Field label="Chứng từ thanh toán (ảnh hoặc PDF)" required>
+      <Field name="proof" label="Chứng từ thanh toán (ảnh hoặc PDF)" required>
         <input
           type="file"
           accept="image/*,application/pdf"
@@ -576,7 +578,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
         />
       </Field>
       <div className="op-form__row">
-        <Field
+        <Field name="amountVnd"
           label="Số tiền đã trả (đ)"
           required
           error={nonInteger ? 'Nhập số nguyên đồng' : overMax ? `Không vượt quá ${formatVnd(maxReportable)}` : undefined}
@@ -586,7 +588,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
             onChange={(v) => { setAmountVnd(v); resetIdempotency() }}
           />
         </Field>
-        <Field label="Thời điểm thực trả" required error={futureDate ? 'Không nhận thời điểm tương lai' : undefined}>
+        <Field name="paidAt" label="Thời điểm thực trả" required error={futureDate ? 'Không nhận thời điểm tương lai' : undefined}>
           <Input
             type="datetime-local"
             max={vnNowLocal()}
@@ -595,7 +597,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
           />
         </Field>
       </div>
-      <Field label="Hình thức thanh toán" required>
+      <Field name="paymentMethod" label="Hình thức thanh toán" required>
         <Select
           value={paymentMethod}
           onChange={(e) => { setPaymentMethod(e.target.value as 'BankTransfer' | 'Cash' | 'Other'); resetIdempotency() }}
@@ -607,7 +609,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
       </Field>
       <OpMore label="Thông tin bổ sung (không bắt buộc)">
         <div className="op-stack" style={{ gap: 10 }}>
-          <Field label="Loại chứng từ">
+          <Field name="proofKind" label="Loại chứng từ">
             <Select
               value={proofKind}
               onChange={(e) => { setCustomProofKind(e.target.value as typeof proofKind); resetIdempotency() }}
@@ -617,7 +619,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
               <option value="SupplierSignedConfirmation">Biên nhận có xác nhận của vựa</option>
             </Select>
           </Field>
-          <Field label="Mã giao dịch / số chứng từ">
+          <Field name="paymentReference" label="Mã giao dịch / số chứng từ">
             <Input
               value={paymentReference}
               maxLength={120}
@@ -633,7 +635,7 @@ function GroupReportPaymentModal({ data, onClose }: { data: BatchSupplierPayable
             />
             <span>Chủ trại tự ứng tiền trả trước cho vựa</span>
           </label>
-          <Field label="Ghi chú">
+          <Field name="note" label="Ghi chú">
             <TextArea rows={2} maxLength={300} value={note} onChange={(e) => { setNote(e.target.value); resetIdempotency() }} />
           </Field>
         </div>
@@ -675,8 +677,8 @@ function GroupRequestModal({ data, kind, onClose }: {
     <OpConfirm
       title={isExt ? 'Xin gia hạn hạn trả chung' : 'Báo cáo vấn đề công nợ'}
       sub={isExt
-        ? `${data.batchCode} · Hạn hiện hành ${currentDue ? formatDate(currentDue) : '—'}`
-        : `${data.batchCode} · ${data.suppliers[0]?.supplierName ?? ''}`}
+        ? `Hạn hiện hành ${currentDue ? formatDate(currentDue) : '—'}`
+        : (data.suppliers[0]?.supplierName ?? '')}
       confirmLabel={isExt ? 'Gửi đề nghị gia hạn' : 'Gửi báo cáo'}
       pending={submit.isPending}
       error={submit.error}
@@ -687,7 +689,7 @@ function GroupRequestModal({ data, kind, onClose }: {
       {isExt && (
         <>
           <OpNote tone="info">Gia hạn áp dụng một lần cho cả nhóm phiếu sau khi Admin duyệt. Hạn gốc không thay đổi.</OpNote>
-          <Field
+          <Field name="afterDueDate"
             label="Ngày đến hạn mới"
             required
             error={afterDueDate && currentDue != null && afterDueDate <= currentDue ? `Phải sau hạn hiện hành (${formatDate(currentDue)})` : undefined}
@@ -696,10 +698,10 @@ function GroupRequestModal({ data, kind, onClose }: {
           </Field>
         </>
       )}
-      <Field label={isExt ? 'Lý do xin gia hạn' : 'Mô tả vấn đề'} required hint="Ít nhất 5 ký tự">
+      <Field name="reason" label={isExt ? 'Lý do xin gia hạn' : 'Mô tả vấn đề'} required hint="Ít nhất 5 ký tự">
         <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label={isExt ? 'Bằng chứng vựa đồng ý gia hạn (ảnh hoặc PDF)' : 'Ảnh/tài liệu đính kèm (tuỳ chọn)'} required={isExt}>
+      <Field name="proof" label={isExt ? 'Bằng chứng vựa đồng ý gia hạn (ảnh hoặc PDF)' : 'Ảnh/tài liệu đính kèm (tuỳ chọn)'} required={isExt}>
         <input type="file" accept="image/*,application/pdf" aria-label={isExt ? 'Bằng chứng gia hạn' : 'Tài liệu vấn đề'} onChange={(e) => setProof(e.target.files?.[0] ?? null)} />
       </Field>
     </OpConfirm>
@@ -758,6 +760,11 @@ function UnifiedPayableCard({
     primaryStatus = isSettledByCredit
       ? { text: 'Đã giảm trừ đủ công nợ.', tone: 'ok' }
       : { text: 'Đã thanh toán xong.', tone: 'ok' }
+  } else if ((data.platformPayVnd ?? 0) > 0) {
+    primaryStatus = {
+      text: `CrabShare trả ${formatVnd(data.platformPayVnd ?? 0)}${reportable > 0 ? ` · Bạn trả phần vượt ${formatVnd(reportable)}` : ', bạn không phải trả khoản này'}.`,
+      tone: 'info',
+    }
   } else if (data.overdueCount > 0) {
     primaryStatus = { text: `Quá hạn trả · Còn phải trả ${formatVnd(data.totalRemainingVnd)}.`, tone: 'danger' }
   } else if (isProvisional) {
@@ -802,7 +809,7 @@ function UnifiedPayableCard({
               { label: 'Tiền mua cua', value: formatVnd(netPayable) },
               { label: 'Đã xác nhận trả', value: formatVnd(data.totalVerifiedPaidVnd), tone: data.totalVerifiedPaidVnd > 0 ? 'ok' : undefined },
               ...(data.totalPendingPaidVnd > 0 ? [{ label: 'Đang chờ duyệt', value: formatVnd(data.totalPendingPaidVnd), tone: 'info' as const }] : []),
-              { label: 'Còn được báo trả', value: formatVnd(reportable), tone: reportable > 0 ? 'warn' : 'ok' },
+              ...(data.paysSupplierDirectly && reportable === 0 ? [] : [{ label: 'Còn được báo trả', value: formatVnd(reportable), tone: reportable > 0 ? 'warn' as const : 'ok' as const }]),
             ]} />
 
             {!isCompactPaid && (data.seedBudgetVnd ?? 0) > 0 && (
@@ -824,8 +831,8 @@ function UnifiedPayableCard({
 
             <OpNote tone={primaryStatus.tone === 'mute' ? 'info' : primaryStatus.tone}>
               <b>{primaryStatus.text}</b>
-              <br />
-              <small>
+              {!data.paysSupplierDirectly && <br />}
+              <small hidden={data.paysSupplierDirectly}>
                 {data.commonEffectiveDueDate
                   ? `Hạn trả ${formatDate(data.commonEffectiveDueDate)}`
                   : 'Chưa chốt hạn trả chung'}
@@ -837,11 +844,11 @@ function UnifiedPayableCard({
 
             {rejectedReport && data.totalRemainingVnd > 0 && (
               <OpNote tone="warn">
-                Chứng từ <b className="op-mono">{rejectedReport.paymentNo}</b> bị từ chối: {rejectedReport.reviewNote || 'Không rõ lý do'}. Vui lòng gửi lại chứng từ rõ hơn (không cần chuyển tiền lại).
+                Chứng từ <b className="op-mono">{shortCode(rejectedReport.paymentNo)}</b> bị từ chối: {rejectedReport.reviewNote || 'Không rõ lý do'}. Vui lòng gửi lại chứng từ rõ hơn (không cần chuyển tiền lại).
               </OpNote>
             )}
 
-            {data.blockedReason && !reportedFullPending && (
+            {data.blockedReason && !reportedFullPending && !data.platformPayVnd && (
               <OpNote tone="warn">{data.blockedReason}</OpNote>
             )}
 
@@ -874,10 +881,10 @@ function UnifiedPayableCard({
                         header: 'PO / GR / Mã nợ',
                         cell: (p) => (
                           <>
-                            <b className="op-mono">{p.receiptNo}</b> · <span className="op-mono">{p.payableNo}</span>
+                            Phiếu <b className="op-mono">{shortCode(p.receiptNo)}</b> · Công nợ <span className="op-mono">{shortCode(p.payableNo)}</span>
                             <br />
                             <small className="rd-muted">
-                              {p.poNo} · {p.acceptedCount} con · {num(p.acceptedWeightExactG)} g × {formatVnd(p.unitPrice)}/kg
+                              Đơn mua {shortCode(p.poNo)} · {p.acceptedCount} con · {num(p.acceptedWeightExactG)} g × {formatVnd(p.unitPrice)}/kg
                               {p.qcMinutesRef ? ` · BB ${p.qcMinutesRef}` : ''}
                             </small>
                           </>
@@ -923,7 +930,7 @@ function UnifiedPayableCard({
                           header: 'Mã & hình thức',
                           cell: (r) => (
                             <>
-                              <b className="op-mono">{r.paymentNo}</b>
+                              Chứng từ <b className="op-mono">{shortCode(r.paymentNo)}</b>
                               <br />
                               <small className="rd-muted">{proofKindLabel(r.proofKind)} · {formatDateTime(r.paidAt)}</small>
                             </>
@@ -937,7 +944,7 @@ function UnifiedPayableCard({
                             <>
                               <b>{formatVnd(r.amountVnd)}</b>
                               <br />
-                              <small className="rd-muted">{r.allocations.map((a) => `${a.receiptNo}: ${formatVnd(a.amountVnd)}`).join(' · ')}</small>
+                              <small className="rd-muted">{r.allocations.map((a) => `${shortCode(a.receiptNo)}: ${formatVnd(a.amountVnd)}`).join(' · ')}</small>
                             </>
                           ),
                         },
@@ -1115,7 +1122,7 @@ export default function SupplierPayablesSection({ code, settlementBasis, sourcin
                           header: 'Khoản nợ & phiếu nhận',
                           cell: (p) => (
                             <>
-                              <b className="op-mono">{p.payableNo}</b> · <span className="op-mono">{p.receiptNo}</span>
+                              Công nợ <b className="op-mono">{shortCode(p.payableNo)}</b> · Phiếu <span className="op-mono">{shortCode(p.receiptNo)}</span>
                               <br />
                               <small className="rd-muted">
                                 {p.acceptedCount} con · {num(p.acceptedWeightExactG)} g × {formatVnd(p.unitPrice)}/kg

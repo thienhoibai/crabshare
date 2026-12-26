@@ -121,7 +121,7 @@ public sealed class ProcurementWorkflowTests : IClassFixture<SingleSupplierV2Fix
         var seedKg = decimal.Round(planned * 400m / 1000m, 3);
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },

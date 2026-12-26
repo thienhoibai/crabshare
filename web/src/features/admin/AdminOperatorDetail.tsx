@@ -157,7 +157,7 @@ export default function AdminOperatorDetail() {
           <>
             <OpHeading
               crumb={<OpBack href="/admin/operators"><ArrowLeft size={16} /> Hộ nuôi</OpBack>}
-              eyebrow={[party?.partyCode, partyType ? label('partyType', partyType) : null].filter(Boolean).join(' · ') || 'Hồ sơ hộ nuôi'}
+              eyebrow={partyType ? label('partyType', partyType) : 'Hồ sơ hộ nuôi'}
               title={farm.legalName}
               action={(
                 <span className="op-inline">

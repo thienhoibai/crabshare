@@ -4,12 +4,13 @@ import { useState } from 'react'
 import { MessageSquareWarning } from '../../../shared/ui/icons'
 import type { ClaimPage, ClaimResponse, RespondClaimRequest } from '../../../shared/api/api.gen'
 import {
-  AuthImage, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, Pager, QueryView,
-  RadioCards, SearchBox, StatusBadge, TextArea, countOf, formatDateTime, label, useGet, useSend, useUrlFilters,
+  AuthImage, DateRange, DecimalInput, Field, Money, OpAside, OpBadge, OpBtn, OpConfirm, OpDl, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, OpTabs, Pager, QueryView,
+  RadioCards, SearchBox, Select, StatusBadge, TextArea, countOf, formatDateTime, label, options, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
 import { dueText, enc, fmtKg } from './common'
 import './sales.css'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 type Tab = 'open' | 'answered' | 'escalated' | 'closed' | 'all'
 
@@ -27,10 +28,14 @@ const affected = (c: ClaimResponse) => [c.affectedCrabs ? `${c.affectedCrabs} co
 export default function ClaimsPage() {
   const filters = useUrlFilters()
   const q = filters.get('q')
+  const issueType = filters.get('issueType')
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || issueType || from || to)
   // Mở sẵn mục chờ phản hồi; máy chủ báo mục đó hết việc thì mở mục Tất cả.
   const [idle, setIdle] = useState(false)
   const tab: Tab = filters.get('tab') in FILTERS ? filters.get('tab') as Tab : idle ? 'all' : 'open'
-  const claims = useGet<ClaimPage>('/api/operators/me/claims/paged', { ...FILTERS[tab], q, page: filters.page, pageSize: 20 })
+  const claims = useGet<ClaimPage>('/api/operators/me/claims/paged', { ...FILTERS[tab], q, issueType, from, to, page: filters.page, pageSize: 20 })
   if (!idle && claims.data && countOf(claims.data.statuses, 'Open') === 0) setIdle(true)
 
   return (
@@ -56,13 +61,19 @@ export default function ClaimsPage() {
                 label="Lọc khiếu nại"
               />
               <div className="op-toolbar">
-                <SearchBox label="Tìm khiếu nại" placeholder="Mã khiếu nại, đơn, chuyến giao hoặc Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <SearchBox label="Tìm khiếu nại" placeholder="Người nhận, số điện thoại hoặc tên Lô" value={q} onSearch={(term) => filters.set({ q: term })} />
+                <Select aria-label="Vấn đề" value={issueType} onChange={(e) => filters.set({ issueType: e.target.value })}>
+                  <option value="">Mọi vấn đề</option>
+                  {options('issueType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
+                </Select>
+                <DateRange label="Ngày gửi" from={from} to={to} onChange={filters.set} />
+                {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, issueType: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
               </div>
               <div className="op-split">
                 <div>
                   <OpPanel className="op-list">
                     {items.length === 0
-                      ? <p className="rd-muted">{q ? 'Không có khiếu nại nào khớp.' : 'Không có khiếu nại nào ở mục này.'}</p>
+                      ? <p className="rd-muted">{filtered ? 'Không có khiếu nại nào khớp.' : 'Không có khiếu nại nào ở mục này.'}</p>
                       : items.map((c) => {
                         const due = c.status === 'Open' ? dueText(c.responseDueAt) : null
                         return (
@@ -71,7 +82,7 @@ export default function ClaimsPage() {
                             onClick={() => filters.set({ kn: c.claimNo, page })}
                             media={<OpIcon tone={c.status === 'Open' ? 'warn' : 'mute'}><MessageSquareWarning size={20} /></OpIcon>}
                             title={`${label('issueType', c.issueType)} · ${affected(c)}`}
-                            sub={`${label('claimType', c.claimType)} · đơn ${c.orderNo}`}
+                            sub={`${label('claimType', c.claimType)} · đơn ${shortCode(c.orderNo)}`}
                             mid={due ? <span className={due.late ? 'op-danger' : 'op-warn'}>{due.late ? 'Quá hạn' : `Phản hồi ${due.text}`}</span> : null}
                             end={<StatusBadge kind="claim" value={c.status} />}
                           />
@@ -104,12 +115,12 @@ function ClaimDetail({ claimNo }: { claimNo: string }) {
               <span className="op-inline"><OpBadge tone="info">{label('claimType', c.claimType)}</OpBadge><OpBadge tone="warn">{label('issueType', c.issueType)}</OpBadge></span>
               <StatusBadge kind="claim" value={c.status} />
             </div>
-            <AuthImage path={`/api/claims/${enc(c.claimNo)}/photo`} alt={`Ảnh khiếu nại ${c.claimNo}`} />
+            <AuthImage path={`/api/claims/${enc(c.claimNo)}/photo`} alt={`Ảnh khiếu nại ${shortCode(c.claimNo)}`} />
             <p>{c.description}</p>
             <OpDl items={[
               { label: 'Bị ảnh hưởng', value: affected(c) },
               { label: 'Quy cách', value: specName(c.specCode) },
-              { label: 'Chuyến giao', value: <a className="op-link op-mono" href={`/operator/deliveries/${enc(c.shipmentNo)}`}>{c.shipmentNo}</a> },
+              { label: 'Chuyến giao', value: <a className="op-link op-mono" href={`/operator/deliveries/${enc(c.shipmentNo)}`}>{shortCode(c.shipmentNo)}</a> },
               ...(due ? [{ label: 'Hạn phản hồi', value: <span className={due.late ? 'op-danger' : 'op-warn'}>{formatDateTime(c.responseDueAt)} ({due.text})</span> }] : []),
               ...(c.refundAmount !== null ? [{ label: `Hoàn cho khách (${fmtKg(c.refundKg)})`, value: <Money value={c.refundAmount} />, total: true }] : []),
             ]} />
@@ -162,11 +173,11 @@ function RespondDialog({ claim, onClose }: { claim: ClaimResponse; onClose: () =
         ]}
       />
       {choice === 'accept' && (
-        <Field label="Số kg hoàn" hint="Để trống: lấy số khách khai">
+        <Field name="refundKg" label="Số kg hoàn" hint="Để trống: lấy số khách khai">
           <DecimalInput value={refundKg} onChange={setRefundKg} unit="kg" />
         </Field>
       )}
-      <Field label="Nội dung phản hồi" required>
+      <Field name="response" label="Nội dung phản hồi" required>
         <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} required />
       </Field>
     </OpConfirm>

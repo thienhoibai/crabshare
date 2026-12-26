@@ -4,14 +4,14 @@ import { useNavigate } from 'react-router'
 import { Search } from '../../shared/ui/icons'
 import type { PagedResultOfAdminUserResponse } from '../../shared/api/api.gen'
 import { Input, OpBtn, OpPanel, OpTable, Pager, QueryView, Select, StatusBadge, options, useGet, useUrlFilters } from '../../shared/ui/console'
-import { USER_ROLE_FILTERS, UserRoleBadge } from './adminPartA'
+import { USER_ROLE_FILTERS, UserRoleBadge, useAccountSearch } from './adminPartA'
 
 export default function AdminUserList() {
   const navigate = useNavigate()
   const filters = useUrlFilters()
   const role = filters.get('role')
   const status = filters.get('status')
-  const q = filters.get('q')
+  const { q, search, note } = useAccountSearch(filters, 'Sang mục Kiểm tra eKYC rồi bấm Tìm theo số CCCD.')
   const [draft, setDraft] = useState(q)
   const list = useGet<PagedResultOfAdminUserResponse>('/api/admin/users', { role, status, q, page: filters.page, pageSize: 20 })
 
@@ -25,7 +25,7 @@ export default function AdminUserList() {
           placeholder="Họ tên, email hoặc số điện thoại"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter') filters.set({ q: draft.trim() }) }}
+          onKeyDown={(e) => { if (e.key === 'Enter') search(draft.trim()) }}
         />
         <Select aria-label="Vai trò" value={role} onChange={(e) => filters.set({ role: e.target.value })}>
           <option value="">Mọi vai trò</option>
@@ -35,8 +35,9 @@ export default function AdminUserList() {
           <option value="">Mọi trạng thái</option>
           {options('user').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
-        <OpBtn variant="ghost" sm onClick={() => filters.set({ q: draft.trim() })}><Search size={15} /> Tìm</OpBtn>
+        <OpBtn variant="ghost" sm onClick={() => search(draft.trim())}><Search size={15} /> Tìm</OpBtn>
       </div>
+      {note}
 
       <OpPanel>
         <QueryView query={list}>

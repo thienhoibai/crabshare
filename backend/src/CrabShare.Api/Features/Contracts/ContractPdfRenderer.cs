@@ -298,7 +298,7 @@ public sealed partial class ContractPdfRenderer
         }
 
         // ---------- chữ ký ----------
-        // Chữ ký số do dịch vụ ký gắn vào chính file này, người nuôi trước, nhà đầu tư sau (TL-19)
+        // Chữ ký số do dịch vụ ký gắn vào chính file này (TL-19). Bên nào ký trước tuỳ loại Lô nên ô ký không ghi thứ tự.
         void Signatures()
         {
             const float boxH = 64, colGap = 24;
@@ -308,8 +308,8 @@ public sealed partial class ContractPdfRenderer
             var top = y;
             (string Who, string Slot, string Name, string Role)[] parties =
             [
-                ("ĐẠI DIỆN BÊN A", "Chữ ký số thứ nhất", doc.OperatorName, "Bên nuôi"),
-                ("BÊN B", "Chữ ký số thứ hai", doc.InvestorName, "Nhà đầu tư"),
+                ("ĐẠI DIỆN BÊN A", "Chữ ký số của Bên A", doc.OperatorName, "Bên nuôi"),
+                ("BÊN B", "Chữ ký số của Bên B", doc.InvestorName, "Nhà đầu tư"),
             ];
             var bottom = top;
             for (var k = 0; k < parties.Length; k++)

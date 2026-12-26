@@ -3,7 +3,8 @@
 import { useState } from 'react'
 import { HandCoins } from '../../../shared/ui/icons'
 import { Field, Money, OpBtn, OpConfirm, OpFlow, TextArea, formatDate, formatDateTime, formatVnd, label, useSend, type FlowStep } from '../../../shared/ui/console'
-import { dueText, enc, type MilestoneTranche } from './common'
+import { dueText, enc, operatorAmount, type MilestoneTranche } from './common'
+import { LotName } from '../../../shared/lots/lots'
 
 const DONE = ['Released']
 const DEAD = ['Blocked', 'Stopped']
@@ -29,9 +30,9 @@ function instructionLabel(status: string | null | undefined): string {
 const plainReason = (reason: string | null) => reason?.replace(/\s*\((BR|BL|UC|TL)-[^)]*\)/g, '') ?? null
 
 function step(t: MilestoneTranche, isNext: boolean, name?: string): FlowStep {
-  const resolvedName = name ?? t.milestoneName ?? undefined
+  const resolvedName = t.paysSupplierDirectly && t.milestoneKind === 'Receipt' ? 'Đợt 1 · Thức ăn, điện nước đầu vụ' : name ?? t.milestoneName ?? undefined
   const heading = resolvedName?.startsWith('Đợt ') ? resolvedName : `Mốc ${t.trancheNo}${resolvedName ? ` · ${resolvedName}` : ''}`
-  const title = `${heading} · ${formatVnd(t.plannedAmount)}`
+  const title = `${heading} · ${formatVnd(operatorAmount(t))}`
   if (t.status === 'Released') {
     return { title, sub: `Đã duyệt ${formatDate(t.releasedAt)} · ${instructionLabel(t.instructionStatus)}`, state: 'done' }
   }
@@ -97,7 +98,7 @@ export function MilestoneFlow({ rows, owner, names }: {
       {target && (
         <OpConfirm
           title={needsNote ? `Gửi giải trình & xin lại mốc ${target.trancheNo}` : `Xin giải ngân mốc ${target.trancheNo}`}
-          sub={`Lô ${target.batchCode}`}
+          sub={<LotName code={target.batchCode} />}
           confirmLabel="Gửi yêu cầu"
           pending={request.isPending}
           error={request.error}
@@ -105,9 +106,9 @@ export function MilestoneFlow({ rows, owner, names }: {
           onConfirm={() => request.mutate(needsNote ? { explanationNote: noteText } : undefined)}
           onClose={() => setTarget(null)}
         >
-          <p>Gửi Admin duyệt chi <b><Money value={target.plannedAmount} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
+          <p>Gửi Admin duyệt chi <b><Money value={operatorAmount(target)} /></b> về tài khoản nhận tiền của hộ nuôi.</p>
           {needsNote && (
-            <Field label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
+            <Field name="explanationNote" label="Nội dung giải trình bổ sung" required hint="Nêu rõ bằng chứng hoặc thông tin mới sau lần Admin yêu cầu.">
               <TextArea rows={3} maxLength={1000} value={explanationNote} onChange={(e) => setExplanationNote(e.target.value)} />
             </Field>
           )}

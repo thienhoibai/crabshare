@@ -9,7 +9,8 @@ public sealed record PartySiteResponse(long SiteId, string SiteCode, string Site
 
 public sealed record PartyResponse(long PartyId, string PartyCode, string LegalName, string PartyType, string? RegistrationNo,
     string? Representative, string? Phone, string VerificationStatus, string? RejectReason, bool IsPlatform,
-    IReadOnlyList<PartnerRoleResponse> Roles, IReadOnlyList<PartySiteResponse> Sites, bool LegalDossierVerified = false);
+    IReadOnlyList<PartnerRoleResponse> Roles, IReadOnlyList<PartySiteResponse> Sites, bool LegalDossierVerified = false,
+    bool? CanBuyWholesale = null);
 
 public sealed class UpdatePartyRequest
 {
@@ -80,6 +81,7 @@ public sealed class RoleChangeRequest
 
 public sealed class PartyListQuery
 {
+    /// <summary>Tên pháp lý (không phân biệt dấu), số điện thoại, mã đối tác hoặc số đăng ký.</summary>
     [MaxLength(100)] public string? Search { get; set; }
     [RegularExpression("^(Farmer|Investor|Customer|Supplier|OfftakeBuyer)$")] public string? RoleType { get; set; }
     [RegularExpression("^(Unverified|Pending|Verified|Rejected)$")] public string? VerificationStatus { get; set; }

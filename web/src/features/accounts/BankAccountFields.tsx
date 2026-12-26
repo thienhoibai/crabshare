@@ -49,6 +49,7 @@ export function BankAccountFields({ ids, value, errors, badge, holderHint, disab
       <div className="bank-fields__inputs">
         <OptionPicker
           id={ids.bankCode}
+          name="bankCode"
           label="Ngân hàng"
           noun="ngân hàng"
           placeholder="Gõ tên hoặc mã, ví dụ Vietcombank"
@@ -59,7 +60,7 @@ export function BankAccountFields({ ids, value, errors, badge, holderHint, disab
           onChange={(bankCode) => onChange({ bankCode })}
           onBlur={() => onBlur?.('bankCode')}
         />
-        <Field label="Số tài khoản" required htmlFor={ids.accountNo} error={errors.accountNo} descriptionId={`${ids.accountNo}-desc`}>
+        <Field name="accountNo" label="Số tài khoản" required htmlFor={ids.accountNo} error={errors.accountNo} descriptionId={`${ids.accountNo}-desc`}>
           <Input
             id={ids.accountNo}
             value={value.accountNo}
@@ -72,7 +73,7 @@ export function BankAccountFields({ ids, value, errors, badge, holderHint, disab
             disabled={disabled}
           />
         </Field>
-        <Field label="Tên chủ tài khoản" required htmlFor={ids.accountHolderName} error={errors.accountHolderName} hint={holderHint} descriptionId={`${ids.accountHolderName}-desc`}>
+        <Field name="accountHolderName" label="Tên chủ tài khoản" required htmlFor={ids.accountHolderName} error={errors.accountHolderName} hint={holderHint} descriptionId={`${ids.accountHolderName}-desc`}>
           <Input
             id={ids.accountHolderName}
             value={value.accountHolderName}

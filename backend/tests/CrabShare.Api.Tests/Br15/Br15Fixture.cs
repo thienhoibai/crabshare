@@ -4,6 +4,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authentication;
@@ -58,6 +61,9 @@ public class Br15Fixture : IAsyncLifetime
     /// <summary>Cấu hình thêm cho từng bộ test (ví dụ thay đồng hồ, tắt job).</summary>
     protected virtual void Configure(IWebHostBuilder builder) { }
 
+    /// <summary>Bộ test dựng Lô chỉ vài triệu đồng bật cờ này: với mức góp tối thiểu 1 triệu, Lô nhỏ không chia được cho nhiều nhà đầu tư nên không duyệt được.</summary>
+    protected virtual bool SmallBatches => false;
+
     public async Task InitializeAsync()
     {
         await using (var master = new SqlConnection(Master))
@@ -72,6 +78,8 @@ public class Br15Fixture : IAsyncLifetime
             foreach (var batch in Regex.Split(await File.ReadAllTextAsync(file), @"^\s*GO\s*$", RegexOptions.Multiline | RegexOptions.IgnoreCase))
                 if (!string.IsNullOrWhiteSpace(batch))
                     await new SqlCommand(batch, connection) { CommandTimeout = 120 }.ExecuteNonQueryAsync();
+            // Phần lớn ca kiểm thử theo dõi luồng mua chịu của các Lô cũ; ca trả thẳng nhà cung cấp (V117) tự bật bằng SeedPayAsync.
+            await SetSeedPayPolicyAsync(connection, direct: false);
         }
         Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -81,6 +89,7 @@ public class Br15Fixture : IAsyncLifetime
                 .UseSetting("Sourcing:QcResponseTimeoutJob:Enabled", "false")
                 .UseSetting("Holding:HarvestScheduleJob:Enabled", "false")
                 .UseSetting("Quality:HarvestQcJob:Enabled", "false")
+                .UseSetting("Quality:MidCycleVisitJob:Enabled", "false")
                 .UseSetting("Detection:Enabled", "false")
                 .UseSetting("Detection:ModelPath", "")
                 .UseSetting("Storage:Provider", "Local")
@@ -95,7 +104,29 @@ public class Br15Fixture : IAsyncLifetime
             Configure(b);
         });
         AdminId = await CreateUserAsync("Admin", Roles.PlatformAdmin);
+        if (SmallBatches)
+        {
+            await using var db = OpenDb();
+            db.PlatformParameters.Add(new PlatformParameter
+            {
+                ParamKey = ParamKeys.MinContributionVnd, Value = 100_000, CreatedAt = DateTimeOffset.UtcNow,
+                EffectiveFrom = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.FromHours(7)),
+            });
+            await db.SaveChangesAsync();
+        }
     }
+
+    /// <summary>Chọn cách trả tiền cua mà chính sách cho phép: trả thẳng nhà cung cấp hoặc mua chịu qua hộ nuôi.</summary>
+    public async Task SeedPayAsync(bool direct)
+    {
+        await using var connection = new SqlConnection(ConnectionString);
+        await connection.OpenAsync();
+        await SetSeedPayPolicyAsync(connection, direct);
+    }
+
+    private static Task SetSeedPayPolicyAsync(SqlConnection connection, bool direct) => new SqlCommand(
+        $"UPDATE dbo.batch_capital_policy SET allow_direct_supplier_payout = {(direct ? 1 : 0)}, allow_credit_reimburse_payout = {(direct ? 0 : 1)}", connection)
+        .ExecuteNonQueryAsync();
 
     public async Task DisposeAsync()
     {
@@ -154,6 +185,16 @@ public class Br15Fixture : IAsyncLifetime
         db.AppUsers.Add(user);
         await db.SaveChangesAsync();
         return user.UserId;
+    }
+
+    /// <summary>Ghi số CCCD đã xác minh cho nhà đầu tư, như khi eKYC đạt. Lô có giới hạn mỗi người chỉ nhận người đã có số này.</summary>
+    public async Task GiveIdNumberAsync(long userId, string? idNumber = null)
+    {
+        idNumber ??= $"001{Next():D9}";
+        await using var db = OpenDb();
+        var investor = await db.Investors.SingleAsync(i => i.UserId == userId);
+        InvestorIdNumbers.Assign(db, investor, idNumber);
+        await db.SaveChangesAsync();
     }
 
     public async Task<long> PartyIdOfUserAsync(long userId)

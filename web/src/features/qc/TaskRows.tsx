@@ -1,54 +1,28 @@
 /* Hàng việc dùng chung cho trang /qc và ba trang danh sách theo loại việc. Mỗi hàng dẫn tới đúng trang làm việc:
    lịch hẹn trước giao → nhận/từ chối lịch trên PO, kiểm đầu vào → phiếu nhận, duyệt phân hạng → hàng chờ Lô, thăm trại → biên bản. */
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
 import {
-  Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
-  StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
+  ErrorNote, Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
+  StatusBadge, TextArea, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
-import { isPoScheduleTask, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, type ReceiptTask } from './qc'
-
-/** "Lô CS-… · tên Lô" cho dòng phụ của một hàng. */
-function BatchName({ code }: { code: string }) {
-  const head = useBatchHead(code)
-  return <>Lô {code}{head.data ? ` · ${head.data.title}` : ''}</>
-}
+import { isPoScheduleTask, isScheduledVisit, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, useTaskClock, type ReceiptTask } from './qc'
+import VisitScheduleCard from './VisitScheduleCard'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export function ScheduleRow({ task }: { task: QcTaskResponse }) {
   const queryClient = useQueryClient()
   const head = useBatchHead(task.batchCode)
   const [declining, setDeclining] = useState(false)
   const [reason, setReason] = useState('')
-  const [nowMs, setNowMs] = useState(() => Date.now())
   const isReschedule = task.targetType === 'ProcurementOrderReschedule'
   const dueIso = task.responseDueAt ?? task.expiresAt ?? null
+  const nowMs = useTaskClock(dueIso)
   const isExpired = Boolean(dueIso && nowMs >= new Date(dueIso).getTime())
 
-  useEffect(() => {
-    const onFocus = () => {
-      setNowMs(Date.now())
-      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
-    }
-    const id = window.setInterval(() => setNowMs(Date.now()), 15_000)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.clearInterval(id)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [queryClient])
-
-  useEffect(() => {
-    if (!dueIso) return
-    const msLeft = new Date(dueIso).getTime() - Date.now()
-    if (msLeft <= 0 || msLeft > 3_600_000) return
-    const t = window.setTimeout(() => {
-      setNowMs(Date.now())
-      void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
-    }, msLeft + 500)
-    return () => window.clearTimeout(t)
-  }, [dueIso, queryClient])
   const respond = useMutation({
     mutationFn: async (body: RespondQcScheduleRequest) =>
       (await http.post<QcScheduleRespondResponse>(`/api/qc/assignments/${task.assignmentId}/respond`, body)).data,
@@ -56,8 +30,8 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       setDeclining(false)
       setReason('')
       toast(res.decision === 'Accept'
-        ? (isReschedule ? `Đã xác nhận lịch đổi mới cho đơn ${res.poNo}.` : `Đã nhận lịch kiểm đơn ${res.poNo}.`)
-        : (isReschedule ? `Đã từ chối đề nghị đổi lịch đơn ${res.poNo}; lịch cũ vẫn giữ nguyên.` : `Đã từ chối lịch kiểm đơn ${res.poNo}; hệ thống đã chuyển bố trí QC khác.`))
+        ? (isReschedule ? `Đã xác nhận lịch đổi mới cho đơn ${shortCode(res.poNo)}.` : `Đã nhận lịch kiểm đơn ${shortCode(res.poNo)}.`)
+        : (isReschedule ? `Đã từ chối đề nghị đổi lịch đơn ${shortCode(res.poNo)}; lịch cũ vẫn giữ nguyên.` : `Đã từ chối lịch kiểm đơn ${shortCode(res.poNo)}; hệ thống đã chuyển bố trí QC khác.`))
       void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
     },
     onError: (err) => {
@@ -103,7 +77,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
             {task.supplierName && <span className="rd-muted">{task.supplierName}</span>}
           </div>
           <div>
-            Lô {task.batchCode}{head.data ? ` · ${head.data.title}` : ''}
+            <LotName code={task.batchCode} title={head.data?.title} />
           </div>
           {dueIso && (task.responseStatus ?? 'Pending') === 'Pending' && (
             <small className={isExpired ? 'op-danger' : 'rd-muted'}>
@@ -128,7 +102,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
             </small>
           )}
           {(respond.isError || checkIn.isError) && !declining && (
-            <OpNote tone="danger">{errorMessage(respond.error ?? checkIn.error)}</OpNote>
+            <ErrorNote error={respond.error ?? checkIn.error} />
           )}
         </div>
         {(task.responseStatus ?? 'Pending') === 'Pending' ? (
@@ -168,7 +142,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
       {declining && (
         <OpConfirm
           title={isReschedule ? 'Từ chối đề nghị đổi lịch' : 'Từ chối lịch kiểm đầu vào'}
-          sub={`${task.poNo ?? task.batchCode}${slotSummary ? ` · ${slotSummary}` : ''}`}
+          sub={<><LotName code={task.batchCode} title={head.data?.title} />{slotSummary && ` · ${slotSummary}`}</>}
           confirmLabel="Xác nhận từ chối"
           variant="danger"
           pending={respond.isPending}
@@ -182,7 +156,7 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               ? 'Từ chối đề nghị đổi lịch sẽ giữ nguyên lịch hẹn cũ cho đến khi hai bên xử lý.'
               : 'Hệ thống sẽ loại bạn khỏi khung giờ này trên đơn mua và tự phân công lại QC phù hợp khác.'}
           </OpNote>
-          <Field label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
+          <Field name="reason" label="Lý do từ chối lịch" required hint="Ít nhất 3 ký tự">
             <TextArea
               rows={2}
               maxLength={500}
@@ -205,7 +179,7 @@ function IncomingRow({ row }: { row: ReceiptTask }) {
         onClick={() => toast('Chưa tra được số phiếu của việc này. Tải lại trang.', 'info')}
         media={<ClipboardCheck size={24} />}
         title="Phiếu nhận hàng"
-        sub={<BatchName code={task.batchCode} />}
+        sub={<LotName code={task.batchCode} />}
       />
     )
   const done = receipt.acceptedCount + receipt.rejectedCount
@@ -214,8 +188,8 @@ function IncomingRow({ row }: { row: ReceiptTask }) {
     <OpRow
       href={receiptHref(receipt.receiptNo, task.batchCode)}
       media={<ClipboardCheck size={24} />}
-      title={<>{receipt.receiptNo} {isRemote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}</>}
-      sub={<BatchName code={task.batchCode} />}
+      title={<>Phiếu {shortCode(receipt.receiptNo)} {isRemote && <OpBadge tone="info">Kiểm từ xa</OpBadge>}</>}
+      sub={<LotName code={task.batchCode} />}
       mid={isRemote
         ? <StatusBadge kind="receipt" value={receipt.status} />
         : <OpMeter label="Đã kiểm" value={done} max={receipt.declaredCount} display={`${done} / ${receipt.declaredCount} con`} />}
@@ -234,9 +208,9 @@ function GradingRow({ task, count }: { task: QcTaskResponse; count: number }) {
     <OpRow
       href={`/qc/grading/${encodeURIComponent(task.batchCode)}`}
       media={second ? <ShieldCheck size={24} /> : <Ruler size={24} />}
-      title={task.batchCode}
-      sub={[head.data?.title, !second && !task.arrivedAt && task.scheduledDate
-        ? `Hẹn ${formatDate(task.scheduledDate)}${task.scheduledSlotLabel ? ` ${task.scheduledSlotLabel}` : ''}` : null].filter(Boolean).join(' · ')}
+      title={<LotName code={task.batchCode} title={head.data?.title} bare />}
+      sub={!second && !task.arrivedAt && task.scheduledDate
+        ? `Hẹn ${formatDate(task.scheduledDate)}${task.scheduledSlotLabel ? ` ${task.scheduledSlotLabel}` : ''}` : undefined}
       mid={s ? <small>{label('crabType', s.crabType)} · {s.notMeasured} chưa đo · {s.approved} đã duyệt</small> : null}
       end={second
         ? <OpBadge tone="danger">{count} con chờ xác nhận</OpBadge>
@@ -254,8 +228,7 @@ function VisitRow({ task }: { task: QcTaskResponse }) {
     <OpRow
       href={`/qc/site-visits/${task.assignmentId}`}
       media={<MapPin size={24} />}
-      title={task.batchCode}
-      sub={head.data?.title}
+      title={<LotName code={task.batchCode} title={head.data?.title} bare />}
       mid={parts.length > 0 ? <small>{parts.join(' · ')}</small> : null}
     />
   )
@@ -266,6 +239,10 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
   const wantsIncoming = kinds.includes('IncomingInspection')
   const scheduleTasks = wantsIncoming
     ? tasks.filter(isPoScheduleTask)
+    : []
+  // Lịch gần nhất trước: việc cần trả lời hoặc cần đi sớm nằm trên.
+  const visits = kinds.includes('SiteVisit')
+    ? tasks.filter(isScheduledVisit).sort((a, b) => Date.parse(a.slotStartsAt!) - Date.parse(b.slotStartsAt!))
     : []
   const receipts = useIncomingReceipts(wantsIncoming ? tasks : undefined)
 
@@ -285,7 +262,7 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
       return firstOfBatch.map((t) => <GradingRow key={t.assignmentId} task={t} count={list.filter((x) => x.batchCode === t.batchCode).length} />)
     }
     if (kind === 'GradingSession') return list.map((t) => <GradingRow key={t.assignmentId} task={t} count={1} />)
-    if (kind === 'SiteVisit') return list.map((t) => <VisitRow key={t.assignmentId} task={t} />)
+    if (kind === 'SiteVisit') return list.filter((t) => !isScheduledVisit(t)).map((t) => <VisitRow key={t.assignmentId} task={t} />)
     return []
   }
 
@@ -297,6 +274,12 @@ export function TaskGroups({ tasks, kinds, titles = false }: { tasks: QcTaskResp
           <div className="op-stack">
             {scheduleTasks.map((t) => <ScheduleRow key={t.assignmentId} task={t} />)}
           </div>
+        </section>
+      )}
+      {visits.length > 0 && (
+        <section key="VisitSchedule" className="op-stack" style={{ gap: 8 }}>
+          <p className="rd-eyebrow">Lịch thăm trại ({visits.length})</p>
+          {visits.map((t) => <VisitScheduleCard key={t.assignmentId} task={t} />)}
         </section>
       )}
       {kinds.map((kind) => {

@@ -1,12 +1,12 @@
 /* Ba trang giấy tờ của nhà đầu tư: /investor/decisions (biểu quyết tập thể của các Lô đã chốt vốn), /investor/contracts (hợp đồng góp vốn),
    /investor/settlements và /investor/settlements/:id (bảng quyết toán đã công bố, góp ý trong hạn). */
-import type { ContractResponse, ContractSummary, DecisionResponse, SettlementFeedbackRequest, SettlementResponse, SettlementSummary } from '../src/shared/api/api.gen'
+import type { ContractResponse, DecisionResponse, SettlementFeedbackRequest, SettlementResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, LEGAL_NOTICE, OPEN, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
+  DONE, LEGAL_NOTICE, OPEN, PDF, RUN, closed, contractDetail, contractToSign, contracts, decisionOpen, decisionPassed, fact, investor, mockInvestor, more, panel,
   running, settlementDone, settlementPaid, viDateTime,
 } from './support/investor'
-import { contractListReply, settlementSummaryListReply } from './support/lists'
+import { contractListReply, settlementSummaryListReply, type ContractRow } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -32,7 +32,7 @@ test.describe('biểu quyết', () => {
     await expect(openTab).toContainText('1')
     const current = panel(page, `Thanh lý sớm, Lô ${RUN}`)
     await expect(current.getByText(decisionOpen.proposal)).toBeVisible()
-    await expect(page.getByText('Bán phần dư')).toHaveCount(0)
+    await expect(page.getByText('Cua chưa bán hết')).toHaveCount(0)
 
     await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()
     await page.getByRole('dialog', { name: 'Biểu quyết: Tiếp tục nuôi' }).getByRole('button', { name: 'Gửi phiếu tiếp tục nuôi' }).click()
@@ -44,9 +44,9 @@ test.describe('biểu quyết', () => {
     expect(api.sent('POST', path).map((c) => c.body)).toEqual([expect.objectContaining({ choice: 'No' })])
 
     await page.getByRole('tab', { name: 'Đã kết thúc' }).click()
-    const past = panel(page, `Bán phần dư, Lô ${RUN}`)
+    const past = panel(page, `Cua chưa bán hết, Lô ${RUN}`)
     await expect(past.getByText('Thông qua', { exact: true })).toBeVisible()
-    await expect(past.getByText('Bạn đã chọn: Đồng ý')).toBeVisible()
+    await expect(past.getByText('Bạn đã chọn: Giảm giá, bán thêm trên web')).toBeVisible()
     await expect(page.getByText('Thanh lý sớm')).toHaveCount(0)
 
     // Chỉ hỏi biểu quyết của Lô đã chốt vốn (RUN, DONE), không hỏi Lô còn gọi vốn.
@@ -56,22 +56,26 @@ test.describe('biểu quyết', () => {
 
   test('bán cua chưa có người mua: thẻ nói rõ còn bao nhiêu cua, tình hình Lô và hệ quả của từng lựa chọn', async ({ page, api }) => {
     const surplus: DecisionResponse = {
-      ...decisionOpen, kind: 'SurplusSale', proposal: 'Lô đã hết hạn bán trên web mà còn cua chưa có người mua.', yesVoters: 1, noVoters: 0,
+      ...decisionOpen, kind: 'SurplusSale', proposal: 'Lô sắp hết hạn bán trên web mà còn cua chưa có người mua.', yesVoters: 1, noVoters: 0,
       facts: {
         title: 'Lô thử', status: 'Selling', crabType: 'MeatCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 50_000_000,
-        totalCrabs: 40, soldCrabs: 23, deadCrabs: 2, sellingStartedAt: decisionPassed.openedAt, salesCloseAt: decisionPassed.closesAt, adminReviewHours: 24,
+        totalCrabs: 40, soldCrabs: 23, deadCrabs: 2, sellingStartedAt: decisionPassed.openedAt, salesCloseAt: decisionPassed.closesAt, adminReviewHours: 24, discountPct: 20, discountDays: 7,
         unsold: [{ sizeCode: 'L', below: false, crabs: 15, kg: 4.8, listPricePerKg: 400_000 }],
       },
     }
     api.get(`/api/batches/${RUN}/decisions`, () => [surplus])
     api.get('/api/specs', () => [])
     await page.goto('/investor/decisions')
-    const card = panel(page, `Bán 15 con cua chưa có người mua, Lô ${RUN}`)
+    const card = panel(page, `15 con cua chưa có người mua, Lô ${RUN}`)
     await expect(card).toContainText('15/40 con')
     await expect(card).toContainText('3 nhà đầu tư')
     await expect(card).toContainText(`khoảng ${vnd(1_920_000)}`)
-    await expect(card.getByRole('heading', { name: 'Nếu đồng ý', exact: true })).toBeVisible()
-    await expect(card).toContainText('Quản trị viên xem xét trong 24 giờ')
+    await expect(card.getByRole('heading', { name: 'Nếu giảm giá, bán thêm trên web', exact: true })).toBeVisible()
+    await expect(card).toContainText('giảm 20% và bán thêm 7 ngày trên trang mua sỉ')
+    await expect(card.getByRole('heading', { name: 'Nếu dừng bán, chia cua', exact: true })).toBeVisible()
+    await expect(card).toContainText('chia cho nhà đầu tư theo tỷ lệ vốn')
+    await expect(card).toContainText('Hoà hoặc không ai bỏ phiếu thì giảm giá.')
+    await expect(card).not.toContainText('ngoài web')
     await expect(card).toContainText('40%, 1 người')
   })
 
@@ -103,12 +107,12 @@ test.describe('biểu quyết', () => {
 
 test.describe('hợp đồng', () => {
   test('mở sẵn hợp đồng đang chờ tôi ký; đồng ý rồi xác nhận ký thì danh sách và hợp đồng cùng chuyển sang đủ chữ ký', async ({ page, api }) => {
-    let list: ContractSummary[] = contracts
+    let list: ContractRow[] = contracts
     let detail: ContractResponse = contractDetail(contractToSign)
     api.get('/api/me/contracts/paged', contractListReply(() => list, 'Investor'))
     api.get('/api/contracts/731', () => detail)
     api.post('/api/contracts/731/sign', () => {
-      const signed: ContractSummary = { ...contractToSign, status: 'FullySigned', nextSigner: null, fullySignedAt: daysFromNow(0) }
+      const signed: ContractRow = { ...contractToSign, status: 'FullySigned', nextSigner: null, fullySignedAt: daysFromNow(0) }
       list = contracts.map((c) => (c.contractId === 731 ? signed : c))
       return (detail = contractDetail(signed))
     })
@@ -183,6 +187,17 @@ test.describe('hợp đồng', () => {
   })
 })
 
+test('hợp đồng Lô mới đã hết giờ giữ chỗ (nhóm chờ bên kia): không mời ký, không tự mở', async ({ page, api }) => {
+  const lapsed: ContractRow = { ...contractToSign, status: 'Draft', contributionStatus: 'Reserved', group: 'AwaitingOther' }
+  api.get('/api/me/contracts/paged', contractListReply([lapsed], 'Investor'))
+  await page.goto('/investor/contracts')
+  const row = page.getByRole('row').filter({ hasText: lapsed.contractNo })
+  await expect(row.getByRole('button', { name: 'Xem', exact: true })).toBeVisible()
+  await expect(page.getByText('Tới lượt bạn ký')).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: `Hợp đồng ${lapsed.contractNo}` })).toHaveCount(0)
+  expect(api.sent('GET', /^\/api\/contracts\//)).toEqual([])
+})
+
 test.describe('quyết toán', () => {
   /** Bảng của Lô RUN vừa công bố, còn 5 ngày góp ý. */
   const proposed: SettlementResponse = {
@@ -203,7 +218,7 @@ test.describe('quyết toán', () => {
 
     const rows = page.getByRole('row').filter({ has: page.getByRole('cell') })
     await expect(rows).toHaveCount(2)
-    await expect(rows.nth(0)).toContainText(RUN)
+    await expect(rows.nth(0)).toContainText(running.batch.title)
     await expect(rows.nth(0)).toContainText('Đang lấy góp ý')
     await expect(rows.nth(0)).toContainText(vnd(31_140_000))
     await expect(rows.nth(0)).toContainText(`Tới ${viDateTime(proposedRow.feedbackDeadline!)}`)
@@ -225,7 +240,7 @@ test.describe('quyết toán', () => {
   test('sao kê đã chi trả: bốn số của tôi, các bước tính của Lô và dòng của tôi; hết hạn thì không còn góp ý', async ({ page, api }) => {
     await page.goto('/investor/settlements/31')
     await expect(page.getByRole('heading', { name: closed.batch.title, level: 1 })).toBeVisible()
-    await expect(page.getByText(`${DONE}, lần tính 1`)).toBeVisible()
+    await expect(page.getByText('Lần tính 1', { exact: true })).toBeVisible()
     await expect(page.getByRole('main').getByText('Đã chi trả', { exact: true })).toBeVisible()
 
     await expect(fact(page, 'Vốn hoàn')).toContainText(vnd(20_000_000))
@@ -302,4 +317,69 @@ test.describe('quyết toán', () => {
     await expect(page.getByRole('alert')).toContainText('Không tìm thấy bảng quyết toán.')
     await expect(page.getByText('Tôi thực nhận')).toHaveCount(0)
   })
+})
+
+test('Lô mới: đã ký mà chưa trả thì trang hợp đồng nói bước tiếp theo là chuyển khoản', async ({ page, api }) => {
+  const mine: ContractRow = { ...contractToSign, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
+  api.get('/api/me/contracts/paged', contractListReply([mine], 'Investor'))
+  api.get(`/api/contracts/${mine.contractId}`, contractDetail(mine, {
+    canSign: false,
+    signatures: [{ role: 'Investor', order: 2, signerName: mine.investorName, signedAt: mine.createdAt, signedHash: 'b2'.repeat(32), providerReference: 'SIG-IV-1' }],
+  }))
+  api.get(`/api/contracts/${mine.contractId}/file`, PDF)
+  await page.goto(`/investor/contracts?id=${mine.contractId}`)
+  await expect(page.getByText('Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.')).toBeVisible()
+  await expect(page.getByText(/Chờ người nuôi ký/)).toHaveCount(0)
+  await expect(page.getByRole('table').getByText('Chờ bạn chuyển khoản', { exact: true })).toBeVisible()
+  await expect(fact(page, 'Trạng thái')).toContainText('Chờ bạn chuyển khoản')
+  await expect(page.getByRole('link', { name: 'Chuyển khoản' })).toHaveAttribute('href', `/investor/contribute/${mine.batchCode}`)
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveCount(0)
+})
+
+test('Lô mới: người nuôi quá hạn ký thì trang hợp đồng có đường tới chỗ rút lại', async ({ page, api }) => {
+  const mine: ContractRow = { ...contractToSign, status: 'InvestorSigned', nextSigner: 'Operator', contributionStatus: 'Reserved' }
+  let overdue = false
+  api.get('/api/me/contracts/paged', contractListReply([mine], 'Investor'))
+  api.get(`/api/contracts/${mine.contractId}`, () => contractDetail(mine, {
+    canSign: false, canWithdraw: overdue,
+    signatures: [{ role: 'Investor', order: 2, signerName: mine.investorName, signedAt: mine.createdAt, signedHash: 'b2'.repeat(32), providerReference: 'SIG-IV-1' }],
+  }))
+  api.get(`/api/contracts/${mine.contractId}/file`, PDF)
+  await page.goto(`/investor/contracts?id=${mine.contractId}`)
+  await expect(page.getByText(/Chờ người nuôi ký là hợp đồng đủ chữ ký/)).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveCount(0)
+
+  overdue = true
+  await page.reload()
+  await expect(page.getByRole('link', { name: 'Xem và rút lại' })).toHaveAttribute('href', `/investor/contribute/${mine.batchCode}`)
+})
+
+test('ký bị từ chối ở trang hợp đồng thì báo lý do và tải lại hợp đồng', async ({ page, api }) => {
+  let row: ContractRow = { ...contractToSign, status: 'Draft', nextSigner: 'Investor', contributionStatus: 'Reserved' }
+  api.get('/api/me/contracts/paged', (call) => contractListReply([row], 'Investor')(call))
+  api.get(`/api/contracts/${row.contractId}`, () => contractDetail(row, { signatures: [] }))
+  api.get(`/api/contracts/${row.contractId}/file`, PDF)
+  api.post(`/api/contracts/${row.contractId}/sign`, () => {
+    row = { ...row, status: 'Void', nextSigner: null, contributionStatus: 'Expired' }
+    return reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' })
+  })
+  await page.goto(`/investor/contracts?id=${row.contractId}`)
+  await page.getByRole('checkbox', { name: 'Tôi đã đọc và đồng ý toàn bộ nội dung hợp đồng.' }).check()
+  await page.getByRole('button', { name: 'Xác nhận ký' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
+  await expect(page.getByText('Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.').first()).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xác nhận ký' })).toHaveCount(0)
+})
+
+test('hợp đồng của Lô đã đóng gọi vốn hiện số liệu Phụ lục 3', async ({ page, api }) => {
+  const signed = contracts.find((c) => c.contractId === 412)!
+  api.get('/api/contracts/412', contractDetail(signed, {
+    capitalConfirmation: { closedAt: daysFromNow(-20), confirmedCapital: 160_000_000, amount: 20_000_000, sharePct: 12.5, fundedQuantity: 1_230, oddRefund: 12_500 },
+  }))
+  await page.goto('/investor/contracts?id=412')
+  const annex = page.getByRole('region', { name: 'Phụ lục 3. Xác nhận chốt vốn' })
+  await expect(annex).toContainText(vnd(160_000_000))
+  await expect(annex).toContainText('12,5%')
+  await expect(annex).toContainText('1.230 con')
+  await expect(annex).toContainText(vnd(12_500))
 })

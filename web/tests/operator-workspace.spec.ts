@@ -12,7 +12,7 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'OperatorMember')
 })
 
-const T = { overview: 'Tổng quan', cost: 'Chi phí', sourcing: 'Nguồn cua', holding: 'Lưu nuôi', log: 'Nhật ký', devices: 'Thiết bị', harvest: 'Thu hoạch và phân hạng', delivery: 'Đặt trước và giao hàng', sales: 'Bán có hoá đơn', money: 'Giải ngân và quyết toán' }
+const T = { overview: 'Tổng quan', cost: 'Chi phí', sourcing: 'Nguồn cua', holding: 'Lưu nuôi', log: 'Nhật ký', devices: 'Thiết bị', harvest: 'Thu hoạch và phân hạng', delivery: 'Đặt trước và giao hàng', money: 'Giải ngân và quyết toán' }
 
 /** Trạng thái Lô → các mục phải hiện, đúng thứ tự trên màn hình. */
 const CASES: { name: string; lot: Partial<BatchResponse>; badge: string; tabs: string[] }[] = [
@@ -27,12 +27,12 @@ const CASES: { name: string; lot: Partial<BatchResponse>; badge: string; tabs: s
     name: 'Lô đang lưu nuôi', lot: { status: 'InProduction' }, badge: 'Đang lưu nuôi',
     tabs: [T.overview, T.cost, T.sourcing, T.holding, T.log, T.devices, T.harvest, T.delivery, T.money],
   },
-  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch & phân hạng', tabs: Object.values(T).filter((t) => t !== T.sales) },
+  { name: 'Lô đang thu hoạch', lot: { status: 'Harvesting' }, badge: 'Đang thu hoạch & phân hạng', tabs: Object.values(T) },
   {
     name: 'Lô A không lưu nuôi đang bán', lot: { status: 'Selling', batchMode: 'A', hasHolding: false, holdingDays: null }, badge: 'Đã phân hạng · Đang bán',
     tabs: [T.overview, T.cost, T.sourcing, T.harvest, T.delivery, T.money],
   },
-  { name: 'Lô đã đóng', lot: { status: 'Closed' }, badge: 'Đã đóng', tabs: Object.values(T).filter((t) => t !== T.sales) },
+  { name: 'Lô đã đóng', lot: { status: 'Closed' }, badge: 'Đã đóng', tabs: Object.values(T) },
   { name: 'Lô đã huỷ', lot: { status: 'Cancelled', cancelReason: 'Không gọi đủ vốn tối thiểu' }, badge: 'Đã huỷ', tabs: [T.overview, T.cost] },
 ]
 
@@ -48,25 +48,21 @@ for (const c of CASES) {
   })
 }
 
-test('mục Bán có hoá đơn chỉ hiện khi Lô có cua để bán theo cách này; mở thẳng đường dẫn vẫn vào được', async ({ page, api }) => {
+test('không còn mục Bán có hoá đơn; đường dẫn cũ mở mục giao hàng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Selling' }))
   await page.goto(HOME)
   await expect(batchTabs(page).getByRole('link', { name: T.delivery })).toBeVisible()
-  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toHaveCount(0)
+  await expect(batchTabs(page).getByRole('link', { name: 'Bán có hoá đơn' })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: 'Bán có hoá đơn' })).toHaveCount(0)
 
   await page.goto(`${HOME}/sales`)
-  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toHaveAttribute('aria-current', 'page')
-
-  // Có cua dưới chuẩn đã duyệt thì mục hiện ở hàng mục như thường.
-  api.get(`/api/batches/${CODE}/sellable-crabs`, [{ crabCode: 'C-000101', specCode: 'RC-L-G1', finalSize: 'L', finalGrade: 'BELOW', isSubstandard: true, weightG: 400, inventoryStatus: 'Graded', fixedPricePerKg: 382_500 }])
-  await page.goto(HOME)
-  await expect(batchTabs(page).getByRole('link', { name: T.sales })).toBeVisible()
+  await expect(batchTabs(page).getByRole('link', { name: T.delivery })).toHaveAttribute('aria-current', 'page')
 })
 
 test('đầu trang ghi mã Lô, loại cua, phương thức và trạng thái', async ({ page }) => {
   await page.goto(HOME)
   const heading = page.locator('.op-heading')
-  await expect(heading.getByText(`${CODE} · Cua gạch`)).toBeVisible()
+  await expect(heading.getByText('Cua gạch', { exact: true })).toBeVisible()
   await expect(heading.getByText('Lô P · góp vốn')).toBeVisible()
   await expect(heading.getByText('Đang thu hoạch')).toBeVisible()
   await expect(heading.getByRole('link', { name: 'Lô của tôi' })).toHaveAttribute('href', '/operator/batches')

@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { MapPin, Scale } from '../../shared/ui/icons'
 import type { BatchGradingSummary, DeviceResponse, GradingCheckInResult, HarvestVisitView, QcTaskResponse, SessionResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBtn, OpEmpty, OpLoading, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
+  ErrorNote, Field, OpBtn, OpEmpty, OpLoading, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
 } from '../../shared/ui/console'
 import { BatchWeighingHistory, type WeighingHistoryPage } from '../operator/devices/BatchWeighingHistory'
 import { GradeAiOpenSessionForm } from '../operator/devices/GradeAiOpenSessionForm'
@@ -21,6 +21,7 @@ import '../operator/devices/devices.css'
 import { ManualGradingFlow, type ManualContext } from './ManualGradingFlow'
 import { waitingStock } from './manualGrading'
 import { QcLocationCard } from './parts'
+import { LotName } from '../../shared/lots/lots'
 
 type WeighBatch = { batchCode: string; hasHolding: boolean; status: string }
 
@@ -35,7 +36,7 @@ function CheckIn({ batchCode, task }: { batchCode: string; task: QcTaskResponse 
   return (
     <OpPanel title="Điểm danh tại trại" subtitle="Tới nơi rồi mới bấm. Sau khi điểm danh bạn mới cân được cua của lô này." accent>
       <QcLocationCard location={task.location} kind="GradingSession" heading={false} />
-      {checkIn.isError && <OpNote tone="danger">{errorMessage(checkIn.error)}</OpNote>}
+      <ErrorNote error={checkIn.error} />
       <OpBtn full disabled={checkIn.isPending} onClick={() => checkIn.mutate()}>
         <MapPin size={17} /> {checkIn.isPending ? 'Đang ghi…' : 'Tôi đã có mặt tại trại'}
       </OpBtn>
@@ -69,7 +70,7 @@ function StationWeigh({ batch, station, devicesPath, measured, activeOpen, onCha
         if (current.busy) return <OpNote tone="warn">Trạm {station.deviceCode} đang phục vụ hộ khác. Chờ họ xong, hoặc chuyển sang cân tay.</OpNote>
         if (current.id && (current.mode !== 'Grading' || current.reference !== batch.batchCode)) return (
           <OpNote tone="warn">
-            Trạm {station.deviceCode} đang {current.mode === 'Intake' ? 'cân nhập cua' : `cân lô ${current.reference}`}. Nhờ người nuôi bấm “Kết thúc lượt” trong mục Thiết bị, hoặc chuyển sang cân tay.
+            Trạm {station.deviceCode} đang {current.mode === 'Intake' ? 'cân nhập cua' : <>cân <LotName code={current.reference ?? ''} /></>}. Nhờ người nuôi bấm “Kết thúc lượt” trong mục Thiết bị, hoặc chuyển sang cân tay.
           </OpNote>
         )
         if (!current.id) return (
@@ -87,7 +88,7 @@ function StationWeigh({ batch, station, devicesPath, measured, activeOpen, onCha
             <StationRuntime key={station.deviceCode} code={station.deviceCode} devicesPath={devicesPath} mode="Grading"
               onStateChange={onRuntime} showConnection={false} controls={
                 <>
-                  <div className="ga-start-top"><h2>Bắt đầu lượt đo · {batch.batchCode}</h2></div>
+                  <div className="ga-start-top"><h2>Bắt đầu lượt đo · <LotName code={batch.batchCode} /></h2></div>
                   {ready
                     ? <GradeAiOpenSessionForm key={station.deviceCode} batch={batch} stationCode={station.deviceCode} measured={measured}
                         activeOpen={activeOpen} busy={!!(runtime?.fresh && runtime.state?.busy)} onOpened={onChanged} onInspect={onInspect} />

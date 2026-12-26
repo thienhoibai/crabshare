@@ -12,9 +12,11 @@ import type {
   CancelBatchRequest,
   MoneySummaryResponse,
   RejectBatchRequest,
+  SupplierAccountResponse,
   VerifySupplierTermsRequest,
 } from '../../shared/api/api.gen'
 import { openFile } from '../../shared/api/hooks'
+import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
 import { BatchSectionPicker, reviewIssuesReady } from '../../shared/batch/batchReviewSections'
 import { Field, Input, OpBtn, OpConfirm, OpFacts, OpNote, OpPanel, formatDate, formatVnd, useGet, useSend } from '../../shared/ui/console'
 import { ReasonField, localToIso, toLocalInput, type AdminBatch } from './adminPartA'
@@ -42,6 +44,10 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     undefined,
     { retry: false },
   )
+
+  // Lô trả thẳng: máy chủ chỉ cho duyệt khi tài khoản nhà cung cấp đã xác minh.
+  const payeeId = b.status === 'PendingApproval' && paysSupplierDirectly(b) ? b.supplierTerms?.supplierPartyId : null
+  const supplierAccount = useGet<SupplierAccountResponse>(payeeId ? `/api/admin/parties/${payeeId}/payout-account` : null, undefined, { retry: false })
 
   const approve = useSend<AdminBatch, ApproveBatchRequest>('post', `${adminPath}/approve`, {
     success: 'Đã duyệt Lô.',
@@ -124,6 +130,8 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
     b.offers.length === 0 && 'chào giá',
     !isP && !b.offtakeBuyer && 'bên cam kết thu mua',
     isSingleSupplierV2 && !st?.supplierPartyId && 'nhà cung cấp cua đầu vào',
+    supplierAccount.isSuccess && !supplierAccount.data.verified
+      && (supplierAccount.data.proposed?.state === 'Pending' ? 'xác minh tài khoản nhà cung cấp (phần Tài khoản nhận tiền cua bên dưới)' : 'tài khoản nhà cung cấp (yêu cầu hộ nuôi khai lại)'),
   ].filter((m): m is string => !!m)
   const priceExpiresBeforeReceipt = isSingleSupplierV2 && !!st?.priceValidUntil && !!effectiveReceiptDay && st.priceValidUntil < effectiveReceiptDay
 
@@ -274,7 +282,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'approve' && (
         <OpConfirm
           title="Duyệt Lô"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Duyệt"
           wide
           pending={approve.isPending}
@@ -296,7 +304,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           {isP ? (
             <>
               <div className="op-form__row">
-                <Field label="Mở gọi vốn lúc" required error={openAtError}>
+                <Field name="fundingOpenAt" label="Mở gọi vốn lúc" required error={openAtError}>
                   <Input
                     type="datetime-local"
                     value={openAt}
@@ -304,7 +312,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                     onChange={(e) => setOpenAt(e.target.value)}
                   />
                 </Field>
-                <Field
+                <Field name="fundingDeadline"
                   label="Hạn gọi vốn"
                   required
                   hint={
@@ -323,7 +331,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                   />
                 </Field>
               </div>
-              <Field
+              <Field name="expectedReceiptDate"
                 label="Ngày nhận cua dự kiến (tuỳ chọn chỉnh tay)"
                 hint="Bỏ trống để hệ thống tự cộng số ngày chuẩn bị bắt cua sau khi chốt vốn."
                 error={overrideReceiptError}
@@ -337,7 +345,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
               </Field>
             </>
           ) : (
-            <Field
+            <Field name="preorderDeadline"
               label="Hạn nhận đặt trước (tuỳ chọn)"
               hint="Lô T/A không mở đặt trước cho khách cũ trước QC; chỉ nhập nếu cần lưu mốc tham chiếu."
               error={preorderDeadlineError}
@@ -358,7 +366,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {(dialog === 'reject' || dialog === 'revise') && (
         <OpConfirm
           title={dialog === 'reject' ? 'Từ chối Lô' : 'Yêu cầu sửa lại Lô'}
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel={dialog === 'reject' ? 'Từ chối' : 'Gửi yêu cầu sửa'}
           variant={dialog === 'reject' ? 'danger' : 'primary'}
           pending={dialog === 'reject' ? reject.isPending : revise.isPending}
@@ -377,7 +385,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'submit' && (
         <OpConfirm
           title="Gửi Lô đi duyệt"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Gửi duyệt"
           pending={submit.isPending}
           error={submit.error}
@@ -389,7 +397,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'openEarly' && (
         <OpConfirm
           title="Mở Lô sớm (đã đủ 100% vốn)"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Mở Lô ngay"
           pending={openEarly.isPending}
           error={openEarly.error}
@@ -406,7 +414,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
       {dialog === 'cancel' && (
         <OpConfirm
           title="Huỷ Lô"
-          sub={`${b.batchCode} · ${b.title}`}
+          sub={b.title}
           confirmLabel="Huỷ Lô"
           variant="danger"
           pending={cancel.isPending}

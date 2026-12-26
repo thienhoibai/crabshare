@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../../../shared/survival.dart';
+import '../../account/data/payout_repository.dart';
 import '../../investor/data/device_repository.dart';
 import '../../investor/data/settlement_repository.dart';
 import '../batches/ras_batch_model.dart';
@@ -119,6 +120,8 @@ abstract interface class OperatorExtendedRepository {
     required String reason,
   });
   Future<BatchSupplierPayablesModel> supplierPayablesSummary(String batchCode);
+  Future<SupplierAccountModel> supplierAccount(String batchCode);
+  Future<SupplierAccountModel> saveSupplierAccount(String batchCode, PayoutInput input);
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -197,7 +200,7 @@ abstract interface class OperatorExtendedRepository {
   Future<StationCommandStatus?> wifiStatus(String deviceCode);
   Future<StationCommandStatus> saveStationWifi(String deviceCode, {required String ssid, required String password});
 
-  // Đơn đặt trước, Báo giá giao xa, Khiếu nại, Bán trực tiếp
+  // Đơn đặt trước, Báo giá giao xa, Khiếu nại
   Future<Paged<OperatorPreorderItem>> preorders({String batchCode = '', int page = 1, int pageSize = 50});
   Future<List<DeliveryQuoteRequestItem>> deliveryQuotes();
   Future<DeliveryQuoteRequestItem> decideDeliveryQuote(
@@ -209,22 +212,6 @@ abstract interface class OperatorExtendedRepository {
   Future<List<OperatorClaimItem>> claims();
   Future<OperatorClaimItem> claimDetail(String claimNo);
   Future<OperatorClaimItem> respondClaim(String claimNo, {required bool accept, required String response, double? refundKg});
-
-  Future<List<SellableCrabItem>> sellableCrabs(String batchCode);
-  Future<List<DirectSaleItem>> directSales(String batchCode);
-  Future<DirectSaleItem> directSaleDetail(String orderNo);
-  Future<DirectSaleItem> createInvoicedSale(
-    String batchCode, {
-    required String saleReason,
-    required String buyerName,
-    String? buyerPhone,
-    required List<String> crabCodes,
-    required double kg,
-    required int pricePerKg,
-    String? sourceOrderNo,
-  });
-  Future<DirectSaleItem> createFinalOrder(String batchCode, {required double kg, required int pricePerKg});
-  Future<DirectSaleItem> cancelDirectSale(String orderNo, {required String reason});
 
   // Giải ngân, Hợp đồng, Quyết toán, Chi phí, Biểu quyết, Thăm trại
   Future<List<MilestoneTrancheItem>> tranches();
@@ -273,6 +260,7 @@ abstract interface class OperatorExtendedRepository {
     String batchCode, {
     int? termsVersion,
     bool? supplierTermsConfirmed,
+    String? contractReadVersion,
   });
   Future<BatchDetailModel> cancelBatch(String batchCode, String reason);
   Future<ContractPreviewContent> contractPreviewContent(String batchCode);
@@ -635,6 +623,14 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       BatchSupplierPayablesModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-payables'));
 
   @override
+  Future<SupplierAccountModel> supplierAccount(String batchCode) async =>
+      SupplierAccountModel.fromJson(await dio.getJson('${_b(batchCode)}/supplier-account'));
+
+  @override
+  Future<SupplierAccountModel> saveSupplierAccount(String batchCode, PayoutInput input) async =>
+      SupplierAccountModel.fromJson(await dio.putJson('${_b(batchCode)}/supplier-account', data: input.toJson()));
+
+  @override
   Future<ProcurementOrderItem> createProcurementOrder(
     String batchCode, {
     required int supplierPartyId,
@@ -963,55 +959,6 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
       );
 
   @override
-  Future<List<SellableCrabItem>> sellableCrabs(String batchCode) async => [
-    for (final j in await dio.getList('${_b(batchCode)}/sellable-crabs')) SellableCrabItem.fromJson(j),
-  ];
-
-  @override
-  Future<List<DirectSaleItem>> directSales(String batchCode) async => [
-    for (final j in await dio.getList('${_b(batchCode)}/direct-sales')) DirectSaleItem.fromJson(j),
-  ];
-
-  @override
-  Future<DirectSaleItem> directSaleDetail(String orderNo) async =>
-      DirectSaleItem.fromJson(await dio.getJson('/api/direct-sales/${Uri.encodeComponent(orderNo)}'));
-
-  @override
-  Future<DirectSaleItem> createInvoicedSale(
-    String batchCode, {
-    required String saleReason,
-    required String buyerName,
-    String? buyerPhone,
-    required List<String> crabCodes,
-    required double kg,
-    required int pricePerKg,
-    String? sourceOrderNo,
-  }) async => DirectSaleItem.fromJson(
-    await dio.postJson(
-      '${_b(batchCode)}/invoiced-sales',
-      data: {
-        'saleReason': saleReason,
-        'buyerName': buyerName,
-        'buyerPhone': ?buyerPhone,
-        'crabCodes': crabCodes,
-        'kg': kg,
-        'pricePerKg': pricePerKg,
-        'sourceOrderNo': ?sourceOrderNo,
-      },
-    ),
-  );
-
-  @override
-  Future<DirectSaleItem> createFinalOrder(String batchCode, {required double kg, required int pricePerKg}) async => DirectSaleItem.fromJson(
-    await dio.postJson('${_b(batchCode)}/final-order', data: {'kg': kg, 'pricePerKg': pricePerKg}),
-  );
-
-  @override
-  Future<DirectSaleItem> cancelDirectSale(String orderNo, {required String reason}) async => DirectSaleItem.fromJson(
-    await dio.postJson('/api/direct-sales/${Uri.encodeComponent(orderNo)}/cancel', data: {'reason': reason}),
-  );
-
-  @override
   Future<List<MilestoneTrancheItem>> tranches() async => [
     for (final j in await dio.getList('/api/operator/tranches')) MilestoneTrancheItem.fromJson(j),
   ];
@@ -1158,11 +1105,16 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
     String batchCode, {
     int? termsVersion,
     bool? supplierTermsConfirmed,
+    String? contractReadVersion,
   }) async => BatchDetailModel.fromJson(
     await dio.postJson(
       '${_b(batchCode)}/submit',
       data: termsVersion != null || supplierTermsConfirmed != null
-          ? {'termsVersion': ?termsVersion, 'supplierTermsConfirmed': ?supplierTermsConfirmed}
+          ? {
+              'termsVersion': ?termsVersion,
+              'supplierTermsConfirmed': ?supplierTermsConfirmed,
+              'contractReadVersion': ?contractReadVersion,
+            }
           : null,
     ),
   );
@@ -1182,6 +1134,11 @@ class ApiOperatorExtendedRepository implements OperatorExtendedRepository {
 final operatorProfileProvider = FutureProvider.autoDispose<OperatorProfile?>((ref) {
   ref.watch(farmAccountProvider);
   return ref.watch(operatorExtendedRepositoryProvider).myProfile();
+}, retry: (_, _) => null);
+
+final supplierAccountProvider = FutureProvider.autoDispose.family<SupplierAccountModel, String>((ref, batchCode) {
+  ref.watch(farmAccountProvider);
+  return ref.watch(operatorExtendedRepositoryProvider).supplierAccount(batchCode);
 }, retry: (_, _) => null);
 
 final operatorDevicesProvider = FutureProvider.autoDispose<List<OperatorDeviceItem>>((ref) {

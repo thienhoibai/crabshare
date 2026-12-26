@@ -75,8 +75,8 @@ void main() {
     expect(log.batchCode, 'CS-P1');
     expect(server.requests.last.method, 'POST');
     expect(server.requests.last.path, '/api/batches/CS-P1/production-logs');
-    // Máy chủ từ chối trường lạ: chỉ gửi năm trường này.
-    expect(server.requests.last.data, {'ph': 8.0, 'waterTempC': 27.6, 'salinityPpt': 15.3, 'feedKg': 0.725, 'note': 'Thay nước'});
+    // Máy chủ nhận feedMode và chỉ số thủ công (chỉ gửi các trường khác null).
+    expect(server.requests.last.data, {'feedMode': 'Actual', 'ph': 8.0, 'waterTempC': 27.6, 'salinityPpt': 15.3, 'feedKg': 0.725, 'note': 'Thay nước'});
   });
 
   test('ghi xong thì tải lại tình trạng hôm nay; lỗi tải số đo cảm biến không chặn việc ghi', () async {

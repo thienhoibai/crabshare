@@ -73,6 +73,7 @@ public static class ParamKeys
     public const string HarvestCheckInEarlyMinutes = "HarvestCheckInEarlyMinutes";
     public const string HarvestLocationMaxAgeSeconds = "HarvestLocationMaxAgeSeconds";
     public const string HarvestLocationMaxAccuracyM = "HarvestLocationMaxAccuracyM";
+    public const string MidCycleVisitAutoAssignEnabled = "MidCycleVisitAutoAssignEnabled";
     public const string DispatchWeightTolerancePct = "DispatchWeightTolerancePct";
     public const string TransportLossAlertPct = "TransportLossAlertPct";
     public const string LiquidationMinTurnoutPct = "LiquidationMinTurnoutPct";
@@ -89,6 +90,16 @@ public static class ParamKeys
     public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
     public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
     public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
+    public const string MaxInvestorsPerBatch = "MaxInvestorsPerBatch";
+    public const string MaxInvestorPct = "MaxInvestorPct";
+    public const string WholesaleLastPackCrabs = "WholesaleLastPackCrabs";
+    public const string SurplusVoteHours = "SurplusVoteHours";
+    public const string SurplusDiscountPct = "SurplusDiscountPct";
+    public const string SurplusDiscountDays = "SurplusDiscountDays";
+    public const string SurplusDiscountMinCrabs = "SurplusDiscountMinCrabs";
+    public const string DistributionProposeHours = "DistributionProposeHours";
+    public const string DistributionRescheduleHours = "DistributionRescheduleHours";
+    public const string DistributionReceiveHours = "DistributionReceiveHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -118,6 +129,7 @@ public static class ParamKeys
         HarvestCheckInEarlyMinutes,
         HarvestLocationMaxAgeSeconds,
         HarvestLocationMaxAccuracyM,
+        MidCycleVisitAutoAssignEnabled,
         FeedUnitPriceHardMaxVnd,
         WholesaleHoldMinutes,
         WholesaleReceiveOpenHour,
@@ -135,6 +147,15 @@ public static class ParamKeys
         DispatchMaxEarlyHours,
         WholesaleMaxDeliveries,
         HandoverPaymentMinutes,
+        MaxInvestorsPerBatch,
+        WholesaleLastPackCrabs,
+        SurplusVoteHours,
+        SurplusDiscountPct,
+        SurplusDiscountDays,
+        SurplusDiscountMinCrabs,
+        DistributionProposeHours,
+        DistributionRescheduleHours,
+        DistributionReceiveHours,
     };
 
     /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
@@ -210,6 +231,7 @@ public static class ParamKeys
         [HarvestCheckInEarlyMinutes] = (0, 180, "Cho điểm danh sớm hơn giờ hẹn thu hoạch (phút)"),
         [HarvestLocationMaxAgeSeconds] = (30, 900, "Mẫu vị trí cũ hơn số giây này thì không tin được"),
         [HarvestLocationMaxAccuracyM] = (10, 1000, "Sai số vị trí lớn hơn mức này thì không tự xác nhận (m)"),
+        [MidCycleVisitAutoAssignEnabled] = (0, 1, "Tự động phân QC thăm trại giữa vụ (0 = Tắt, 1 = Bật)"),
         [DispatchWeightTolerancePct] = (1, 50, "Mức lệch cho phép giữa kg xuất và tổng cân lúc phân hạng của các con đã phân bổ (%)"),
         [TransportLossAlertPct] = (1, 30, "Ngưỡng hao hụt vận chuyển: cân lần hai hụt quá mức này so với cân lần một thì phải ghi lý do và báo Quản trị (%)"),
         [LiquidationMinTurnoutPct] = (0, 100, "Thanh lý sớm: hết hạn mà vốn đã bỏ phiếu dưới mức này thì gia hạn một lần (% vốn có quyền)"),
@@ -226,6 +248,16 @@ public static class ParamKeys
         [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
         [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
         [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
+        [MaxInvestorsPerBatch] = (2, 100, "Số người góp tối đa mỗi Lô"),
+        [MaxInvestorPct] = (10, 50, "Mức góp tối đa mỗi người (% vốn mục tiêu)"),
+        [WholesaleLastPackCrabs] = (1, 100_000, "Lô còn từ bao nhiêu con trở xuống thì bán nguyên gói cuối"),
+        [SurplusVoteHours] = (1, 168, "Biểu quyết cua còn lại mở trước hạn bán bao nhiêu giờ (giờ)"),
+        [SurplusDiscountPct] = (1, 90, "Đợt giảm giá cua còn lại: giảm bao nhiêu % trên giá đang bán"),
+        [SurplusDiscountDays] = (1, 30, "Đợt giảm giá cua còn lại kéo dài bao nhiêu ngày"),
+        [SurplusDiscountMinCrabs] = (1, 100_000, "Đợt giảm giá: mỗi đơn mua ít nhất bao nhiêu con"),
+        [DistributionProposeHours] = (1, 168, "Chia cua: hạn người nuôi hẹn giờ giao kể từ lúc chia (giờ)"),
+        [DistributionRescheduleHours] = (1, 168, "Chia cua: hạn nhà đầu tư đổi giờ một lần kể từ lúc người nuôi hẹn (giờ)"),
+        [DistributionReceiveHours] = (1, 168, "Chia cua: nhà đầu tư không bấm Đã nhận trong bao nhiêu giờ sau khi trại giao thì tính là đã nhận"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>
@@ -255,6 +287,7 @@ public static class ParamKeys
         [HarvestCheckInEarlyMinutes] = 30m,
         [HarvestLocationMaxAgeSeconds] = 120m,
         [HarvestLocationMaxAccuracyM] = 100m,
+        [MidCycleVisitAutoAssignEnabled] = 0m,
     };
 
     /// <summary>Giá trị mặc định cho các tham số định mức chi phí khi CSDL chưa có bản ghi.</summary>

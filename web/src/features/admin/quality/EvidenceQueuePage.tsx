@@ -3,8 +3,9 @@
 import { useState } from 'react'
 import { Search } from '../../../shared/ui/icons'
 import type { PagedResultOfReviewEvidenceSummary } from '../../../shared/api/api.gen'
-import { Input, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
+import { DateRange, Input, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime, useGet } from '../../../shared/ui/console'
 import { Cell, extraLabel, riskText } from './shared'
+import { LotName } from '../../../shared/lots/lots'
 
 type Tab = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
 const PAGE_SIZE = 20
@@ -13,9 +14,10 @@ export default function EvidenceQueuePage() {
   const [tab, setTab] = useState<Tab>('Flagged')
   const [text, setText] = useState('')
   const [q, setQ] = useState('')
+  const [dates, setDates] = useState({ from: '', to: '' })
   const [page, setPage] = useState(1)
   // Bỏ trống Status thì máy chủ mặc định chỉ trả bằng chứng bị gắn cờ, nên mục "Tất cả" gửi Status rỗng.
-  const queue = useGet<PagedResultOfReviewEvidenceSummary>(`/api/review/evidence?Status=${tab === 'all' ? '' : tab}`, { Q: q, Page: page, PageSize: PAGE_SIZE })
+  const queue = useGet<PagedResultOfReviewEvidenceSummary>(`/api/review/evidence?Status=${tab === 'all' ? '' : tab}`, { Q: q, From: dates.from, To: dates.to, Page: page, PageSize: PAGE_SIZE })
   const flagged = useGet<PagedResultOfReviewEvidenceSummary>('/api/review/evidence?Status=Flagged', { PageSize: 1 })
 
   return (
@@ -33,8 +35,9 @@ export default function EvidenceQueuePage() {
             { key: 'all', label: 'Tất cả' },
           ]}
         />
-        <Input className="op-toolbar__grow" type="search" aria-label="Tìm bằng chứng" placeholder="Tìm mã, Lô, trại" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
+        <Input className="op-toolbar__grow" type="search" aria-label="Tìm bằng chứng" placeholder="Tên Lô, tên trại hoặc số hộp" maxLength={100} value={text} onChange={(e) => setText(e.target.value)} />
         <button type="submit" className="rd-iconbtn" aria-label="Tìm"><Search size={17} /></button>
+        <DateRange label="Ngày nhận" from={dates.from} to={dates.to} onChange={(range) => { setDates(range); setPage(1) }} />
       </form>
       <QueryView query={queue}>
         {(data) => (
@@ -42,10 +45,10 @@ export default function EvidenceQueuePage() {
             <OpTable
               rows={data.items}
               rowKey={(e) => e.id}
-              empty={tab === 'Flagged' && !q ? 'Không còn bằng chứng nào chờ thẩm định' : 'Không có bằng chứng nào khớp'}
+              empty={tab === 'Flagged' && !(q || dates.from || dates.to) ? 'Không còn bằng chứng nào chờ thẩm định' : 'Không có bằng chứng nào khớp'}
               columns={[
                 { key: 'id', header: 'Bằng chứng', cell: (e) => <Cell main={<b>#{e.id}</b>} sub={`${extraLabel('mediaType', e.mediaType)}${e.slotCode ? ` · hộp ${e.slotCode}` : ''}`} /> },
-                { key: 'batch', header: 'Lô', cell: (e) => <Cell main={e.batchCode} sub={e.farmName} /> },
+                { key: 'batch', header: 'Lô', cell: (e) => <Cell main={<LotName code={e.batchCode} bare />} sub={e.farmName} /> },
                 { key: 'risk', header: 'Điểm rủi ro', num: true, cell: (e) => riskText(e.riskScore) },
                 { key: 'received', header: 'Nhận lúc', cell: (e) => formatDateTime(e.receivedAt) },
                 { key: 'status', header: 'Trạng thái', cell: (e) => <StatusBadge kind="evidence" value={e.reviewStatus} /> },

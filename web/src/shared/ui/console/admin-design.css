@@ -555,7 +555,8 @@ html, body { overflow-x: clip; }
 }
 
 .o2--admin .op-toolbar > .op-input,
-.o2--admin .op-toolbar > .op-select {
+.o2--admin .op-toolbar > .op-select,
+.o2--admin .op-dates .op-input {
   min-height: 40px;
   border-radius: 8px;
   background-color: var(--input);

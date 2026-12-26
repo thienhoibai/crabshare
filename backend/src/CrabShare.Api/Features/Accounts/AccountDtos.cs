@@ -32,10 +32,12 @@ public sealed record KycCheckResponse(
     DateTimeOffset CheckedAt,
     string? FailureReason);
 
+/// <param name="NeedsIdNumber">Đã xác minh trước khi hệ thống ghi nhận số CCCD: phải xác minh lại một lần để góp vốn vào Lô mới.</param>
 public sealed record KycStatusResponse(
     string VerificationStatus,
     DateTimeOffset? VerifiedAt,
-    KycCheckResponse? LastCheck);
+    KycCheckResponse? LastCheck,
+    bool NeedsIdNumber);
 
 public sealed record KycHandoffCreatedResponse(long Id, string Token, DateTimeOffset ExpiresAt);
 public sealed record KycHandoffStatusResponse(long Id, string Status, DateTimeOffset ExpiresAt, DateTimeOffset? ClaimedAt);

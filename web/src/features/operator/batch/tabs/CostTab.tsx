@@ -9,6 +9,7 @@ import {
 } from '../../../../shared/ui/console'
 import { costBearerLabel, costPlanStatusLabel, num, todayIso } from '../../opA'
 import type { BatchTabProps } from '../types'
+import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
 
 const NO_ACTUALS = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected', 'Cancelled', 'Closed']
 
@@ -31,20 +32,20 @@ function ActualCostDialog({ code, items, preset, onClose }: { code: string; item
       onClose={onClose}
       onConfirm={() => record.mutate({ costItemId: Number(costItemId), amount: amount ?? 0, incurredOn, documentRef: documentRef.trim(), note: note.trim() || null })}
     >
-      <Field label="Khoản chi" required>
+      <Field name="costItemId" label="Khoản chi" required>
         <Select value={costItemId} onChange={(e) => setCostItemId(e.target.value)}>
           {items.map((i) => <option key={i.costItemId} value={i.costItemId}>{i.description}</option>)}
         </Select>
       </Field>
       <div className="op-form__row">
-        <Field label="Số tiền" required>
+        <Field name="amount" label="Số tiền" required>
           <MoneyInput value={amount} onChange={setAmount} />
         </Field>
-        <Field label="Ngày chi" required>
+        <Field name="incurredOn" label="Ngày chi" required>
           <Input type="date" max={todayIso()} value={incurredOn} onChange={(e) => setIncurredOn(e.target.value)} />
         </Field>
       </div>
-      <Field label="Số chứng từ" required hint="Số hoá đơn hoặc mã chuyển khoản">
+      <Field name="documentRef" label="Số chứng từ" required hint="Số hoá đơn hoặc mã chuyển khoản">
         <Input value={documentRef} maxLength={100} onChange={(e) => setDocumentRef(e.target.value)} />
       </Field>
       <OpMore label="Ghi chú">
@@ -87,7 +88,9 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
 
       {isCreditA1 && (
         <OpNote tone="info">
-          Chi phí thực tế của <b>Cua đầu vào</b> trên lô mua chịu V2 mới được tự động ghi nhận đúng 1 lần từ biên bản nghiệm thu QC điện tử khi hoàn tất phiếu nhận (không nhập tay tại đây). Với lô cũ, chi phí được ghi nhận khi tải Biên nhận bàn giao ở tab Nguồn cua &rarr; Công nợ nhà cung cấp.
+          {(b.sourcingTermsVersion ?? 1) === 2
+            ? <>Chi phí <b>Cua đầu vào</b> tự ghi khi QC hoàn tất phiếu nhận, bạn không nhập ở đây.</>
+            : <>Chi phí <b>Cua đầu vào</b> tự ghi khi bạn tải Biên nhận bàn giao ở tab Nguồn cua, mục Công nợ nhà cung cấp.</>}
         </OpNote>
       )}
 
@@ -130,7 +133,7 @@ export default function CostTab({ code, batch: b }: BatchTabProps) {
         {plan.milestones.length === 0 ? <p className="rd-muted">Lô chưa khai mốc giải ngân.</p> : (
           <OpFlow steps={plan.milestones.map((m) => ({
             title: <>{m.name} · {m.pct}%{m.plannedAmount !== null && <> · <span className="rd-num">{formatVnd(m.plannedAmount)}</span></>}</>,
-            sub: m.unlockCondition,
+            sub: m.kind === 'Receipt' && paysSupplierDirectly(b) ? `${m.unlockCondition}. Gồm tiền cua chuyển thẳng nhà cung cấp.` : m.unlockCondition,
           }))} />
         )}
         <OpMore label="Chi phí theo nhóm">

@@ -71,7 +71,7 @@ export default function BatchPublicPage() {
   if (!batch)
     return wrap(
       <OpNote tone="info">
-        Lô {code} chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.
+        Lô này chưa được công bố. Người nuôi xem bản soạn thảo ở cổng người nuôi.
       </OpNote>,
       true,
     )
@@ -84,7 +84,7 @@ export default function BatchPublicPage() {
   const isInvestor = !!user?.roles.includes('Investor')
   const isOperator = !!user?.roles.includes('OperatorMember')
   const loginNext = (to: string) => (user ? to : `/login?next=${encodeURIComponent(to)}`)
-  const batchMeta = `${batch.batchCode} · ${label('crabType', batch.crabType)}${batch.executorName ? ` · ${batch.executorName}` : ''}`
+  const batchMeta = `${label('crabType', batch.crabType)}${batch.executorName ? ` · ${batch.executorName}` : ''}`
   const priceRows = specs ?? batch.offers.map((o) => ({ ...o, committed: 0, remaining: o.offeredQuantity }))
   const prices = priceRows.length > 0 && (
     <OpPanel

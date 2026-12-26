@@ -13,14 +13,17 @@ import type {
 } from '../../../../shared/api/api.gen'
 import QuickAddPartnerDialog from '../../../../shared/party/QuickAddPartnerDialog'
 import {
-  AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
-  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, formatVnd, http, label, toast, useGet, useSend,
+  ErrorNote, FormErrors, AuthImage, DecimalInput, Field, Input, NumberInput, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMeter, OpModal, OpMore, OpNote, OpPanel,
+  OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, http, label, toast, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
 import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import type { BatchTabProps } from '../types'
 import ProcurementCaseForm from './ProcurementCaseForm'
+import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
+import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import SupplierPayablesSection from './SupplierPayablesSection'
+import { shortCode } from '../../../../shared/lib/shortCode'
 
 const CAN_ORDER = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 
@@ -126,7 +129,7 @@ function OrderDialog({ code, batch, maxOrder, onClose }: {
         })}
       >
         {fullOrdered && <OpNote tone="info">Lô đã đặt mua đủ số con tối đa.</OpNote>}
-        <Field label="Nhà cung cấp" required>
+        <Field name="supplierPartyId" label="Nhà cung cấp" required>
           <Select value={supplierPartyId} onChange={(e) => setSupplierPartyId(e.target.value)}>
             <option value="">Chọn nhà cung cấp</option>
             {supplierOptions.map((p) => <option key={p.partyId} value={p.partyId}>{p.legalName}</option>)}
@@ -142,7 +145,7 @@ function OrderDialog({ code, batch, maxOrder, onClose }: {
           <OpNote tone="danger">Chưa có nhà cung cấp đã xác minh. Bấm Đề nghị thêm nhà cung cấp hoặc vào <a className="op-link" href="/operator/partners">Đối tác</a>.</OpNote>
         )}
         <div className={isLegacyModeP ? undefined : 'op-form__row'}>
-          <Field
+          <Field name="quantity"
             label="Số con đặt mua"
             required
             hint={!submitting && maxOrder !== null && maxOrder > 0 ? `Còn được đặt: ${maxOrder} con` : undefined}
@@ -151,7 +154,7 @@ function OrderDialog({ code, batch, maxOrder, onClose }: {
             <NumberInput unit="con" max={100000} value={quantity} onChange={setQuantity} />
           </Field>
           {needsPrice && (
-            <Field
+            <Field name="unitPrice"
               label={isCreditA1 ? 'Giá mua thực tế mỗi kg' : 'Giá mỗi kg'}
               required
               hint={plannedUnitPrice ? `Đơn giá kế hoạch: ${formatVnd(plannedUnitPrice)}/kg${convertedFromPerCrab ? ' (quy đổi từ đ/con)' : ''}` : undefined}
@@ -163,7 +166,7 @@ function OrderDialog({ code, batch, maxOrder, onClose }: {
         {isCreditA1 && (
           <>
             {priceExceeded && (
-              <Field
+              <Field name="priceVarianceReason"
                 label="Lý do giá mua vượt đơn giá kế hoạch"
                 required
                 hint={`Vượt mức kế hoạch ${formatVnd(plannedUnitPrice!)}/kg`}
@@ -177,24 +180,24 @@ function OrderDialog({ code, batch, maxOrder, onClose }: {
               </Field>
             )}
             <div className="op-form__row">
-              <Field label="Thời hạn trả vựa (Credit days)" required>
+              <Field name="creditDays" label="Thời hạn trả vựa (Credit days)" required>
                 <NumberInput unit="ngày" max={365} value={creditDays} onChange={setCreditDays} />
               </Field>
-              <Field label="Số thoả thuận / hợp đồng (tuỳ chọn)">
+              <Field name="agreementRef" label="Số thoả thuận / hợp đồng (tuỳ chọn)">
                 <Input value={agreementRef} maxLength={80} placeholder="VD: HD-CM-01" onChange={(e) => setAgreementRef(e.target.value)} />
               </Field>
             </div>
             <div className="op-form__row">
-              <Field label="Cỡ cua đầu vào tối thiểu (tuỳ chọn)" error={weightRangeError}>
+              <Field name="minWeightG" label="Cỡ cua đầu vào tối thiểu (tuỳ chọn)" error={weightRangeError}>
                 <NumberInput unit="g" max={5000} value={minWeightG} onChange={setMinWeightG} />
               </Field>
-              <Field label="Cỡ cua đầu vào tối đa (tuỳ chọn)">
+              <Field name="maxWeightG" label="Cỡ cua đầu vào tối đa (tuỳ chọn)">
                 <NumberInput unit="g" max={5000} value={maxWeightG} onChange={setMaxWeightG} />
               </Field>
             </div>
           </>
         )}
-        <Field label="Ngày giao dự kiến" required error={deliveryError}>
+        <Field name="expectedDeliveryDate" label="Ngày giao dự kiến" required error={deliveryError}>
           <Input type="date" min={minDelivery} max={maxDelivery} value={expectedDeliveryDate} onChange={(e) => setExpectedDeliveryDate(e.target.value)} />
         </Field>
       </OpConfirm>
@@ -232,7 +235,7 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
   return (
     <OpConfirm
       title={isPartial ? 'Chốt thiếu đơn mua nguồn' : 'Huỷ đơn mua nguồn'}
-      sub={`${order.poNo} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`}
+      sub={`${shortCode(order.poNo)} · ${order.supplierName} · đã nhận ${order.receivedCount}/${order.quantity} con`}
       confirmLabel={isPartial ? 'Xác nhận chốt thiếu' : 'Xác nhận huỷ đơn'}
       pending={closeOrder.isPending}
       error={closeOrder.error}
@@ -244,7 +247,7 @@ function CloseOrderDialog({ order, onClose }: { order: ProcurementOrderResponse;
           ? `Đóng đơn theo ${order.receivedCount} con đã nhận đạt và mở lại hạn mức ${order.quantity - order.receivedCount} con còn thiếu để đặt mua ở nhà cung cấp khác.`
           : `Huỷ đơn chưa nhận con nào và trả lại ${order.quantity} con vào hạn mức đặt mua của lô.`}
       </OpNote>
-      <Field label="Lý do">
+      <Field name="reason" label="Lý do">
         <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={isPartial ? 'VD: Vựa hết hàng giao bù phần thiếu' : 'VD: Đổi sang nhà cung cấp khác'} />
       </Field>
     </OpConfirm>
@@ -378,7 +381,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
   return (
     <OpConfirm
       title={isReplacement ? 'Đặt / Đổi lịch kiểm giao bù' : (order.scheduleStatus ? 'Đề nghị đổi lịch kiểm đầu vào' : 'Đặt lịch hẹn kiểm đầu vào')}
-      sub={`${order.poNo} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
+      sub={`${shortCode(order.poNo)} · ${order.supplierName}${order.scheduleSiteName ? ` · ${order.scheduleSiteName}` : ''}`}
       confirmLabel={isConfirmedReschedule ? 'Gửi đề nghị đổi lịch' : 'Lưu lịch hẹn QC'}
       pending={save.isPending}
       error={save.error ?? retryAssign.error ?? cancelPending.error}
@@ -433,7 +436,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
           Cần đề nghị đổi lịch trước tối thiểu 2 giờ so với cả lịch cũ và lịch mới. Trường hợp cận giờ hãy dùng nút <b>Báo sự cố</b>.
         </OpNote>
       )}
-      <Field label="Ngày nhận cua" required>
+      <Field name="scheduledDate" label="Ngày nhận cua" required>
         <Input
           type="date"
           min={todayIso()}
@@ -442,7 +445,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
           onChange={(e) => { setDate(e.target.value); setSlotCode('') }}
         />
       </Field>
-      <Field label="Khung giờ kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân QC đủ điều kiện và trống lịch; không chọn trực tiếp người kiểm">
+      <Field name="scheduledSlotCode" label="Khung giờ kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân QC đủ điều kiện và trống lịch; không chọn trực tiếp người kiểm">
         {slots.length > 0 ? (
           <>
             <RadioCards<string>
@@ -464,7 +467,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
       </Field>
       {isConfirmedReschedule && (
         <>
-          <Field label="Lý do đổi lịch" required>
+          <Field name="reasonCode" label="Lý do đổi lịch" required>
             <RadioCards<'SupplierRescheduled' | 'TransportDelayed' | 'FarmNotReady' | 'Other' | ''>
               value={reasonCode}
               onChange={setReasonCode}
@@ -472,7 +475,7 @@ function ScheduleDialog({ order, isReplacement, onDone, onClose }: {
             />
           </Field>
           {reasonCode === 'Other' && (
-            <Field label="Mô tả lý do khác" required hint="Ít nhất 3 ký tự">
+            <Field name="reason" label="Mô tả lý do khác" required hint="Ít nhất 3 ký tự">
               <Input value={customReason} maxLength={300} placeholder="Ghi rõ lý do đổi giờ..." onChange={(e) => setCustomReason(e.target.value)} />
             </Field>
           )}
@@ -506,7 +509,7 @@ function ScheduleIncidentDialog({ order, onDone, onClose }: {
   return (
     <OpConfirm
       title="Báo sự cố lịch kiểm đầu vào"
-      sub={`${order.poNo}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)} ${order.scheduledSlotLabel ?? ''}` : ''}`}
+      sub={`${shortCode(order.poNo)}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)} ${order.scheduledSlotLabel ?? ''}` : ''}`}
       confirmLabel="Gửi báo cáo sự cố"
       variant="danger"
       pending={submit.isPending}
@@ -518,14 +521,14 @@ function ScheduleIncidentDialog({ order, onDone, onClose }: {
       <OpNote tone="warn">
         Khi QC vắng hoặc không tới kịp, lần kiểm đầu vào đầu tiên không tự chuyển sang kiểm từ xa và không tính hết hạn giao bù; Admin sẽ bố trí QC thay thế.
       </OpNote>
-      <Field label="Tình huống sự cố" required>
+      <Field name="incidentKind" label="Tình huống sự cố" required>
         <Select value={incidentKind} onChange={(e) => setIncidentKind(e.target.value as typeof incidentKind)}>
           <option value="GoodsArrivedQcAbsent">Cua đã tới trại nhưng QC chưa có mặt</option>
           <option value="QcNoShow">Quá giờ hẹn nhưng QC không tới</option>
           <option value="SupplierNoShow">Nhà cung cấp không giao hàng theo lịch</option>
         </Select>
       </Field>
-      <Field label="Mô tả cụ thể" required hint="Ít nhất 5 ký tự">
+      <Field name="reason" label="Mô tả cụ thể" required hint="Ít nhất 5 ký tự">
         <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Ghi rõ tình trạng hàng đang chờ hoặc trao đổi với vựa..." />
       </Field>
     </OpConfirm>
@@ -620,8 +623,8 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
     <OpConfirm
       title={isReplacement ? `Nhận giao bù · ${maxCount} con` : 'Nhận cua'}
       sub={submitting
-        ? `${order.poNo} · ${order.supplierName} · Đặt ${order.quantity} · Đạt ${order.receivedCount}`
-        : `${order.poNo} · ${order.supplierName}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` (${order.scheduledSlotLabel})` : ''}` : ''} · Đặt ${order.quantity} · Đã đạt ${order.receivedCount} · Còn thiếu ${maxCount}`}
+        ? `${shortCode(order.poNo)} · ${order.supplierName} · Đặt ${order.quantity} · Đạt ${order.receivedCount}`
+        : `${shortCode(order.poNo)} · ${order.supplierName}${order.scheduledDate ? ` · ${formatDate(order.scheduledDate)}${order.scheduledSlotLabel ? ` (${order.scheduledSlotLabel})` : ''}` : ''} · Đặt ${order.quantity} · Đã đạt ${order.receivedCount} · Còn thiếu ${maxCount}`}
       confirmLabel="Lập phiếu nhận"
       pending={create.isPending}
       error={create.error}
@@ -652,7 +655,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           ) : (
             <>
               {remoteQuota?.eligible && hasConfirmedReplacementSchedule ? (
-                <Field label="Hình thức kiểm giao bù" required>
+                <Field name="inspectionMode" label="Hình thức kiểm giao bù" required>
                   <RadioCards<'OnSite' | 'Remote'>
                     value={inspectionMode}
                     onChange={changeMode}
@@ -679,7 +682,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           <datalist id="crabshare-vn-regions">
             {ORIGIN_REGIONS.map((reg) => <option key={reg} value={reg} />)}
           </datalist>
-          <Field label="Vùng thu hoạch" required hint="Ghi đúng vùng khai thác theo khai báo của vựa (không nhập tên trại hay tên vựa)">
+          <Field name="originRegion" label="Vùng thu hoạch" required hint="Ghi đúng vùng khai thác theo khai báo của vựa (không nhập tên trại hay tên vựa)">
             <Input
               list="crabshare-vn-regions"
               value={originRegion}
@@ -689,7 +692,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
             />
           </Field>
           <div className="op-form__row">
-            <Field
+            <Field name="declaredCount"
               label="Số con thực giao"
               required
               hint={!submitting && !noneLeft ? `Còn được nhận tối đa ${effectiveMax} con` : undefined}
@@ -699,7 +702,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
             >
               <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
             </Field>
-            <Field label="Ngày thu hoạch" required hint="Trong vòng 7 ngày gần nhất (không tự điền hôm nay)" error={harvestedOn ? harvestedError : undefined}>
+            <Field name="harvestedOn" label="Ngày thu hoạch" required hint="Trong vòng 7 ngày gần nhất (không tự điền hôm nay)" error={harvestedOn ? harvestedError : undefined}>
               <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
             </Field>
           </div>
@@ -735,7 +738,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
         </>
       ) : (
         <>
-          <Field label="Chế độ kiểm đầu vào" required>
+          <Field name="inspectionMode" label="Chế độ kiểm đầu vào" required>
             <RadioCards<'OnSite' | 'Remote'>
               value={inspectionMode}
               onChange={changeMode}
@@ -747,7 +750,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           </Field>
           {isCreditA1 && (
             <div className="op-form__row">
-              <Field label="Vùng xuất xứ cua" required hint="Ghi rõ vùng thu hoạch (khác với tên vựa bán)">
+              <Field name="originRegion" label="Vùng xuất xứ cua" required hint="Ghi rõ vùng thu hoạch (khác với tên vựa bán)">
                 <Input
                   value={originRegion}
                   maxLength={120}
@@ -755,7 +758,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
                   onChange={(e) => setOriginRegion(e.target.value)}
                 />
               </Field>
-              <Field label="Mã biên nhận giao hàng (tuỳ chọn)">
+              <Field name="handoverRef" label="Mã biên nhận giao hàng (tuỳ chọn)">
                 <Input
                   value={handoverRef}
                   maxLength={80}
@@ -767,7 +770,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
           )}
           {order.receivedCount > 0 && maxCount > 0 && (
             <OpNote tone="info">
-              Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {order.poNo}.
+              Phiếu nhận bù cho tối đa {maxCount} con còn thiếu trên đơn {shortCode(order.poNo)}.
             </OpNote>
           )}
           {inspectionMode === 'Remote' && (
@@ -788,7 +791,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
             </OpNote>
           )}
           <div className="op-form__row">
-            <Field
+            <Field name="declaredCount"
               label="Số con"
               required
               hint={!submitting && !noneLeft ? `Tối đa ${effectiveMax} con` : undefined}
@@ -798,7 +801,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
             >
               <NumberInput unit="con" max={100000} value={declaredCount} onChange={setDeclaredCount} />
             </Field>
-            <Field
+            <Field name="declaredWeightKg"
               label="Khối lượng"
               required
               hint={avgDeclaredG !== null && !weightError ? `Bình quân ~${num(avgDeclaredG)} g/con` : undefined}
@@ -807,7 +810,7 @@ function ReceiptDialog({ order, isCreditA1, isSingleSupplierV2, maxCount, usable
               <DecimalInput unit="kg" value={declaredWeightKg} onChange={setDeclaredWeightKg} />
             </Field>
           </div>
-          <Field label="Ngày thu" required error={harvestedError}>
+          <Field name="harvestedOn" label="Ngày thu" required error={harvestedError}>
             <Input type="date" min={minHarvest} max={maxHarvest} value={harvestedOn} onChange={(e) => setHarvestedOn(e.target.value)} />
           </Field>
         </>
@@ -919,7 +922,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
   const readyToRecord = !!species.trim() && (weightMode === 'external' ? weightG !== null && weightG >= 1 && weightG <= 5000 && !!intakePhoto : !!reading)
 
   return (
-    <OpModal title="Phiếu nhận hàng" sub={receiptNo} wide={isRemote} onClose={onClose}>
+    <OpModal title="Phiếu nhận hàng" sub={shortCode(receiptNo)} wide={isRemote} onClose={onClose}>
       <QueryView query={receipt}>
         {(r) => {
           const checked = r.acceptedCount + r.rejectedCount
@@ -956,7 +959,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
               {cancelling && (
                 <OpConfirm
                   title="Huỷ phiếu nhận hàng"
-                  sub={r.receiptNo}
+                  sub={shortCode(r.receiptNo)}
                   confirmLabel="Huỷ phiếu"
                   variant="danger"
                   pending={cancelReceipt.isPending}
@@ -965,7 +968,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                   onClose={() => { cancelReceipt.reset(); setCancelling(false) }}
                 >
                   <OpNote tone="info">Chỉ huỷ được khi chưa kiểm con nào. Số con của phiếu được trả về hạn mức đơn mua và Lô.</OpNote>
-                  <Field label="Lý do huỷ (tuỳ chọn)">
+                  <Field name="reason" label="Lý do huỷ (tuỳ chọn)">
                     <TextArea rows={2} maxLength={300} value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} placeholder="Ví dụ: nhập nhầm số con / nhà cung cấp dời lịch giao" />
                   </Field>
                 </OpConfirm>
@@ -994,7 +997,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                       <div className="op-stack" style={{ paddingTop: 10, borderTop: '1px solid var(--line)' }}>
                         <b>Chụp lại ảnh mới theo yêu cầu của QC</b>
                         <OpPhoto value={retakePhoto} onChange={setRetakePhoto} label="Ảnh chụp lại mới (khác ảnh cũ)" />
-                        {uploadRetake.isError && <OpNote tone="danger">{errorMessage(uploadRetake.error)}</OpNote>}
+                        <ErrorNote error={uploadRetake.error} />
                         {retakeUploaded && <OpNote tone="ok">Đã tải ảnh chụp lại mới — bấm Gửi QC duyệt lại bên dưới.</OpNote>}
                         <div>
                           <OpBtn
@@ -1010,7 +1013,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                       </div>
                     )}
                     {!r.remoteListLockedAt && left > 0 ? (
-                      <>
+                      <FormErrors error={recordCrab.error}>
                         <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
                           <b>Tự kiểm đầu vào · Con thứ {checked + 1}/{r.declaredCount}</b>
                           <OpBtn
@@ -1027,10 +1030,10 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                         </div>
                         {weightMode === 'external' ? (
                           <div className="op-form__row">
-                            <Field label="Khối lượng cân ngoài (gram)" required>
+                            <Field name="weightG" label="Khối lượng cân ngoài (gram)" required>
                               <DecimalInput unit="g" value={weightG} onChange={setWeightG} />
                             </Field>
-                            <Field label="Trừ dây / bì (tuỳ chọn)">
+                            <Field name="tareWeightG" label="Trừ dây / bì (tuỳ chọn)">
                               <DecimalInput unit="g" value={tareWeightG} onChange={setTareWeightG} />
                             </Field>
                           </div>
@@ -1043,7 +1046,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                                   ? 'Chưa lấy được số cân từ trạm GradeAI (chọn Chế độ cân nhập cua cho phiếu này tại Trạm đo).'
                                   : 'Đang chờ số cân ổn định từ trạm GradeAI…'}
                             </OpNote>
-                            <Field label="Trừ dây / bì (tuỳ chọn)">
+                            <Field name="tareWeightG" label="Trừ dây / bì (tuỳ chọn)">
                               <DecimalInput unit="g" value={tareWeightG} onChange={setTareWeightG} />
                             </Field>
                           </>
@@ -1070,7 +1073,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           ))}
                         </div>
                         {hasHolding && (
-                          <Field label="Xếp tạm vào hộp (tuỳ chọn — tránh cua chết khi chờ QC duyệt)">
+                          <Field name="slotCode" label="Xếp tạm vào hộp (tuỳ chọn — tránh cua chết khi chờ QC duyệt)">
                             <Select value={slotCode} onChange={(e) => setSlotCode(e.target.value)}>
                               <option value="">Chưa xếp ngay (xếp ở tab Lưu nuôi)</option>
                               {freeSlots.map((s) => (
@@ -1083,15 +1086,15 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                         )}
                         <OpMore label="Tuỳ chọn thêm">
                           <div className="op-form__row">
-                            <Field label="Loài">
+                            <Field name="species" label="Loài">
                               <Input value={species} maxLength={60} onChange={(e) => setSpecies(e.target.value)} />
                             </Field>
-                            <Field label="Ghi chú">
+                            <Field name="note" label="Ghi chú">
                               <Input value={crabNote} maxLength={300} onChange={(e) => setCrabNote(e.target.value)} />
                             </Field>
                           </div>
                         </OpMore>
-                        {recordCrab.isError && <OpNote tone="danger">{errorMessage(recordCrab.error)}</OpNote>}
+                        <ErrorNote error={recordCrab.error} />
                         <OpBtn
                           type="button"
                           variant="primary"
@@ -1100,15 +1103,15 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                         >
                           {recordCrab.isPending ? 'Đang ghi…' : `Ghi con thứ ${checked + 1} (chờ duyệt)`}
                         </OpBtn>
-                      </>
+                      </FormErrors>
                     ) : (
                       <OpNote tone="ok">Đã ghi đủ {r.declaredCount}/{r.declaredCount} con cho phiếu này.</OpNote>
                     )}
 
                     {checked > 0 && r.remoteFlagReason !== 'OnSiteRequired' && (
-                      <div className="op-stack">
+                      <div className="op-stack"><FormErrors error={submitRemote.error}>
                         {!r.remoteSubmittedAt && left > 0 && (
-                          <Field label={`Xác nhận giao thiếu (mới ghi ${checked}/${r.declaredCount} con) — nhập lý do`} required>
+                          <Field name="shortDeliveryReason" label={`Xác nhận giao thiếu (mới ghi ${checked}/${r.declaredCount} con) — nhập lý do`} required>
                             <Input
                               value={shortReason}
                               maxLength={300}
@@ -1118,7 +1121,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           </Field>
                         )}
                         <div className="op-toolbar" style={{ justifyContent: 'space-between' }}>
-                          {submitRemote.isError && <OpNote tone="danger">{errorMessage(submitRemote.error)}</OpNote>}
+                          <ErrorNote error={submitRemote.error} />
                           <OpBtn
                             type="button"
                             variant={left === 0 ? 'primary' : 'outline'}
@@ -1137,7 +1140,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                             </Link>
                           )}
                         </div>
-                      </div>
+                      </FormErrors></div>
                     )}
                   </div>
                 </div>
@@ -1160,7 +1163,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           key: 'detail',
                           header: 'Mã cua / Hộp / Lý do',
                           cell: (i) => i.crabCode
-                            ? <><b className="op-mono">{i.crabCode}</b>{i.slotCode && <> · Hộp {i.slotCode}</>}</>
+                            ? <>Con <b className="op-mono">{shortCode(i.crabCode)}</b>{i.slotCode && <> · Hộp {i.slotCode}</>}</>
                             : <span className="rd-muted">{i.rejectReason || 'Không đạt'}</span>,
                         },
                         {
@@ -1184,8 +1187,8 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
               </QueryView>
               <OpMore label="Chi tiết lô nguồn">
                 <OpKv items={[
-                  { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
-                  { label: 'Đơn mua', value: <span className="op-mono">{r.poNo}</span> },
+                  { label: 'Mã lô nguồn', value: <span className="op-mono">{shortCode(r.lotCode)}</span> },
+                  { label: 'Đơn mua', value: <span className="op-mono">{shortCode(r.poNo)}</span> },
                   { label: 'Nhà cung cấp', value: r.supplierName || '—' },
                   { label: 'Vùng xuất xứ', value: r.originNeedsReview ? 'Chưa khai riêng (cần rà soát)' : (r.originRegion || '—') },
                   { label: 'Ngày thu', value: formatDate(r.harvestedOn) },
@@ -1208,12 +1211,14 @@ function SingleSupplierConfirmCard({
   code,
   api,
   preview,
+  paysDirect,
   onConfirmed,
   onReload,
 }: {
   code: string
   api: string
   preview: SourcingConfirmPreviewResponse
+  paysDirect: boolean
   onConfirmed: () => void
   onReload: () => void
 }) {
@@ -1283,8 +1288,8 @@ function SingleSupplierConfirmCard({
     },
     onSuccess: (updated) => {
       toast(updated.scheduleStatus === 'PendingQcResponse'
-        ? `Đã xác nhận lịch giao cua (${updated.poNo}) và gửi thông báo QC.`
-        : `Đã lưu lịch giao cua (${updated.poNo}); hệ thống đang báo Admin bố trí QC phù hợp.`)
+        ? `Đã xác nhận lịch giao cua (${shortCode(updated.poNo)}) và gửi thông báo QC.`
+        : `Đã lưu lịch giao cua (${shortCode(updated.poNo)}); hệ thống đang báo Admin bố trí QC phù hợp.`)
       onConfirmed()
     },
     onError: (err) => {
@@ -1323,12 +1328,12 @@ function SingleSupplierConfirmCard({
   return (
     <OpPanel
       accent
-      title={isAwaitingSchedule ? `Lịch giao cua nguồn · ${poNo}` : 'Lịch giao cua nguồn'}
+      title={isAwaitingSchedule ? `Lịch giao cua nguồn · ${shortCode(poNo)}` : 'Lịch giao cua nguồn'}
       subtitle={isAwaitingSchedule
-        ? `Đơn mua nội bộ ${poNo} đã được tự tạo sau khi chốt vốn — chọn ngày/giờ giao và xác nhận để CrabShare phân QC.`
+        ? `Đơn mua nội bộ ${shortCode(poNo)} đã được tự tạo sau khi chốt vốn — chọn ngày/giờ giao và xác nhận để CrabShare phân QC.`
         : 'Điều khoản đã được khoá khi duyệt Lô — chọn khung giờ giao cua và xác nhận.'}
     >
-      <div className="op-stack">
+      <div className="op-stack"><FormErrors error={confirmOrder.error}>
         <OpFacts items={[
           { label: 'Nhà cung cấp duy nhất', value: preview.supplierName ?? 'Chưa khai' },
           { label: 'Số con được cấp vốn', value: `${preview.fundedQuantity} con`, tone: 'info' },
@@ -1339,11 +1344,15 @@ function SingleSupplierConfirmCard({
               : preview.inputWeightBracketId ?? '—',
           },
           { label: 'Đơn giá đầu vào', value: `${formatVnd(preview.pricePerKgVnd)}/kg` },
-          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg` },
+          { label: 'Khối lượng ước tính', value: `${num(preview.estimatedWeightKg)} kg${
+            preview.seedWeightTolerancePct != null ? ` (±${num(preview.seedWeightTolerancePct)}%)` : ''
+          }` },
           { label: 'Ngân sách mua nguồn', value: formatVnd(preview.seedBudgetVnd), tone: 'ok' },
         ]} />
         <OpNote tone="info">
-          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · Trả vựa <b>{preview.creditDays} ngày</b> sau khi hoàn tất nghiệm thu đầu vào cả lô
+          Giao bù trong <b>{preview.replacementWindowHours} giờ</b> · {paysDirect
+            ? <>CrabShare trả thẳng vựa trong <b>24 giờ</b> sau khi QC nhận xong cua</>
+            : <>Trả vựa <b>{preview.creditDays} ngày</b> sau khi hoàn tất nghiệm thu đầu vào cả lô</>}
           {preview.expectedDeliveryDate ? ` · Giao dự kiến ${formatDate(preview.expectedDeliveryDate)}` : ''}
           {preview.receivingSiteName ? ` · Nhận tại ${preview.receivingSiteName}${preview.receivingSiteAddress ? ` (${preview.receivingSiteAddress})` : ''}` : ''}
           {preview.priceValidUntil ? ` · Báo giá hiệu lực tới ${formatDate(preview.priceValidUntil)}` : ''}.
@@ -1362,7 +1371,7 @@ function SingleSupplierConfirmCard({
                   : (preview.blockedReason ?? 'Ngày giao dự kiến ban đầu đã qua; vui lòng liên hệ Admin đặt lại ngày giao.')}
               </OpNote>
             )}
-            <Field label="Ngày giao cua dự kiến" required>
+            <Field name="scheduledDate" label="Ngày giao cua dự kiến" required>
               <Input
                 type="date"
                 min={todayIso()}
@@ -1372,7 +1381,7 @@ function SingleSupplierConfirmCard({
               />
             </Field>
             {(preview.canRecoverExpiredSchedule || preview.scheduleOverdue) && (
-              <Field label="Lý do giao trễ / đặt lại lịch đầu tiên" required hint="Ít nhất 3 ký tự">
+              <Field name="delayReason" label="Lý do giao trễ / đặt lại lịch đầu tiên" required hint="Ít nhất 3 ký tự">
                 <Input
                   value={delayReason}
                   maxLength={300}
@@ -1384,7 +1393,7 @@ function SingleSupplierConfirmCard({
           </>
         )}
         {slots.length > 0 ? (
-          <Field label="Khung giờ giao & kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích; không chọn tên QC">
+          <Field name="scheduledSlotCode" label="Khung giờ giao & kiểm đầu vào (giờ VN)" required hint="Hệ thống tự phân một QC còn trống lịch và không xung đột lợi ích; không chọn tên QC">
             <RadioCards<string>
               value={chosenSlot}
               onChange={setSelectedSlot}
@@ -1416,7 +1425,7 @@ function SingleSupplierConfirmCard({
             )}
           </OpNote>
         )}
-        {confirmOrder.isError && <OpNote tone="danger">{errorMessage(confirmOrder.error)}</OpNote>}
+        <ErrorNote error={confirmOrder.error} />
         <div className="op-inline">
           <OpBtn
             type="button"
@@ -1426,7 +1435,7 @@ function SingleSupplierConfirmCard({
             <Check size={16} /> {confirmOrder.isPending ? 'Đang xác nhận…' : 'Xác nhận lịch giao cua'}
           </OpBtn>
         </div>
-      </div>
+      </FormErrors></div>
 
       {reconfirmOpen && (
         <OpConfirm
@@ -1442,13 +1451,13 @@ function SingleSupplierConfirmCard({
           <OpNote tone="info">
             Giữ nguyên nhà cung cấp, cỡ cua và đơn giá đã duyệt — chỉ cập nhật ngày hiệu lực báo giá và chứng từ xác nhận mới.
           </OpNote>
-          <Field label="Ngày hiệu lực báo giá mới" required>
+          <Field name="priceValidUntil" label="Ngày hiệu lực báo giá mới" required>
             <Input type="date" min={todayIso()} value={reconfirmDate} onChange={(e) => setReconfirmDate(e.target.value)} />
           </Field>
-          <Field label="Chứng từ xác nhận gia hạn (PDF/Ảnh)" required>
+          <Field name="file" label="Chứng từ xác nhận gia hạn (PDF/Ảnh)" required>
             <input type="file" accept=".pdf,image/*" onChange={(e) => setReconfirmFile(e.target.files?.[0] ?? null)} />
           </Field>
-          <Field label="Ghi chú">
+          <Field name="note" label="Ghi chú">
             <Input value={reconfirmNote} maxLength={300} onChange={(e) => setReconfirmNote(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -1602,6 +1611,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           code={code}
           api={api}
           preview={preview.data}
+          paysDirect={paysSupplierDirectly(b)}
           onConfirmed={() => {
             void queryClient.invalidateQueries()
             void orders.refetch()
@@ -1637,7 +1647,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                 if (o.shortageIncidentStatus === 'InfeasibleEscalated') {
                   return (
                     <OpNote key={`shortage-${o.poNo}`} tone="danger">
-                      Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{o.poNo}</b>
+                      Admin đã ghi nhận vựa không thể bù đủ {o.shortageCount} con còn thiếu trên đơn <b className="op-mono">{shortCode(o.poNo)}</b>
                       {o.shortageIncidentNote ? `: ${o.shortageIncidentNote}` : '.'}
                     </OpNote>
                   )
@@ -1690,7 +1700,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
               })}
               {isSingleSupplierV2 && hasAnyOpenReceipt && (
                 <OpNote tone="info">
-                  Đang có phiếu nhận mở ({openReceipts[0].receiptNo}). Hoàn tất phiếu này trước khi lập phiếu nhận tiếp theo.
+                  Đang có phiếu nhận mở ({shortCode(openReceipts[0].receiptNo)}). Hoàn tất phiếu này trước khi lập phiếu nhận tiếp theo.
                 </OpNote>
               )}
               <OpTable
@@ -1706,7 +1716,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                         `Đặt ${formatDate(o.orderedOn)}`,
                         o.expectedDeliveryDate ? `Giao dự kiến ${formatDate(o.expectedDeliveryDate)}` : null,
                         o.unitPrice > 0 ? `${formatVnd(o.unitPrice)}/kg` : null,
-                        o.creditDays ? `Hạn trả +${o.creditDays} ngày` : null,
+                        o.creditDays && !paysSupplierDirectly(b) ? `Hạn trả +${o.creditDays} ngày` : null,
                         o.minWeightG && o.maxWeightG ? `Cỡ ${o.minWeightG}–${o.maxWeightG} g` : null,
                         o.agreedSpec || null,
                       ].filter(Boolean).join(' · ')
@@ -1792,7 +1802,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
                       <b>{r.originNeedsReview ? `${r.supplierName || 'Vựa'} · Chưa khai vùng` : r.originRegion}</b>{' '}
                       {r.originNeedsReview && <OpBadge tone="warn">Cần rà soát vùng thu</OpBadge>}
                       {r.inspectionMode === 'Remote' && <OpBadge tone="info">Từ xa</OpBadge>}
-                      {r.payableNo && <OpBadge tone="info">{r.payableNo}</OpBadge>}
+                      {r.payableNo && <OpBadge tone="info">Công nợ {shortCode(r.payableNo)}</OpBadge>}
                       <br />
                       <small className="rd-muted">{formatDateTime(r.receivedAt)} · {r.declaredCount} con{r.supplierName ? ` · ${r.supplierName}` : ''}</small>
                     </>
@@ -1806,6 +1816,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
           </OpPanel>
         )}
 
+        {paysSupplierDirectly(b) && received > 0 && <SupplierPayoutCard code={code} />}
         <SupplierPayablesSection code={code} settlementBasis={b.settlementBasis} sourcingPolicy={b.sourcingPolicy} />
 
         {!isSingleSupplierV2 && ordering && <OrderDialog code={code} batch={b} maxOrder={remainingToOrder} onClose={() => setOrdering(false)} />}

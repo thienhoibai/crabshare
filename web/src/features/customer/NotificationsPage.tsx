@@ -6,6 +6,7 @@ import { useAuthStore } from '../../shared/auth/authStore'
 import { Money, OpEmpty, OpHeading, OpIcon, OpPanel, OpRow, Pager, QueryView, formatDateTime, useGet } from '../../shared/ui/console'
 import { CustomerTasks } from './CustomerTasks'
 import { useOpenOrders } from './customerData'
+import { LotName } from '../../shared/lots/lots'
 
 const PAGE_SIZE = 20
 
@@ -31,7 +32,7 @@ export default function NotificationsPage() {
                     href={`/batches/${encodeURIComponent(n.batchCode)}`}
                     media={<OpIcon tone="gold"><BellRing size={22} /></OpIcon>}
                     title={n.title}
-                    sub={`Lô ${n.batchCode}`}
+                    sub={<LotName code={n.batchCode} />}
                     mid={<span>{n.body}</span>}
                     end={<>{n.amount !== null && <Money value={n.amount} />}<small>{formatDateTime(n.at)}</small></>}
                   />

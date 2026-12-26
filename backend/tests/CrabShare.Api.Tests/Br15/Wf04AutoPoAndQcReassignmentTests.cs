@@ -213,7 +213,7 @@ public sealed class Wf04AutoPoAndQcReassignmentTests(Wf04Fixture f) : IClassFixt
         var seedKg = decimal.Round(planned * 400m / 1000m, 3, MidpointRounding.AwayFromZero);
         var withCost = await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", new
         {
-            inputWeightBracketId = "350-450",
+            inputWeightBracketId = "350-450", seedWeightTolerancePct = 5m,
             items = new object[]
             {
                 new { category = "Seed", description = "Cua đầu vào", quantity = seedKg, unit = "kg", unitPrice = pricePerKg },

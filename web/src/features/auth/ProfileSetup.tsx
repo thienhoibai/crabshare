@@ -5,21 +5,25 @@ import {
   Check, ContactRound, MapPin, Package, QrCode, ScanLine, ShieldCheck,
 } from '../../shared/ui/icons'
 import type {
-  KycStatusResponse, PartyResponse, PartySiteResponse, SiteRequest, UpdatePartyRequest,
+  KycStatusResponse, PartyDocumentResponse, PartyResponse, PartySiteResponse, SiteRequest, UpdatePartyRequest,
 } from '../../shared/api/api.gen'
 import { resolveNextPathFor, useAuthStore } from '../../shared/auth/authStore'
+import { partyTypeOfTaxCode, taxCodeError } from '../../shared/lib/vnBusinessReg'
 import { AddressPinPicker, searchAddressOnEnter } from '../../shared/party/AddressPinPicker'
 import type { MapPosition } from '../../shared/party/LocationMap'
 import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import {
-  AccountAvatarMenu, Field, Input, OpBtn, OpLoading, OpNote, OpSkeleton, QueryView, errorMessage, toast, useGet, useSend,
+  ErrorNote, FormErrors, AccountAvatarMenu, Field, Input, OpBtn, OpLoading, OpNote, OpSkeleton, QueryView, http, toFormData, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
 import KycVerification from '../accounts/KycVerification'
 import PayoutAccountForm from '../accounts/PayoutAccountForm'
+import { CertificateField, latestCertificate, prepareCertificate } from '../operator/RegistrationUploads'
 import { refreshSession } from './authApi'
+import PartyVerificationGuide from './PartyVerificationGuide'
+import '../operator/operatorRegistration.css'
 import './profile-setup.css'
 
 const INVESTOR_TITLES = ['Thông tin cá nhân', 'Xác minh danh tính eKYC', 'Tài khoản nhận tiền']
@@ -38,6 +42,19 @@ function StepMarker({ completed }: { completed: boolean }) {
   return completed ? <Check size={14} weight="bold" aria-hidden="true" /> : null
 }
 
+const CUSTOMER_FIELD_IDS = {
+  legalName: 'customer-legal-name',
+  taxCode: 'customer-tax-code',
+  representative: 'customer-representative',
+  phone: 'customer-phone',
+  province: 'setup-province',
+  ward: 'setup-ward',
+  street: 'setup-street',
+  pin: 'setup-delivery-pin',
+  certificate: 'customer-certificate',
+} as const
+
+/** Hồ sơ khách mua sỉ: hộ kinh doanh hoặc doanh nghiệp, gửi giấy chứng nhận để Admin duyệt như hồ sơ chủ trại. Bị từ chối thì sửa và gửi lại ở đây. */
 function CustomerWizard({ party }: { party: PartyResponse }) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -48,8 +65,12 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
     ?? party.sites.find((s) => s.siteType === 'DeliveryAddress' && s.status === 'Active')
 
   const [legalName, setLegalName] = useState(party.legalName && party.legalName !== user.fullName ? party.legalName : '')
+  const [taxCode, setTaxCode] = useState(party.registrationNo ?? '')
   const [representative, setRepresentative] = useState(party.representative ?? user.fullName ?? '')
   const [phone, setPhone] = useState(party.phone ?? user.phone ?? '')
+  const [certFile, setCertFile] = useState<File | null>(null)
+  const [certError, setCertError] = useState<string>()
+  const [certProcessing, setCertProcessing] = useState(false)
   const [address, setAddress] = useState<VnAddressValue>(() =>
     existingSite ? parseVnAddress(provinces, existingSite.addressLine, existingSite.province) : { provinceName: '', wardName: '', streetLine: '' },
   )
@@ -61,7 +82,10 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
   )
   const [createdSiteId, setCreatedSiteId] = useState<number | null>(existingSite?.siteId ?? null)
   const [attempted, setAttempted] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState<unknown>(null)
+  const [sending, setSending] = useState(false)
+  const existingCert = latestCertificate(useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, { retry: false }).data)
+  const detectedType = partyTypeOfTaxCode(taxCode)
 
   useEffect(() => {
     if (!existingSite || touchedAddress || provinces.length === 0) return
@@ -71,46 +95,40 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
   const createSite = useSend<PartySiteResponse, SiteRequest>('post', '/api/me/sites', { quietError: true })
   const updateSite = useSend<PartySiteResponse, SiteRequest>('put', `/api/me/sites/${createdSiteId ?? 0}`, { quietError: true })
   const saveParty = useSend<PartyResponse, UpdatePartyRequest>('put', '/api/me/party', { quietError: true })
-  const busy = createSite.isPending || updateSite.isPending || saveParty.isPending
 
   const matchedProvince = findVnProvince(provinces, address.provinceName)
   const addressReady = isVnAddressComplete(provinces, address)
   const center = { latitude: matchedProvince?.lat ?? 16.05, longitude: matchedProvince?.lng ?? 108.2 }
 
   const errors = {
-    legalName: legalName.trim() ? '' : 'Vui lòng nhập tên quán ăn, nhà hàng hoặc đơn vị mua.',
-    representative: representative.trim() ? '' : 'Vui lòng nhập tên người liên hệ nhận hàng.',
+    legalName: legalName.trim() ? '' : 'Vui lòng nhập tên hộ kinh doanh hoặc doanh nghiệp.',
+    taxCode: taxCodeError(taxCode, legalName) ?? '',
+    representative: representative.trim() ? '' : 'Vui lòng nhập tên chủ hộ hoặc người đại diện.',
     phone: !phone.trim() ? 'Vui lòng nhập số điện thoại liên hệ.' : isValidVnPhone(phone) ? '' : 'Số điện thoại không hợp lệ (VD: 0901234567 hoặc +84901234567).',
     province: address.provinceName.trim() ? '' : 'Chọn Tỉnh / Thành phố.',
     ward: address.wardName.trim() ? '' : 'Chọn Phường / Xã.',
     street: address.streetLine.trim() ? '' : 'Nhập số nhà, tên đường hoặc ấp/khóm.',
     pin: pin ? '' : 'Hãy xác nhận ghim vị trí giao hàng trên bản đồ.',
+    certificate: certFile || existingCert ? '' : 'Vui lòng chọn ảnh hoặc PDF giấy chứng nhận đăng ký kinh doanh.',
   }
 
   const shownErr = (key: keyof typeof errors) => (attempted ? errors[key] : '')
 
+  async function pickCertificate(selected: File) {
+    setCertProcessing(true)
+    const { file, error } = await prepareCertificate(selected)
+    if (file) setCertFile(file)
+    setCertError(error)
+    setCertProcessing(false)
+  }
+
   async function handleComplete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setSubmitError('')
-    if (
-      errors.legalName || errors.representative || errors.phone
-      || errors.province || errors.ward || errors.street || errors.pin || !pin
-    ) {
+    setSubmitError(null)
+    const firstInvalid = (Object.keys(CUSTOMER_FIELD_IDS) as (keyof typeof errors)[]).find((key) => errors[key])
+    if (firstInvalid || !pin || !detectedType) {
       setAttempted(true)
-      const firstId = errors.legalName
-        ? 'customer-legal-name'
-        : errors.representative
-          ? 'customer-representative'
-          : errors.phone
-            ? 'customer-phone'
-            : errors.province
-              ? 'setup-province'
-              : errors.ward
-                ? 'setup-ward'
-                : errors.street
-                  ? 'setup-street'
-                  : 'setup-delivery-pin'
-      requestAnimationFrame(() => document.getElementById(firstId)?.focus())
+      requestAnimationFrame(() => document.getElementById(CUSTOMER_FIELD_IDS[firstInvalid ?? 'pin'])?.focus())
       return
     }
 
@@ -129,6 +147,17 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       isDefault: true,
     }
 
+    const profile: UpdatePartyRequest = {
+      legalName: storeName,
+      partyType: detectedType,
+      registrationNo: taxCode.trim(),
+      representative: contactName,
+      phone: cleanPhone(phone),
+      completeCustomerProfile: false,
+      customerType: null,
+    }
+
+    setSending(true)
     try {
       if (createdSiteId) {
         await updateSite.mutateAsync(sitePayload)
@@ -137,37 +166,41 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
         setCreatedSiteId(created.siteId)
       }
 
-      await saveParty.mutateAsync({
-        legalName: storeName,
-        partyType: party.partyType || 'Individual',
-        registrationNo: party.registrationNo ?? null,
-        representative: contactName,
-        phone: cleanPhone(phone),
-        completeCustomerProfile: true,
-        customerType: null,
-      })
+      if (certFile) {
+        // Máy chủ chỉ nhận giấy tờ của hộ kinh doanh, doanh nghiệp nên phải lưu loại đơn vị trước khi gửi giấy.
+        await saveParty.mutateAsync(profile)
+        await http.post('/api/me/party/documents', toFormData({ DocType: 'BusinessRegistration', Note: '', File: certFile }), { timeout: 120_000 })
+        setCertFile(null)
+        await queryClient.invalidateQueries({ queryKey: ['/api/me/party/documents'] })
+      }
+      await saveParty.mutateAsync({ ...profile, completeCustomerProfile: true })
 
       await refreshSession()
       await queryClient.invalidateQueries({ queryKey: ['/api/me/party'] })
       await queryClient.invalidateQueries({ queryKey: ['/api/me/sites'] })
-      toast('Đã hoàn tất thiết lập tài khoản mua sỉ.')
+      toast('Đã gửi hồ sơ mua sỉ. Admin sẽ kiểm tra và duyệt.')
       navigate('/customer/direct-sales', { replace: true })
     } catch (err) {
-      setSubmitError(errorMessage(err))
+      setSubmitError(err)
+    } finally {
+      setSending(false)
     }
   }
 
   return (
     <div className="setup-single">
       <section className="setup-card">
-        <h2>Thông tin nhận hàng</h2>
+        <h2>Thông tin đơn vị mua</h2>
         <p className="setup-card__lead">
-          Điền tên đơn vị, số liên hệ và ghim địa chỉ giao để xem ngay các lô cua đang mở trong bán kính phục vụ.
+          Điền đúng như trên giấy chứng nhận đăng ký. Trong lúc chờ Admin duyệt, bạn vẫn xem được các lô cua đang bán.
         </p>
+        {party.verificationStatus === 'Rejected' && (
+          <OpNote tone="danger">Hồ sơ bị từ chối{party.rejectReason ? `: ${party.rejectReason}` : ''}. Sửa lại rồi gửi để Admin duyệt tiếp.</OpNote>
+        )}
 
-        <form className="op-form" onSubmit={(e) => void handleComplete(e)} onKeyDown={searchAddressOnEnter} noValidate>
-          <Field
-            label="Tên quán / đơn vị mua"
+        <form className="op-form" onSubmit={(e) => void handleComplete(e)} onKeyDown={searchAddressOnEnter} noValidate><FormErrors error={submitError}>
+          <Field name="legalName"
+            label="Tên hộ kinh doanh / doanh nghiệp"
             required
             htmlFor="customer-legal-name"
             error={shownErr('legalName') ? <span role="alert">{shownErr('legalName')}</span> : undefined}
@@ -176,17 +209,40 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
             <Input
               id="customer-legal-name"
               value={legalName}
-              maxLength={150}
-              placeholder="VD: Quán Hải Sản Cô Ba, Vựa Cua Biển Xanh…"
+              maxLength={200}
+              placeholder="Ví dụ: Hộ kinh doanh Quán Hải Sản Cô Ba"
               aria-invalid={shownErr('legalName') ? true : undefined}
               aria-describedby={shownErr('legalName') ? 'customer-legal-name-desc' : undefined}
               onChange={(e) => setLegalName(e.target.value)}
             />
           </Field>
 
+          <Field name="registrationNo"
+            label="Mã số thuế hoặc số CCCD chủ hộ"
+            required
+            htmlFor="customer-tax-code"
+            hint={detectedType && !errors.taxCode
+              ? <span className="op-reg__type"><Check size={14} aria-hidden="true" />Loại hình: {detectedType === 'Company' ? 'Doanh nghiệp' : 'Hộ kinh doanh'}</span>
+              : 'Hộ kinh doanh nhập 12 số CCCD của chủ hộ. Doanh nghiệp nhập 10 số mã số thuế.'}
+            error={shownErr('taxCode') ? <span role="alert">{shownErr('taxCode')}</span> : undefined}
+            descriptionId="customer-tax-code-desc"
+          >
+            <Input
+              id="customer-tax-code"
+              className="setup-tabular"
+              value={taxCode}
+              inputMode="numeric"
+              maxLength={12}
+              placeholder="Ví dụ: 096182000103"
+              aria-invalid={shownErr('taxCode') ? true : undefined}
+              aria-describedby="customer-tax-code-desc"
+              onChange={(e) => setTaxCode(e.target.value.replace(/\D/g, ''))}
+            />
+          </Field>
+
           <div className="op-form__row">
-            <Field
-              label="Người liên hệ nhận hàng"
+            <Field name="representative"
+              label="Chủ hộ / Người đại diện"
               required
               htmlFor="customer-representative"
               error={shownErr('representative') ? <span role="alert">{shownErr('representative')}</span> : undefined}
@@ -203,11 +259,11 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
               />
             </Field>
 
-            <Field
+            <Field name="phone"
               label="Số điện thoại liên hệ"
               required
               htmlFor="customer-phone"
-              hint="Dùng cho thông báo giao nhận và đối soát VietQR."
+              hint="Admin gọi số này khi xét duyệt, trại gọi khi giao hàng."
               error={shownErr('phone') ? <span role="alert">{shownErr('phone')}</span> : undefined}
               descriptionId="customer-phone-desc"
             >
@@ -266,12 +322,27 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
             </div>
           )}
 
-          {submitError && <div role="alert"><OpNote tone="danger">{submitError}</OpNote></div>}
+          <hr className="setup-divider" />
+          <div className="op-form__row">
+            <PartyVerificationGuide type={detectedType ?? 'Household'} />
+            <CertificateField
+              id="customer-certificate"
+              file={certFile}
+              existing={existingCert}
+              error={certError ?? (shownErr('certificate') || undefined)}
+              disabled={sending}
+              processing={certProcessing}
+              onPick={(file) => void pickCertificate(file)}
+              onRemove={() => setCertFile(null)}
+            />
+          </div>
+
+          <ErrorNote error={submitError} />
 
           <div className="setup-actions">
-            <OpBtn type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Hoàn tất & vào xem lô'}</OpBtn>
+            <OpBtn type="submit" disabled={sending || certProcessing}>{sending ? 'Đang gửi…' : 'Gửi hồ sơ duyệt'}</OpBtn>
           </div>
-        </form>
+        </FormErrors></form>
       </section>
 
       <aside className="setup-card setup-party-guide">
@@ -284,9 +355,9 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
         </div>
         <p>Hệ thống dùng toạ độ ghim này để lọc các lô cua đang mở trong bán kính giao hàng và tự động chọn làm địa chỉ mặc định khi bạn mua cua.</p>
         <ul>
-          <li>Không cần eKYC, không cần tải giấy phép kinh doanh hay nhập mã số thuế lúc đăng ký.</li>
+          <li>Admin đối chiếu tên và mã số thuế với giấy chứng nhận. Hồ sơ được duyệt thì bạn đặt mua được.</li>
           <li>Bấm <b>Tìm địa chỉ trên bản đồ</b> rồi chạm đúng vị trí nhận hàng để xác nhận ghim.</li>
-          <li>Cần thêm chi nhánh nhận hàng hoặc bổ sung mã số thuế xuất hóa đơn VAT? Cập nhật bất cứ lúc nào trong mục <b>Hồ sơ</b>.</li>
+          <li>Cần thêm chi nhánh nhận hàng? Cập nhật bất cứ lúc nào trong mục <b>Hồ sơ</b>.</li>
         </ul>
         <div className="setup-guardrail-box">
           <span className="setup-guardrail-box__title">
@@ -392,12 +463,12 @@ function InvestorWizard({
                 )}
 
                 {active && i === 0 && (
-                  <form className="op-form" onSubmit={(e) => void savePersonalStep(e)} noValidate>
+                  <form className="op-form" onSubmit={(e) => void savePersonalStep(e)} noValidate><FormErrors error={save.error}>
                     <div className="setup-field">
                       <FieldHelp title="Nhà đầu tư cá nhân">
                         <p>CrabShare chỉ hỗ trợ Nhà đầu tư cá nhân. Họ và tên cần khớp chính xác thẻ CCCD và tên chủ tài khoản ngân hàng nhận quyết toán.</p>
                       </FieldHelp>
-                      <Field
+                      <Field name="legalName"
                         label="Họ và tên theo CCCD"
                         required
                         htmlFor="investor-legal-name"
@@ -419,7 +490,7 @@ function InvestorWizard({
                       <Field label="Email tài khoản" htmlFor="investor-email">
                         <Input id="investor-email" value={user.email} readOnly />
                       </Field>
-                      <Field
+                      <Field name="phone"
                         label="Số điện thoại liên hệ"
                         required
                         htmlFor="investor-phone"
@@ -440,11 +511,11 @@ function InvestorWizard({
                         />
                       </Field>
                     </div>
-                    {save.isError && <div role="alert"><OpNote tone="danger">{errorMessage(save.error)}</OpNote></div>}
+                    <ErrorNote error={save.error} />
                     <div className="setup-actions">
                       <OpBtn type="submit" disabled={save.isPending}>{save.isPending ? 'Đang lưu…' : 'Lưu & tiếp tục'}</OpBtn>
                     </div>
-                  </form>
+                  </FormErrors></form>
                 )}
 
                 {active && i === 1 && (
@@ -522,7 +593,7 @@ export default function ProfileSetup() {
         <header className="setup-header">
           <div className="setup-header-inner">
             <Logo />
-            <h1>{isInvestor ? 'Hoàn thiện hồ sơ Nhà đầu tư' : 'Thiết lập tài khoản mua sỉ B2B'}</h1>
+            <h1>{isInvestor ? 'Hoàn thiện hồ sơ Nhà đầu tư' : 'Hồ sơ khách hàng mua sỉ'}</h1>
             <AccountAvatarMenu tone="light" />
           </div>
         </header>

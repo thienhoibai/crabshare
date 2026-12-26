@@ -479,11 +479,18 @@ public sealed partial class GradingService
                 };
                 dec.ScopeVersion = (dec.ScopeVersion ?? 0) + 1;
                 dec.ScopeSummaryJson = JsonSerializer.Serialize(summary);
-                dec.ScopeLockedAt ??= now;
             }
             await db.SaveChangesAsync(ct);
             await audit.WriteAsync("collective_decision", decId, "lock_liquidation_scope", null,
                 new { batch.BatchCode, added, total = eligible.Count }, now, ct);
+        }
+        // Mốc "QC thanh lý xong" ghi cả khi không còn con cua trống: cua quay về sau đó (đơn bị huỷ, mất cọc) vẫn
+        // bán được trong đợt giảm giá hoặc chia cho nhà đầu tư.
+        var finished = await db.CollectiveDecisions.SingleOrDefaultAsync(d => d.BatchRecordId == decId, ct);
+        if (finished is not null && finished.ScopeLockedAt is null)
+        {
+            finished.ScopeLockedAt = now;
+            await db.SaveChangesAsync(ct);
         }
     }
 

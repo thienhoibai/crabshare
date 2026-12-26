@@ -5,6 +5,7 @@ using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.Api.Common.Paging;
 using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Funding;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Features.Settlement;
 using CrabShare.Api.Infrastructure.Email;
@@ -38,13 +39,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
     public async Task<PagedResult<AdminBatchResponse>> ListAsync(BatchListQuery filter, PageQuery paging, CancellationToken ct)
     {
         await RequireAdminAsync(ct);
-        var query = db.Batches.AsNoTracking().Include(b => b.Operator)
-            .Where(b => (filter.Status == null || b.Status == filter.Status) && (filter.BatchMode == null || b.BatchMode == filter.BatchMode));
-        if (filter.PhaseStatusList() is { } phaseStatuses) query = query.Where(b => phaseStatuses.Contains(b.Status));
-        if (filter.Term() is { } term)
-            query = query.Where(b => b.BatchCode.Contains(term) || EF.Functions.Collate(b.Title, PagingExtensions.NoAccent).Contains(term)
-                || EF.Functions.Collate(b.Operator.LegalName, PagingExtensions.NoAccent).Contains(term));
-        var page = await query.OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
+        var page = await db.Batches.AsNoTracking().Include(b => b.Operator).Filter(filter).OrderByDescending(b => b.BatchId).ToPagedAsync(paging, ct);
         return page.With(await DetailsAsync(page.Items, includeCost: false, ct));
     }
 
@@ -83,6 +78,10 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 await db.StandardCostVersions.AnyAsync(v => v.BatchId == b.BatchId && v.Status == "Locked", ct))
                 throw new BusinessRuleException("batch.invalid_cost_version", "Cần đúng một phiên bản kế hoạch chi phí đã gửi, chưa có phiên bản khoá.");
             await batches.ValidateForReviewAsync(b, cost, ct);
+            if (b.PaysSupplierDirectly() && b.SupplierPartyId is { } supplierId &&
+                await Accounts.SupplierAccountService.StateForPartyAsync(db, supplierId, ct) != Accounts.SupplierAccountService.Verified)
+                throw new BusinessRuleException("batch.supplier_account_unverified",
+                    "Xác minh tài khoản ngân hàng của nhà cung cấp trước khi duyệt Lô, vì tiền cua sẽ chuyển thẳng vào đó.");
             if (b.HasHolding) await batches.EnsureUnreservedBoxesAsync(b, includePending: false, ct);
             var receipt = b.ExpectedReceiptDate is { } date ? new DateTimeOffset(date.ToDateTime(TimeOnly.MinValue), TimeSpan.FromHours(7)) : (DateTimeOffset?)null;
             var before = await DetailAsync(b, ct);
@@ -114,9 +113,8 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
                 }
                 b.FundingOpenAt = open.ToUniversalTime();
                 b.FundingDeadline = deadline.ToUniversalTime();
-                // BR-188, BR-218: tỷ lệ phí và mức góp tối thiểu cố định theo Lô từ lúc Lô mở gọi vốn.
+                // BR-188, BR-218: tỷ lệ phí cố định theo Lô từ lúc Lô mở gọi vốn (mức góp chốt ở dưới, sau vốn mục tiêu).
                 b.PlatformFeeRatePct = await parameters.GetAsync(ParamKeys.PlatformFeeRatePct, b.FundingOpenAt, ct);
-                b.MinContribution = await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct);
                 if (b.IsSingleSupplierV2())
                 {
                     var policy = await parameters.SnapshotAsync(ct: ct);
@@ -172,6 +170,20 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             var perCrab = BatchService.CostPerCrab(BatchService.CostTotal(cost.StandardCostItems), b.SeedQuantity);
             b.StandardCostPerCrab = perCrab;
             b.TargetCapital = b.MaxCapital = perCrab * b.SeedQuantity;
+            if (b.BatchMode == "P")
+            {
+                // Mức góp của mỗi người chốt theo vốn mục tiêu cuối cùng và tham số có hiệu lực lúc Lô mở gọi vốn.
+                var (min, max) = FundingPolicy.Limits((long)b.TargetCapital, (long)b.MinViableCapital,
+                    await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct),
+                    await parameters.GetIntAsync(ParamKeys.MaxInvestorsPerBatch, b.FundingOpenAt, ct),
+                    await parameters.GetAsync(ParamKeys.MaxInvestorPct, b.FundingOpenAt, ct));
+                if (max < min)
+                    throw new BusinessRuleException("batch.investor_limits_unreachable",
+                        "Lô chưa chia được cho nhiều nhà đầu tư. Tăng số con hoặc nâng vốn tối thiểu mở Lô rồi gửi lại.");
+                b.FundingPolicyVersion = FundingPolicy.Version;
+                b.MinContribution = min;
+                b.MaxInvestorContribution = max;
+            }
             b.ApprovedAt = b.UpdatedAt = now;
             b.ApprovedBy = me.UserId;
             b.RejectionReason = b.ReviewIssuesJson = null;

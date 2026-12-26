@@ -74,6 +74,25 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         return id ?? (await EnsureForUserAsync(userId, ct)).PartyId;
     }
 
+    /// <summary>
+    /// Khách mua sỉ hoàn tất hồ sơ trước quy định gửi giấy chứng nhận (25/12/2026) thì vẫn mua như cũ.
+    /// Theo quy định mới, giấy chứng nhận luôn được gửi trước lúc hoàn tất, nên lúc hoàn tất chưa có giấy tờ nào là khách cũ.
+    /// </summary>
+    public Task<bool> IsLegacyBuyerAsync(long userId, CancellationToken ct)
+        => db.AppUsers.AnyAsync(u => u.UserId == userId && u.CustomerProfileCompletedAt != null &&
+            !db.PartyDocuments.Any(d => d.PartyId == u.PartyId && d.UploadedAt <= u.CustomerProfileCompletedAt), ct);
+
+    /// <summary>Được đặt mua khi Admin đã xác minh đối tác, hoặc là khách mua sỉ cũ.</summary>
+    public async Task<bool> CanBuyAsync(long userId, CancellationToken ct)
+        => await db.AppUsers.AnyAsync(u => u.UserId == userId && db.Parties.Any(p => p.PartyId == u.PartyId && p.VerificationStatus == "Verified"), ct)
+           || await IsLegacyBuyerAsync(userId, ct);
+
+    public async Task RequireCanBuyAsync(long userId, CancellationToken ct)
+    {
+        if (!await CanBuyAsync(userId, ct))
+            throw new ForbiddenException("customer.not_approved", "Hồ sơ mua sỉ chưa được Admin duyệt nên chưa đặt mua được.");
+    }
+
     /// <summary>Đối tác của hộ nuôi; hộ nuôi cũ chưa có thì dùng đối tác của chủ hộ.</summary>
     public async Task<long> PartyIdOfOperatorAsync(long operatorId, CancellationToken ct)
     {
@@ -247,7 +266,7 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
     /// <summary>
     /// Những đối tác trong <paramref name="candidates"/> mà <paramref name="declarers"/> đã khai là bên liên quan (BR-008).
     /// Nhận ra theo mã đối tác người nuôi khai kèm, hoặc theo số CCCD trùng mã số thuế 12 số của đối tác, vì mã đối tác không bắt buộc khai.
-    /// Cá nhân không khai mã số thuế thì không đối chiếu được: hệ thống không lưu số CCCD lấy từ eKYC.
+    /// Nhà đầu tư đã qua eKYC còn được đối chiếu bằng số CCCD đã xác minh, kể cả với mã số thuế 12 số của chính người nuôi.
     /// </summary>
     public async Task<IReadOnlySet<long>> RelatedAmongAsync(IReadOnlyCollection<long> declarers, IReadOnlyCollection<long> candidates, CancellationToken ct)
     {
@@ -255,7 +274,6 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
         if (declarers.Count == 0 || candidates.Count == 0) return found;
         var declared = await db.RelatedParties.AsNoTracking().Where(r => declarers.Contains(r.PartyId))
             .Select(r => new { r.LinkedPartyId, r.IdNumberDigest }).ToListAsync(ct);
-        if (declared.Count == 0) return found;
         found.UnionWith(declared.Where(r => r.LinkedPartyId is { } id && candidates.Contains(id)).Select(r => r.LinkedPartyId!.Value));
 
         var digests = declared.Select(r => r.IdNumberDigest).ToHashSet();
@@ -265,10 +283,17 @@ public sealed class PartyDirectory(AppDbContext db, TimeProvider clock)
             .Select(o => new { PartyId = o.PartyId!.Value, Number = o.TaxCode }).ToListAsync(ct));
         found.UnionWith(numbers.Where(n => VnTaxRules.Is12DigitPersonalTaxId(n.Number) && digests.Contains(RelatedIdDigest(db, n.Number)))
             .Select(n => n.PartyId));
+
+        var ownNumbers = await db.Operators.AsNoTracking().Where(o => o.PartyId != null && declarers.Contains(o.PartyId.Value))
+            .Select(o => o.TaxCode).ToListAsync(ct);
+        digests.UnionWith(ownNumbers.Where(VnTaxRules.Is12DigitPersonalTaxId).Select(n => RelatedIdDigest(db, n)));
+        found.UnionWith(await db.Investors.AsNoTracking()
+            .Where(i => i.User.PartyId != null && candidates.Contains(i.User.PartyId.Value) && i.IdNumberDigest != null && digests.Contains(i.IdNumberDigest))
+            .Select(i => i.User.PartyId!.Value).ToListAsync(ct));
         return found;
     }
 
-    /// <summary>Mã băm số giấy tờ của bên liên quan; nơi khai và nơi đối chiếu phải dùng chung.</summary>
+    /// <summary>Mã băm số giấy tờ của bên liên quan và của nhà đầu tư; nơi khai và nơi đối chiếu phải dùng chung.</summary>
     public static string RelatedIdDigest(AppDbContext db, string idNumber)
         => db.PayoutProtection.Digest("RELATED-PARTY", idNumber.Trim().ToUpperInvariant());
 

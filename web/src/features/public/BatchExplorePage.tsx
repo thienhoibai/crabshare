@@ -28,7 +28,7 @@ function BatchCard({ b }: { b: ExploreBatchResponse }) {
       image={crabImg(label('crabType', b.crabType), 640)}
       badge={<StatusBadge kind="batch" value={b.status} />}
       title={b.title}
-      sub={`${b.batchCode} · ${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
+      sub={`${label('crabType', b.crabType)}${b.executorName ? ` · ${b.executorName}` : ''}`}
       foot={
         <>
           <span className="op-inline"><OpBadge tone={b.batchMode === 'P' ? 'gold' : 'info'}>Lô {b.batchMode}</OpBadge></span>
@@ -113,7 +113,7 @@ export default function BatchExplorePage() {
           onChange={(key) => filters.set({ filter: key === 'all' ? null : key })}
           items={[{ key: 'all', label: 'Tất cả' }, { key: 'funding', label: 'Đang gọi vốn' }]}
         />
-        <SearchBox label="Tìm Lô" placeholder="Mã Lô, tên Lô hoặc tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
+        <SearchBox label="Tìm Lô" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
         <label className="lot-toolbar__type">Loại cua {crabFilter}</label>
       </div>
       {pinToolbar}

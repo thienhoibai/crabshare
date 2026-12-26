@@ -1,14 +1,15 @@
 /* Tab "Lệnh chi" của /admin/finance: lệnh giải ngân, chi trả, hoàn tiền, phí nền tảng, hoa hồng, trả nhà cung cấp
-   (GET /api/admin/payment-instructions?q=&type=&status=&batchCode=&page=, mới nhất trước) và gửi từng lệnh qua cổng thanh toán (POST …/send). */
+   (GET /api/admin/payment-instructions?q=&type=&status=&batchCode=&from=&to=&page=, mới nhất trước) và gửi từng lệnh qua cổng thanh toán (POST …/send). */
 import { useState } from 'react'
 import { Send } from '../../../shared/ui/icons'
 import type { PaymentInstructionPage, PaymentInstructionResponse } from '../../../shared/api/api.gen'
 import {
-  Money, OpBtn, OpConfirm, OpDl, OpFacts, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge,
+  DateRange, Money, OpBtn, OpConfirm, OpDl, OpFacts, OpNote, OpPanel, OpTable, Pager, QueryView, SearchBox, Select, StatusBadge,
   formatDateTime, formatVnd, label, options, toast, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { Cell } from '../quality/shared'
 import { BANK_POLL_MS, awaitingBank, canSend } from './financeModel'
+import { LotName, useLotNames } from '../../../shared/lots/lots'
 
 /** Người nhận khi máy chủ không gắn tên: phí và hoa hồng về nền tảng, khoản còn lại xem ở ghi chú của lệnh. */
 const beneficiary = (i: PaymentInstructionResponse) =>
@@ -27,7 +28,7 @@ function SendDialog({ instruction, onClose }: { instruction: PaymentInstructionR
   return (
     <OpConfirm
       title={`Gửi lệnh chi số ${instruction.instructionId}`}
-      sub={`${label('instructionType', instruction.type)} · ${instruction.batchCode}`}
+      sub={<>{label('instructionType', instruction.type)} · <LotName code={instruction.batchCode} /></>}
       confirmLabel={instruction.status === 'Failed' ? 'Gửi lại' : 'Gửi lệnh chi'}
       pending={send.isPending}
       error={send.error}
@@ -50,15 +51,19 @@ export default function InstructionsTab() {
   const status = filters.get('status')
   // Trang giải ngân và quyết toán dẫn sang đây kèm mã Lô: ô tìm hiện sẵn mã đó, gõ từ khác thì tìm trên mọi Lô.
   const batch = q ? '' : filters.get('batch')
+  const lots = useLotNames(!!batch)
+  const from = filters.get('from')
+  const to = filters.get('to')
+  const filtered = !!(q || type || status || batch || from || to)
   const [sending, setSending] = useState<PaymentInstructionResponse | null>(null)
-  const instructions = useGet<PaymentInstructionPage>('/api/admin/payment-instructions', { q, type, status, batchCode: batch, page: filters.page, pageSize: 20 }, {
+  const instructions = useGet<PaymentInstructionPage>('/api/admin/payment-instructions', { q, type, status, batchCode: batch, from, to, page: filters.page, pageSize: 20 }, {
     refetchInterval: (query) => (query.state.data?.items.some((i) => awaitingBank(i.status)) ? BANK_POLL_MS : false),
   })
 
   return (
     <>
       <div className="op-toolbar">
-        <SearchBox label="Tìm lệnh chi" placeholder="Số lệnh, mã Lô, người nhận hoặc ghi chú" value={q || batch} onSearch={(term) => filters.set({ q: term, batch: null })} />
+        <SearchBox label="Tìm lệnh chi" placeholder="Người nhận, tên Lô hoặc số tiền" value={q || (batch && lots.name(batch))} onSearch={(term) => filters.set({ q: term, batch: null })} />
         <Select aria-label="Lọc theo loại lệnh chi" value={type} onChange={(e) => filters.set({ type: e.target.value })}>
           <option value="">Mọi loại lệnh</option>
           {options('instructionType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
@@ -67,6 +72,8 @@ export default function InstructionsTab() {
           <option value="">Mọi trạng thái</option>
           {options('instruction').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
         </Select>
+        <DateRange label="Ngày lập" from={from} to={to} onChange={filters.set} />
+        {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, type: null, status: null, batch: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
       </div>
       <QueryView query={instructions}>
         {({ items, page, pageSize, total, summary }) => (
@@ -82,13 +89,13 @@ export default function InstructionsTab() {
               <OpTable
                 rows={items}
                 rowKey={(i) => i.instructionId}
-                empty={q || type || status || batch ? 'Không có lệnh chi nào khớp bộ lọc' : 'Chưa có lệnh chi nào'}
+                empty={filtered ? 'Không có lệnh chi nào khớp bộ lọc' : 'Chưa có lệnh chi nào'}
                 columns={[
                   {
                     key: 'type', header: 'Lệnh chi',
                     cell: (i) => <Cell main={<StatusBadge kind="instructionType" value={i.type} />} sub={`Số ${i.instructionId}${i.trancheNo !== null ? ` · mốc ${i.trancheNo}` : ''}`} />,
                   },
-                  { key: 'batch', header: 'Lô', cell: (i) => i.batchCode },
+                  { key: 'batch', header: 'Lô', cell: (i) => <LotName code={i.batchCode} bare /> },
                   { key: 'to', header: 'Người nhận', cell: (i) => <Cell main={beneficiary(i)} sub={i.note} /> },
                   { key: 'amount', header: 'Số tiền', num: true, cell: (i) => <Money value={i.amount} /> },
                   {

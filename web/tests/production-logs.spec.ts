@@ -31,7 +31,7 @@ test('mỗi Lô đang nuôi một dòng: ngày nuôi, bản ghi gần nhất, đ
   await expect(page.locator('.op-heading').getByText('1 Lô chưa ghi hôm nay')).toBeVisible()
 
   const due = dueRow(page, batch.title)
-  await expect(due).toContainText(`${CODE} · ngày nuôi 30/30`)
+  await expect(due).toContainText('Ngày nuôi 30/30')
   await expect(due).toContainText(`${vnDay(dateFromNow(-1))}: 3,5 kg thức ăn · pH 8,1 · 28,5 °C · 20 ‰`)
   await expect(due).toContainText('Ghi hôm nay')
   const done = doneRow(page, batchRaising.title)
@@ -43,13 +43,18 @@ test('mỗi Lô đang nuôi một dòng: ngày nuôi, bản ghi gần nhất, đ
   expect(api.writes()).toEqual([])
 })
 
-test('ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì dòng của Lô và các bản đã ghi tự cập nhật', async ({ page, api }) => {
+test('xác nhận chăm sóc một lần trong lúc chờ máy chủ, xong thì dòng của Lô và các bản đã ghi tự cập nhật', async ({ page, api }) => {
   let rows = productionBatches
   let history: ProductionLogResponse[] = careLogs
   let finish!: () => void
   const gate = new Promise<void>((resolve) => { finish = resolve })
   api.get(BATCHES, () => paged(rows, 100))
   api.get(HISTORY, () => paged(history, 20))
+  const missing = { value: null, locked: false, readingId: null, measuredAt: null, deviceCode: null, deviceSource: null, quality: null, missingReason: 'Chưa có cảm biến.' }
+  api.get(`${LOGS}/preview`, {
+    batchCode: CODE, logDate: BUSINESS_DATE, canRecord: true, alreadyLogged: false, existingLog: null,
+    plannedFeedKg: null, feedPhase: null, feedPlanNote: null, ph: missing, waterTempC: missing, salinityPpt: missing,
+  })
   api.post(LOGS, async (call) => {
     await gate
     const body = call.body as ProductionLogRequest
@@ -63,12 +68,12 @@ test('ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì d�
 
   const dialog = careDialog(page)
   await expect(dialog.getByText(batch.title)).toBeVisible()
-  await dialog.getByLabel('Thức ăn đã cho').fill('1,234')
-  await dialog.getByLabel('pH').fill('7,4')
-  await dialog.getByLabel('Nhiệt độ').fill('28,5')
-  await dialog.getByLabel('Độ mặn').fill('15')
+  await dialog.getByLabel(/^Lượng thức ăn thực tế/).fill('1,234')
+  await dialog.getByLabel(/^pH/).fill('7,4')
+  await dialog.getByLabel(/^Nhiệt độ/).fill('28,5')
+  await dialog.getByLabel(/^Độ mặn/).fill('15')
   await dialog.getByLabel('Ghi chú chăm sóc').fill('Kiểm tra nước buổi sáng')
-  await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
+  await dialog.getByRole('button', { name: 'Xác nhận chăm sóc' }).click()
 
   // Đang gửi thì nút khoá lại; gửi lại form cũng không tạo lời gọi thứ hai.
   await expect(dialog.getByRole('button', { name: 'Đang gửi…' })).toBeDisabled()
@@ -76,10 +81,11 @@ test('ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì d�
   expect(api.sent('POST', LOGS)).toHaveLength(1)
   finish()
 
-  await expect(page.getByRole('status').filter({ hasText: `Đã ghi nhật ký Lô ${CODE}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã xác nhận chăm sóc của Lô.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
-  const body: ProductionLogRequest = { feedKg: 1.234, ph: 7.4, waterTempC: 28.5, salinityPpt: 15, note: 'Kiểm tra nước buổi sáng' }
-  expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([body])
+  expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([{
+    feedMode: 'Actual', feedKg: 1.234, ph: 7.4, waterTempC: 28.5, salinityPpt: 15, note: 'Kiểm tra nước buổi sáng',
+  }])
 
   // Lô vừa ghi chuyển thành "Đã ghi" và không còn bấm để ghi lần hai trong ngày.
   await expect(doneRow(page, batch.title)).toContainText('Đã ghi')
@@ -88,31 +94,30 @@ test('ghi đủ bốn số một lần trong lúc chờ máy chủ, xong thì d�
   await expect(page.getByText(/Lô chưa ghi hôm nay/)).toHaveCount(0)
   await more(page, 'Các bản đã ghi').click()
   const saved = page.getByRole('row').filter({ hasText: 'Kiểm tra nước buổi sáng' })
-  await expect(saved.getByRole('cell')).toHaveText([new RegExp(`${vnDay(BUSINESS_DATE)} · ${CODE}`), '1,234 kg', '7,4', '28,5 °C', '15 ‰'])
+  await expect(saved.getByRole('cell')).toHaveText([new RegExp(`${vnDay(BUSINESS_DATE)} · Lô ${CODE}`), '1,234 kg', '7,4', '28,5 °C', '15 ‰'])
 })
 
-test('Lô đã có nhật ký hôm nay: máy chủ báo trùng, hộp thoại giữ nguyên mọi số đã nhập', async ({ page, api }) => {
+test('Lô đã có nhật ký hôm nay: máy chủ báo trùng, hộp thoại giữ nguyên ghi chú đã nhập', async ({ page, api }) => {
   api.post(LOGS, () => reply(409, { status: 409, code: 'production.log_exists', detail: 'Lô đã có nhật ký ghi tay cho ngày hôm nay.' }))
   await page.goto(URL)
   await dueRow(page, batch.title).click()
   const dialog = careDialog(page)
-  await dialog.getByLabel('Thức ăn đã cho').fill('1,234')
-  await dialog.getByLabel('pH').fill('7,4')
   await dialog.getByLabel('Ghi chú chăm sóc').fill('Kiểm tra nước buổi sáng')
-  await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
+  await dialog.getByRole('button', { name: 'Xác nhận chăm sóc' }).click()
 
   await expect(dialog.getByText('Lô đã có nhật ký ghi tay cho ngày hôm nay.')).toBeVisible()
-  await expect(dialog.getByLabel('Thức ăn đã cho')).toHaveValue('1,234')
-  await expect(dialog.getByLabel('pH')).toHaveValue('7,4')
-  await expect(dialog.getByLabel('Nhiệt độ')).toHaveValue('28,6')
-  await expect(dialog.getByLabel('Độ mặn')).toHaveValue('20,3')
   await expect(dialog.getByLabel('Ghi chú chăm sóc')).toHaveValue('Kiểm tra nước buổi sáng')
-  await expect(dialog.getByRole('button', { name: 'Ghi nhật ký' })).toBeEnabled()
+  await expect(dialog.getByRole('button', { name: 'Xác nhận chăm sóc' })).toBeEnabled()
 })
 
 test('số đo ngoài khoảng vẫn ghi được và được đánh dấu trong các bản đã ghi', async ({ page, api }) => {
   let history: ProductionLogResponse[] = careLogs
   api.get(HISTORY, () => paged(history, 20))
+  const missing = { value: null, locked: false, readingId: null, measuredAt: null, deviceCode: null, deviceSource: null, quality: null, missingReason: 'Chưa có cảm biến.' }
+  api.get(`${LOGS}/preview`, {
+    batchCode: CODE, logDate: BUSINESS_DATE, canRecord: true, alreadyLogged: false, existingLog: null,
+    plannedFeedKg: null, feedPhase: null, feedPlanNote: null, ph: missing, waterTempC: missing, salinityPpt: missing,
+  })
   api.post(LOGS, (call) => {
     const saved = careLog({ id: 52, logDate: BUSINESS_DATE, ...(call.body as ProductionLogRequest), note: 'pH cao sau mưa', plausibilityFlag: 'OutOfRange' })
     history = [saved]
@@ -121,12 +126,14 @@ test('số đo ngoài khoảng vẫn ghi được và được đánh dấu tron
   await page.goto(URL)
   await dueRow(page, batch.title).click()
   const dialog = careDialog(page)
-  await dialog.getByLabel('Thức ăn đã cho').fill('3')
-  await dialog.getByLabel('pH').fill('9,1')
+  await dialog.getByLabel(/^Lượng thức ăn thực tế/).fill('3')
+  await dialog.getByLabel(/^pH/).fill('9,1')
+  await dialog.getByLabel(/^Nhiệt độ/).fill('28')
+  await dialog.getByLabel(/^Độ mặn/).fill('20')
   // Chỉ số nước chỉ để theo dõi: form không chặn số nằm ngoài khoảng đã đặt.
-  await expect(dialog.getByRole('button', { name: 'Ghi nhật ký' })).toBeEnabled()
-  await dialog.getByRole('button', { name: 'Ghi nhật ký' }).click()
-  await expect(page.getByRole('status').filter({ hasText: 'Đã ghi nhật ký' })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Xác nhận chăm sóc' })).toBeEnabled()
+  await dialog.getByRole('button', { name: 'Xác nhận chăm sóc' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã xác nhận chăm sóc' })).toBeVisible()
   expect((api.sent('POST', LOGS)[0].body as ProductionLogRequest).ph).toBe(9.1)
 
   await more(page, 'Các bản đã ghi').click()
