@@ -361,7 +361,7 @@ export default function OperatorDashboard() {
         <div className="farm-actions">
           {operator.data?.status !== 'Suspended' && (
             <a className="rd-btn rd-btn--ghost" href="/operator/batches/new">
-              <Plus size={16} aria-hidden="true" /> Tạo lô P
+              <Plus size={16} aria-hidden="true" /> Tạo lô
             </a>
           )}
           <a className="rd-btn rd-btn--ghost" href="/operator/evidence">
@@ -438,7 +438,7 @@ export default function OperatorDashboard() {
           <QueryView query={batches}>
             {() => active.length === 0 ? (
               <OpEmpty title="Chưa có lô nào đang chạy">
-                {operator.data?.status !== 'Suspended' && <a className="op-link" href="/operator/batches/new">Tạo lô P đầu tiên</a>}
+                {operator.data?.status !== 'Suspended' && <a className="op-link" href="/operator/batches/new">Tạo lô đầu tiên</a>}
               </OpEmpty>
             ) : (
               <section className="farm-batches-section" aria-label="Lô đang chạy">

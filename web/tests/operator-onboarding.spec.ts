@@ -536,7 +536,7 @@ test('hộ nuôi tạm dừng gửi kháng nghị và Admin khôi phục trên /
   await page.goto('/operator')
   await expect(page.getByText('Hộ nuôi đang tạm dừng tạo Lô mới')).toBeVisible({ timeout: 20_000 })
   await expect(page.getByText('Thiếu nhật ký 3 ngày')).toBeVisible()
-  await expect(page.getByRole('link', { name: /Tạo Lô P/ })).toHaveCount(0)
+  await expect(page.getByRole('link', { name: /Tạo lô/i })).toHaveCount(0)
 
   await page.getByRole('button', { name: 'Gửi kháng nghị' }).click()
   const appealDialog = page.getByRole('dialog', { name: 'Kháng nghị tạm dừng hộ nuôi' })
