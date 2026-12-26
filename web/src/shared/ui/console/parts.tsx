@@ -18,7 +18,8 @@ const InvalidField = createContext<string | undefined>(undefined)
 
 function useAria(own: { 'aria-invalid'?: AriaAttributes['aria-invalid']; 'aria-describedby'?: string }): AriaAttributes {
   const errorId = useContext(InvalidField)
-  return { 'aria-invalid': own['aria-invalid'] || (errorId ? true : undefined), 'aria-describedby': own['aria-describedby'] ?? errorId }
+  // Trang tự ghi false thì giữ nguyên false, chỉ đổi thành true khi ô đang có lỗi.
+  return { 'aria-invalid': own['aria-invalid'] || (errorId ? true : own['aria-invalid']), 'aria-describedby': own['aria-describedby'] ?? errorId }
 }
 
 /** Nhãn + ô nhập + gợi ý hoặc lỗi. Bọc quanh Input, Select, TextArea, MoneyInput, OpPhoto.
