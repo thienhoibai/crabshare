@@ -155,6 +155,37 @@ test.describe('trình duyệt chưa cho trang biết vị trí', () => {
     await expect(submit).toBeEnabled()
     expect(api.writes()).toEqual([])
   })
+
+  test('trong môi trường dev/demo có thể dùng tọa độ trại để lập biên bản khi không lấy được vị trí', async ({ page, api }) => {
+    api.post(REPORT, () => reply(201, { ...report, latitude: 8.6015, longitude: 104.9575, distanceToFarmM: 0 }))
+    await page.goto(PAGE)
+    const main = page.getByRole('main')
+    const blocked = main.getByText('Trình duyệt đang chặn vị trí. Mở quyền Vị trí cho trang này rồi bấm Lấy lại.')
+    await expect(blocked).toBeVisible()
+
+    await main.getByRole('button', { name: 'R02-T1-01' }).click()
+    await main.getByRole('button', { name: 'R02-T1-03' }).click()
+    await fillFindings(main)
+    const submit = submitOf(main)
+    await expect(submit).toHaveText('Còn thiếu: vị trí')
+    await expect(submit).toBeDisabled()
+
+    await main.getByRole('button', { name: 'Dùng tọa độ trại (Demo)' }).click()
+    await expect(main.getByText('Đang dùng tọa độ trại (Demo)')).toBeVisible()
+    await expect(blocked).toHaveCount(0)
+    await expect(submit).toHaveText('Lập biên bản')
+    await expect(submit).toBeEnabled()
+
+    await submit.click()
+    const dialog = page.getByRole('dialog', { name: 'Gửi biên bản thăm trại' })
+    await dialog.getByRole('button', { name: 'Gửi biên bản' }).click()
+    await expect(page.getByRole('status').filter({ hasText: `Đã lập biên bản ${report.reportNo}.` })).toBeVisible()
+    const [sent] = api.sent('POST', REPORT)
+    expect(sent.multipart).toBe(true)
+    expect(sent.body).toEqual({
+      Latitude: '8.601500', Longitude: '104.957500', BoxCodes: 'R02-T1-01,R02-T1-03', CrabsSeen: '37', Findings: report.findings, Photo: 'file:trai.png',
+    })
+  })
 })
 
 test('máy chủ không nhận biên bản lập xa trại: lý do hiện trong hộp gửi, không dẫn số quy tắc, form giữ nguyên', async ({ page, api }) => {

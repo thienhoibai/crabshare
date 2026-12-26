@@ -19,13 +19,14 @@ public static class LargestRemainderAllocator
 
         var sign = total < 0 ? -1 : 1;
         var abs = Math.Abs(total);
-        var weightSum = weights.Sum(w => (decimal)w.Weight);
+        // Int128: tiền × vốn có thể vượt long. So phần dư bằng số nguyên để hai người hoà nhau được coi là hoà;
+        // so bằng decimal thì phần lẻ vô hạn bị cắt ở vị trí khác nhau và đồng thừa rơi sai người.
+        var weightSum = weights.Aggregate(Int128.Zero, (sum, w) => sum + w.Weight);
 
         var parts = weights.Select((w, i) =>
         {
-            var exact = abs * w.Weight / weightSum;
-            var floor = (long)decimal.Floor(exact);
-            return (Index: i, w.Key, w.Weight, Floor: floor, Remainder: exact - floor);
+            var (floor, remainder) = Int128.DivRem((Int128)abs * w.Weight, weightSum);
+            return (Index: i, w.Key, w.Weight, Floor: (long)floor, Remainder: remainder);
         }).ToList();
 
         var leftover = abs - parts.Sum(p => p.Floor);
