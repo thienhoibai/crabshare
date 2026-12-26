@@ -39,11 +39,11 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
             : null;
         if (isOperator || (partyType is not null && partyType != "Individual") || investor.InvestorKind != "Individual")
             throw new BusinessRuleException("kyc.individual_only", "Chỉ tài khoản cá nhân (Nhà đầu tư) mới thực hiện eKYC CCCD.");
-        RequireUnverified(investor);
+        RequireCanVerify(investor);
         var expectedName = await VerificationNameAsync(investor, ct);
         var consentAt = UtcNow();
 
-        // Không dùng IFileStorage, không lưu tên file, ảnh hoặc FullNameOnCard vào CSDL/log.
+        // Không dùng IFileStorage, không lưu tên file, ảnh, FullNameOnCard hoặc số CCCD đầy đủ vào CSDL/log.
         await using var front = req.IdCardFront!.OpenReadStream();
         await using var back = req.IdCardBack!.OpenReadStream();
         await using var selfie = req.Selfie!.OpenReadStream();
@@ -52,36 +52,55 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
         await ValidateImageHeaderAsync(selfie, req.Selfie.ContentType, ct);
         // Gọi provider một lần, ngoài transaction và ngoài vòng retry của SQL Server.
         var result = await ekyc.VerifyAsync(front, back, selfie, expectedName, ct);
-        var passed = result.Passed && !string.IsNullOrWhiteSpace(result.FullNameOnCard) &&
-                     LegalNames.Match(expectedName, result.FullNameOnCard);
-        var failureReason = !result.Passed ? result.FailureReason ?? "Xác minh danh tính không đạt."
+        var idNumber = InvestorIdNumbers.Normalize(result.IdNumber);
+        var cardFailure = !result.Passed ? result.FailureReason ?? "Xác minh danh tính không đạt."
             : string.IsNullOrWhiteSpace(result.FullNameOnCard) ? "Chưa có tên trên giấy tờ từ nhà cung cấp để đối chiếu hồ sơ."
-            : "Họ tên trên giấy tờ không khớp tên pháp lý trong hồ sơ.";
+            : !LegalNames.Match(expectedName, result.FullNameOnCard) ? "Họ tên trên giấy tờ không khớp tên pháp lý trong hồ sơ."
+            : idNumber is null ? "Không đọc được số CCCD 12 chữ số trên giấy tờ."
+            : null;
         var checkedAt = UtcNow();
 
-        return await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+        (KycStatusResponse Response, AppException? Refusal) saved;
+        try { saved = await SaveAsync(alreadyUsed: false); }
+        catch (DbUpdateException e) when (InvestorIdNumbers.IsAlreadyUsed(e)) { saved = await SaveAsync(alreadyUsed: true); }
+        // Lần kiểm không đạt đã được lưu; giờ mới báo lỗi cho người dùng.
+        return saved.Refusal is null ? saved.Response : throw saved.Refusal;
+
+        Task<(KycStatusResponse, AppException?)> SaveAsync(bool alreadyUsed) => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             // Một lần retry bắt đầu với dữ liệu đọc lại từ DB, không giữ entity của lần bị rollback.
             db.ChangeTracker.Clear();
             await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
             var previousHash = await AuditChain.LockAndReadTailAsync(db, ct);
             var current = await GetInvestorAsync(tracking: true, ct);
-            RequireUnverified(current);
+            RequireCanVerify(current);
             if (await VerificationNameAsync(current, ct) != expectedName)
                 throw new ConflictException("kyc.profile_changed", "Tên trong hồ sơ đã thay đổi. Vui lòng xác minh lại.");
-            var oldValue = AuditChain.Snapshot(new { current.VerificationStatus, current.VerifiedAt });
+            var oldValue = AuditChain.Snapshot(new { current.VerificationStatus, current.VerifiedAt, HasIdNumber = current.IdNumberDigest != null });
 
-            current.VerificationStatus = passed ? "Verified" : "Rejected";
-            current.VerifiedAt = passed ? checkedAt : null;
-            var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == current.User.PartyId, ct);
-            if (party is { PartyType: "Individual" })
+            // Thẻ không đạt thì không xét trùng: người cầm thẻ của người khác không dò được số đó đã có tài khoản hay chưa.
+            var refusal = cardFailure is not null ? null
+                : alreadyUsed ? InvestorIdNumbers.AlreadyUsed()
+                : await InvestorIdNumbers.FindConflictAsync(db, current, idNumber!, ct);
+            var failureReason = cardFailure ?? refusal?.Message;
+            var passed = failureReason is null;
+
+            // Người đã xác minh từ trước mà lần này không đạt thì giữ nguyên trạng thái: các khoản đã góp không bị ảnh hưởng.
+            if (passed || current.VerificationStatus != "Verified")
             {
-                party.VerificationStatus = current.VerificationStatus;
-                party.VerifiedAt = current.VerifiedAt;
-                party.VerifiedBy = null;
-                party.RejectReason = passed ? null : Truncate(failureReason, 300);
-                party.UpdatedAt = checkedAt;
+                current.VerificationStatus = passed ? "Verified" : "Rejected";
+                current.VerifiedAt = passed ? checkedAt : null;
+                var party = await db.Parties.SingleOrDefaultAsync(p => p.PartyId == current.User.PartyId, ct);
+                if (party is { PartyType: "Individual" })
+                {
+                    party.VerificationStatus = current.VerificationStatus;
+                    party.VerifiedAt = current.VerifiedAt;
+                    party.VerifiedBy = null;
+                    party.RejectReason = failureReason is null ? null : Truncate(failureReason, 300);
+                    party.UpdatedAt = checkedAt;
+                }
             }
+            if (passed) InvestorIdNumbers.Assign(db, current, idNumber!);
             var check = new KycCheck
             {
                 UserId = current.UserId,
@@ -89,7 +108,7 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
                 ProviderRef = result.ProviderReference,
                 ConsentAt = consentAt,
                 Result = passed ? "Passed" : "Failed",
-                FailureReason = passed ? null : Truncate(failureReason, 300),
+                FailureReason = failureReason is null ? null : Truncate(failureReason, 300),
                 CheckedAt = checkedAt,
                 CreatedAt = checkedAt,
             };
@@ -101,11 +120,12 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
                 current.VerifiedAt,
                 check.Result,
                 check.ProviderRef,
+                HasIdNumber = current.IdNumberDigest != null,
             });
             AppendAudit(current.UserId, oldValue, newValue, checkedAt, previousHash);
             await db.SaveChangesAsync(ct);
             await transaction.CommitAsync(ct);
-            return ToResponse(current, check);
+            return (ToResponse(current, check), refusal);
         });
     }
 
@@ -129,9 +149,13 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
         return investor;
     }
 
-    private static void RequireUnverified(Investor investor)
+    /// <summary>Đã xác minh nhưng chưa có số CCCD (xác minh trước khi hệ thống ghi nhận số này) thì được xác minh lại.</summary>
+    private static bool NeedsIdNumber(Investor investor)
+        => investor is { VerificationStatus: "Verified", IdNumberDigest: null };
+
+    private static void RequireCanVerify(Investor investor)
     {
-        if (investor.VerificationStatus == "Verified")
+        if (investor.VerificationStatus == "Verified" && !NeedsIdNumber(investor))
             throw new ConflictException("kyc.already_verified", "Danh tính của bạn đã được xác minh.");
     }
 
@@ -189,5 +213,5 @@ public sealed class AccountService(AppDbContext db, ICurrentUser me, IEkycProvid
     private static KycStatusResponse ToResponse(Investor investor, KycCheck? check)
         => new(investor.VerificationStatus, investor.VerifiedAt, check is null ? null : new(
             check.UserRecordId, check.CheckType, check.Result, check.ProviderRef,
-            check.ConsentAt, check.CheckedAt, check.FailureReason));
+            check.ConsentAt, check.CheckedAt, check.FailureReason), NeedsIdNumber(investor));
 }

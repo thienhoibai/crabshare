@@ -1,4 +1,8 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Identity;
@@ -10,7 +14,8 @@ namespace CrabShare.Api.Infrastructure.Persistence;
 /// Thêm tài khoản mẫu cho từng vai trò lên một CSDL đã có dữ liệu demo (Seed:DemoAccounts = true), để nhiều người tập demo cùng lúc.
 /// Mật khẩu giống các tài khoản mẫu khác (<see cref="DevDataSeeder.DemoPassword"/>). Email nào đã có thì bỏ qua, nên chạy lại không thêm gì;
 /// không sửa, không xoá dữ liệu đang có.
-/// Nhà đầu tư mới vào là góp vốn được ngay: đã qua eKYC (có lượt kiểm đạt), đã xác nhận bản công bố rủi ro đang hiệu lực,
+/// Riêng nhà đầu tư mẫu đã xác minh mà chưa có số CCCD (tạo trước V114) thì được gắn số giả, để góp được vào Lô mới.
+/// Nhà đầu tư mới vào là góp vốn được ngay: đã qua eKYC (có lượt kiểm đạt, có số CCCD giả), đã xác nhận bản công bố rủi ro đang hiệu lực,
 /// có tài khoản nhận tiền đã khớp tên và địa chỉ nhận hàng có toạ độ.
 /// Cố ý không thêm Nhân viên kiểm phẩm: hệ thống bốc ngẫu nhiên người kiểm trong mọi tài khoản kiểm phẩm (BR-017), thêm người thì việc kiểm
 /// của buổi demo có thể rơi vào tài khoản không ai đăng nhập.
@@ -31,6 +36,10 @@ public static class DemoAccountsSeeder
         new("customer2@crabshare.local", "Bùi Ngọc Ánh", "0901555777", "Customer"),
         new("customer3@crabshare.local", "Tô Gia Huy", "0901666888", "Customer"),
     ];
+
+    /// <summary>Nhà đầu tư mẫu của mọi bộ dữ liệu demo.</summary>
+    private static readonly string[] InvestorEmails =
+        [.. DevDataSeeder.InvestorEmails, .. Accounts.Where(a => a.Kind == "Investor").Select(a => a.Email), Demo12Seeder.InvestorEmail];
 
     /// <summary>Chủ trại mẫu của <see cref="DevDataSeeder"/>; nhân viên mới vào làm ở trại của người này.</summary>
     private const string SampleFarmOwnerEmail = "operator@crabshare.local";
@@ -77,6 +86,14 @@ public static class DemoAccountsSeeder
                 db.ChangeTracker.Clear();
                 added.Add(account.Email);
             }
+            var filled = await db.InTransactionAsync(async () =>
+            {
+                var missing = await db.Investors.Include(i => i.User)
+                    .Where(i => InvestorEmails.Contains(i.User.Email) && i.VerificationStatus == "Verified" && i.IdNumberDigest == null).ToListAsync(ct);
+                foreach (var investor in missing) InvestorIdNumbers.Assign(db, investor, DemoIdNumber(investor.User.Email));
+                return missing.Count;
+            }, ct);
+            if (filled > 0) logger.LogInformation("Đã gắn số CCCD giả cho {Count} nhà đầu tư mẫu.", filled);
             if (skipped.Count > 0)
                 logger.LogWarning("Chưa có trại mẫu (chủ trại {Owner}) nên chưa thêm nhân viên: {Emails}.", SampleFarmOwnerEmail, string.Join(", ", skipped));
             logger.LogInformation(added.Count == 0
@@ -88,6 +105,12 @@ public static class DemoAccountsSeeder
             logger.LogError(e, "Thêm tài khoản mẫu thất bại. Tài khoản đang thêm dở đã hoàn tác.");
         }
     }
+
+    /// <summary>
+    /// Số CCCD giả, cố định theo email. Mã tỉnh "000" không tồn tại (<see cref="Ekyc.CccdQr"/> từ chối) nên không chiếm số của người thật.
+    /// </summary>
+    internal static string DemoIdNumber(string email)
+        => $"000{BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToLowerInvariant()))) % 1_000_000_000:D9}";
 
     internal static async Task AddAsync(AppDbContext db, PartyDirectory parties, long? farmId, Account a, CancellationToken ct)
     {
@@ -105,6 +128,7 @@ public static class DemoAccountsSeeder
                 Role(Roles.Investor);
                 Role(Roles.Customer);
                 user.Investor = new Investor { InvestorKind = "Individual", VerificationStatus = "Verified", VerifiedAt = now.AddDays(-25), CreatedAt = user.CreatedAt };
+                InvestorIdNumbers.Assign(db, user.Investor, DemoIdNumber(user.Email));
                 user.Customer = new Customer { DisplayName = user.FullName, CreatedAt = user.CreatedAt };
                 break;
             case "Customer":

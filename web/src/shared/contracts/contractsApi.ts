@@ -1,4 +1,5 @@
-/* Hợp đồng góp vốn (Features/Contracts, UC14–UC15): lập từ mẫu đang hiệu lực, hai Bên ký số trên cùng một file PDF, bên nào ký trước cũng được.
+/* Hợp đồng góp vốn (Features/Contracts, UC14–UC15): lập từ mẫu đang hiệu lực, hai Bên ký số trên cùng một file PDF.
+   Lô cũ bên nào ký trước cũng được; Lô ký trước trả sau nhà đầu tư ký và chuyển tiền trước, người nuôi ký sau cùng.
    Kiểu dữ liệu lấy từ api.gen.ts; các mã trạng thái được thu hẹp để tra nhãn. Sau mỗi lần ghi mọi truy vấn đang hiển thị được tải lại. */
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -41,10 +42,9 @@ export const contractStatuses: Record<ContractStatus, string> = {
   Void: 'Đã huỷ',
 }
 
-/** Hợp đồng ký số còn mở mà bên này chưa ký (bên nào ký trước cũng được). Danh sách không có chữ ký nên suy từ trạng thái. */
-export const awaitsSignature = (c: { status: string; signingMethod: string }, role: SignerRole) =>
-  c.signingMethod === 'DigitalSignature'
-  && (c.status === 'Draft' || c.status === (role === 'Operator' ? 'InvestorSigned' : 'OperatorSigned'))
+/** Tới lượt người đang xem ký. Máy chủ chia nhóm (`group`), trang không tự suy lại;
+ *  nhóm chờ tôi của nhà đầu tư còn gồm hợp đồng đã ký mà chưa chuyển khoản (`awaitingPayment`). */
+export const awaitsMySignature = (c: { group: string | null; awaitingPayment: boolean }) => c.group === 'AwaitingMe' && !c.awaitingPayment
 
 export const contractKeys = {
   root: ['contracts'] as const,
@@ -82,12 +82,16 @@ export function useContract(id: number | null, pollWhileWaitingFor?: SignerRole)
 }
 
 /** Một thao tác ghi trên hợp đồng: cập nhật ngay hợp đồng đó rồi tải lại mọi danh sách đang hiển thị. */
-function useContractAction<TArgs>(call: (args: TArgs) => Promise<Contract>) {
+function useContractAction<TArgs>(call: (args: TArgs) => Promise<Contract>, on: { done?: (c: Contract) => void; failed?: boolean } = {}) {
   const queryClient = useQueryClient()
   return useMutation({
     retry: false,
     mutationFn: call,
+    // `failed`: máy chủ từ chối (ví dụ vừa hết giờ giữ chỗ) thì cũng tải lại để trang đúng với dữ liệu mới.
+    onError: () => { if (on.failed) void queryClient.invalidateQueries() },
     onSuccess: async (contract) => {
+      // Gọi ở đây chứ không ở nơi bấm: tải lại xong thì trang có thể đã chuyển bước, nơi bấm không còn.
+      on.done?.(contract)
       queryClient.setQueryData(contractKeys.one(contract.contractId), contract)
       await queryClient.invalidateQueries()
     },
@@ -101,9 +105,9 @@ export const contractDraftRequested = new Set<number>()
 export const useCreateContract = () =>
   useContractAction(async (contributionId: number) => (await http.post<Contract>(`/api/contributions/${contributionId}/contract`)).data)
 
-/** Ký phần của tôi (bên nào ký trước cũng được). Đã ký rồi thì API trả 409 contract.already_signed. */
-export const useSignContract = () =>
-  useContractAction(async (contractId: number) => (await http.post<Contract>(`/api/contracts/${contractId}/sign`)).data)
+/** Ký phần của tôi. Đã ký rồi thì API trả 409 contract.already_signed. */
+export const useSignContract = (done?: (c: Contract) => void, reloadOnRefusal = false) =>
+  useContractAction(async (contractId: number) => (await http.post<Contract>(`/api/contracts/${contractId}/sign`)).data, { done, failed: reloadOnRefusal })
 
 export function useOperatorContracts() {
   return useQuery({ queryKey: contractKeys.operator, queryFn: async () => (await http.get<ContractSummary[]>('/api/operator/contracts')).data })
@@ -112,15 +116,6 @@ export function useOperatorContracts() {
 /** Hợp đồng của các khoản góp của tôi (cổng nhà đầu tư). */
 export function useMyContracts() {
   return useQuery({ queryKey: [...contractKeys.root, 'mine'], queryFn: async () => (await http.get<ContractSummary[]>('/api/me/contracts')).data })
-}
-
-/** Kho hợp đồng của một Lô cho Admin. */
-export function useBatchContracts(batchCode: string) {
-  return useQuery({
-    queryKey: [...contractKeys.root, 'batch', batchCode],
-    queryFn: async () => (await http.get<ContractSummary[]>(`/api/admin/batches/${encodeURIComponent(batchCode)}/contracts`)).data,
-    enabled: batchCode.length > 0,
-  })
 }
 
 /** UC15: Admin tải bản đã ký ngoài hệ thống (PDF) sau khi xác nhận đã đối chiếu đủ chữ ký hai bên. */

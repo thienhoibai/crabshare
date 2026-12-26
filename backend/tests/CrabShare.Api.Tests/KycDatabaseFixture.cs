@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using CrabShare.Api.Features.Accounts;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -54,14 +55,15 @@ public sealed class KycDatabaseFixture : IAsyncLifetime
             .ConfigureTestServices(KycControllerTests.AddTestAuth));
     }
 
-    public async Task<long> CreateInvestorAsync(string status = "Unverified")
+    /// <param name="idNumber">Số CCCD đã xác minh của người này; bỏ trống là chưa từng ghi nhận số nào.</param>
+    public async Task<long> CreateInvestorAsync(string status = "Unverified", string? idNumber = null, string fullName = "KYC Test")
     {
         await using var scope = Factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var now = DateTimeOffset.UtcNow;
         var user = new AppUser
         {
-            Email = $"kyc-{Guid.NewGuid():N}@test.local", FullName = "KYC Test", PasswordHash = "test-only",
+            Email = $"kyc-{Guid.NewGuid():N}@test.local", FullName = fullName, PasswordHash = "test-only",
             Status = "Active", CreatedAt = now, UpdatedAt = now,
             Investor = new Investor
             {
@@ -69,6 +71,7 @@ public sealed class KycDatabaseFixture : IAsyncLifetime
                 VerifiedAt = status == "Verified" ? now : null, CreatedAt = now,
             },
         };
+        if (idNumber is not null) InvestorIdNumbers.Assign(db, user.Investor, idNumber);
         db.AppUsers.Add(user);
         await db.SaveChangesAsync();
         return user.UserId;

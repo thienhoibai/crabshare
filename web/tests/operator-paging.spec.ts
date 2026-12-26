@@ -1,9 +1,9 @@
 /* Mọi danh sách của cổng Người nuôi tìm kiếm và phân trang ở máy chủ; số đếm và số liệu đầu trang tính trên cả danh sách, không riêng trang đang xem. */
-import type { AlertResponse, ClaimResponse, ContractSummary, PreorderResponse, SettlementSummary } from '../src/shared/api/api.gen'
+import type { AlertResponse, ClaimResponse, PreorderResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, signIn, test, type Api, type Call, type Page } from './support/app'
 import { CODE, batch, batchFunding, mockOperator, noDevReload, orderDone, orderToShip } from './support/operator'
 import {
-  claimListReply, contractListReply, listReply, operatorAlertListReply, operatorOrderListReply, settlementSummaryListReply,
+  claimListReply, contractListReply, listReply, operatorAlertListReply, operatorOrderListReply, settlementSummaryListReply, type ContractRow,
 } from './support/lists'
 
 const CLAIMS = '/api/operators/me/claims/paged'
@@ -32,9 +32,9 @@ const claim = (n: number, extra: Partial<ClaimResponse> = {}): ClaimResponse => 
   responseDueAt: daysFromNow(1), operatorResponse: null, customerAgreed: null, adminDecision: null, refundKg: null, refundAmount: null, ...extra,
 } as ClaimResponse)
 
-const contract = (n: number, extra: Partial<ContractSummary> = {}): ContractSummary => ({
+const contract = (n: number, extra: Partial<ContractRow> = {}): ContractRow => ({
   contractId: n, contractNo: `HD-${n}`, status: 'InvestorSigned', signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
-  investorName: `Nhà đầu tư ${n}`, amount: 10_000_000, contributionStatus: 'Confirmed', nextSigner: 'Operator', createdAt: daysFromNow(-1), fullySignedAt: null, ...extra,
+  investorName: `Nhà đầu tư ${n}`, amount: 10_000_000, contributionStatus: 'Confirmed', nextSigner: 'Operator', awaitingPayment: false, createdAt: daysFromNow(-1), fullySignedAt: null, ...extra,
 })
 
 const settlement = (n: number, extra: Partial<SettlementSummary> = {}): SettlementSummary => ({
@@ -134,6 +134,24 @@ test('hợp đồng: số trên từng mục tính cả danh sách và máy ch�
   await tab(page, 'Đủ chữ ký').click()
   await expect(page.getByRole('row').filter({ hasText: 'HD-51' })).toBeVisible()
   expect(last(api, CONTRACTS)).toEqual({ group: 'Done', page: '1', pageSize: '20' })
+})
+
+test('hợp đồng: dòng theo nhóm máy chủ trả, bản quét chờ Admin và khoản hết giờ giữ chỗ không mời ký', async ({ page, api }) => {
+  api.get(CONTRACTS, contractListReply([
+    contract(1),
+    contract(2, { signingMethod: 'OfflineUpload', nextSigner: null, group: 'AwaitingOther' }),
+    contract(3, { contributionStatus: 'Reserved', group: 'AwaitingOther' }),
+  ], 'Operator'))
+  await page.goto('/operator/contract?tab=all')
+  const row = (n: number) => page.getByRole('row').filter({ hasText: `HD-${n}` })
+  await expect(row(1)).toContainText('Đã ký, chờ bạn ký')
+  await expect(row(1).getByRole('button', { name: 'Xem và ký' })).toBeVisible()
+  await expect(row(2)).toContainText('Chờ duyệt')
+  for (const n of [2, 3]) {
+    await expect(row(n)).not.toContainText('chờ bạn ký')
+    await expect(row(n).getByRole('button', { name: 'Xem', exact: true })).toBeVisible()
+  }
+  await expect(page.getByRole('tab')).toHaveText(['Chờ tôi ký1', 'Chờ nhà đầu tư2', 'Đủ chữ ký', 'Tất cả3'])
 })
 
 test('hợp đồng: không còn hợp đồng chờ tôi ký thì mở mục Tất cả', async ({ page, api }) => {

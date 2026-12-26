@@ -27,6 +27,8 @@ public sealed class SingleSupplierV2Fixture : Br15Fixture
 {
     public V2MutableClock Clock { get; } = new();
 
+    protected override bool SmallBatches => true;
+
     protected override void Configure(IWebHostBuilder builder)
     {
         builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(Clock));
@@ -496,8 +498,8 @@ public sealed class SingleSupplierV2Tests : IClassFixture<SingleSupplierV2Fixtur
     [Fact]
     public async Task Seed_weight_tolerance_is_entered_by_the_farmer_and_printed_in_the_contract()
     {
-        // Mẫu hợp đồng CT-2026-07 có hiệu lực từ 23/12/2026.
-        f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 24, 2, 0, 0, TimeSpan.Zero));
+        // Mẫu hợp đồng CT-2026-10 có hiệu lực từ 26/12/2026.
+        f.Clock.SetUtcNow(new DateTimeOffset(2026, 12, 26, 2, 0, 0, TimeSpan.Zero));
         var farmer = await f.CreateFarmerAsync(slots: 50);
         var supplier = await CreateSupplierAsync($"Vựa sai số {f.Next()}", verified: true);
         using var client = farmer.Client(f);

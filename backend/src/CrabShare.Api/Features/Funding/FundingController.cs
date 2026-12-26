@@ -9,7 +9,7 @@ namespace CrabShare.Api.Features.Funding;
 [ApiController]
 [Route("api")]
 [Authorize(Policy = Policies.Investor)]
-public sealed class FundingController(FundingService funding) : ControllerBase
+public sealed class FundingController(FundingService funding, FundingCloseService close) : ControllerBase
 {
     [HttpGet("risk-disclosures/active")]
     [EndpointSummary("UC11 — Bản công bố rủi ro đang hiệu lực (kèm thời điểm tôi đã xác nhận, nếu có)")]
@@ -52,6 +52,14 @@ public sealed class FundingController(FundingService funding) : ControllerBase
     public async Task<IActionResult> Cancel(long id, CancellationToken ct)
     {
         await funding.CancelAsync(id, ct);
+        return NoContent();
+    }
+
+    [HttpPost("contributions/{id:long}/withdraw")]
+    [EndpointSummary("Rút lại khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ; lập lệnh hoàn đủ 100%")]
+    public async Task<IActionResult> Withdraw(long id, CancellationToken ct)
+    {
+        await close.WithdrawPaidAsync(id, ct);
         return NoContent();
     }
 

@@ -11,7 +11,7 @@ import { http } from '../../shared/api/http'
 import { VNPAY_BACK_KEY, type VnPayReturn } from '../../shared/payments/paymentsApi'
 import { OpEmpty, OpLoading, formatVnd, toast } from '../../shared/ui/console'
 
-/** Trả xong khoản góp vốn thì việc kế tiếp là ký hợp đồng: mở thẳng bước đó (thay bước đang mở, nếu có). */
+/** Trả xong khoản góp vốn thì mở thẳng bước hợp đồng (thay bước đang mở, nếu có): Lô cũ việc kế tiếp là ký, Lô ký trước trả sau là chờ người nuôi ký. */
 export function backAfterVnPay(stored: string, paid: boolean): string {
   if (!paid || !(stored.startsWith('/investor/contribute/') || stored.startsWith('/nha-dau-tu/gop-von/'))) return stored
   const [path, query = ''] = stored.split('?')

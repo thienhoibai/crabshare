@@ -47,6 +47,7 @@ public static class FeatureRegistry
         services.AddSingleton<RiskDisclosureDocuments>();
         services.AddOptions<FundingOptions>().BindConfiguration("Funding");
         services.AddScoped<FundingCloseService>();    // TH-07 hết hạn giữ chỗ, chốt vốn hoặc huỷ lô + hoàn tiền
+        services.AddScoped<OperatorSignReminderService>(); // nhắc người nuôi ký khi tiền góp đã về
         services.AddScoped<FundingAdminService>();    // TH-07 bảng vốn vào theo lô (AdminFinance)
         services.AddHostedService<FundingCloseJob>(); // chạy mỗi phút; tắt bằng Funding:CloseJob:Enabled = false
         services.AddScoped<ContractService>();        // Features/Contracts — TH-08 sinh từ mẫu + ký số theo thứ tự

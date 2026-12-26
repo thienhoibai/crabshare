@@ -232,6 +232,64 @@ public sealed class WorkflowEmailNotifierTests(OperatorDatabaseFixture fixture) 
     }
 
     [Fact]
+    public async Task Operator_signature_emails_remind_the_owner_then_tell_the_investor_the_choices()
+    {
+        var s = await SeedAsync();
+        var now = DateTimeOffset.UtcNow;
+        var contractNo = "HD-" + Guid.NewGuid().ToString("N")[..12];
+        long contractId;
+        await using (var seed = fixture.OpenDb())
+        {
+            var contract = new InvestmentContract
+            {
+                ContractNo = contractNo, ContributionId = await seed.Contributions.Where(c => c.BatchId == s.BatchId).Select(c => c.ContributionId).SingleAsync(),
+                Template = new ContractTemplate { VersionCode = "EM-" + contractNo[3..], ContentHash = new string('a', 64), Status = "Retired", CreatedAt = now, UpdatedAt = now },
+                Status = "InvestorSigned", SigningMethod = "DigitalSignature", DraftHash = new string('b', 64), CreatedAt = now, UpdatedAt = now,
+            };
+            seed.InvestmentContracts.Add(contract);
+            await seed.SaveChangesAsync();
+            contractId = contract.ContractRecordId;
+        }
+        var fake = new CapturingEmailSender();
+        await using var db = fixture.OpenDb();
+        IWorkflowEmailNotifier notifier = new WorkflowEmailNotifier(db, fake, Options.Create(new EmailOptions { WebBaseUrl = "https://crabshare.vercel.app" }),
+            NullLogger<WorkflowEmailNotifier>.Instance);
+        var due = new DateTimeOffset(2027, 1, 20, 3, 30, 0, TimeSpan.Zero);
+
+        await notifier.NotifyOperatorSignatureDueAsync(contractId, due, CancellationToken.None);
+        await notifier.NotifyOperatorSignatureOverdueAsync(contractId, scanPending: false, CancellationToken.None);
+        await notifier.NotifyOperatorSignatureOverdueAsync(contractId, scanPending: true, CancellationToken.None);
+
+        Assert.Equal([s.OwnerEmail, s.Inv1Email, s.Inv1Email], fake.Sent.Select(m => m.To));
+        Assert.All(fake.Sent, m => Assert.Contains("12.000.000 đ", m.TextBody));
+        Assert.All(fake.Sent, m => Assert.Contains(contractNo, m.TextBody));
+        var reminder = fake.Sent[0];
+        Assert.Contains("Nhắc bạn ký", reminder.Subject);
+        Assert.Contains("20/01/2027 10:30 (UTC+7)", reminder.TextBody);
+        Assert.Contains($"https://crabshare.vercel.app/operator/contract?id={contractId}", reminder.TextBody);
+
+        var overdue = fake.Sent[1];
+        Assert.Contains("chưa ký hợp đồng", overdue.Subject);
+        Assert.Contains("24 giờ", overdue.TextBody);
+        Assert.Contains("chờ người nuôi ký", overdue.TextBody);
+        Assert.Contains("rút lại và được hoàn đủ 100% số tiền đã chuyển", overdue.TextBody);
+        Assert.Contains($"https://crabshare.vercel.app/investor/contribute/{s.BatchCode}", overdue.TextBody);
+        Assert.Contains("Xem và rút lại", overdue.TextBody);
+
+        // Bản ký tay còn chờ Admin: không nói người nuôi chưa ký, nhà đầu tư vẫn có đủ hai lựa chọn.
+        var waiting = fake.Sent[2];
+        Assert.Contains("vẫn chờ Admin đối chiếu", waiting.Subject);
+        Assert.DoesNotContain("chưa ký", waiting.Subject + waiting.TextBody);
+        Assert.Contains("tiếp tục chờ, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển", waiting.TextBody);
+        Assert.Contains($"https://crabshare.vercel.app/investor/contribute/{s.BatchCode}", waiting.TextBody);
+        Assert.Contains("Xem và rút lại", waiting.TextBody);
+        // Người đọc thấy tên Lô, mã Lô chỉ còn trong đường dẫn.
+        Assert.All(fake.Sent, m => Assert.Contains("hợp đồng Lô Email Test", m.Subject));
+        Assert.All(fake.Sent, m => Assert.Contains("cho Lô Email Test", m.TextBody));
+        Assert.All(fake.Sent, m => Assert.DoesNotContain(s.BatchCode, m.Subject + m.TextBody.Replace($"/investor/contribute/{s.BatchCode}", "")));
+    }
+
+    [Fact]
     public async Task Continues_sending_to_other_investors_even_if_one_recipient_fails()
     {
         var s = await SeedAsync();

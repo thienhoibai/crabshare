@@ -216,7 +216,9 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
         var batch = approved.GetProperty("batch");
         Assert.Equal("Funding", batch.GetProperty("status").GetString());
         Assert.Equal(2m, batch.GetProperty("platformFeeRatePct").GetDecimal());
-        Assert.Equal(1_000_000, batch.GetProperty("minContribution").GetInt64());
+        var (minContribution, _) = FundingPolicy.Limits(batch.GetProperty("targetCapital").GetInt64(),
+            batch.GetProperty("minViableCapital").GetInt64(), 1_000_000, 10, 40m);
+        Assert.Equal(minContribution, batch.GetProperty("minContribution").GetInt64());
         Assert.Equal("Locked", batch.GetProperty("costPlan").GetProperty("status").GetString());
         Assert.False(batch.GetProperty("canEdit").GetBoolean());
 
@@ -442,6 +444,7 @@ public sealed class BatchLifecycleTests(Br15Fixture f) : IClassFixture<Br15Fixtu
     {
         var code = await FundingBatchAsync();
         var investor = await f.CreateUserAsync("NĐT góp %", Roles.Investor);
+        await f.GiveIdNumberAsync(investor);
         using var client = f.Client(investor, Roles.Investor, Roles.Customer);
         var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
         await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements", new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));

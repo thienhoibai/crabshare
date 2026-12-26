@@ -1,7 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../../app/routes.dart';
 import '../../../app/theme/app_theme.dart';
+import '../../../core/format/lots.dart';
 import '../../../core/format/money.dart';
 import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
@@ -20,17 +23,25 @@ class ContractsPage extends ConsumerWidget {
     final palette = AppPalette.of(context);
     final text = Theme.of(context).textTheme;
 
+    void reload() {
+      ref.invalidate(myContractsProvider);
+      ref.invalidate(investorTodosProvider);
+      ref.invalidate(portfolioProvider);
+    }
+
+    Future<void> openContribution(String batchCode) async {
+      await context.push(Routes.investorContribute(batchCode));
+      if (context.mounted) reload();
+    }
+
     Future<void> openContract(int contractId) async {
       final changed = await showContractSheet(
         context,
         contractId: contractId,
         waitingForRole: 'Operator',
+        onWithdraw: openContribution,
       );
-      if (changed == true) {
-        ref.invalidate(myContractsProvider);
-        ref.invalidate(investorTodosProvider);
-        ref.invalidate(portfolioProvider);
-      }
+      if (changed == true && context.mounted) reload();
     }
 
     return Scaffold(
@@ -40,6 +51,7 @@ class ContractsPage extends ConsumerWidget {
         onRefresh: () => ref.refresh(myContractsProvider.future),
         children: (rows) {
           final firstWaiting = rows.where((c) => c.waitsForMe).firstOrNull;
+          final firstUnpaid = rows.where((c) => c.awaitingPayment).firstOrNull;
           return [
             if (rows.isEmpty)
               const EmptyState(
@@ -52,6 +64,16 @@ class ContractsPage extends ConsumerWidget {
                 onPressed: () => openContract(firstWaiting.id),
                 icon: const Icon(Icons.draw_rounded, size: 18),
                 label: Text('Ký hợp đồng ${firstWaiting.contractNo} ngay'),
+              ),
+              const SizedBox(height: 14),
+            ],
+            // Lô ký trước trả sau: đã ký thì việc tiếp theo ở luồng góp vốn, không ở tờ hợp đồng.
+            if (firstUnpaid != null) ...[
+              FilledButton.icon(
+                style: FilledButton.styleFrom(backgroundColor: palette.accent),
+                onPressed: () => openContribution(firstUnpaid.batchCode),
+                icon: const Icon(Icons.qr_code_2_rounded, size: 18),
+                label: Text('Chuyển khoản cho ${lotLabel(firstUnpaid.batchTitle)}'),
               ),
               const SizedBox(height: 14),
             ],
@@ -72,11 +94,25 @@ class ContractsPage extends ConsumerWidget {
                           ),
                         ),
                         const SizedBox(width: 8),
-                        if (c.waitsForMe)
+                        if (c.scanPending)
+                          InfoChip(
+                            label: 'Chờ duyệt',
+                            background: palette.surfaceMuted,
+                            foreground: palette.inkMuted,
+                          )
+                        else if (c.waitsForMe)
                           InfoChip(
                             label: 'Tới lượt bạn ký',
                             background: palette.accentSoft,
                             foreground: palette.accentText,
+                          )
+                        else if (c.awaitingPayment)
+                          Flexible(
+                            child: InfoChip(
+                              label: 'Chờ bạn chuyển khoản',
+                              background: palette.accentSoft,
+                              foreground: palette.accentText,
+                            ),
                           )
                         else
                           StatusPill(kind: 'contract', value: c.status),

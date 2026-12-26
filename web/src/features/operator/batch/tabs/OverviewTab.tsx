@@ -13,6 +13,7 @@ import type {
   MoneySummaryResponse,
   SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
+import { BEFORE_APPROVAL } from '../../../../shared/batch/batchStages'
 import { SurvivalSummary } from '../../../../shared/batch/survival'
 import {
   Field,
@@ -41,7 +42,6 @@ import { settlementBasisLabel } from '../../opA'
 import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BatchTabProps } from '../types'
 
-const BEFORE_OPEN = ['Draft', 'PendingApproval', 'NeedsRevision', 'Rejected']
 type Next = { title: string; stage: number; links: { tab: string; text: string }[] }
 
 const filled = (items: KvItem[]) =>
@@ -130,7 +130,7 @@ function nextStep(b: BatchResponse): Next {
 export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   const base = `/operator/batches/${encodeURIComponent(code)}`
   const api = `/api/batches/${encodeURIComponent(code)}`
-  const opened = !BEFORE_OPEN.includes(b.status)
+  const opened = !BEFORE_APPROVAL.includes(b.status)
   const progress = useGet<BatchProgressResponse>(opened ? `${api}/progress` : null, undefined, { retry: false })
   const money = useGet<MoneySummaryResponse>(
     opened && b.batchMode === 'P' ? `${api}/money-summary` : null,
@@ -337,7 +337,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
               items={[
                 { label: 'Vốn mục tiêu', value: plan ? formatVnd(b.targetCapital) : '—' },
                 { label: 'Chi phí chuẩn mỗi con', value: plan ? formatVnd(plan.costPerCrab) : '—' },
-                { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+                { label: 'Góp tối thiểu', value: BEFORE_APPROVAL.includes(b.status) ? 'Chốt khi duyệt' : formatVnd(b.minContribution) },
                 ...(b.minPreorderRatioPct != null && b.minPreorderRatioPct > 0
                   ? [{ label: 'Tỷ lệ cọc tối thiểu', value: `${b.minPreorderRatioPct}%` }]
                   : []),

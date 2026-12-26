@@ -40,7 +40,7 @@ export default function AdminBatchContracts({ code }: { code: string }) {
   )
 
   return (
-    <OpPanel title="Hợp đồng góp vốn" subtitle="Mỗi khoản góp một hợp đồng. Hai Bên ký số, bên nào ký trước cũng được.">
+    <OpPanel title="Hợp đồng góp vốn" subtitle="Mỗi khoản góp một hợp đồng, cần đủ chữ ký của hai Bên.">
       <div className="op-toolbar">
         <SearchBox label="Tìm hợp đồng" placeholder="Tên nhà đầu tư hoặc số hợp đồng" value={q} onSearch={(term) => filters.set({ q: term })} />
       </div>

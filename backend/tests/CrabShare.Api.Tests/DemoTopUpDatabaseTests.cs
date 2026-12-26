@@ -139,6 +139,7 @@ public class DemoTopUpDatabaseTests(DemoTopUpFixture fixture) : IClassFixture<De
 
         var investor = await db.AppUsers.Include(u => u.Investor).SingleAsync(u => u.Email == "investor1@crabshare.local");
         Assert.Equal("Verified", investor.Investor!.VerificationStatus);
+        Assert.NotNull(investor.Investor.IdNumberDigest);
         Assert.True(await db.PayoutAccounts.AnyAsync(a => a.OwnerUserId == investor.UserId && a.Status == "Active"));
         Assert.True(await db.CustomerAddresses.AnyAsync(a => a.CustomerId == investor.UserId && a.IsDefault));
     }

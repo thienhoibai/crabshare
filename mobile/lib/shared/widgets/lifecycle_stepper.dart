@@ -9,10 +9,14 @@ class WizardStepsBar extends StatelessWidget {
     super.key,
     required this.steps,
     required this.currentStep,
+    this.doneSteps = const {},
   });
 
   final List<String> steps;
   final int currentStep;
+
+  /// Các bước đứng sau bước đang mở mà đã làm xong.
+  final Set<int> doneSteps;
 
   @override
   Widget build(BuildContext context) {
@@ -59,7 +63,7 @@ class WizardStepsBar extends StatelessWidget {
                     duration: const Duration(milliseconds: 200),
                     height: 5,
                     decoration: BoxDecoration(
-                      color: i < clamped
+                      color: i < clamped || doneSteps.contains(i)
                           ? palette.success
                           : i == clamped
                           ? palette.accent

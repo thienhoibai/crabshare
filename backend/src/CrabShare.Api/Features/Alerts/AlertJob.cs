@@ -61,8 +61,8 @@ public sealed class AlertJob(AlertService alerts, Infrastructure.Persistence.App
     private async Task<int> RaiseDailyAsync(long batchId, AlertType type, string message, DateTimeOffset dayStart, AlertJobOptions settings, CancellationToken ct)
     {
         var kind = type.ToString();
-        // Không tạo lại cảnh báo đã xác nhận/đóng trong cùng ngày, không tạo Open bên cạnh Escalated.
-        if (await db.Alerts.AnyAsync(a => a.BatchId == batchId && a.AlertType == kind &&
+        // Không tạo lại cảnh báo đã xác nhận/đóng trong cùng ngày, không tạo Open bên cạnh Escalated. Cảnh báo hoàn tiền góp là việc khác, không chặn.
+        if (await db.Alerts.AnyAsync(a => a.BatchId == batchId && a.AlertType == kind && !a.Message.StartsWith(AlertService.ContributionRefunds) &&
             (a.Status == "Open" || a.Status == "Escalated" || a.RaisedAt >= dayStart), ct)) return 0;
         await alerts.RaiseAsync(batchId, type, AlertSeverity.Medium, message, TimeSpan.FromHours(settings.AckWithinHours), ct);
         return 1;
