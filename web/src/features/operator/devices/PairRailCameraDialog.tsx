@@ -3,7 +3,8 @@ import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { DeviceResponse, PairRailCameraRequest } from '../../../shared/api/api.gen'
 import { Field, Input, OpConfirm, OpNote, Select, toast, useSend } from '../../../shared/ui/console'
-import type { BoxLayoutItem } from '../boxes/boxTypes'
+import { refreshBoxes } from '../boxes/boxQueries'
+import type { BoxRackSummary } from '../boxes/boxTypes'
 
 export interface RackPairingSummary {
   rackCode: string
@@ -16,32 +17,26 @@ export interface RackPairingSummary {
   boundCamera: DeviceResponse | null
 }
 
-export function summarizeRacksForPairing(items: BoxLayoutItem[], devices: DeviceResponse[]): RackPairingSummary[] {
-  const byRack = new Map<number, BoxLayoutItem[]>()
-  for (const s of items) {
-    if (s.rackNo == null) continue
-    const list = byRack.get(s.rackNo) ?? []
-    list.push(s)
-    byRack.set(s.rackNo, list)
+/** Camera dàn gắn theo số kệ, không phân biệt dãy: hai dãy có cùng số kệ thì chưa gắn được. */
+export function summarizeRacksForPairing(index: readonly BoxRackSummary[], devices: DeviceResponse[]): RackPairingSummary[] {
+  const byRackNo = new Map<number, BoxRackSummary[]>()
+  for (const r of index) {
+    if (!r.isLoose) byRackNo.set(r.rackNo, [...(byRackNo.get(r.rackNo) ?? []), r])
   }
 
   const railCams = devices.filter((d) => d.deviceType === 'RailCamera' && d.status !== 'Removed' && d.scopeType === 'Rack')
 
-  return Array.from(byRack.entries())
+  return Array.from(byRackNo.entries())
     .sort((a, b) => a[0] - b[0])
-    .map(([rackNo, slots]) => {
+    .map(([rackNo, racks]) => {
       const rackCode = `R${String(rackNo).padStart(2, '0')}`
-      const firstNamed = slots.find((s) => s.rackName?.trim())?.rackName?.trim()
-      const row = slots.find((s) => s.rowCode?.trim())?.rowCode?.trim() ?? ''
-      const rackName = firstNamed || `Kệ ${row}${rackNo}`
-      const tiers = Math.max(0, ...slots.map((s) => s.tierNo ?? 0))
-      const columns = Math.max(0, ...slots.map((s) => s.columnNo ?? 0))
-      const totalSlots = slots.length
-      const numberedSlots = slots.filter((s) => s.slotCode !== null).length
-      const distinctRows = new Set(slots.map((s) => (s.rowCode ?? '').trim().toUpperCase()).filter(Boolean)).size
-      const coords = new Set(slots.filter((s) => s.tierNo && s.columnNo).map((s) => `${s.tierNo}:${s.columnNo}`))
+      const rackName = racks.find((r) => r.rackName)?.rackName ?? `Kệ ${racks[0].rowCode}${rackNo}`
+      const tiers = Math.max(...racks.map((r) => r.tiers))
+      const columns = Math.max(...racks.map((r) => r.columns))
+      const totalSlots = racks.reduce((sum, r) => sum + r.total, 0)
+      const numberedSlots = racks.reduce((sum, r) => sum + r.numbered, 0)
       const expected = tiers * columns
-      const gridReady = tiers > 0 && columns > 0 && distinctRows <= 1 && numberedSlots === expected && totalSlots === expected && coords.size === expected
+      const gridReady = racks.length === 1 && numberedSlots === expected && totalSlots === expected
       const boundCamera = railCams.find((d) => d.scope.toUpperCase() === rackCode) ?? null
       return { rackCode, rackName, tiers, columns, totalSlots, numberedSlots, gridReady, boundCamera }
     })
@@ -73,7 +68,7 @@ export default function PairRailCameraDialog({
     quietError: true,
     onSuccess: (device) => {
       void queryClient.invalidateQueries({ queryKey: ['/api/operators/me/devices'] })
-      void queryClient.invalidateQueries({ queryKey: ['/api/boxes/layout'] })
+      void refreshBoxes(queryClient)
       toast(`Đã gắn camera ${device.deviceCode} vào dàn ${device.scope}.`)
       onPaired?.(device)
       onClose()

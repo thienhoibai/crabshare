@@ -1,22 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronLeft, ChevronRight, Grid3x3, Plus, RotateCcw } from '../../../../shared/ui/icons'
-import { OpBtn, Select } from '../../../../shared/ui/console'
+import { Grid3x3, Plus, RotateCcw } from '../../../../shared/ui/icons'
+import { OpBtn } from '../../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from '../boxPalette'
 import type { BoxLayoutItem, BoxPhase } from '../boxTypes'
-import { computeGhostSlots3d, computeLayout3d, type GhostSlot3d } from './layout3d'
-import {
-  ALL_ROWS_FILTER,
-  DEFAULT_RACKS_PER_PAGE,
-  computeRackPaging,
-  findPageIndexForRack,
-  findPageIndexForSlot,
-  type RacksPerPageOption,
-} from './paging3d'
+import { computeGhostSlots3d, computeLayout3d, type GhostSlot3d, type Layout3dOptions } from './layout3d'
 import { FarmScene } from './scene3d'
 
 const EMPTY_GHOSTS = new Float32Array(0)
 const DIMMED_PHASE_COLOR = '#d4dce5'
-const fmtNum = new Intl.NumberFormat('vi-VN')
 
 export interface PlaceBoxTarget {
   rowCode: string
@@ -26,21 +17,27 @@ export interface PlaceBoxTarget {
   columnNo: number
 }
 
-interface Props {
+export interface Rack3DViewProps {
+  /** Các hộp cần vẽ, đủ một hoặc vài kệ. Chia trang nằm ở Rack3DPaged và useRackPages. */
   items: readonly BoxLayoutItem[]
-  allFarmSlots?: readonly BoxLayoutItem[]
+  /** Mọi hộp của các kệ đang vẽ (kể cả hộp bị bộ lọc ẩn), để không gợi ý đặt hộp vào ô đã có hộp. */
+  rackSlots?: readonly BoxLayoutItem[]
+  /** Nhãn kệ và cụm hộp lẻ theo cả trại, vì trang chỉ thấy vài kệ. */
+  frame?: Layout3dOptions
+  /** Đưa máy quay tới một kệ; đổi token để lặp lại. */
+  focusRack?: { rowCode: string; rackNo: number; token: number } | null
+  /** Hiện câu này thay cho mô hình khi không có gì để vẽ. */
+  emptyNote?: string
   filterPhase?: string
   selectedSlotId: number | null
-  highlightedSlotId: number | null
   focusToken: number
-  onSelectSlot: (slotId: number | null) => void
+  onSelectBox: (box: BoxLayoutItem | null) => void
   isPlacingSingleBox?: boolean
   nextPlacementCode?: string
   canPlaceSingleBox?: boolean
   onPlaceBox?: (target: PlaceBoxTarget) => Promise<void> | void
   onSwitchTo2D?: () => void
   readOnly?: boolean
-  disablePaging?: boolean
   showLegend?: boolean
   legendPhases?: readonly BoxPhase[]
   pickHint?: string
@@ -50,25 +47,26 @@ interface Props {
 
 export default function Rack3DView({
   items,
-  allFarmSlots,
+  rackSlots,
+  frame,
+  focusRack = null,
+  emptyNote,
   filterPhase = '',
   selectedSlotId,
-  highlightedSlotId,
   focusToken,
-  onSelectSlot,
+  onSelectBox,
   isPlacingSingleBox = false,
   nextPlacementCode = '',
   canPlaceSingleBox = true,
   onPlaceBox,
   onSwitchTo2D,
   readOnly = false,
-  disablePaging = false,
   showLegend = true,
   legendPhases = PHASE_LEGEND,
   pickHint = 'Bấm vào hộp để xem, gán kệ hoặc xoá',
   fallbackView = 'chế độ 2D',
   height,
-}: Props) {
+}: Rack3DViewProps) {
   const hostRef = useRef<HTMLDivElement>(null)
   const sceneRef = useRef<FarmScene | null>(null)
   const [failed, setFailed] = useState(false)
@@ -76,125 +74,40 @@ export default function Rack3DView({
   const [hoverGhost, setHoverGhost] = useState<{ ghost: GhostSlot3d; x: number; y: number } | null>(null)
   const [tapped, setTapped] = useState<BoxLayoutItem | null>(null)
 
-  const [racksPerPage, setRacksPerPage] = useState<RacksPerPageOption>(DEFAULT_RACKS_PER_PAGE)
-  const [rowFilter, setRowFilter] = useState<string>(ALL_ROWS_FILTER)
-  const [pageIndex, setPageIndex] = useState(0)
-  const [pickedRackKey, setPickedRackKey] = useState<string | null>(null)
-  const [pendingRackFocus, setPendingRackFocus] = useState<{ rowCode: string; rackNo: number } | null>(null)
-
-  const paging = useMemo(
-    () => (disablePaging ? null : computeRackPaging(items, { filterPhase, rowFilter, racksPerPage })),
-    [disablePaging, items, filterPhase, rowFilter, racksPerPage],
-  )
-
-  const effectiveRowFilter = useMemo(() => {
-    if (!paging || rowFilter === ALL_ROWS_FILTER) return ALL_ROWS_FILTER
-    return paging.rows.some((r) => r.rowCode === rowFilter) ? rowFilter : ALL_ROWS_FILTER
-  }, [paging, rowFilter])
-
-  const safePageIndex = paging && paging.pages.length > 0
-    ? Math.min(Math.max(0, pageIndex), paging.pages.length - 1)
-    : 0
-  const activePage = paging ? (paging.pages[safePageIndex] ?? null) : null
-  const pageItems = disablePaging ? items : (activePage?.items ?? [])
-  const totalPages = paging?.pages.length ?? 1
-  const noPhaseMatches = Boolean(!disablePaging && filterPhase && paging && paging.pages.length === 0 && items.length > 0)
-
-  const showPagingBar = Boolean(
-    paging
-    && paging.allRacks.length > 1
-    && (paging.pages.length > 1 || racksPerPage !== DEFAULT_RACKS_PER_PAGE || effectiveRowFilter !== ALL_ROWS_FILTER || paging.defaultPageCount > 1),
-  )
-
-  // Giữ chỉ số trang trong biên hợp lệ khi dữ liệu hoặc bộ lọc thay đổi.
-  useEffect(() => {
-    if (pageIndex !== safePageIndex) setPageIndex(safePageIndex)
-  }, [pageIndex, safePageIndex])
-
-  useEffect(() => {
-    if (rowFilter !== effectiveRowFilter) setRowFilter(effectiveRowFilter)
-  }, [rowFilter, effectiveRowFilter])
-
-  // Tự động nhảy tới đúng trang chứa hộp được tìm kiếm / chọn mới / thả cua liên tục.
-  const targetSlotId = highlightedSlotId ?? selectedSlotId
-  const lastAutoJumpRef = useRef<string>('')
-  useEffect(() => {
-    if (disablePaging || !paging || targetSlotId === null) {
-      if (targetSlotId === null) lastAutoJumpRef.current = ''
-      return
-    }
-    const jumpKey = `${focusToken}:${highlightedSlotId ?? ''}:${selectedSlotId ?? ''}`
-    if (jumpKey === lastAutoJumpRef.current) return
-    lastAutoJumpRef.current = jumpKey
-
-    const inActive = findPageIndexForSlot(paging.pages, targetSlotId)
-    if (inActive >= 0) {
-      if (inActive !== safePageIndex) setPageIndex(inActive)
-      return
-    }
-    if (effectiveRowFilter !== ALL_ROWS_FILTER) {
-      const full = computeRackPaging(items, { filterPhase, rowFilter: ALL_ROWS_FILTER, racksPerPage })
-      const inFull = findPageIndexForSlot(full.pages, targetSlotId)
-      if (inFull >= 0) {
-        setRowFilter(ALL_ROWS_FILTER)
-        setPageIndex(inFull)
-      }
-    }
-  }, [
-    disablePaging,
-    paging,
-    targetSlotId,
-    focusToken,
-    highlightedSlotId,
-    selectedSlotId,
-    safePageIndex,
-    effectiveRowFilter,
-    items,
-    filterPhase,
-    racksPerPage,
-  ])
-
-  const looseRackNosKey = activePage ? activePage.looseRackNos.join(',') : ''
-  const totalLooseRacks = paging?.totalLooseRacks ?? 0
-  const multiRow = paging?.multiRow ?? false
-
   // Chỉ dựng lại khung 3D (và fitCamera) khi cấu trúc kệ/vị trí ô thực sự thay đổi,
   // tránh reset góc nhìn của người nuôi mỗi lần tab Lưu nuôi poll dữ liệu 3 giây.
   const layoutSig = useMemo(() => {
-    const parts = new Array<string>(pageItems.length + 1)
-    parts[0] = `${looseRackNosKey}:${totalLooseRacks}:${multiRow ? 1 : 0}`
-    for (let i = 0; i < pageItems.length; i++) {
-      const b = pageItems[i]
-      const looseCode = !b.rowCode || !b.rackNo || !b.tierNo || !b.columnNo ? (b.slotCode ?? '') : ''
+    const parts = new Array<string>(items.length + 1)
+    parts[0] = `${frame?.totalLooseRacks ?? ''}:${frame?.multiRow ? 1 : 0}`
+    for (let i = 0; i < items.length; i++) {
+      const b = items[i]
+      const looseCode = !b.rowCode || !b.rackNo || !b.tierNo || !b.columnNo ? `${b.slotCode ?? ''}@${frame?.looseRackOf?.get(b.slotId) ?? ''}` : ''
       parts[i + 1] = `${b.slotId}|${b.rowCode ?? ''}|${b.rackNo ?? ''}|${b.rackName ?? ''}|${b.tierNo ?? ''}|${b.columnNo ?? ''}|${looseCode}`
     }
     return parts.join(';')
-  }, [pageItems, looseRackNosKey, totalLooseRacks, multiRow])
+  }, [items, frame])
 
   const layout = useMemo(
-    () => computeLayout3d(
-      pageItems,
-      activePage ? { looseRackNos: activePage.looseRackNos, totalLooseRacks, multiRow } : undefined,
-    ),
+    () => computeLayout3d(items, frame),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [layoutSig],
   )
 
   const colorSig = useMemo(
-    () => `${filterPhase}|${pageItems.map((b) => b.phase).join(',')}`,
-    [pageItems, filterPhase],
+    () => `${filterPhase}|${items.map((b) => b.phase).join(',')}`,
+    [items, filterPhase],
   )
   const colors = useMemo(
-    () => pageItems.map((b) => (filterPhase && b.phase !== filterPhase ? DIMMED_PHASE_COLOR : PHASE_STYLES[b.phase].color)),
+    () => items.map((b) => (filterPhase && b.phase !== filterPhase ? DIMMED_PHASE_COLOR : PHASE_STYLES[b.phase].color)),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [colorSig],
   )
   const ghostData = useMemo(() => {
-    if (readOnly || !isPlacingSingleBox || !onPlaceBox || pageItems.length === 0) {
+    if (readOnly || !isPlacingSingleBox || !onPlaceBox || items.length === 0) {
       return { slots: [] as GhostSlot3d[], positions: EMPTY_GHOSTS }
     }
-    return computeGhostSlots3d(layout, allFarmSlots ?? items)
-  }, [readOnly, isPlacingSingleBox, onPlaceBox, pageItems.length, layout, allFarmSlots, items])
+    return computeGhostSlots3d(layout, rackSlots ?? items)
+  }, [readOnly, isPlacingSingleBox, onPlaceBox, layout, rackSlots, items])
 
   // Danh sách nút đặt nhanh bằng 1 cú nhấp (hoặc bàn phím) cho các kệ trên trang hiện tại.
   const quickPlaceTargets = useMemo(() => {
@@ -217,24 +130,24 @@ export default function Rack3DView({
   }, [ghostData.slots])
 
   const selectedIndex = useMemo(() => {
-    if (!targetSlotId) return null
-    const idx = pageItems.findIndex((b) => b.slotId === targetSlotId)
+    if (!selectedSlotId) return null
+    const idx = items.findIndex((b) => b.slotId === selectedSlotId)
     return idx >= 0 ? idx : null
-  }, [pageItems, targetSlotId])
+  }, [items, selectedSlotId])
 
   const cbRef = useRef({
-    items: pageItems,
+    items,
     ghostSlots: ghostData.slots,
     canPlaceSingleBox,
-    onSelectSlot,
+    onSelectBox,
     onPlaceBox,
     readOnly,
   })
   cbRef.current = {
-    items: pageItems,
+    items,
     ghostSlots: ghostData.slots,
     canPlaceSingleBox,
-    onSelectSlot,
+    onSelectBox,
     onPlaceBox,
     readOnly,
   }
@@ -249,7 +162,7 @@ export default function Rack3DView({
             setTapped(picked)
             return
           }
-          cbRef.current.onSelectSlot(picked ? picked.slotId : null)
+          cbRef.current.onSelectBox(picked ?? null)
         },
         onHover: (idx, x, y) => {
           const item = idx !== null ? cbRef.current.items[idx] : null
@@ -295,169 +208,18 @@ export default function Rack3DView({
     }
   }, [focusToken, selectedIndex, layout])
 
+  const lastRackFocusRef = useRef(0)
   useEffect(() => {
-    if (!pendingRackFocus) return
-    const exists = layout.racks.some(
-      (r) => r.rowCode === pendingRackFocus.rowCode && r.rackNo === pendingRackFocus.rackNo,
-    )
-    if (exists) {
-      sceneRef.current?.focusRack(pendingRackFocus.rowCode, pendingRackFocus.rackNo)
-      setPendingRackFocus(null)
-    }
-  }, [pendingRackFocus, layout])
-
-  const handleRowFilterChange = (nextRow: string) => {
-    setRowFilter(nextRow)
-    setPageIndex(0)
-    setPickedRackKey(null)
-    setPendingRackFocus(null)
-  }
-
-  const handleRacksPerPageChange = (nextSize: RacksPerPageOption) => {
-    if (!paging) return
-    const anchorRackKey =
-      (targetSlotId !== null && activePage?.slotIds.has(targetSlotId)
-        ? activePage.racks.find((r) => r.slotIds.has(targetSlotId))?.key
-        : null)
-      ?? (pickedRackKey && activePage?.racks.some((r) => r.key === pickedRackKey) ? pickedRackKey : null)
-      ?? activePage?.racks[0]?.key
-      ?? null
-
-    setRacksPerPage(nextSize)
-    setPendingRackFocus(null)
-    if (anchorRackKey) {
-      const next = computeRackPaging(items, { filterPhase, rowFilter: effectiveRowFilter, racksPerPage: nextSize })
-      const idx = findPageIndexForRack(next.pages, anchorRackKey)
-      setPageIndex(idx >= 0 ? idx : 0)
-    } else {
-      setPageIndex(0)
-    }
-  }
-
-  const handleJumpToRack = (rackKey: string) => {
-    if (!paging) return
-    const targetIdx = findPageIndexForRack(paging.pages, rackKey)
-    if (targetIdx < 0) return
-    const targetPage = paging.pages[targetIdx]
-    const targetRack = targetPage.racks.find((r) => r.key === rackKey)
-    setPickedRackKey(rackKey)
-
-    if (targetIdx !== safePageIndex) {
-      setPageIndex(targetIdx)
-      if (targetRack && targetPage.racks.length > 1) {
-        setPendingRackFocus({ rowCode: targetRack.rowCode, rackNo: targetRack.rackNo })
-      } else {
-        setPendingRackFocus(null)
-      }
-    } else if (targetRack) {
-      sceneRef.current?.focusRack(targetRack.rowCode, targetRack.rackNo)
-    }
-  }
-
-  const activeRackSelectValue = useMemo(() => {
-    if (!activePage || activePage.racks.length === 0) return ''
-    if (targetSlotId !== null && activePage.slotIds.has(targetSlotId)) {
-      const match = activePage.racks.find((r) => r.slotIds.has(targetSlotId))
-      if (match) return match.key
-    }
-    if (pickedRackKey && activePage.racks.some((r) => r.key === pickedRackKey)) {
-      return pickedRackKey
-    }
-    return activePage.racks[0].key
-  }, [activePage, targetSlotId, pickedRackKey])
+    if (!focusRack || focusRack.token === lastRackFocusRef.current) return
+    if (!layout.racks.some((r) => r.rowCode === focusRack.rowCode && r.rackNo === focusRack.rackNo)) return
+    lastRackFocusRef.current = focusRack.token
+    sceneRef.current?.focusRack(focusRack.rowCode, focusRack.rackNo)
+  }, [focusRack, layout])
 
   const codeLabel = nextPlacementCode.trim() || 'mới'
-  const activePhaseLabel = filterPhase && filterPhase in PHASE_STYLES
-    ? PHASE_STYLES[filterPhase as BoxPhase].label
-    : filterPhase
 
   return (
     <div className="op-stack">
-      {showPagingBar && paging && activePage && (
-        <nav className="op-3d-pager" aria-label="Phân trang sơ đồ 3D">
-          <div className="op-3d-pager__nav">
-            <button
-              type="button"
-              className="rd-iconbtn"
-              disabled={safePageIndex <= 0}
-              onClick={() => { setPageIndex(safePageIndex - 1); setPickedRackKey(null) }}
-              aria-label="Trang kệ trước"
-            >
-              <ChevronLeft size={18} />
-            </button>
-            <div className="op-3d-pager__info">
-              <strong className="op-3d-pager__title">
-                Trang {safePageIndex + 1}/{totalPages} · {activePage.label}
-              </strong>
-              <small className="op-3d-pager__meta">
-                {filterPhase
-                  ? `${fmtNum.format(activePage.matchingBoxes)} khớp (${fmtNum.format(activePage.totalBoxes)} hộp trên trang) · tổng ${fmtNum.format(paging.totalMatchingBoxes)} khớp / ${fmtNum.format(paging.allRacks.length)} kệ`
-                  : `${fmtNum.format(activePage.totalBoxes)} / ${fmtNum.format(paging.totalBoxes)} hộp · ${fmtNum.format(paging.filteredRacks.length)} kệ`}
-              </small>
-            </div>
-            <button
-              type="button"
-              className="rd-iconbtn"
-              disabled={safePageIndex >= totalPages - 1}
-              onClick={() => { setPageIndex(safePageIndex + 1); setPickedRackKey(null) }}
-              aria-label="Trang kệ sau"
-            >
-              <ChevronRight size={18} />
-            </button>
-          </div>
-
-          <div className="op-3d-pager__controls">
-            {paging.rows.length > 1 && (
-              <Select
-                sm
-                value={effectiveRowFilter}
-                onChange={(e) => handleRowFilterChange(e.target.value)}
-                aria-label="Chọn dãy trên sơ đồ 3D"
-              >
-                <option value={ALL_ROWS_FILTER}>
-                  Tất cả dãy ({fmtNum.format(paging.allRacks.length)} kệ)
-                </option>
-                {paging.rows.map((r) => (
-                  <option key={r.rowCode} value={r.rowCode}>
-                    {r.label} ({fmtNum.format(r.rackCount)} kệ · {fmtNum.format(r.boxCount)} hộp)
-                  </option>
-                ))}
-              </Select>
-            )}
-
-            <Select
-              sm
-              value={activeRackSelectValue}
-              onChange={(e) => handleJumpToRack(e.target.value)}
-              aria-label="Nhảy tới kệ trên sơ đồ 3D"
-            >
-              {paging.filteredRacks.map((r) => (
-                <option key={r.key} value={r.key}>
-                  {r.label} ({fmtNum.format(r.items.length)} hộp{filterPhase ? ` · ${fmtNum.format(r.matchingCount)} khớp` : ''})
-                </option>
-              ))}
-            </Select>
-
-            <Select
-              sm
-              value={String(racksPerPage)}
-              onChange={(e) => handleRacksPerPageChange(Number(e.target.value) as RacksPerPageOption)}
-              aria-label="Số kệ mỗi trang 3D"
-            >
-              <option value="1">1 kệ / trang</option>
-              <option value="2">2 kệ / trang</option>
-              <option value="4">4 kệ / trang</option>
-            </Select>
-          </div>
-        </nav>
-      )}
-
-      {!showPagingBar && !disablePaging && filterPhase && paging && paging.totalMatchingBoxes > 0 && (
-        <div className="op-3d-filter-meta">
-          Đang lọc trạng thái <b>{activePhaseLabel}</b>: {fmtNum.format(paging.totalMatchingBoxes)} hộp khớp trên {fmtNum.format(paging.allRacks.length)} kệ.
-        </div>
-      )}
-
       {!readOnly && isPlacingSingleBox && onPlaceBox && quickPlaceTargets.length > 0 && (
         <div className="op-3d-place-strip" role="group" aria-label="Đặt nhanh hộp lên kệ 3D">
           <span className="op-3d-place-strip__label">Đặt nhanh #{codeLabel}:</span>
@@ -499,8 +261,8 @@ export default function Rack3DView({
       )}
 
       <div className="op-3d-wrap" style={height ? { height } : undefined}>
-        <div ref={hostRef} className="op-3d-host" hidden={failed || noPhaseMatches} />
-        {!failed && !noPhaseMatches && <div className="op-3d-hud">
+        <div ref={hostRef} className="op-3d-host" hidden={failed || !!emptyNote} />
+        {!failed && !emptyNote && <div className="op-3d-hud">
           {readOnly && tapped && (
             <span className="op-3d-picked">
               {tapped.slotCode ? `Hộp ${tapped.slotCode}` : 'Ô trống'} · T{tapped.tierNo}·C{tapped.columnNo}
@@ -510,7 +272,7 @@ export default function Rack3DView({
             <RotateCcw size={14} /> Đặt lại góc nhìn
           </OpBtn>
         </div>}
-        {!failed && !noPhaseMatches && (
+        {!failed && !emptyNote && (
           <div className="op-3d-hint" aria-hidden="true">
             Kéo để xoay, cuộn để phóng to hoặc thu nhỏ.{' '}
             {readOnly
@@ -520,12 +282,8 @@ export default function Rack3DView({
                 : pickHint}
           </div>
         )}
-        {noPhaseMatches && (
-          <div className="op-3d-fallback">
-            Không có hộp nào ở trạng thái “{activePhaseLabel}”. Hãy chọn “Mọi trạng thái” để xem lại toàn bộ kệ.
-          </div>
-        )}
-        {failed && !noPhaseMatches && (
+        {emptyNote && <div className="op-3d-fallback">{emptyNote}</div>}
+        {failed && !emptyNote && (
           <div className="op-3d-fallback">
             Trình duyệt không mở được WebGL nên chưa dựng được mô hình 3D. Vui lòng chuyển sang {fallbackView} để thao tác.
           </div>

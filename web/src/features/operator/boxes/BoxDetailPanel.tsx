@@ -5,7 +5,7 @@ import type {
 } from '../../../shared/api/api.gen'
 import {
   AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
-  formatDateTime, http, label, useGet, useSend,
+  errorMessage, formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
   LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
@@ -13,27 +13,31 @@ import {
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
 import { acceptsBoxPhoto } from '../BoxPhotoForm'
 import { PHASE_STYLES } from './boxPalette'
-import type { BoxLayoutItem, BulkBoxItemPatch } from './boxTypes'
-import { findDuplicateSlotCode, isValidSlotCode } from './numberingEngine'
+import FreeBoxFields from './FreeBoxFields'
+import { findBox } from './boxQueries'
+import type { BoxChange, BoxLayoutItem, BoxRackSummary } from './boxTypes'
+import { isUsedSlotCode, isValidSlotCode } from './numberingEngine'
+import { rackKeyOf, rackNamer } from './racks'
 import { LotName } from '../../../shared/lots/lots'
 import { matchCode, shortCode } from '../../../shared/lib/shortCode'
 
 interface Props {
   box: BoxLayoutItem
-  allFarmSlots: readonly BoxLayoutItem[]
+  /** Mục lục kệ của cả trại, để gán hộp lẻ vào kệ. */
+  racks: readonly BoxRackSummary[]
   batches: readonly BatchResponse[]
   selectedBatchCode: string
   isMutatingBoxes: boolean
-  onApplyBulk: (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename?: boolean) => Promise<boolean>
-  onRemoveSlots?: (slotIds: number[]) => Promise<boolean>
-  onAssignPosition?: (slotId: number, rowCode: string, rackNo: number, tierNo: number, columnNo: number) => Promise<boolean>
+  onApplyBulk: (label: string, changes: BoxChange[], confirmOccupiedRename?: boolean) => Promise<boolean>
+  onRemoveSlots?: (cells: BoxLayoutItem[]) => Promise<boolean>
+  onAssignPosition?: (box: BoxLayoutItem, rowCode: string, rackNo: number, tierNo: number, columnNo: number) => Promise<boolean>
   onStockedAdvance: (currentSlotId: number) => void
   onClose: () => void
 }
 
 export default function BoxDetailPanel({
   box,
-  allFarmSlots,
+  racks,
   batches,
   selectedBatchCode,
   isMutatingBoxes,
@@ -174,15 +178,10 @@ export default function BoxDetailPanel({
     },
   )
 
-  const emptyBoxesForMove = useMemo(
-    () => allFarmSlots.filter((s) => s.slotId !== box.slotId && s.status === 'Available' && s.slotCode !== null && (!s.batchCode || s.batchCode === box.batchCode)),
-    [allFarmSlots, box.slotId, box.batchCode],
-  )
-
   const performRename = async (trimmed: string) => {
     const ok = await onApplyBulk(
       `Gán số hộp ${trimmed}`,
-      [{ slotId: box.slotId, updateSlotCode: true, slotCode: trimmed }],
+      [{ cell: box, slotCode: trimmed }],
       box.status === 'Occupied',
     )
     if (ok) {
@@ -192,8 +191,20 @@ export default function BoxDetailPanel({
     }
   }
 
+  // Phải hỏi máy chủ xem số đã dùng chưa, nên chặn gửi lần nữa trong lúc chờ.
+  const saving = useRef(false)
   const saveCode = async (e: FormEvent) => {
     e.preventDefault()
+    if (saving.current) return
+    saving.current = true
+    try {
+      await checkAndRename()
+    } finally {
+      saving.current = false
+    }
+  }
+
+  const checkAndRename = async () => {
     const trimmed = newCode.trim()
     if (!trimmed) {
       setRenameError('Nhập số hộp muốn gán.')
@@ -203,9 +214,14 @@ export default function BoxDetailPanel({
       setRenameError('Chỉ dùng chữ, số, khoảng trắng hoặc dấu gạch (- _).')
       return
     }
-    const dup = findDuplicateSlotCode(box.slotId, trimmed, allFarmSlots)
-    if (dup) {
-      setRenameError(`Trùng số hộp ${trimmed} trong trại.`)
+    try {
+      const used = await findBox(trimmed)
+      if (used && used.slotId !== box.slotId && isUsedSlotCode(trimmed, [used.slotCode])) {
+        setRenameError(`Trùng số hộp ${trimmed} trong trại.`)
+        return
+      }
+    } catch (err) {
+      setRenameError(errorMessage(err))
       return
     }
     if (box.status === 'Occupied' && trimmed !== box.slotCode) {
@@ -230,52 +246,31 @@ export default function BoxDetailPanel({
   }
 
   const isUnpositioned = !box.rowCode || !box.rackNo || !box.tierNo || !box.columnNo
-  const existingRacks = useMemo(() => {
-    const map = new Map<string, { rowCode: string; rackNo: number; label: string; maxTier: number; maxCol: number }>()
-    for (const s of allFarmSlots) {
-      if (!s.rowCode || !s.rackNo) continue
-      const key = `${s.rowCode}|${s.rackNo}`
-      const cur = map.get(key) ?? {
-        rowCode: s.rowCode,
-        rackNo: s.rackNo,
-        label: s.rackName?.trim() || `Kệ ${s.rackNo}`,
-        maxTier: 1,
-        maxCol: 1,
-      }
-      if (s.tierNo) cur.maxTier = Math.max(cur.maxTier, s.tierNo)
-      if (s.columnNo) cur.maxCol = Math.max(cur.maxCol, s.columnNo)
-      map.set(key, cur)
-    }
-    return [...map.values()].sort((a, b) => a.rowCode.localeCompare(b.rowCode) || a.rackNo - b.rackNo)
-  }, [allFarmSlots])
+  const existingRacks = useMemo(() => racks.filter((r) => !r.isLoose), [racks])
+  const nameOf = rackNamer(racks)
 
   const [assignOpen, setAssignOpen] = useState(false)
-  const [targetRackKey, setTargetRackKey] = useState(() => (existingRacks[0] ? `${existingRacks[0].rowCode}|${existingRacks[0].rackNo}` : 'A|1'))
+  const [targetRackKey, setTargetRackKey] = useState(() => (existingRacks[0] ? rackKeyOf(existingRacks[0]) : 'A|1'))
   const [targetTier, setTargetTier] = useState<number | null>(1)
   const [targetCol, setTargetCol] = useState<number | null>(1)
 
   useEffect(() => {
     setAssignOpen(false)
     const first = existingRacks[0]
-    const rk = first ? `${first.rowCode}|${first.rackNo}` : 'A|1'
-    setTargetRackKey(rk)
+    setTargetRackKey(first ? rackKeyOf(first) : 'A|1')
     setTargetTier(1)
-    setTargetCol(first ? first.maxCol + 1 : 1)
+    setTargetCol(first ? first.columns + 1 : 1)
   }, [box.slotId, existingRacks])
 
   const submitAssignPosition = async (e: FormEvent) => {
     e.preventDefault()
     if (!onAssignPosition || !targetTier || !targetCol) return
-    const [rowCode, rackStr] = targetRackKey.split('|')
-    const rackNo = Number(rackStr) || 1
-    const ok = await onAssignPosition(box.slotId, rowCode || 'A', rackNo, targetTier, targetCol)
+    const target = existingRacks.find((r) => rackKeyOf(r) === targetRackKey)
+    const ok = await onAssignPosition(box, target?.rowCode || 'A', target?.rackNo ?? 1, targetTier, targetCol)
     if (ok) setAssignOpen(false)
   }
 
-  const distinctRowCount = useMemo(
-    () => new Set(allFarmSlots.map((s) => s.rowCode).filter((r): r is string => Boolean(r))).size,
-    [allFarmSlots],
-  )
+  const distinctRowCount = useMemo(() => new Set(existingRacks.map((r) => r.rowCode)).size, [existingRacks])
   const placeText = !isUnpositioned
     ? `${distinctRowCount > 1 ? `Dãy ${box.rowCode} · ` : ''}${box.rackName?.trim() || `Kệ ${box.rackNo}`} · Tầng ${box.tierNo} · Cột ${box.columnNo}`
     : 'Chưa gán vị trí trên kệ'
@@ -319,8 +314,8 @@ export default function BoxDetailPanel({
               <Field label="Chọn kệ">
                 <Select value={targetRackKey} onChange={(e) => setTargetRackKey(e.target.value)}>
                   {existingRacks.length > 0 ? existingRacks.map((r) => (
-                    <option key={`${r.rowCode}|${r.rackNo}`} value={`${r.rowCode}|${r.rackNo}`}>
-                      {r.label} ({r.maxCol} ngang × {r.maxTier} tầng)
+                    <option key={rackKeyOf(r)} value={rackKeyOf(r)}>
+                      {nameOf(r)} ({r.columns} ngang × {r.tiers} tầng)
                     </option>
                   )) : <option value="A|1">Kệ 1</option>}
                 </Select>
@@ -376,7 +371,7 @@ export default function BoxDetailPanel({
               disabled={isMutatingBoxes}
               onClick={() => void onApplyBulk(
                 box.status === 'Maintenance' ? `Dùng lại hộp ${box.slotCode}` : `Bảo trì hộp ${box.slotCode}`,
-                [{ slotId: box.slotId, updateSlotCode: false, status: box.status === 'Maintenance' ? 'Available' : 'Maintenance' }],
+                [{ cell: box, status: box.status === 'Maintenance' ? 'Available' : 'Maintenance' }],
               )}
             >
               {box.status === 'Maintenance' ? <><RotateCcw size={14} /> Dùng lại hộp</> : <><Wrench size={14} /> Đặt bảo trì</>}
@@ -388,7 +383,7 @@ export default function BoxDetailPanel({
               sm
               variant="ghost"
               disabled={isMutatingBoxes}
-              onClick={() => void onRemoveSlots([box.slotId])}
+              onClick={() => void onRemoveSlots([box])}
             >
               <Trash2 size={14} /> Xoá hộp
             </OpBtn>
@@ -570,16 +565,7 @@ export default function BoxDetailPanel({
 
           {crabAction === 'move' && (
             <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}>
-              <Field label="Chuyển sang hộp trống" required>
-                <Select value={moveTarget} onChange={(e) => setMoveTarget(e.target.value)}>
-                  <option value="">-- Chọn hộp trống --</option>
-                  {emptyBoxesForMove.map((s) => (
-                    <option key={s.slotId} value={s.slotCode!}>
-                      {s.slotCode}{s.rowCode ? ` · Dãy ${s.rowCode} Kệ ${s.rackNo} T${s.tierNo} C${s.columnNo}` : ''}
-                    </option>
-                  ))}
-                </Select>
-              </Field>
+              <FreeBoxFields batchCode={box.batchCode} label="Chuyển sang hộp trống" emptyLabel="-- Chọn hộp trống --" required value={moveTarget} onChange={setMoveTarget} />
               <Field label="Lý do">
                 <Input value={moveReason} maxLength={300} onChange={(e) => setMoveReason(e.target.value)} placeholder="Hộp rò nước, cần bảo trì" />
               </Field>

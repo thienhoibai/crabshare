@@ -176,7 +176,12 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/boxes/codes` |  |  | string[] | Các số hộp đã dùng trong trại, để báo trùng lúc đánh số |
+| GET | `/api/boxes/find` | Code, BatchCode, Phase |  | BoxFindResponse | Tìm một hộp theo số và cho biết hộp nằm ở kệ nào |
 | GET | `/api/boxes/layout` | batchCode |  | BoxLayoutResponse | Lấy toàn bộ sơ đồ kệ và trạng thái hộp của hộ nuôi |
+| GET | `/api/boxes/racks/paged` | Page, PageSize, BatchCode, Phase, UsableFor, RowCode, RackNo, Loose |  | PagedResultOfBoxRackResponse | Sơ đồ hộp chia trang theo kệ, mỗi kệ trả đủ hộp |
+| GET | `/api/boxes/racks` | BatchCode, UsableFor |  | BoxRackIndexResponse | Mục lục kệ của trại: số hộp, trạng thái từng kệ, chưa kèm từng hộp |
+| GET | `/api/boxes/{slotId}/next-free` |  |  | BoxFindResponse | Hộp trống kế tiếp sau một hộp, dùng khi thả cua liên tục |
 | GET | `/api/boxes` | Status, Search, BatchCode, Page, PageSize |  |  | Liệt kê hộp nuôi |
 | PATCH | `/api/boxes/bulk` |  | BulkUpdateBoxesRequest | BulkUpdateBoxesResponse | Đánh số và đổi trạng thái hàng loạt trong một transaction |
 | PATCH | `/api/boxes/racks/rename` |  | RenameRackRequest | BulkUpdateBoxesResponse | Đổi tên hiển thị của một kệ |

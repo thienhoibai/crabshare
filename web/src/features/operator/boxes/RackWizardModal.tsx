@@ -4,13 +4,14 @@ import {
   Field, Input, NumberInput, OpBtn, OpModal, OpNote, Select, errorMessage, useSend,
 } from '../../../shared/ui/console'
 import type {
-  BoxLayoutItem, HorizontalDir, NumberOrder, ResizeRackRequest, VerticalDir,
+  BoxRackIndex, HorizontalDir, NumberOrder, ResizeRackRequest, VerticalDir,
   WizardAutoNumberRequest, WizardBoxesRequest, WizardBoxesResponse, WizardRowRequest,
 } from './boxTypes'
 import { MAX_RACK_COLUMNS as MAX_COLUMNS, MAX_RACK_TIERS as MAX_TIERS } from './boxTypes'
 import {
   findWizardDuplicates, generateWizardCells, suggestNextRackNo, suggestNextSlotNumber,
 } from './numberingEngine'
+import { useBoxCodes } from './boxQueries'
 import WizardLivePreview from './WizardLivePreview'
 
 const MAX_CELLS = 2000
@@ -24,9 +25,8 @@ export interface EditRackTarget {
 }
 
 interface Props {
-  existingSlots: readonly BoxLayoutItem[]
-  approvedCapacity: number
-  layoutVersion: string
+  /** Mục lục kệ của cả trại. */
+  index: BoxRackIndex
   editRack?: EditRackTarget | null
   onCreated: (res: WizardBoxesResponse) => void
   onRefreshLayout?: () => void
@@ -40,19 +40,21 @@ function extractSuggestedStart(err: unknown): number | null {
 }
 
 export default function RackWizardModal({
-  existingSlots,
-  approvedCapacity,
-  layoutVersion,
+  index,
   editRack = null,
   onCreated,
   onRefreshLayout,
   onClose,
 }: Props) {
   const isEdit = Boolean(editRack)
-  const hasExisting = existingSlots.length > 0
+  const { approvedSlotCapacity: approvedCapacity, layoutVersion } = index
+  const existingTotal = index.stats.total
+  const hasExisting = existingTotal > 0
+  // Sửa kích thước kệ không báo trùng số nên không cần danh sách số hộp.
+  const codes = useBoxCodes(!isEdit).data
   const nextRackNo = useMemo(
-    () => (editRack ? editRack.rackNo : suggestNextRackNo(existingSlots, 'A')),
-    [editRack, existingSlots],
+    () => (editRack ? editRack.rackNo : suggestNextRackNo(index.racks, 'A')),
+    [editRack, index.racks],
   )
   const targetRowCode = editRack?.rowCode ?? 'A'
 
@@ -60,7 +62,8 @@ export default function RackWizardModal({
   const [columns, setColumns] = useState<number | null>(() => editRack?.columns ?? 10)
   const [tiers, setTiers] = useState<number | null>(() => editRack?.tiers ?? 5)
   const [prefix, setPrefix] = useState('')
-  const [startFrom, setStartFrom] = useState<number | null>(() => suggestNextSlotNumber(existingSlots))
+  const suggestedStart = prefix.trim() ? suggestNextSlotNumber(codes ?? [], prefix) : index.nextSlotNumber
+  const [startFrom, setStartFrom] = useState<number | null>(suggestedStart)
   const [startManuallyEdited, setStartManuallyEdited] = useState(false)
 
   const [advancedOpen, setAdvancedOpen] = useState(false)
@@ -75,15 +78,15 @@ export default function RackWizardModal({
   // Khi người dùng đổi tiền tố mà chưa tự sửa số bắt đầu, tự tính lại max + 1 theo tiền tố đó.
   useEffect(() => {
     if (!startManuallyEdited) {
-      setStartFrom(suggestNextSlotNumber(existingSlots, prefix))
+      setStartFrom(suggestedStart)
     }
-  }, [prefix, existingSlots, startManuallyEdited])
+  }, [suggestedStart, startManuallyEdited])
 
   // Debounce ~150ms cho cấu hình preview để gõ nhanh không bị giật và tự bỏ kết quả cũ.
   const [debounced, setDebounced] = useState({
     columns: editRack?.columns ?? 10,
     tiers: editRack?.tiers ?? 5,
-    startFrom: suggestNextSlotNumber(existingSlots),
+    startFrom: suggestedStart,
     width: 1,
     order: 'RowFirst' as NumberOrder,
     horizontal: 'LeftToRight' as HorizontalDir,
@@ -199,26 +202,18 @@ export default function RackWizardModal({
     return generateWizardCells([row], auto)
   }, [debounced, targetRowCode, nextRackNo, rackName])
 
-  // Trong chế độ sửa kích thước kệ, chỉ kiểm tra trùng với các hộp ngoài kệ đang sửa.
-  const slotsToCheckAgainst = useMemo(
-    () => (isEdit
-      ? existingSlots.filter((s) => !(s.rowCode === targetRowCode && s.rackNo === nextRackNo))
-      : existingSlots),
-    [isEdit, existingSlots, targetRowCode, nextRackNo],
-  )
-
   const duplicateCodes = useMemo(
-    () => (autoNumberEnabled && !isEdit ? findWizardDuplicates(exactPlanned, slotsToCheckAgainst) : []),
-    [autoNumberEnabled, isEdit, exactPlanned, slotsToCheckAgainst],
+    () => (autoNumberEnabled && !isEdit ? findWizardDuplicates(exactPlanned, codes ?? []) : []),
+    [autoNumberEnabled, isEdit, exactPlanned, codes],
   )
   const duplicateSet = useMemo(
     () => new Set(duplicateCodes.map((c) => c.toLowerCase())),
     [duplicateCodes],
   )
 
-  const projectedTotal = isEdit
-    ? slotsToCheckAgainst.length + totalCells
-    : existingSlots.length + totalCells
+  // Sửa kích thước kệ thì các ô cũ của kệ được thay bằng khung mới.
+  const replacedCells = isEdit ? index.racks.find((r) => r.rowCode === targetRowCode && r.rackNo === nextRackNo)?.total ?? 0 : 0
+  const projectedTotal = existingTotal - replacedCells + totalCells
   const overCapacity = projectedTotal > approvedCapacity
 
   const showColsError = colsOutOfRange || ((touched.columns || touched.submitted) && (!columns || columns < 1))
@@ -347,7 +342,7 @@ export default function RackWizardModal({
                 {duplicateCodes.slice(0, 8).join(', ')}
                 {duplicateCodes.length > 8 ? ` và ${duplicateCodes.length - 8} số khác` : ''}
               </b>
-              . Hãy đổi "Bắt đầu từ số" sang số khác (gợi ý: <b>{suggestNextSlotNumber(existingSlots, prefix)}</b>).
+              . Hãy đổi "Bắt đầu từ số" sang số khác (gợi ý: <b>{suggestedStart}</b>).
             </OpNote>
           )}
 

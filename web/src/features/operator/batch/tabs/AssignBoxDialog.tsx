@@ -19,9 +19,8 @@ import {
   useGet,
 } from '../../../../shared/ui/console'
 import { crabReceiptOrder } from '../../../../shared/lib/crabOrder'
-import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import { actionError, hourMinute, useAction, usePhotoUpload } from '../../opA'
-import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
+import BoxGridPicker, { type PickedBox } from './BoxGridPicker'
 import { shortCode } from '../../../../shared/lib/shortCode'
 
 type Mode = 'stock' | 'restock'
@@ -31,13 +30,12 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   code: string
   boxes: BoxStateResponse[]
   crabs: CrabUnitResponse[]
-  presetSlot?: string
+  presetSlot?: PickedBox
   presetReplaces?: string
   /** Nghiệp vụ đã bỏ thả bù: chỉ Lô cũ còn quỹ dự phòng hao hụt mới bật. */
   allowRestock?: boolean
   onClose: () => void
 }) {
-  const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false })
   const [boxedCrabs, setBoxedCrabs] = useState<string[]>([])
   const [boxedSlots, setBoxedSlots] = useState<string[]>([])
@@ -53,7 +51,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const unreplaced = allowRestock ? crabs.filter((c) => c.inventoryStatus === 'Dead' && c.boxes.length > 0 && !crabs.some((n) => n.replacesCrabCode === c.crabCode)) : []
   const [mode, setMode] = useState<Mode>(allowRestock && presetReplaces ? 'restock' : 'stock')
   const [pickedCrab, setCrabCode] = useState('')
-  const [slotCode, setSlotCode] = useState(presetSlot ?? '')
+  const [slot, setSlot] = useState<PickedBox | null>(presetSlot ?? null)
   const [pickedDead, setReplaces] = useState(presetReplaces ?? '')
   const [preferredSource, setPreferredSource] = useState<CaptureSource | null>(null)
   const [photo, setPhoto] = useState<File | null>(null)
@@ -63,19 +61,9 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
   const crabCode = (pickedCrab && waiting.some((c) => c.crabCode === pickedCrab) ? pickedCrab : waiting[0]?.crabCode) || ''
   const replaces = pickedDead || unreplaced[0]?.crabCode || ''
   const dead = unreplaced.find((c) => c.crabCode === replaces)
-  const targetSlot = mode === 'restock' ? dead?.boxes[dead.boxes.length - 1]?.slotCode ?? '' : slotCode
-  const pickerSlots = useMemo(() => {
-    const merged = mergePickerSlots(boxes, layout.data?.items)
-    if (boxedSlots.length === 0) return merged
-    const blocked = new Set(boxedSlots)
-    return merged.map((s) => (blocked.has(s.slotCode) ? { ...s, selectable: false, busyLabel: 'Có cua' } : s))
-  }, [boxes, layout.data?.items, boxedSlots])
-
-  const selectedSlot = useMemo(
-    () => pickerSlots.find((s) => s.slotCode === targetSlot) ?? null,
-    [pickerSlots, targetSlot],
-  )
-  const rackCode = selectedSlot?.rackNo != null ? `R${String(selectedSlot.rackNo).padStart(2, '0')}` : null
+  const targetSlot = mode === 'restock' ? dead?.boxes[dead.boxes.length - 1]?.slotCode ?? '' : slot?.slotCode ?? ''
+  const rackNo = mode === 'restock' ? boxes.find((b) => b.slotCode === targetSlot)?.rackNo : slot?.rackNo
+  const rackCode = rackNo != null ? `R${String(rackNo).padStart(2, '0')}` : null
   const railCamera = useMemo(() => {
     if (!rackCode) return null
     return (devices.data ?? []).find(
@@ -113,7 +101,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
       if (res.stayOpen) {
         setBoxedCrabs((prev) => [...prev, res.currentCrab])
         setBoxedSlots((prev) => [...prev, res.currentSlot])
-        setSlotCode('')
+        setSlot(null)
         setCrabCode('')
         setPhoto(null)
       } else {
@@ -158,7 +146,7 @@ export default function AssignBoxDialog({ code, boxes, crabs, presetSlot, preset
           </Field>
           {mode === 'stock' ? (
             <Field label="Chọn hộp trống" required>
-              <BoxGridPicker value={slotCode} onChange={setSlotCode} slots={pickerSlots} loading={layout.isLoading} />
+              <BoxGridPicker batchCode={code} boxes={boxes} value={slot} onChange={setSlot} takenSlots={boxedSlots} />
             </Field>
           ) : (
             <Field label="Thay cho con đã chết" required>

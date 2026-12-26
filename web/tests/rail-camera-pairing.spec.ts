@@ -2,53 +2,31 @@
 import type {
   AdminOperatorResponse, DeviceResponse, PairRailCameraRequest, RegisterDeviceRequest,
 } from '../src/shared/api/api.gen'
-import type { BoxLayoutItem, BoxLayoutResponse } from '../src/features/operator/boxes/boxTypes'
+import type { BoxLayoutItem } from '../src/features/operator/boxes/boxTypes'
 import { daysFromNow, expect, reply, signIn, test } from './support/app'
 import { mockAdmin } from './support/admin'
 import { deviceListReply } from './support/lists'
-import { deviceOf, mockOperator, noDevReload } from './support/operator'
+import { deviceOf, mockBoxFarm, mockOperator, noDevReload } from './support/operator'
 
-function makeLayout(tiers: number, cols: number): BoxLayoutResponse {
-  const items: BoxLayoutItem[] = []
-  let id = 1
-  for (let t = 1; t <= tiers; t++) {
-    for (let c = 1; c <= cols; c++) {
-      items.push({
-        slotId: id,
-        slotCode: String(id),
-        status: 'Available',
-        phase: 'Empty',
-        rowCode: 'A',
-        rackNo: 1,
-        tierNo: t,
-        columnNo: c,
-        batchCode: null,
-        crabCode: null,
-        crabCondition: null,
-        crabWeightG: null,
-        assignedAt: null,
-        deadCrabCode: null,
-        latestEvidence: null,
-        rackName: 'Dàn A1',
-      })
-      id++
-    }
-  }
-  return {
-    approvedSlotCapacity: 1000,
-    layoutVersion: `${items.length}:v1`,
-    stats: {
-      total: items.length,
-      numbered: items.length,
-      unnumbered: 0,
-      occupied: 0,
-      available: items.length,
-      maintenance: 0,
-      deadWaitingRestock: 0,
-      harvested: 0,
-    },
-    items,
-  }
+function makeRack(tiers: number, cols: number): BoxLayoutItem[] {
+  return Array.from({ length: tiers * cols }, (_, i) => ({
+    slotId: i + 1,
+    slotCode: String(i + 1),
+    status: 'Available',
+    phase: 'Empty',
+    rowCode: 'A',
+    rackNo: 1,
+    tierNo: Math.floor(i / cols) + 1,
+    columnNo: (i % cols) + 1,
+    batchCode: null,
+    crabCode: null,
+    crabCondition: null,
+    crabWeightG: null,
+    assignedAt: null,
+    deadCrabCode: null,
+    latestEvidence: null,
+    rackName: 'Dàn A1',
+  }))
 }
 
 test('Admin đăng ký Camera chạy dàn bằng mã ghép nối mở và gỡ khỏi dàn', async ({ page, api }) => {
@@ -165,19 +143,19 @@ test('Admin đăng ký Camera chạy dàn bằng mã ghép nối mở và gỡ k
 
 test('Hộ nuôi gắn camera chạy dàn: chặn sai kích thước dàn, khớp đúng 2x3 thì thành công và không có nút gỡ', async ({ page, api }) => {
   mockOperator(api)
-  let currentLayout = makeLayout(2, 2)
+  let rack = makeRack(2, 2)
   let devices: DeviceResponse[] = []
 
-  api.get('/api/boxes/layout', () => currentLayout)
+  mockBoxFarm(api, () => rack)
   api.get('/api/operators/me/devices', () => devices)
   api.post('/api/operators/me/devices/pair', (call) => {
     const body = call.body as PairRailCameraRequest
-    const tiers = Math.max(0, ...currentLayout.items.map((s) => s.tierNo ?? 0))
-    const cols = Math.max(0, ...currentLayout.items.map((s) => s.columnNo ?? 0))
+    const tiers = Math.max(0, ...rack.map((s) => s.tierNo ?? 0))
+    const cols = Math.max(0, ...rack.map((s) => s.columnNo ?? 0))
     if (tiers !== 2 || cols !== 3) {
       return reply(422, {
         code: 'device.rack_geometry_mismatch',
-        detail: `Cấu trúc dàn ${body.rackCode} không khớp camera chạy dàn: camera yêu cầu đúng 2 tầng × 3 cột (6 hộp đủ ô), nhưng dàn ${body.rackCode} hiện có ${tiers} tầng × ${cols} cột (${currentLayout.items.length} hộp).`,
+        detail: `Cấu trúc dàn ${body.rackCode} không khớp camera chạy dàn: camera yêu cầu đúng 2 tầng × 3 cột (6 hộp đủ ô), nhưng dàn ${body.rackCode} hiện có ${tiers} tầng × ${cols} cột (${rack.length} hộp).`,
       })
     }
     const bound = deviceOf({
@@ -206,7 +184,7 @@ test('Hộ nuôi gắn camera chạy dàn: chặn sai kích thước dàn, khớ
   await expect(pairDialog.getByText('camera yêu cầu đúng 2 tầng × 3 cột')).toBeVisible()
 
   // Cập nhật sơ đồ kệ thành 2x3 đúng chuẩn và thử lại.
-  currentLayout = makeLayout(2, 3)
+  rack = makeRack(2, 3)
   await pairDialog.getByRole('button', { name: 'Đóng' }).last().click()
   await page.reload()
 

@@ -90,7 +90,7 @@ test('previewAutoNumbering cho phép dịch dãy số nhưng chặn trùng với
   // Dịch [1, 2, 4] thành [2, 3, 4] -> '3' trùng với hộp đang nuôi (slot 3 ngoài tập gán vì skippedOccupied)!
   const conflict = previewAutoNumbering(
     [all[0], all[1], all[2], all[3]],
-    all,
+    ['1', '2', '3', '4', '5'],
     { startFrom: 2, width: 1, order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom' },
     false,
   )
@@ -104,7 +104,7 @@ test('previewAutoNumbering cho phép dịch dãy số nhưng chặn trùng với
   // Dịch [1, 2] thành [2, 3] khi all chỉ có [1, 2] -> không trùng nội bộ.
   const shiftClean = previewAutoNumbering(
     [all[0], all[1]],
-    [all[0], all[1]],
+    ['1', '2'],
     { startFrom: 2, width: 1, order: 'RowFirst', horizontal: 'LeftToRight', vertical: 'TopToBottom' },
     false,
   )
@@ -133,7 +133,7 @@ test('nextCellInOrder nhảy đúng ô trống kế tiếp và suggestNextSlotNu
     (c) => c.status === 'Available' && !!c.slotCode,
   )
   expect(nextWrap?.slotId).toBe(2)
-  expect(suggestNextSlotNumber(all)).toBe(5)
+  expect(suggestNextSlotNumber(['0001', '0002', '0003', '0004'])).toBe(5)
 })
 
 test('generateWizardCells sinh đúng số hộp cho đủ tổ hợp hướng/thứ tự/tiền tố/đệm 0 và bỏ đánh số', () => {
@@ -166,17 +166,13 @@ test('generateWizardCells sinh đúng số hộp cho đủ tổ hợp hướng/t
 
 test('suggestNextSlotNumber (có lỗ hổng và tiền tố), suggestNextRackNo và findWizardDuplicates', () => {
   // Có lỗ hổng (1, 2, 10) -> vẫn lấy max + 1 = 11, không lấp lỗ hổng
-  const gapped = [
-    cell(1, 'A', 1, 1, 1, '1'),
-    cell(2, 'A', 1, 1, 2, '2'),
-    cell(3, 'A', 3, 1, 1, '10'),
-    cell(4, 'A', 3, 1, 2, 'P-025'),
-  ]
+  const gapped = ['1', '2', '10', 'P-025']
+  const racks = [{ rowCode: 'A', rackNo: 1, isLoose: false }, { rowCode: 'A', rackNo: 3, isLoose: false }, { rowCode: null, rackNo: 9, isLoose: true }]
   expect(suggestNextSlotNumber([])).toBe(1)
   expect(suggestNextSlotNumber(gapped)).toBe(11)
   expect(suggestNextSlotNumber(gapped, 'P-')).toBe(26)
   expect(suggestNextRackNo([], 'A')).toBe(1)
-  expect(suggestNextRackNo(gapped, 'A')).toBe(4)
+  expect(suggestNextRackNo(racks, 'A')).toBe(4)
 
   // Đặt số bắt đầu = 9 (nhỏ hơn 10) tạo 9, 10, 11 -> báo trùng đúng số 10
   const planned = generateWizardCells(

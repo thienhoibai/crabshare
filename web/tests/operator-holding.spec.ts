@@ -1,13 +1,13 @@
 import { PNG, daysFromNow, expect, file, photo, reply, signIn, test } from './support/app'
 import { fundingDetail, mockAdmin } from './support/admin'
-import { CODE, batchOf, boxLayoutOf, boxOf, crabOf, deviceOf, fact, mockOperator, noDevReload } from './support/operator'
+import { CODE, batchOf, boxOf, crabOf, deviceOf, fact, mockBoxFarm, mockOperator, noDevReload } from './support/operator'
 
 test.beforeEach(async ({ page, api }) => {
   mockOperator(api)
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction' }))
   const batchApi = `/api/batches/${CODE}`
   api.get(`${batchApi}/holding`, null)
-  api.get('/api/boxes/layout', () => boxLayoutOf([boxOf('0101', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1 })]))
+  mockBoxFarm(api, () => [boxOf('0101', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, batchCode: CODE })])
   api.get(`${batchApi}/boxes`, [{
     slotCode: '0101', slotStatus: 'Available', rowCode: 'A', rackNo: 1,
     tierNo: 1, columnNo: 1, crabCode: null, crabCondition: null, assignedAt: null,
@@ -60,7 +60,7 @@ test('modal Xếp cua vào hộp hiển thị sơ đồ lưới theo dàn (tần
     boxOf('5', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
     boxOf('6', 'Maintenance', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 3 }),
   ]
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  mockBoxFarm(api, () => farmSlots)
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/holding`)
@@ -102,7 +102,7 @@ test('modal Xếp cua ưu tiên đẩy dàn còn hộp trống lên trên cùng 
     boxOf('1', 'Available', { rowCode: 'A', rackNo: 2, tierNo: 1, columnNo: 1 }),
     boxOf('4', 'Available', { rowCode: 'A', rackNo: 2, tierNo: 2, columnNo: 1 }),
   ]
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  mockBoxFarm(api, () => farmSlots)
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/holding`)
@@ -142,9 +142,7 @@ test('xếp nhanh nhiều con vào hộp (kể cả khi mới nhập 2/7 con) r�
   let scannedRack = false
 
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true, fundedQuantity: 7, plannedQuantity: 7 }))
-  api.get('/api/boxes/layout', () => boxLayoutOf(
-    farmSlots.map((s) => (batchBoxes.some((b) => b.slotCode === s.slotCode) ? { ...s, status: 'Occupied', batchCode: CODE } : s)),
-  ))
+  mockBoxFarm(api, () => farmSlots.map((s) => (batchBoxes.some((b) => b.slotCode === s.slotCode) ? { ...s, status: 'Occupied', batchCode: CODE } : s)))
   api.get(`/api/batches/${CODE}/boxes`, () => (
     scannedRack ? batchBoxes.map((b, i) => ({ ...b, evidenceId: 500 + i })) : batchBoxes
   ))
@@ -229,7 +227,7 @@ test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (x
     boxOf('5', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 2 }),
     boxOf('6', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 3 }),
   ]
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  mockBoxFarm(api, () => farmSlots)
   api.get(`/api/batches/${CODE}/boxes`, [{
     slotCode: '1', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1,
     tierNo: 1, columnNo: 1, crabCode: 'CUGG01', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
@@ -294,10 +292,10 @@ test('tab Lưu nuôi vẫn tự cập nhật con QC vừa duyệt khi Lô đã c
       crabOf('C-NEXT', null, { inventoryStatus: 'Received', receivedWeightG: 405, receivedAt: '2026-12-06T06:00:00Z' }),
     ]
     : [crabOf('C-000101', '1', { inventoryStatus: 'Holding' })]))
-  api.get('/api/boxes/layout', () => boxLayoutOf([
+  mockBoxFarm(api, () => [
     boxOf('1', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, batchCode: CODE }),
     boxOf('2', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
-  ]))
+  ])
   api.get(`/api/batches/${CODE}/boxes`, [{
     slotCode: '1', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1,
     tierNo: 1, columnNo: 1, crabCode: 'C-000101', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
@@ -439,9 +437,9 @@ test('tab Lưu nuôi hiển thị ngay mô hình 3D và danh sách hộp trống
     boxOf('6', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 3, batchCode: 'OTHER-BATCH' }),
     boxOf('201', 'Occupied', { rowCode: 'A', rackNo: 2, tierNo: 1, columnNo: 1, batchCode: null }),
   ]
-  let currentLayout = boxLayoutOf(farmSlots)
+  let farm = farmSlots
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'Sourcing', hasHolding: true }))
-  api.get('/api/boxes/layout', () => currentLayout)
+  mockBoxFarm(api, () => farm)
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/holding`)
@@ -461,7 +459,7 @@ test('tab Lưu nuôi hiển thị ngay mô hình 3D và danh sách hộp trống
   await expect(assignment.getByRole('button', { name: /Hộp 1/ })).toHaveAttribute('aria-pressed', 'true')
   await assignment.getByRole('button', { name: 'Đóng' }).first().click()
 
-  currentLayout = boxLayoutOf([])
+  farm = []
   await page.reload()
   await expect(page.getByText('Lô chưa dùng hộp nào')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Xếp con cua đầu tiên' })).toBeVisible()
@@ -494,7 +492,7 @@ test('Kiểm đầu vào từ xa: chặn khi chưa đủ OnSite, mở khi đủ 
   let crabs: ReturnType<typeof crabOf>[] = []
 
   api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction', hasHolding: true, plannedQuantity: 50, fundedQuantity: 50 }))
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  mockBoxFarm(api, () => farmSlots)
   api.get(`/api/batches/${CODE}/boxes`, [])
   api.get(`/api/batches/${CODE}/crab-units`, () => crabs)
   api.get(`/api/batches/${CODE}/procurement-orders`, [po])
@@ -867,8 +865,8 @@ test('Đề nghị thêm nhà cung cấp, đặt tách nhiều đơn theo hạn 
   expect(api.sent('POST', '/api/procurement-orders/PO-MULTI-01/close')[0]?.body).toEqual({ reason: 'Vựa hết hàng bù' })
 })
 
-test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm kệ, tìm nhanh tự nhảy trang và phân trang Danh sách hộp', async ({ page, api }) => {
-  const farmSlots = []
+test('tab Lưu nuôi với 1.000 hộp chỉ tải kệ của trang đang xem, tìm nhanh tự nhảy trang, danh sách hộp chia cùng trang với sơ đồ', async ({ page, api }) => {
+  const farmSlots: ReturnType<typeof boxOf>[] = []
   let id = 1
   for (let rackNo = 1; rackNo <= 20; rackNo++) {
     for (let tierNo = 1; tierNo <= 5; tierNo++) {
@@ -878,7 +876,7 @@ test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm 
       }
     }
   }
-  api.get('/api/boxes/layout', () => boxLayoutOf(farmSlots))
+  mockBoxFarm(api, () => farmSlots)
   api.get(`/api/batches/${CODE}/boxes`, [])
 
   await page.goto(`/operator/batches/${CODE}/holding`)
@@ -892,15 +890,25 @@ test('tab Lưu nuôi với 1.000 hộp tự phân trang sơ đồ 3D theo cụm 
   await page.getByLabel('Tìm hộp trong Lô').fill('0875')
   await expect(pager3d).toContainText('Trang 9/10 · Kệ 17 – Kệ 18')
 
-  // Xoá tìm kiếm rồi chuyển sang Danh sách hộp -> phân trang 100 hộp/trang thay vì vẽ cả 1.000 nút.
-  await page.getByLabel('Tìm hộp trong Lô').fill('')
+  // Danh sách hộp mở đúng các kệ đang xem trên sơ đồ, đánh dấu hộp vừa tìm, mỗi trang vẫn chỉ 2 kệ.
   await page.getByRole('button', { name: 'Danh sách hộp' }).click()
+  const pagerList = page.getByRole('navigation', { name: 'Phân trang danh sách hộp' })
+  await expect(pagerList).toContainText('Trang 9/10 · Kệ 17 – Kệ 18')
   await expect(page.locator('.op-boxes button')).toHaveCount(100)
-  await expect(page.getByText('1–100 trong 1.000 hộp')).toBeVisible()
+  await expect(page.getByRole('button', { name: '0875 Trống' })).toHaveClass(/is-on/)
 
-  await page.getByRole('button', { name: 'Trang sau' }).click()
-  await expect(page.getByText('101–200 trong 1.000 hộp')).toBeVisible()
+  await page.getByLabel('Tìm hộp trong Lô').fill('')
+  await pagerList.getByRole('button', { name: 'Trang kệ sau' }).click()
+  await expect(pagerList).toContainText('Trang 10/10 · Kệ 19 – Kệ 20')
+  await expect(page.getByRole('button', { name: '1000 Trống' })).toBeVisible()
   await expect(page.locator('.op-boxes button')).toHaveCount(100)
+
+  await page.getByLabel('Tìm hộp trong Lô').fill('9999')
+  await expect(page.getByText('Không có hộp nào khớp từ khoá tìm kiếm.')).toBeVisible()
+
+  // Mỗi lời gọi lấy hộp chỉ xin đúng 2 kệ.
+  expect(api.sent('GET', '/api/boxes/racks/paged').map((c) => c.query.pageSize)).not.toContain('20')
+  expect(new Set(api.sent('GET', '/api/boxes/racks/paged').map((c) => c.query.pageSize))).toEqual(new Set(['2']))
 })
 
 test('thêm ảnh hộp hằng ngày từ con cua trong tab Lưu nuôi; ảnh AI không thấy cua thì nói rõ chưa được tính', async ({ page, api, context }) => {

@@ -757,6 +757,10 @@ export interface BoxEvidenceResponse {
   reviewStatus: string
 }
 
+export interface BoxFindResponse {
+  box: BoxLocationResponse | null
+}
+
 export interface BoxHistoryResponse {
   slotCode: string
   assignedAt: string
@@ -801,6 +805,45 @@ export interface BoxLayoutStats {
   maintenance: number
   deadWaitingRestock: number
   harvested: number
+}
+
+export interface BoxLocationResponse {
+  slotId: number
+  slotCode: string
+  phase: string
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+}
+
+export interface BoxRackIndexResponse {
+  approvedSlotCapacity: number
+  layoutVersion: string
+  nextSlotNumber: number
+  usableBoxes: number
+  stats: BoxLayoutStats
+  racks: BoxRackSummary[]
+}
+
+export interface BoxRackResponse {
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+  items: BoxLayoutItemResponse[]
+}
+
+export interface BoxRackSummary {
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+  rackName: string | null
+  tiers: number
+  columns: number
+  total: number
+  numbered: number
+  occupied: number
+  usable: number
+  phases: Record<string, number>
 }
 
 export interface BoxRangeRequest {
@@ -2813,6 +2856,13 @@ export interface PagedResultOfAlertResponse {
 
 export interface PagedResultOfBatchResponse {
   items: BatchResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfBoxRackResponse {
+  items: BoxRackResponse[]
   page: number
   pageSize: number
   total: number
@@ -4962,7 +5012,7 @@ export interface SupplierAccountResponse {
 }
 
 export interface SupplierAccountReviewRequest {
-  payoutAccountId: number
+  payoutAccountId?: number
   note?: string | null
 }
 
