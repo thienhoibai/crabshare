@@ -157,6 +157,10 @@ export interface AdminHarvestIncident {
   harvestStarted?: boolean
 }
 
+export interface AdminIdNumberRequest {
+  idNumber: string
+}
+
 export interface AdminKycResponse {
   id: number
   userId: number
@@ -352,6 +356,7 @@ export interface AdminUserResponse {
   status: string
   roles: string[]
   verificationStatus: string | null
+  idNumberLast4: string | null
   createdAt: string
   lastLoginAt: string | null
 }
@@ -484,6 +489,11 @@ export interface ApproveDecisionRequest {
   roeAssessment?: string | null
   sensoryNote?: string | null
   reason?: string | null
+}
+
+export interface ApproveKycExceptionRequest {
+  idNumber: string
+  reason: string
 }
 
 export interface ApproveOperatorRequest {
@@ -1042,6 +1052,7 @@ export interface ContractPage {
   pageSize: number
   total: number
   awaitingMe: number
+  awaitingOther: number
   statuses: StatusCount[]
 }
 
@@ -1079,6 +1090,9 @@ export interface ContractResponse {
   signatures: ContractSignatureResponse[]
   nextSigner: string | null
   canSign: boolean
+  awaitingPayment: boolean
+  operatorSignDueAt: string | null
+  canWithdraw: boolean
   legalNotice: string
   capitalConfirmation?: CapitalConfirmationResponse | null
 }
@@ -1102,7 +1116,9 @@ export interface ContractSummary {
   investorName: string
   amount: number
   contributionStatus: string
+  group: string | null
   nextSigner: string | null
+  awaitingPayment: boolean
   createdAt: string
   fullySignedAt: string | null
 }
@@ -1117,6 +1133,10 @@ export interface ContributionResponse {
   expiresAt: string
   confirmedAt: string | null
   paid: boolean
+  investorSigned: boolean
+  paidAt: string | null
+  operatorSignDueAt: string | null
+  canWithdraw: boolean
 }
 
 export interface CostActualRequest {
@@ -1829,6 +1849,12 @@ export interface FundingBatchResponse {
   reservationMinutes: number
   me: FundingEligibility
   myActiveReservation: ContributionResponse | null
+  maxPerInvestor: number | null
+  myMin: number
+  myMax: number
+  amountBlock: string | null
+  waitUntil: string | null
+  signFirst: boolean
   reserveBlockedUntil?: string | null
 }
 
@@ -2474,6 +2500,7 @@ export interface KycStatusResponse {
   verificationStatus: string
   verifiedAt: string | null
   lastCheck: KycCheckResponse | null
+  needsIdNumber: boolean
 }
 
 export interface LoginRequest {

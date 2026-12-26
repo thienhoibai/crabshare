@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
 /// <summary>
-/// Từng chữ ký trên hợp đồng (bên nào ký trước cũng được; signing_order là ô ký: 1 người nuôi, 2 nhà đầu tư)
+/// Từng chữ ký trên hợp đồng (signing_order là ô ký: 1 người nuôi, 2 nhà đầu tư, không phải thứ tự ký)
 /// </summary>
 public partial class ContractSignature : ContractRecord
 {

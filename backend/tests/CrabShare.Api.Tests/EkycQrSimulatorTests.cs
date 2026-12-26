@@ -51,7 +51,33 @@ public sealed class EkycQrSimulatorTests
         Assert.Equal("Nguyễn Văn An", result.FullNameOnCard);
         Assert.Matches(@"^SIM-QR-1234-[0-9a-f]{8}$", result.ProviderReference);
         Assert.DoesNotContain("079099001234", result.ProviderReference);
+        Assert.Equal("079099001234", result.IdNumber);
         Assert.True(LegalNames.Match("NGUYEN VAN AN", result.FullNameOnCard!));
+    }
+
+    /// <summary>Lỡ ghi cả kết quả vào log thì số CCCD và họ tên cũng không lộ.</summary>
+    [Fact]
+    public void Printing_a_result_or_a_card_shows_no_personal_data()
+    {
+        var card = CccdQr.Parse(SampleQr)!;
+        var printed = $"{new EkycResult(true, "SIM-QR-1234-abcdef01", card.FullName, null, card.IdNumber)} {card}";
+        Assert.Contains("SIM-QR-1234-abcdef01", printed);
+        foreach (var personal in new[] { card.IdNumber, card.OldIdNumber!, card.FullName, card.Address! })
+            Assert.DoesNotContain(personal, printed);
+    }
+
+    [Fact]
+    public async Task Fake_provider_returns_a_new_12_digit_number_each_time()
+    {
+        var numbers = new HashSet<string>();
+        for (var i = 0; i < 20; i++)
+        {
+            var result = await new FakeEkycProvider().VerifyAsync(Stream.Null, Stream.Null, Stream.Null, "Nguyễn Văn An", CancellationToken.None);
+            Assert.Matches(@"\A079[0-9]{9}\z", result.IdNumber);
+            Assert.DoesNotContain(result.IdNumber!, result.ProviderReference);
+            numbers.Add(result.IdNumber!);
+        }
+        Assert.Equal(20, numbers.Count);
     }
 
     [Fact]
@@ -73,6 +99,7 @@ public sealed class EkycQrSimulatorTests
         var result = await new QrCccdEkycProvider().VerifyAsync(front, back, selfie, "Nguyễn Văn An", CancellationToken.None);
         Assert.False(result.Passed);
         Assert.Null(result.FullNameOnCard);
+        Assert.Null(result.IdNumber);
         Assert.Contains("Không đọc được mã QR", result.FailureReason);
         Assert.StartsWith("SIM-QR-0000-", result.ProviderReference);
     }

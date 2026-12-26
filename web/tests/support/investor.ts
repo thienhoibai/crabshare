@@ -2,14 +2,14 @@
    quyết toán, thông báo, hồ sơ.
    Bốn Lô mẫu: RUN đã chốt vốn và đang lưu nuôi, OPEN còn gọi vốn và tôi đã góp, DONE đã đóng và chi trả xong, NEW còn gọi vốn và tôi chưa góp. */
 import type {
-  BatchProgressResponse, ContractResponse, ContractSummary, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
+  BatchProgressResponse, ContractResponse, ContributionResponse, DecisionResponse, DeviceImageResponse, ExploreBatchResponse,
   FundingBatchResponse, FundingBatchSummary, KycStatusResponse, MoneySummaryResponse, NotificationPage, PartyResponse, PaymentRequestResponse,
   PayoutProfileResponse, PortfolioDetail, PortfolioItem, PortfolioOverview, PortfolioPage, RiskDisclosureResponse, SettlementReadinessResponse, SettlementResponse,
   SettlementSummary, SurvivalStatusResponse, TimelineItem, TimelinePage, WaterReadingResponse,
 } from '../../src/shared/api/api.gen'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, userOf, type Api, type Call, type Page, type PageUnderTest } from './app'
-import { contractListReply, settlementSummaryListReply } from './lists'
+import { contractListReply, settlementSummaryListReply, withGroup, type ContractRow } from './lists'
 
 export const investor = userOf('Investor')
 
@@ -196,9 +196,9 @@ export const noSurvivalPolicy = (batchCode: string): SurvivalStatusResponse => (
   openDecisionNo: null, depleted: false, canPropose: false, proposeBlockedReason: null, needsNewIncident: false, incidents: [], disbursementHold: null,
 })
 
-const contractOf = (extra: Partial<ContractSummary>): ContractSummary => ({
+const contractOf = (extra: Partial<ContractRow>): ContractRow => ({
   contractId: 0, contractNo: '', status: 'FullySigned', signingMethod: 'DigitalSignature', batchCode: RUN, batchTitle: running.batch.title,
-  investorName: investor.fullName, amount: 0, contributionStatus: 'Confirmed', nextSigner: null, createdAt: daysFromNow(-23), fullySignedAt: daysFromNow(-22), ...extra,
+  investorName: investor.fullName, amount: 0, contributionStatus: 'Confirmed', nextSigner: null, awaitingPayment: false, createdAt: daysFromNow(-23), fullySignedAt: daysFromNow(-22), ...extra,
 })
 
 /** Hợp đồng ở Lô OPEN đang chờ tôi ký (người nuôi đã ký). */
@@ -207,7 +207,7 @@ export const contractToSign = contractOf({
   nextSigner: 'Investor', createdAt: daysFromNow(-1), fullySignedAt: null,
 })
 
-export const contracts: ContractSummary[] = [
+export const contracts: ContractRow[] = [
   contractToSign,
   contractOf({ contractId: 412, contractNo: 'HD-2610-0412', amount: 20_000_000 }),
   contractOf({ contractId: 415, contractNo: 'HD-2610-0415', amount: 10_000_000 }),
@@ -217,7 +217,7 @@ export const contracts: ContractSummary[] = [
 export const LEGAL_NOTICE = 'Bản demo: mẫu hợp đồng chưa được rà soát pháp lý, chỉ dùng để minh hoạ luồng ký số.'
 
 /** Hợp đồng đầy đủ dựng từ một dòng tóm tắt: người nuôi đã ký; đủ chữ ký thì có thêm chữ ký của tôi, chưa đủ thì tới lượt tôi. */
-export const contractDetail = (summary: ContractSummary, extra: Partial<ContractResponse> = {}): ContractResponse => {
+export const contractDetail = (summary: ContractRow, extra: Partial<ContractResponse> = {}): ContractResponse => {
   const signed = summary.status === 'FullySigned'
   const at = summary.fullySignedAt ?? summary.createdAt
   return {
@@ -230,7 +230,7 @@ export const contractDetail = (summary: ContractSummary, extra: Partial<Contract
       { role: 'Operator', order: 1, signerName: 'Nguyễn Văn Năm', signedAt: at, signedHash: 'b2'.repeat(32), providerReference: `SIG-OP-${summary.contractId}` },
       ...(signed ? [{ role: 'Investor', order: 2, signerName: summary.investorName, signedAt: at, signedHash: 'f6'.repeat(32), providerReference: `SIG-IV-${summary.contractId}` }] : []),
     ],
-    nextSigner: summary.nextSigner, canSign: summary.nextSigner === 'Investor', legalNotice: LEGAL_NOTICE, ...extra,
+    nextSigner: summary.nextSigner, awaitingPayment: summary.awaitingPayment, canSign: summary.nextSigner === 'Investor', operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE, ...extra,
   }
 }
 
@@ -270,6 +270,7 @@ export const settlementDone: SettlementResponse = {
 const contributionOf = (contributionId: number, item: PortfolioItem, amount: number, days: number): ContributionResponse => ({
   contributionId, batchCode: item.batch.code, batchTitle: item.batch.title, amount, status: 'Confirmed',
   reservedAt: daysFromNow(days), expiresAt: daysFromNow(days), confirmedAt: daysFromNow(days),
+  paid: true, investorSigned: true, paidAt: daysFromNow(days), operatorSignDueAt: null, canWithdraw: false,
 })
 
 /** Mọi khoản góp của tôi; không có khoản nào đang giữ chỗ. */
@@ -289,6 +290,7 @@ export const fundingNew: FundingBatchResponse = {
   confirmedCapital: 55_000_000, reservedCapital: 5_000_000, remainingCapacity: 90_000_000, investorCount: 6,
   fundingOpenAt: daysFromNow(-4), fundingDeadline: daysFromNow(10), isOpen: true, reservationMinutes: 15,
   me: { kycVerified: true, riskAcknowledged: true }, myActiveReservation: null,
+  signFirst: false, maxPerInvestor: null, myMin: 2_000_000, myMax: 90_000_000, amountBlock: null, waitUntil: null,
 }
 
 export const fundingOpen: FundingBatchResponse = {
@@ -348,7 +350,7 @@ export const riskDisclosure: RiskDisclosureResponse = {
 /** Khoản vừa giữ chỗ ở Lô NEW, còn 14 phút. Là hàm vì hạn tính bằng phút: phải tính lúc test chạy, không phải lúc nạp tệp. */
 export const reserved = (extra: Partial<ContributionResponse> = {}): ContributionResponse => ({
   contributionId: 905, batchCode: NEW, batchTitle: fundingNew.title, amount: 10_000_000, status: 'Reserved',
-  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, paid: false, ...extra,
+  reservedAt: daysFromNow(0), expiresAt: daysFromNow(14 / 1440), confirmedAt: null, paid: false, investorSigned: false, paidAt: null, operatorSignDueAt: null, canWithdraw: false, ...extra,
 })
 
 export const REFERENCE = 'CSG905K7M2'
@@ -426,9 +428,10 @@ export const notifications: NotificationPage = {
 export const kycVerified: KycStatusResponse = {
   verificationStatus: 'Verified', verifiedAt: daysFromNow(-40),
   lastCheck: { id: 12, checkType: 'EkycIdFace', result: 'Passed', providerReference: 'EKYC-7F3A21', consentAt: daysFromNow(-40), checkedAt: daysFromNow(-40), failureReason: null },
+  needsIdNumber: false,
 }
 
-export const kycUnverified: KycStatusResponse = { verificationStatus: 'Unverified', verifiedAt: null, lastCheck: null }
+export const kycUnverified: KycStatusResponse = { verificationStatus: 'Unverified', verifiedAt: null, lastCheck: null, needsIdNumber: false }
 
 export const party: PartyResponse = {
   partyId: 55, partyCode: 'PT-000055', legalName: investor.fullName, partyType: 'Individual', registrationNo: null, representative: null, phone: '0901234567',
@@ -474,7 +477,7 @@ export function mockInvestor(api: Api): void {
 
   // Việc cần làm, hợp đồng, quyết toán
   api.get('/api/me/sites', [{ siteId: 1 }])
-  api.get('/api/me/contracts', contracts)
+  api.get('/api/me/contracts', contracts.map((c) => withGroup(c, 'Investor')))
   api.get('/api/me/contracts/paged', contractListReply(contracts, 'Investor'))
   for (const c of contracts) api.get(`/api/contracts/${c.contractId}`, contractDetail(c))
   api.get(new RegExp(`^/api/contracts/(${contracts.map((c) => c.contractId).join('|')})/file$`), PDF)

@@ -148,9 +148,23 @@ Map<String, dynamic> settlementJson({int id = 7, String status = 'Proposed'}) =>
   },
 };
 
-Map<String, dynamic> contractJson({int id = 15, String? nextSigner = 'Investor', String status = 'OperatorSigned'}) => {
+/// `group` là nhóm máy chủ trả cho nhà đầu tư khi khoản góp còn giữ chỗ. Người nuôi xem, hết giờ giữ chỗ, hoặc bản ký tay chờ Admin
+/// thì bài kiểm ghi đè `group`.
+Map<String, dynamic> contractJson({
+  int id = 15,
+  String? nextSigner = 'Investor',
+  String status = 'OperatorSigned',
+  bool awaitingPayment = false,
+}) => {
   'contractId': id, 'contractNo': 'HD-$id', 'status': status, 'signingMethod': 'DigitalSignature', 'batchCode': 'CS-F1',
   'batchTitle': 'Lô đang gọi vốn', 'investorName': 'Nguyễn Minh', 'amount': 5000000, 'contributionStatus': 'Confirmed',
+  'group': switch (status) {
+    'FullySigned' => 'Done',
+    'Void' => null,
+    'InvestorSigned' => awaitingPayment ? 'AwaitingMe' : 'AwaitingOther',
+    _ => 'AwaitingMe',
+  },
+  'awaitingPayment': awaitingPayment,
   'nextSigner': nextSigner, 'createdAt': '2026-11-12T15:10:34Z', 'fullySignedAt': status == 'FullySigned' ? '2026-11-12T16:00:00Z' : null,
 };
 

@@ -1,6 +1,8 @@
 /* UC02 — Xác minh danh tính eKYC của nhà đầu tư: GET /api/me/kyc, POST /api/kyc/ekyc (multipart IdCardFront, IdCardBack, Selfie, Consent).
    Ảnh chỉ chuyển cho nhà cung cấp eKYC, hệ thống chỉ lưu kết quả. Hai thành phần ở đây không có khung bao: đặt trong OpPanel của trang gọi. */
 import { useState, type FormEvent } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import axios from 'axios'
 import { QRCodeSVG } from 'qrcode.react'
 import { DeviceMobile, QrCode, ShieldCheck } from '../../shared/ui/icons'
 import type { KycStatusResponse } from '../../shared/api/api.gen'
@@ -40,6 +42,7 @@ export function KycStatusCard() {
 
 function InvestorKyc() {
   const kyc = useKycStatus()
+  const queryClient = useQueryClient()
   const [files, setFiles] = useState<Record<PhotoKey, File | null>>({ front: null, back: null, selfie: null })
   const [consent, setConsent] = useState(false)
   const [problem, setProblem] = useState('')
@@ -48,7 +51,9 @@ function InvestorKyc() {
   const verify = useSend<KycStatusResponse, EkycForm>('post', '/api/kyc/ekyc', {
     form: true,
     quietError: true,
-    success: (res) => (res.verificationStatus === 'Verified' ? 'Đã xác minh danh tính.' : 'Xác minh chưa đạt. Gửi lại ảnh rõ hơn.'),
+    // Người xác minh lại mà trượt vẫn giữ trạng thái Verified, nên phải xét cả lần kiểm vừa chạy.
+    success: (res) => (res.verificationStatus === 'Verified' && res.lastCheck?.result !== 'Failed' && !res.needsIdNumber
+      ? 'Đã xác minh danh tính.' : 'Xác minh chưa đạt. Gửi lại ảnh rõ hơn.'),
     onSuccess: () => setFiles({ front: null, back: null, selfie: null }),
   })
   const createHandoff = useCreateKycHandoff((created) => {
@@ -71,13 +76,21 @@ function InvestorKyc() {
   const submit = (event: FormEvent) => {
     event.preventDefault()
     if (!files.front || !files.back || !files.selfie || !consent || verify.isPending) return
-    verify.mutate({ IdCardFront: files.front, IdCardBack: files.back, Selfie: files.selfie, Consent: consent })
+    // Máy chủ lưu lần kiểm rồi mới từ chối (ví dụ giấy tờ đã dùng), nên lỗi cũng tải lại trạng thái.
+    verify.mutate({ IdCardFront: files.front, IdCardBack: files.back, Selfie: files.selfie, Consent: consent },
+      { onError: () => void queryClient.invalidateQueries() })
+  }
+
+  const refused = axios.isAxiosError<{ code?: string }>(verify.error) ? verify.error.response?.data?.code : undefined
+  const signInAsOther = () => {
+    useAuthStore.getState().logout()
+    window.location.href = '/login'
   }
 
   return (
     <QueryView query={kyc}>
       {(data) => {
-        const verified = data.verificationStatus === 'Verified'
+        const verified = data.verificationStatus === 'Verified' && !data.needsIdNumber
         const last = data.lastCheck
         const status = cancelledLocally ? 'Cancelled' : handoffStatus.data?.status
         const qrUrl = handoff ? `crabshare://app/i/kyc?ref=${encodeURIComponent(handoff.token)}` : null
@@ -135,6 +148,7 @@ function InvestorKyc() {
               </section>
             )}
 
+            {data.needsIdNumber && <OpNote tone="info">Cần xác minh lại một lần để góp vốn vào Lô mới.</OpNote>}
             {!verified && last?.failureReason && <OpNote tone="danger">{last.failureReason}</OpNote>}
 
             {!verified && (
@@ -147,9 +161,12 @@ function InvestorKyc() {
                   ))}
                 </div>
                 <Checkbox checked={consent} onChange={setConsent} disabled={verify.isPending}>
-                  Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống chỉ lưu kết quả, không lưu ảnh.
+                  Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống không lưu ảnh, chỉ lưu kết quả, 4 số cuối và mã hóa một chiều của số CCCD để phát hiện tài khoản trùng.
                 </Checkbox>
                 {problem ? <OpNote tone="danger">{problem}</OpNote> : <ErrorNote error={verify.error} />}
+                {refused === 'kyc.id_already_used' && (
+                  <div><OpBtn type="button" variant="ghost" onClick={signInAsOther}>Đăng nhập tài khoản khác</OpBtn></div>
+                )}
                 <div className="op-formfoot">
                   <OpBtn type="submit" disabled={!ready || verify.isPending}>
                     {verify.isPending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang xác minh…</> : 'Gửi xác minh'}

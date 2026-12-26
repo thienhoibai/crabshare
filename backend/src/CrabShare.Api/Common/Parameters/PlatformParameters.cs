@@ -90,6 +90,8 @@ public static class ParamKeys
     public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
     public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
     public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
+    public const string MaxInvestorsPerBatch = "MaxInvestorsPerBatch";
+    public const string MaxInvestorPct = "MaxInvestorPct";
     public const string WholesaleLastPackCrabs = "WholesaleLastPackCrabs";
     public const string SurplusVoteHours = "SurplusVoteHours";
     public const string SurplusDiscountPct = "SurplusDiscountPct";
@@ -145,6 +147,7 @@ public static class ParamKeys
         DispatchMaxEarlyHours,
         WholesaleMaxDeliveries,
         HandoverPaymentMinutes,
+        MaxInvestorsPerBatch,
         WholesaleLastPackCrabs,
         SurplusVoteHours,
         SurplusDiscountPct,
@@ -245,6 +248,8 @@ public static class ParamKeys
         [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
         [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
         [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
+        [MaxInvestorsPerBatch] = (2, 100, "Số người góp tối đa mỗi Lô"),
+        [MaxInvestorPct] = (10, 50, "Mức góp tối đa mỗi người (% vốn mục tiêu)"),
         [WholesaleLastPackCrabs] = (1, 100_000, "Lô còn từ bao nhiêu con trở xuống thì bán nguyên gói cuối"),
         [SurplusVoteHours] = (1, 168, "Biểu quyết cua còn lại mở trước hạn bán bao nhiêu giờ (giờ)"),
         [SurplusDiscountPct] = (1, 90, "Đợt giảm giá cua còn lại: giảm bao nhiêu % trên giá đang bán"),

@@ -1,5 +1,6 @@
 /* /admin/users/:id — Chi tiết một tài khoản: vai trò, trạng thái, lịch sử kiểm tra danh tính, khoá và mở khoá kèm lý do.
    GET /api/admin/users/{id}; POST /api/admin/users/{id}/lock | unlock (AdminAccountDecisionRequest).
+   Nhà đầu tư đang giữ số CCCD: hiện 4 số cuối và gỡ được tại đây (AdminReleaseIdNumber), kể cả khi số bị gõ nhầm lúc duyệt ngoại lệ.
    Mở khoá trả tài khoản về trạng thái trước khi khoá; Quản trị không tự khoá tài khoản của mình (backend chặn). */
 import { useState } from 'react'
 import { useParams } from 'react-router'
@@ -10,6 +11,7 @@ import {
 } from '../../shared/ui/console'
 import { ReasonField, UserRoleBadge } from './adminPartA'
 import AdminKycTable from './AdminKycTable'
+import AdminReleaseIdNumber from './AdminReleaseIdNumber'
 
 export default function AdminUserDetail() {
   const { id = '' } = useParams()
@@ -18,6 +20,7 @@ export default function AdminUserDetail() {
   const [action, setAction] = useState<'lock' | 'unlock' | null>(null)
   const [reason, setReason] = useState('')
   const close = () => setAction(null)
+  const [releasing, setReleasing] = useState(false)
 
   const decide = useSend<AdminUserResponse, AdminAccountDecisionRequest>(
     'post',
@@ -51,6 +54,10 @@ export default function AdminUserDetail() {
                 { label: 'Vai trò', value: user.roles.length ? <span className="op-inline">{user.roles.map((r) => <UserRoleBadge key={r} code={r} />)}</span> : null },
                 { label: 'Số điện thoại', value: user.phone },
                 ...(user.verificationStatus ? [{ label: 'Xác minh nhà đầu tư', value: <StatusBadge kind="verification" value={user.verificationStatus} /> }] : []),
+                ...(user.idNumberLast4 ? [{
+                  label: 'Số CCCD',
+                  value: <span className="op-inline">•••• {user.idNumberLast4} <OpBtn sm variant="danger" onClick={() => setReleasing(true)}>Gỡ CCCD</OpBtn></span>,
+                }] : []),
               ]} />
               <OpMore label="Chi tiết">
                 <OpKv items={[
@@ -68,6 +75,8 @@ export default function AdminUserDetail() {
                 <AdminKycTable rows={kycChecks} showUser={false} empty="Chưa có lần kiểm tra danh tính nào" />
               </OpPanel>
             )}
+
+            {releasing && <AdminReleaseIdNumber user={user} onClose={() => setReleasing(false)} />}
 
             {action && (
               <OpConfirm

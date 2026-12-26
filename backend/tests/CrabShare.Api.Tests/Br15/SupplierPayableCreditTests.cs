@@ -9,12 +9,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CrabShare.Api.Tests.Br15;
 
+public sealed class SupplierPayableCreditFixture : Br15Fixture
+{
+    protected override bool SmallBatches => true;
+}
+
 /// <summary>
 /// Bộ ca kiểm thử WF-04 mua chịu theo phương án A: A01–A06, A08–A10, A14–A19.
 /// Lô P nuôi hộp RAS mới mặc định SourcingPolicy = CreditA1 (không dự phòng, không thả bù, công nợ theo phiếu nhận).
 /// </summary>
 [Trait("Category", "Database")]
-public sealed class SupplierPayableCreditTests(Br15Fixture f) : IClassFixture<Br15Fixture>
+public sealed class SupplierPayableCreditTests(SupplierPayableCreditFixture f) : IClassFixture<SupplierPayableCreditFixture>
 {
     private async Task<long> CreateSupplierAsync(string name, bool verified = true)
     {

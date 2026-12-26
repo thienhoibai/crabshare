@@ -2,8 +2,9 @@
 import type { ContributionResponse, SettlementSummary } from '../src/shared/api/api.gen'
 import { daysFromNow, expect, reply, signIn, test, vnd } from './support/app'
 import {
-  DONE, NEW, OPEN, RUN, contributions, kycUnverified, mockInvestor, panel, portfolioPage, reserved, running, settlementPaid, viDateTime,
+  DONE, NEW, OPEN, RUN, contractToSign, contributions, fundingNew, kycUnverified, mockInvestor, panel, portfolioPage, reserved, running, settlementPaid, viDateTime,
 } from './support/investor'
+import { withGroup, type ContractRow } from './support/lists'
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -58,7 +59,7 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   const todo = panel(page, 'Việc cần làm').getByRole('link')
   await expect(todo).toHaveText([
     /Xác minh danh tính.*Cần có trước khi góp vốn/,
-    new RegExp(`Chuyển khoản cho Lô ${NEW}`),
+    new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`),
     /Biểu quyết: Thanh lý sớm/,
     new RegExp(`Xem bảng quyết toán Lô ${RUN}`),
     /Ký hợp đồng HD-2611-0731/,
@@ -78,6 +79,33 @@ test('việc cần làm gom đủ: xác minh, khoản đang giữ chỗ, hợp �
   await expect(page).toHaveURL(/\/investor\/profile$/)
   await expect(page.getByRole('tab', { name: 'Xác minh danh tính' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Gửi xác minh' })).toBeDisabled()
+})
+
+test('việc của khoản đang giữ ở Lô mới theo nhóm máy chủ trả cho hợp đồng', async ({ page, api }) => {
+  api.get(`/api/batches/${RUN}/decisions`, [])
+  const draft: ContractRow = { ...contractToSign, batchCode: NEW, status: 'Draft', contributionStatus: 'Reserved' }
+  const signed: ContractRow = { ...draft, status: 'InvestorSigned', nextSigner: 'Operator', awaitingPayment: true }
+  const scan = { signingMethod: 'OfflineUpload', nextSigner: null, awaitingPayment: false, group: 'AwaitingOther' }
+  const cases: [string, Partial<ContributionResponse>, ContractRow, RegExp[]][] = [
+    ['chưa ký', {}, draft, [new RegExp(`Ký hợp đồng rồi chuyển khoản, Lô ${fundingNew.title}`)]],
+    ['đã ký, chưa trả', { investorSigned: true }, signed, [new RegExp(`Chuyển khoản cho Lô ${fundingNew.title}`)]],
+    ['tên đã mở đầu bằng "Lô" thì không lặp chữ', { investorSigned: true, batchTitle: 'Lô gạch Cà Mau' }, signed, [/Chuyển khoản cho Lô gạch Cà Mau/]],
+    ['bản quét chờ Admin', {}, { ...draft, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`)]],
+    ['đã ký số rồi có bản quét', { investorSigned: true }, { ...signed, ...scan }, [new RegExp(`Tiếp tục góp vốn Lô ${fundingNew.title}`)]],
+    ['hết giờ giữ chỗ, job chưa chạy', { expiresAt: daysFromNow(-1) }, { ...draft, group: 'AwaitingOther' }, []],
+    ['quá hạn người nuôi ký', { investorSigned: true, paid: true, operatorSignDueAt: daysFromNow(-1), canWithdraw: true }, { ...signed, awaitingPayment: false },
+      [new RegExp(`Hợp đồng chưa đủ chữ ký sau 24 giờ, Lô ${fundingNew.title}`)]],
+    ['bản quét bị trả lại sau khi đã trả', { paid: true, operatorSignDueAt: daysFromNow(1) }, draft, [new RegExp(`Ký hợp đồng ${draft.contractNo}`)]],
+  ]
+  for (const [name, held, contract, titles] of cases) {
+    api.get('/api/me/contributions', [reserved(held)])
+    api.get('/api/me/contracts', [withGroup(contract, 'Investor')])
+    await page.goto('/investor')
+    const queue = panel(page, 'Việc cần làm')
+    await expect(queue.getByText('Đang kiểm tra việc cần làm…')).toHaveCount(0)
+    await expect(queue.getByText(`${titles.length} việc đã ghi nhận`), name).toBeVisible()
+    await expect(queue.getByRole('link'), name).toHaveText(titles)
+  }
 })
 
 test('đã xác minh và không còn gì chờ thì ghi rõ không có việc', async ({ page, api }) => {

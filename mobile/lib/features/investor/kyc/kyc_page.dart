@@ -11,7 +11,7 @@ import 'kyc_camera.dart';
 import 'kyc_repository.dart';
 
 /// Xác minh danh tính: đồng ý, chụp ba ảnh bằng camera (hai mặt giấy tờ và khuôn mặt), gửi.
-/// Ảnh chỉ giữ trong bộ nhớ tới khi gửi xong.
+/// Ảnh chỉ giữ trong bộ nhớ tới khi gửi xong. Người đã xác minh mà chưa có số CCCD thì làm lại một lần.
 class KycPage extends ConsumerWidget {
   const KycPage({super.key, this.handoffRef});
 
@@ -50,9 +50,18 @@ class _KycFormState extends ConsumerState<_KycForm> {
   bool _accountMismatch = false;
   int? _capturing;
   String? _error;
+
+  /// Mã lỗi máy chủ trả cho lần gửi ảnh gần nhất.
+  String? _submitErrorCode;
   String? _handoffErrorCode;
 
   bool get _busy => _sending || _capturing != null;
+
+  static String? _codeOf(Object error) {
+    final response = error is DioException ? error.response?.data : null;
+    final code = response is Map ? response['code'] : null;
+    return code is String ? code : null;
+  }
 
   @override
   void initState() {
@@ -124,11 +133,10 @@ class _KycFormState extends ConsumerState<_KycForm> {
       if (mounted) setState(() => _handoffReady = true);
     } catch (error) {
       if (mounted) {
-        final response = error is DioException ? error.response?.data : null;
-        final code = response is Map ? response['code'] : null;
+        final code = _codeOf(error);
         setState(() {
           _error = apiErrorMessage(error);
-          _handoffErrorCode = code is String ? code : null;
+          _handoffErrorCode = code;
           _accountMismatch = code == 'kyc.handoff_account_mismatch';
         });
       }
@@ -201,13 +209,17 @@ class _KycFormState extends ConsumerState<_KycForm> {
     setState(() {
       _sending = true;
       _error = null;
+      _submitErrorCode = null;
     });
     try {
       await ref.read(kycDetailsProvider.notifier).verify(images: _images.cast<KycImage>(), consent: _consent);
       if (mounted) setState(_clearImages);
     } catch (e) {
       if (mounted) {
-        setState(() => _error = apiErrorMessage(e));
+        setState(() {
+          _error = apiErrorMessage(e);
+          _submitErrorCode = _codeOf(e);
+        });
         ref.invalidate(kycDetailsProvider);
       }
     } finally {
@@ -270,15 +282,23 @@ class _KycFormState extends ConsumerState<_KycForm> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       _StatusCard(result: result),
-                      if (result.status != KycStatus.verified) ..._form(),
+                      if (result.status != KycStatus.verified || result.needsIdNumber) ..._form(),
                     ],
                   ),
                 ),
-                if (_error != null)
+                // Máy chủ lưu lý do từ chối vào lần kiểm gần nhất, thẻ ở trên đã nói thì không lặp lại.
+                if (_error != null && _error != verification.value?.failureReason)
                   Padding(
                     padding: const EdgeInsets.only(top: 12),
                     child: Text(_error!, style: const TextStyle(color: AppColors.danger)),
                   ),
+                if (_submitErrorCode == 'kyc.id_already_used') ...[
+                  const SizedBox(height: 12),
+                  OutlinedButton(
+                    onPressed: _busy ? null : () => ref.read(sessionProvider.notifier).signOut(),
+                    child: const Text('Đăng nhập tài khoản khác'),
+                  ),
+                ],
               ],
             ),
           ),
@@ -296,7 +316,10 @@ class _KycFormState extends ConsumerState<_KycForm> {
       activeColor: AppColors.ink,
       value: _consent,
       onChanged: _busy ? null : (value) => setState(() => _consent = value ?? false),
-      title: const Text('Tôi đồng ý để ảnh giấy tờ và khuôn mặt được dùng cho việc xác minh danh tính.'),
+      title: const Text(
+        'Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống không lưu ảnh, chỉ lưu kết quả, 4 số cuối và mã hóa một chiều của số CCCD để phát hiện tài khoản trùng.',
+        style: TextStyle(fontSize: 13.5),
+      ),
     ),
     const SizedBox(height: 8),
     Row(
@@ -332,7 +355,8 @@ class _StatusCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final verified = result.status == KycStatus.verified;
+    // Phải xác minh lại thì chưa coi là xong; lần xác minh lại không đạt vẫn giữ trạng thái đã xác minh.
+    final verified = result.status == KycStatus.verified && !result.needsIdNumber;
     return AppCard(
       color: AppColors.ink,
       child: Row(
@@ -349,8 +373,10 @@ class _StatusCard extends StatelessWidget {
               children: [
                 Text(
                   switch (result.status) {
-                    KycStatus.verified => 'Đã xác minh danh tính',
-                    KycStatus.rejected => 'Xác minh chưa đạt, hãy thử lại',
+                    KycStatus.verified when verified => 'Đã xác minh danh tính',
+                    KycStatus.verified when result.failureReason == null =>
+                      'Cần xác minh lại một lần để góp vốn vào Lô mới.',
+                    KycStatus.verified || KycStatus.rejected => 'Xác minh chưa đạt, hãy thử lại',
                     KycStatus.pending => 'Đang chờ xác minh',
                     KycStatus.unverified => 'Chưa xác minh danh tính',
                   },
@@ -359,7 +385,7 @@ class _StatusCard extends StatelessWidget {
                 if (result.failureReason != null && !verified) ...[
                   const SizedBox(height: 4),
                   Text(result.failureReason!, style: const TextStyle(color: AppColors.accent)),
-                ] else if (!verified) ...[
+                ] else if (result.status != KycStatus.verified) ...[
                   const SizedBox(height: 2),
                   const Text('Cần có trước khi góp vốn', style: TextStyle(color: Colors.white70, fontSize: 13)),
                 ],

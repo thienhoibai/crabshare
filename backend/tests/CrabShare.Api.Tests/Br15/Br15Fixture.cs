@@ -4,6 +4,9 @@ using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common.Auth;
+using CrabShare.Api.Common.Parameters;
+using CrabShare.Api.Features.Accounts;
+using CrabShare.Api.Features.Parties;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.AspNetCore.Authentication;
@@ -58,6 +61,9 @@ public class Br15Fixture : IAsyncLifetime
     /// <summary>Cấu hình thêm cho từng bộ test (ví dụ thay đồng hồ, tắt job).</summary>
     protected virtual void Configure(IWebHostBuilder builder) { }
 
+    /// <summary>Bộ test dựng Lô chỉ vài triệu đồng bật cờ này: với mức góp tối thiểu 1 triệu, Lô nhỏ không chia được cho nhiều nhà đầu tư nên không duyệt được.</summary>
+    protected virtual bool SmallBatches => false;
+
     public async Task InitializeAsync()
     {
         await using (var master = new SqlConnection(Master))
@@ -98,6 +104,16 @@ public class Br15Fixture : IAsyncLifetime
             Configure(b);
         });
         AdminId = await CreateUserAsync("Admin", Roles.PlatformAdmin);
+        if (SmallBatches)
+        {
+            await using var db = OpenDb();
+            db.PlatformParameters.Add(new PlatformParameter
+            {
+                ParamKey = ParamKeys.MinContributionVnd, Value = 100_000, CreatedAt = DateTimeOffset.UtcNow,
+                EffectiveFrom = new DateTimeOffset(2026, 1, 2, 0, 0, 0, TimeSpan.FromHours(7)),
+            });
+            await db.SaveChangesAsync();
+        }
     }
 
     /// <summary>Chọn cách trả tiền cua mà chính sách cho phép: trả thẳng nhà cung cấp hoặc mua chịu qua hộ nuôi.</summary>
@@ -169,6 +185,16 @@ public class Br15Fixture : IAsyncLifetime
         db.AppUsers.Add(user);
         await db.SaveChangesAsync();
         return user.UserId;
+    }
+
+    /// <summary>Ghi số CCCD đã xác minh cho nhà đầu tư, như khi eKYC đạt. Lô có giới hạn mỗi người chỉ nhận người đã có số này.</summary>
+    public async Task GiveIdNumberAsync(long userId, string? idNumber = null)
+    {
+        idNumber ??= $"001{Next():D9}";
+        await using var db = OpenDb();
+        var investor = await db.Investors.SingleAsync(i => i.UserId == userId);
+        InvestorIdNumbers.Assign(db, investor, idNumber);
+        await db.SaveChangesAsync();
     }
 
     public async Task<long> PartyIdOfUserAsync(long userId)

@@ -105,6 +105,22 @@ public partial class AlertDatabaseTests
         await AssertChain();
     }
 
+    /// <summary>Cảnh báo hoàn tiền góp là việc khác cùng loại: không làm mất cảnh báo trễ giải ngân, và không bị nó ghi đè.</summary>
+    [Fact]
+    public async Task Open_refund_alert_does_not_hide_the_milestone_delay()
+    {
+        var farm = await SetupFarm(); var now = TodayAt(10); const string refund = AlertService.ContributionRefunds + "1 khoản.";
+        await Db(async db => {
+            db.DisbursementTranches.Add(new DisbursementTranche { BatchId = farm.BatchId, TrancheNo = 1, PlannedAmount = 10, PlannedDate = DateOnly.FromDateTime(now.DateTime).AddDays(-1), UnlockCondition = "Test", Status = "Planned" });
+            await db.SaveChangesAsync(); return true;
+        });
+        await Raise(farm, refund, type: AlertType.MilestoneDelay);
+        await RunJob(now); await RunJob(now.AddMinutes(15));
+        var messages = await Db(db => db.Alerts.Where(a => a.BatchId == farm.BatchId && a.AlertType == "MilestoneDelay").OrderBy(a => a.CareRecordId).Select(a => a.Message).ToListAsync());
+        Assert.Equal(2, messages.Count);
+        Assert.Equal(refund, messages[0]);
+    }
+
     [Fact]
     public async Task Two_concurrent_job_instances_do_not_duplicate_escalation_or_daily_alerts()
     {

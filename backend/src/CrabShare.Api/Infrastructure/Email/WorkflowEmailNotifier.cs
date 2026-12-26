@@ -47,6 +47,21 @@ public interface IWorkflowEmailNotifier
     /// <summary>Một bên vừa ký hợp đồng góp vốn: báo bên kia (còn chờ chữ ký của họ, hoặc hợp đồng đã đủ chữ ký).</summary>
     Task NotifyContractSignedAsync(long contractId, string signerRole, bool fullySigned, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Tiền của nhà đầu tư đã về từ lâu mà người nuôi vẫn chưa ký: nhắc họ ký trước <paramref name="dueAt"/>.</summary>
+    Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Tiền đã về mà bản ký tay bị Admin trả lại hoặc bị nhà đầu tư rút: mời người nuôi ký trước <paramref name="signBefore"/>;
+    /// null là đã quá 24 giờ và nhà đầu tư có thể rút lại tiền.</summary>
+    Task NotifyScanReturnedToOperatorAsync(long contractId, bool byAdmin, DateTimeOffset? signBefore, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Hợp đồng chưa đủ chữ ký sau 24 giờ kể từ khi tiền về: báo nhà đầu tư được chọn chờ tiếp hoặc rút lại.
+    /// <paramref name="scanPending"/>: bản ký tay đang chờ Admin đối chiếu, không phải người nuôi chưa ký.</summary>
+    Task NotifyOperatorSignatureOverdueAsync(long contractId, bool scanPending, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Khoản góp đã trả tiền hết hiệu lực trước khi được xác nhận, không phải do nhà đầu tư tự rút: báo họ vì sao và
+    /// <paramref name="refunded"/> được hoàn đủ. Lô đã mở, đã huỷ hay chưa chốt được thì đọc từ Lô lúc gửi.</summary>
+    Task NotifyContributionLapsedAsync(long contributionId, decimal refunded, CancellationToken ct) => Task.CompletedTask;
+
     Task NotifyQcAssignedAsync(long qcUserId, string assignmentKind, string batchCode, string targetSummary, string? detail, CancellationToken ct);
 
     /// <summary>Gửi một email lịch QC và chờ kết quả, không qua hàng đợi chung. Trả null khi đã gửi (hoặc người nhận không còn hoạt động), ngược lại trả lý do để thử lại.</summary>
@@ -423,15 +438,7 @@ public sealed class WorkflowEmailNotifier(
     {
         try
         {
-            var c = await db.InvestmentContracts.AsNoTracking()
-                .Where(x => x.ContractRecordId == contractId)
-                .Select(x => new
-                {
-                    x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
-                    InvestorName = x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
-                        ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName,
-                })
-                .SingleOrDefaultAsync(ct);
+            var c = await ContractInfoAsync(contractId, ct);
             if (c is null) return;
 
             var code = c.BatchCode;
@@ -478,6 +485,141 @@ public sealed class WorkflowEmailNotifier(
             log.LogWarning(ex, "Lỗi chuẩn bị email ký hợp đồng {ContractId}", contractId);
         }
     }
+
+    public async Task NotifyOperatorSignatureDueAsync(long contractId, DateTimeOffset dueAt, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var owner = await OwnerEmailAsync(c.OperatorId, ct);
+            if (owner is null) return;
+
+            var lot = $"Lô {c.BatchCode}";
+            var money = FormatVnd(c.Amount);
+            var due = FormatVnTime(dueAt);
+            // Quá hạn thì nhà đầu tư rút lại được, hoặc khoản góp tự hoàn nếu đó là hạn gọi vốn: câu này đúng cho cả hai
+            await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Nhắc ký",
+                $"[CrabShare] Nhắc bạn ký hợp đồng {lot} trước {due}",
+                $"Nhà đầu tư {c.InvestorName} đã chuyển {money}, hợp đồng vẫn chờ bạn ký",
+                $"Hợp đồng {c.ContractNo} góp {money} cho {lot}. Mở hợp đồng, xem lại rồi bấm Ký số trước {due}. " +
+                "Quá hạn mà bạn chưa ký, khoản góp có thể được hoàn lại cho nhà đầu tư.",
+                "Ký hợp đồng", $"{BaseUrl()}/operator/contract?id={contractId}", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email nhắc người nuôi ký hợp đồng {ContractId}", contractId);
+        }
+    }
+
+    public async Task NotifyScanReturnedToOperatorAsync(long contractId, bool byAdmin, DateTimeOffset? signBefore, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var owner = await OwnerEmailAsync(c.OperatorId, ct);
+            if (owner is null) return;
+
+            var lot = $"Lô {c.BatchCode}";
+            var what = byAdmin ? "Admin đã trả lại bản ký tay" : $"Nhà đầu tư {c.InvestorName} đã rút bản ký tay";
+            await SendSafeAsync(owner, "Hợp đồng góp vốn", EmailTone.Warning, "Chờ bạn ký",
+                $"[CrabShare] {what}, chờ bạn ký hợp đồng {lot}",
+                $"{what}, hợp đồng chờ bạn ký",
+                $"Hợp đồng {c.ContractNo} góp {FormatVnd(c.Amount)} cho {lot} đã có tiền, chỉ còn chữ ký của bạn. " + (signBefore is { } due
+                    ? $"Mở hợp đồng, xem lại rồi bấm Ký số trước {FormatVnTime(due)}."
+                    : "Đã quá 24 giờ từ khi tiền về, nhà đầu tư có thể rút lại tiền. Mở hợp đồng, xem lại rồi bấm Ký số sớm."),
+                "Ký hợp đồng", $"{BaseUrl()}/operator/contract?id={contractId}", ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email mời người nuôi ký sau khi bản ký tay bị trả lại, hợp đồng {ContractId}", contractId);
+        }
+    }
+
+    public async Task NotifyOperatorSignatureOverdueAsync(long contractId, bool scanPending, CancellationToken ct)
+    {
+        try
+        {
+            var c = await ContractInfoAsync(contractId, ct);
+            if (c is null) return;
+            var investor = await UserEmailAsync(c.InvestorId, ct);
+            if (investor is null) return;
+
+            var lot = $"Lô {c.BatchCode}";
+            var money = FormatVnd(c.Amount);
+            // Nút rút lại nằm ở trang góp vốn của Lô
+            const string label = "Xem và rút lại";
+            var link = $"{BaseUrl()}/investor/contribute/{Uri.EscapeDataString(c.BatchCode)}";
+            if (scanPending)
+                await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Chờ Admin đối chiếu",
+                    $"[CrabShare] Bản ký tay hợp đồng {lot} vẫn chờ Admin đối chiếu",
+                    "Bản ký tay của hợp đồng vẫn chờ Admin đối chiếu",
+                    $"Bạn đã chuyển {money} cho {lot} từ hơn 24 giờ trước, bản ký tay của hợp đồng {c.ContractNo} chưa được đối chiếu xong. " +
+                    "Bạn có thể tiếp tục chờ, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
+                    label, link, ct);
+            else
+                await SendSafeAsync(investor, "Hợp đồng góp vốn", EmailTone.Warning, "Người nuôi chưa ký",
+                    $"[CrabShare] Người nuôi chưa ký hợp đồng {lot} sau 24 giờ",
+                    "Người nuôi chưa ký hợp đồng sau 24 giờ",
+                    $"Bạn đã ký hợp đồng {c.ContractNo} và chuyển {money} cho {lot}. " +
+                    "Bạn có thể tiếp tục chờ người nuôi ký, hoặc rút lại và được hoàn đủ 100% số tiền đã chuyển.",
+                    label, link, ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi chuẩn bị email báo nhà đầu tư hợp đồng {ContractId} quá hạn ký", contractId);
+        }
+    }
+
+    public async Task NotifyContributionLapsedAsync(long contributionId, decimal refunded, CancellationToken ct)
+    {
+        try
+        {
+            var c = await db.Contributions.AsNoTracking().Where(x => x.ContributionId == contributionId)
+                .Select(x => new
+                {
+                    x.InvestorId, x.Batch.BatchCode, x.Batch.Status, x.Batch.CapitalClosedAt,
+                    SignFirst = x.Batch.FundingPolicyVersion != null,
+                })
+                .SingleOrDefaultAsync(ct);
+            if (c is null) return;
+            var investor = await UserEmailAsync(c.InvestorId, ct);
+            if (investor is null) return;
+
+            var money = FormatVnd(refunded);
+            var lot = $"Lô {c.BatchCode}";
+            const string unsigned = "khi hợp đồng của bạn chưa đủ chữ ký hai Bên, nên khoản góp không còn hiệu lực";
+            // Lô huỷ thì CancelledBatchRefundService tự gửi lệnh hoàn; Lô đã mở thì Admin gửi. Chưa chốt được Lô thì chưa biết ai gửi, nên không nói.
+            var detail = c.Status == "Cancelled"
+                ? $"{lot} đã bị huỷ, nên khoản góp của bạn không còn hiệu lực. Bạn được hoàn đủ {money}. Hệ thống tự hoàn tiền về tài khoản của bạn"
+                : c.CapitalClosedAt is not null
+                    ? $"{lot} đã chốt vốn {unsigned}. Bạn được hoàn đủ {money}. Admin sẽ gửi tiền hoàn về tài khoản của bạn"
+                    : $"{lot} đã hết hạn gọi vốn {unsigned}. Bạn được hoàn đủ {money} về tài khoản của bạn";
+            // Trang góp vốn của Lô cũ không ghi khoản đang được hoàn
+            var link = c.SignFirst ? $"/investor/contribute/{Uri.EscapeDataString(c.BatchCode)}" : "/investor/contracts";
+            await SendSafeAsync(investor, "Danh mục đầu tư", EmailTone.Warning, "Hoàn 100% tiền góp",
+                $"[CrabShare] Khoản góp {money} vào {lot} được hoàn đủ",
+                $"Khoản góp {money} được hoàn đủ",
+                $"{detail}; bạn sẽ nhận được email xác nhận khi tiền đã chuyển.",
+                c.SignFirst ? "Xem khoản góp" : "Xem hợp đồng", BaseUrl() + link, ct);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Lỗi báo nhà đầu tư khoản góp #{ContributionId} hết hiệu lực và được hoàn", contributionId);
+        }
+    }
+
+    private sealed record ContractInfo(string ContractNo, string BatchCode, long OperatorId, decimal Amount, long InvestorId, string InvestorName);
+
+    private Task<ContractInfo?> ContractInfoAsync(long contractId, CancellationToken ct) =>
+        db.InvestmentContracts.AsNoTracking()
+            .Where(x => x.ContractRecordId == contractId)
+            .Select(x => new ContractInfo(
+                x.ContractNo, x.Contribution.Batch.BatchCode, x.Contribution.Batch.OperatorId, x.Contribution.Amount, x.Contribution.InvestorId,
+                x.Contribution.Investor.InvestorKind == "Organization" && x.Contribution.Investor.OrganizationName != null
+                    ? x.Contribution.Investor.OrganizationName : x.Contribution.Investor.User.FullName))
+            .SingleOrDefaultAsync(ct);
 
     public async Task NotifyBatchStartedSellingAsync(long operatorId, string batchCode, CancellationToken ct)
     {

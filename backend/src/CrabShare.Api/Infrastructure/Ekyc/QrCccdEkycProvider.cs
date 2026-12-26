@@ -19,7 +19,7 @@ public sealed class EkycOptions
 /// <summary>
 /// eKYC giả lập chạy trong hệ thống, thay cho nhà cung cấp eKYC thương mại khi chưa có API key: đọc mã QR in trên căn cước công dân gắn
 /// chip (chuỗi "số CCCD|số CMND cũ|họ tên|ngày sinh|giới tính|địa chỉ|ngày cấp"), kiểm số CCCD 12 chữ số, rồi trả họ tên trên
-/// thẻ để <c>AccountService</c> đối chiếu tên pháp lý trong hồ sơ. Không so khớp khuôn mặt với ảnh chân dung (bước này của nhà cung cấp
+/// thẻ để <c>AccountService</c> đối chiếu tên pháp lý trong hồ sơ và số CCCD để chống trùng tài khoản. Không so khớp khuôn mặt với ảnh chân dung (bước này của nhà cung cấp
 /// thật); không lưu ảnh, không lưu số CCCD đầy đủ (mã tham chiếu chỉ giữ 4 số cuối).
 /// </summary>
 public sealed class QrCccdEkycProvider : IEkycProvider
@@ -34,7 +34,7 @@ public sealed class QrCccdEkycProvider : IEkycProvider
         var card = CccdQr.Parse(text);
         if (card is null)
             return Fail(null, "Mã QR không đúng định dạng căn cước công dân gắn chip.");
-        return new EkycResult(true, Reference(card), card.FullName, null);
+        return new EkycResult(true, Reference(card), card.FullName, null, card.IdNumber);
     }
 
     private static EkycResult Fail(CccdQr? card, string reason) => new(false, Reference(card), null, reason);
@@ -88,6 +88,9 @@ public sealed class QrCccdEkycProvider : IEkycProvider
 public sealed partial record CccdQr(string IdNumber, string? OldIdNumber, string FullName, DateOnly? BirthDate, string? Gender,
     string? Address, DateOnly? IssueDate)
 {
+    /// <summary>Không in thông tin trên thẻ: ToString tự sinh của record in cả số CCCD.</summary>
+    public override string ToString() => nameof(CccdQr);
+
     public static CccdQr? Parse(string text)
     {
         var parts = text.Trim().Split('|');

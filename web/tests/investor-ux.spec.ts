@@ -1,5 +1,8 @@
 import { expect, reply, signIn, test } from './support/app'
 import { DONE, RUN, contracts, mockInvestor, moneyClosed, moneyRunning, panel } from './support/investor'
+import { withGroup } from './support/lists'
+
+const mine = contracts.map((c) => withGroup(c, 'Investor'))
 
 test.beforeEach(async ({ page, api }) => {
   mockInvestor(api)
@@ -8,7 +11,7 @@ test.beforeEach(async ({ page, api }) => {
 
 test('nguồn việc lỗi vẫn giữ việc đã biết và cho thử lại phần chưa tải', async ({ page, api }) => {
   let down = true
-  api.get('/api/me/contracts', () => down ? reply(503, { detail: 'Không tải được hợp đồng.' }) : contracts)
+  api.get('/api/me/contracts', () => down ? reply(503, { detail: 'Không tải được hợp đồng.' }) : mine)
   await page.goto('/investor')
   const queue = panel(page, 'Việc cần làm')
   await expect(queue.getByText('Chưa kiểm tra được hết việc cần làm.')).toBeVisible()
@@ -21,13 +24,13 @@ test('nguồn việc lỗi vẫn giữ việc đã biết và cho thử lại ph
 })
 
 test('nguồn đang tải không được thông báo là không có việc', async ({ page, api }) => {
-  let complete: (value: typeof contracts) => void = () => {}
-  api.get('/api/me/contracts', () => new Promise<typeof contracts>((resolve) => { complete = resolve }))
+  let complete: (value: typeof mine) => void = () => {}
+  api.get('/api/me/contracts', () => new Promise<typeof mine>((resolve) => { complete = resolve }))
   await page.goto('/investor')
   const queue = panel(page, 'Việc cần làm')
   await expect(queue.getByText('Đang kiểm tra việc cần làm…')).toBeVisible()
   await expect(queue.getByText('Không có việc nào đang chờ.')).toHaveCount(0)
-  complete(contracts)
+  complete(mine)
   await expect(queue.getByRole('link', { name: /Ký hợp đồng/ })).toBeVisible()
 })
 

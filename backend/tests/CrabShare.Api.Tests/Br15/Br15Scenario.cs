@@ -109,8 +109,9 @@ public static class Br15Scenario
 
     public sealed record BatchHandle(string Code, long BatchId, Br15Fixture.Farmer Farmer, long BuyerPartyId);
 
-    /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.</summary>
-    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250)
+    /// <summary>Lô P đã duyệt, đang gọi vốn; tỷ lệ đặt trước tối thiểu có thể hạ về 0 cho test không có đơn.
+    /// <paramref name="legacyFunding"/> đưa Lô về quy tắc góp vốn cũ (không giới hạn mỗi người, mức thấp nhất 1 triệu) mà các test nền đang dựa vào.</summary>
+    public static async Task<BatchHandle> FundingBatchAsync(Br15Fixture f, bool zeroPreorderRatio = false, int slots = 250, bool legacyFunding = true)
     {
         var farmer = await f.CreateFarmerAsync(slots);
         var buyer = await OfftakeBuyerAsync(f);
@@ -129,6 +130,11 @@ public static class Br15Scenario
             fundingOpenAt = DateTimeOffset.UtcNow.AddMinutes(-1), fundingDeadline = DateTimeOffset.UtcNow.AddDays(10),
         }));
         await using var db = f.OpenDb();
+        if (legacyFunding)
+            await db.Batches.Where(b => b.BatchCode == code).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.FundingPolicyVersion, (int?)null)
+                .SetProperty(b => b.MaxInvestorContribution, (decimal?)null)
+                .SetProperty(b => b.MinContribution, 1_000_000m));
         var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
         if (zeroPreorderRatio)
         {
@@ -156,6 +162,32 @@ public static class Br15Scenario
         await using var db = f.OpenDb();
         return new BatchHandle(code, await db.Batches.Where(b => b.BatchCode == code).Select(b => b.BatchId).SingleAsync(), farmer, buyer);
     }
+
+    /// <summary>Nhà đầu tư góp được vào Lô mới: đã xác minh, có số CCCD, đã xác nhận bản công bố rủi ro.</summary>
+    public static async Task<(long UserId, HttpClient Client)> FundingInvestorAsync(Br15Fixture f)
+    {
+        var userId = await f.CreateUserAsync("Nhà đầu tư", Roles.Investor);
+        await f.GiveIdNumberAsync(userId);
+        var client = f.Client(userId, Roles.Investor, Roles.Customer);
+        var rd = await Br15Fixture.Body(await client.GetAsync("/api/risk-disclosures/active"));
+        await Br15Fixture.Body(await client.PostAsJsonAsync("/api/risk-acknowledgements",
+            new { riskDisclosureId = rd.GetProperty("riskDisclosureId").GetInt64(), scrolledToEnd = true }));
+        return (userId, client);
+    }
+
+    /// <summary>Lập hợp đồng của khoản góp rồi ký phần nhà đầu tư. Trả về mã hợp đồng.</summary>
+    public static async Task<long> SignAsInvestorAsync(HttpClient investor, long contributionId)
+    {
+        var contract = await Br15Fixture.Body(await investor.PostAsync($"/api/contributions/{contributionId}/contract", null));
+        var contractId = contract.GetProperty("contractId").GetInt64();
+        await Br15Fixture.Body(await investor.PostAsync($"/api/contracts/{contractId}/sign", null));
+        return contractId;
+    }
+
+    /// <summary>Xin mã chuyển khoản của khoản góp, trả về mã đối chiếu.</summary>
+    public static async Task<string> PaymentReferenceAsync(HttpClient investor, long contributionId)
+        => (await Br15Fixture.Body(await investor.PostAsync($"/api/contributions/{contributionId}/payment-requests", null)))
+            .GetProperty("referenceCode").GetString()!;
 
     /// <summary>Khoản góp đã xác nhận ghi thẳng vào CSDL (bỏ qua VietQR và ký số).</summary>
     public static async Task<long> ConfirmedContributionAsync(Br15Fixture f, long batchId, long amount, long? investorId = null)
@@ -388,10 +420,12 @@ public static class Br15Scenario
         return data.ToArray();
     }
 
-    /// <summary>Chuyển khoản giả lập đúng mã đối chiếu (đi qua webhook như tiền thật).</summary>
-    public static async Task PayAsync(Br15Fixture f, string referenceCode)
+    /// <summary>Chuyển khoản giả lập đúng mã đối chiếu (đi qua webhook như tiền thật); để trống <paramref name="amount"/> thì chuyển đúng số tiền yêu cầu.
+    /// Trả về kết quả khớp giao dịch (Matched, LatePayment…).</summary>
+    public static async Task<string> PayAsync(Br15Fixture f, string referenceCode, long? amount = null)
     {
         using var client = f.Admin();
-        await Br15Fixture.Body(await client.PostAsJsonAsync("/api/dev/payments/simulate", new { referenceCode }));
+        return (await Br15Fixture.Body(await client.PostAsJsonAsync("/api/dev/payments/simulate", new { referenceCode, amount })))
+            .GetProperty("outcome").GetString()!;
     }
 }

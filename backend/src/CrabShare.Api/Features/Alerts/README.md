@@ -33,7 +33,7 @@ Job nền (mỗi 15 phút):
 
 ## Quy tắc phải giữ
 - Ngưỡng (pH, nhiệt độ, độ mặn, tỉ lệ chết) để trong `appsettings.json` mục `Alerts:Thresholds` (CSDL chưa có bảng ngưỡng). Chốt số liệu theo SRS.
-- Không tạo trùng: cùng lô + cùng loại + còn `Open` thì cập nhật, không thêm dòng mới.
+- Không tạo trùng: cùng lô + cùng loại + còn `Open` thì cập nhật, không thêm dòng mới. Riêng cảnh báo "Hoàn tiền góp: …" lúc Lô mở (`MilestoneDelay`, Funding) đứng dòng riêng, không ghi đè và không bị ghi đè bởi cảnh báo `MilestoneDelay` khác.
 
 ## View có sẵn trong CSDL
 | View | Dùng cho |

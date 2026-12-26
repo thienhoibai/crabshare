@@ -8,7 +8,7 @@
 |---|---|
 | Xem hợp đồng đã điền số liệu, kèm bảng căn cứ từng điều ở 3 trang cuối | [hop-dong-hop-tac-kinh-doanh-ban-dien-mau.docx](hop-dong-hop-tac-kinh-doanh-ban-dien-mau.docx) |
 | Mẫu trống | [mau-hop-dong-hop-tac-kinh-doanh.docx](mau-hop-dong-hop-tac-kinh-doanh.docx) |
-| Nguyên văn mẫu mà web đang dùng (CT-2026-09) | [contract-template-CT-2026-09.md](../../database/reference/contract-template-CT-2026-09.md) |
+| Nguyên văn mẫu mà web đang dùng (CT-2026-10) | [contract-template-CT-2026-10.md](../../database/reference/contract-template-CT-2026-10.md) |
 
 Tên người, giấy tờ, tài khoản và số tiền trong bản điền mẫu là giả định.
 

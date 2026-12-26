@@ -1183,6 +1183,10 @@ class OperatorContractSummary {
     required this.investorName,
     required this.amount,
     required this.status,
+    this.signingMethod = '',
+    this.group,
+    this.nextSigner,
+    this.awaitingPayment = false,
   });
 
   final int contractId;
@@ -1191,6 +1195,24 @@ class OperatorContractSummary {
   final String investorName;
   final int amount;
   final String status;
+  final String signingMethod;
+
+  /// Nhóm do máy chủ chia: AwaitingMe (người nuôi ký được ngay), AwaitingOther, Done.
+  /// null (không thuộc nhóm nào) thì người nuôi không có việc gì.
+  final String? group;
+  final String? nextSigner;
+
+  /// Lô ký trước trả sau: nhà đầu tư đã ký, tiền chưa về nên người nuôi chưa ký được.
+  final bool awaitingPayment;
+
+  /// Lô ký trước trả sau và nhà đầu tư chưa ký. Ở Lô cũ, bản chưa ai ký không ghi người ký tiếp theo.
+  bool get awaitingInvestor => status == 'Draft' && nextSigner == 'Investor';
+
+  /// Người nuôi ký được ngay.
+  bool get waitsForMe => group == 'AwaitingMe';
+
+  /// Bản ký tay đang chờ Admin đối chiếu.
+  bool get scanPending => signingMethod == 'OfflineUpload' && status != 'FullySigned' && status != 'Void';
 
   factory OperatorContractSummary.fromJson(Json j) => OperatorContractSummary(
     contractId: intOf(j, 'contractId'),
@@ -1199,6 +1221,10 @@ class OperatorContractSummary {
     investorName: str(j, 'investorName'),
     amount: intOf(j, 'amount'),
     status: str(j, 'status'),
+    signingMethod: str(j, 'signingMethod'),
+    group: strOrNull(j, 'group'),
+    nextSigner: strOrNull(j, 'nextSigner'),
+    awaitingPayment: boolOf(j, 'awaitingPayment'),
   );
 }
 

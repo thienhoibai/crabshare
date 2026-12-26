@@ -18,6 +18,8 @@ public class SurvivalVoteFixture : Br15Fixture
 
     public V2MutableClock Clock { get; } = new();
 
+    protected override bool SmallBatches => true;
+
     protected override void Configure(IWebHostBuilder builder)
         => builder.ConfigureServices(services => services.AddSingleton<TimeProvider>(Clock));
 }

@@ -1,19 +1,29 @@
-/* Bước 5 của luồng góp vốn (UC14): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
+/* Bước hợp đồng của luồng góp vốn (UC14; bước 5, Lô ký trước trả sau là bước 4): lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi ở Lô này, xem rồi ký số ngay trên hệ thống.
    POST /api/contributions/{id}/contract (đã có thì trả lại đúng hợp đồng đó), GET /api/contracts/{id}, POST /api/contracts/{id}/sign.
-   Bên nào ký trước cũng được: nhà đầu tư ký trước thì hệ thống báo người nuôi ký; người nuôi đã ký thì chữ ký của nhà đầu tư là chữ ký cuối.
+   Lô ký trước trả sau: nhà đầu tư ký, chuyển khoản, rồi người nuôi ký.
+   Lô cũ, bên nào ký trước cũng được: nhà đầu tư ký trước thì hệ thống báo người nuôi ký; người nuôi đã ký thì chữ ký của nhà đầu tư là chữ ký cuối.
    Không chờ Admin duyệt. Trang hỏi lại 5 giây một lần khi đang chờ người nuôi ký.
    Thường chỉ có một khoản góp; có nhiều khoản thì chọn ở góc phải. Mỗi lúc chỉ có một nút chính: lập hợp đồng, ký số, hoặc xem Lô. */
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { FilePlus2 } from '../../../shared/ui/icons'
 import type { ContractSummary, ContributionResponse, PortfolioDetail } from '../../../shared/api/api.gen'
 import { ContractViewer } from '../../../shared/contracts/ContractViewer'
-import { contractDraftRequested, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
+import { contractDraftRequested, scanPending, useContract, useCreateContract } from '../../../shared/contracts/contractsApi'
 import { useSignActions } from '../../../shared/contracts/useSignActions'
 import { ErrorNote, OpBtn, OpDl, OpEmpty, OpLoading, OpNote, OpPanel, Select, StatusBadge, formatDateTime, formatVnd, label, useGet } from '../../../shared/ui/console'
 import { enc, portfolioHref } from '../investorShared'
+import { CancelHold } from './CancelHold'
+import { OperatorWait } from './OperatorWait'
 
-export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
+export function ContractStep({ batchCode, signFirst, fundingDeadline, pending, reservation, confirmed, onPay, onCancelled, onWithdrawn }: {
   batchCode: string
+  signFirst: boolean
+  fundingDeadline: string | null
+  /** Giữ chỗ vừa mất, đang tải lại để biết đã được xác nhận hay chưa. */
+  pending: boolean
+  onCancelled: () => void
+  onWithdrawn: (amount: number) => void
   reservation: ContributionResponse | null
   confirmed: ContributionResponse[]
   onPay: () => void
@@ -36,33 +46,49 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
   }
   // Mặc định mở khoản chưa có hợp đồng đủ chữ ký.
   const current = rows.find((r) => r.contributionId === pickedId) ?? rows.find((r) => contractOf(r)?.status !== 'FullySigned') ?? rows[0]
+  // Bản máy chủ vừa trả cho đúng khoản này được ưu tiên hơn bản tìm trong danh sách.
   const contractId = current
-    ? contractOf(current)?.contractId ?? (made?.contributionId === current.contributionId ? made.contractId : null)
+    ? (made?.contributionId === current.contributionId ? made.contractId : contractOf(current)?.contractId ?? null)
     : null
   const contract = useContract(contractId, 'Operator')
-  const signer = useSignActions(contractId)
-  const c = contract.data
+  const signer = useSignActions(contractId, signFirst)
+  // Danh sách không ghi mã khoản góp: giữ chỗ lại ngay sau khi hết giờ thì bản của khoản cũ còn trong đó tới khi job đóng chạy.
+  const foreign = !!current && !!contract.data && contract.data.contributionId !== current.contributionId
+  const c = foreign ? undefined : contract.data
+  const known = c ?? (current && contractOf(current))
   const loading = contracts.isPending || detail.isLoading || (contractId !== null && contract.isPending)
 
   // Khoản đang giữ chỗ mà chưa có hợp đồng (ví dụ mở thẳng bước này) thì tự lập từ mẫu; bước chuyển khoản đã nhờ lập thì chờ danh sách tải lại.
   // Lỗi thì còn nút lập lại bên dưới.
   const { mutate: createContract } = create
-  const autoId = !loading && current?.status === 'Reserved' && contractId === null ? current.contributionId : null
+  const autoId = !loading && current?.status === 'Reserved' && (contractId === null || foreign) ? current.contributionId : null
+  const asked = useRef<number | null>(null)
   useEffect(() => {
-    if (autoId === null || contractDraftRequested.has(autoId)) return
+    // Đang thấy bản của khoản khác thì gọi dù bước chuyển khoản đã nhờ lập (máy chủ trả lại đúng bản đã có).
+    if (autoId === null || asked.current === autoId || (!foreign && contractDraftRequested.has(autoId))) return
+    asked.current = autoId
     contractDraftRequested.add(autoId)
     createContract(autoId, {
       onSuccess: (k) => setMade({ contributionId: autoId, contractId: k.contractId }),
       onError: () => contractDraftRequested.delete(autoId),
     })
-  }, [autoId, createContract])
+  }, [autoId, foreign, createContract])
 
-  if (!current) return <OpEmpty title="Chưa có khoản góp nào ở Lô này" />
+  // Bên kia ký xong giữa lúc tải khoản góp và lúc tải hợp đồng: hợp đồng đã ghi khoản góp được xác nhận mà trang còn giữ bản cũ thì tải lại.
+  const queryClient = useQueryClient()
+  const outdated = c?.contributionStatus === 'Confirmed' && current?.status === 'Reserved'
+  useEffect(() => {
+    if (outdated) void queryClient.invalidateQueries({ predicate: (q) => !(q.queryKey[0] === 'contracts' && q.queryKey[1] === 'one') })
+  }, [outdated, queryClient])
+
+  if (!current) return pending ? <OpLoading /> : <OpEmpty title="Chưa có khoản góp nào ở Lô này" />
 
   return (
     <OpPanel
       title="Hợp đồng"
-      lead="Xem hợp đồng rồi bấm xác nhận ký, không cần USB token."
+      lead={signFirst && current.status === 'Reserved' && !current.investorSigned
+        ? 'Ký hợp đồng trước, rồi mới chuyển khoản. Không cần USB token.'
+        : 'Xem hợp đồng rồi bấm xác nhận ký, không cần USB token.'}
       accent={!!c?.canSign}
       action={rows.length > 1 ? (
         <Select sm value={current.contributionId} aria-label="Chọn khoản góp" onChange={(e) => { signer.reset(); setPickedId(Number(e.target.value)) }}>
@@ -76,7 +102,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
     >
       {/* Đã trả mà chưa đủ chữ ký (BR-072/073): khoản góp được giữ tới hạn gọi vốn của Lô (expiresAt); tới hạn mà chưa đủ chữ ký thì
           job gọi vốn cho khoản này hết hạn và lập lệnh hoàn đủ số đã trả. Ghi ở đầu để nhà đầu tư yên tâm trước khi ký. */}
-      {current.status === 'Reserved' && current.paid && (
+      {signFirst && current.operatorSignDueAt && (
+        <OperatorWait reservation={current} fundingDeadline={fundingDeadline} scanWaiting={!!known && scanPending(known)} onWithdrawn={onWithdrawn} />
+      )}
+      {!signFirst && current.status === 'Reserved' && current.paid && (
         <OpNote tone="ok">
           Đã nhận {formatVnd(current.amount)}. Hạn ký hợp đồng: <strong>{formatDateTime(current.expiresAt)}</strong>.
           {' '}Tới hạn mà hợp đồng chưa đủ chữ ký thì khoản góp bị huỷ và bạn được hoàn lại đủ {formatVnd(current.amount)}.
@@ -102,7 +131,10 @@ export function ContractStep({ batchCode, reservation, confirmed, onPay }: {
       )}
 
       {/* Khoản còn giữ chỗ mà chưa trả thì việc tiếp theo là chuyển khoản; đã trả thì chỉ còn chờ chữ ký (ghi chú ở đầu); đã xác nhận và đủ chữ ký thì xong. */}
-      {current.status === 'Reserved' ? !current.paid && (
+      {signFirst && current.status === 'Reserved' && !current.paid && !current.investorSigned && (
+        <CancelHold reservation={current} note="Hợp đồng chưa đủ chữ ký của khoản này sẽ bị huỷ và chỗ được trả lại." onCancelled={onCancelled} />
+      )}
+      {current.status === 'Reserved' ? !signFirst && !current.paid && (
         <div className="op-formfoot">
           <OpBtn variant={c?.status === 'FullySigned' ? 'primary' : 'ghost'} onClick={onPay}>Về bước chuyển khoản</OpBtn>
         </div>
