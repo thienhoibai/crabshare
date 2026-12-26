@@ -4,7 +4,7 @@ import { ArrowLeft, Camera, Cpu } from '../../shared/ui/icons'
 import type {
   BatchResponse, DeviceResponse, PagedResultOfBatchResponse, SessionMeasurementsResponse, SessionResponse,
 } from '../../shared/api/api.gen'
-import type { BoxLayoutResponse } from './boxes/boxTypes'
+import { useRackIndex } from './boxes/boxQueries'
 import {
   Field, OpBtn, OpEmpty, OpHeading, OpMore, OpNote, OpPanel, QueryView, Select, StatusBadge,
   formatDateTime, label, useGet, useSend,
@@ -356,10 +356,10 @@ function DeviceWorkspace({ devices }: { devices: DeviceResponse[] }) {
 export default function OperatorDevices() {
   const [showPairCamera, setShowPairCamera] = useState(false)
   const devices = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { refetchInterval: 10_000 })
-  const boxLayout = useGet<BoxLayoutResponse>('/api/boxes/layout', undefined, { retry: false })
+  const rackIndex = useRackIndex({}, { retry: false })
   const racks = useMemo(
-    () => summarizeRacksForPairing(boxLayout.data?.items ?? [], devices.data ?? []),
-    [boxLayout.data?.items, devices.data],
+    () => summarizeRacksForPairing(rackIndex.data?.racks ?? [], devices.data ?? []),
+    [rackIndex.data, devices.data],
   )
 
   return (

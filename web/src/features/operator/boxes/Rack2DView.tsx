@@ -1,33 +1,36 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Check, CheckSquare, ChevronLeft, ChevronRight, Eraser, Maximize2, Pencil, RotateCcw, Sparkles, Trash2, Wrench } from '../../../shared/ui/icons'
 import {
-  Field, Input, NumberInput, OpBtn, OpConfirm, OpNote, Pager, Select,
+  Field, Input, NumberInput, OpBtn, OpConfirm, OpError, OpLoading, OpNote, Pager, QueryView, Select, errorMessage, useGet,
 } from '../../../shared/ui/console'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxPalette'
+import { findBox, useBoxCodes } from './boxQueries'
 import type {
-  AutoNumberOptions, BoxLayoutItem, BulkBoxItemPatch, HorizontalDir, NumberOrder, VerticalDir,
+  AutoNumberOptions, BoxChange, BoxLayoutItem, BoxRack, BoxRackPage, BoxRackSummary, BoxSpot, HorizontalDir, NumberOrder, VerticalDir,
 } from './boxTypes'
 import { MAX_RACK_COLUMNS, MAX_RACK_TIERS } from './boxTypes'
-import {
-  findDuplicateSlotCode, isValidSlotCode, nextCellInOrder, previewAutoNumbering, suggestNextSlotNumber,
-} from './numberingEngine'
+import { isUsedSlotCode, isValidSlotCode, nextCellInOrder, previewAutoNumbering } from './numberingEngine'
+import { rackKeyOf, rackNamer } from './racks'
 import { shortCode } from '../../../shared/lib/shortCode'
 
 interface Props {
-  items: readonly BoxLayoutItem[]
-  allFarmSlots: readonly BoxLayoutItem[]
+  /** Mục lục kệ đang xem: cả trại, hoặc chỉ các kệ có hộp của Lô batchCode. */
+  racks: readonly BoxRackSummary[]
+  batchCode: string
+  layoutVersion: string
+  nextSlotNumber: number
   filterPhase: string
   searchTerm: string
-  selectedSlotId: number | null
-  highlightedSlotId: number | null
+  selected: BoxSpot | null
+  highlighted: BoxSpot | null
   focusToken: number
   isPending: boolean
-  onSelectSlot: (slotId: number | null) => void
-  onApplyBulk: (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename?: boolean) => Promise<boolean>
-  onRemoveSlots: (slotIds: number[]) => Promise<boolean>
+  onSelect: (spot: BoxSpot | null) => void
+  onApplyBulk: (label: string, changes: BoxChange[], confirmOccupiedRename?: boolean) => Promise<boolean>
+  onRemoveSlots: (cells: BoxLayoutItem[]) => Promise<boolean>
   onRenameRack?: (rowCode: string, rackNo: number, currentName: string) => void
-  onResizeRack?: (rack: { rowCode: string; rackNo: number; rackName: string; columns: number; tiers: number }) => void
-  onDeleteRack?: (rowCode: string, rackNo: number, rackName: string, slotIds: number[]) => void
+  onResizeRack?: (rack: { rowCode: string; rackNo: number; rackName: string; columns: number; tiers: number }, cells: BoxLayoutItem[]) => void
+  onDeleteRack?: (rowCode: string, rackNo: number, rackName: string, cells: BoxLayoutItem[]) => void
   onDraftDirtyChange?: (dirty: boolean) => void
   isPlacingSingleBox?: boolean
   nextPlacementCode?: string
@@ -48,27 +51,37 @@ interface Props {
 }
 
 interface RackGroup {
+  rowCode: string
   rackNo: number
   rackName: string
   tiers: number[]
   cols: number[]
+  /** Mọi hộp của kệ, kể cả hộp bị bộ lọc Lô ẩn đi. */
+  cells: BoxLayoutItem[]
   byCoord: Map<string, BoxLayoutItem>
 }
 
-const LOOSE_2D_PAGE_SIZE = 100
-const LARGE_ROW_RACK_THRESHOLD = 4
+const NO_RACKS: BoxRack[] = []
+/** Hộp lẻ: máy chủ gom 50 hộp một nhóm, mỗi trang 2 nhóm. */
+const LOOSE_GROUPS_PER_PAGE = 2
+const LOOSE_2D_PAGE_SIZE = 50 * LOOSE_GROUPS_PER_PAGE
+/** "Tất cả kệ" tải tối đa 4 kệ mỗi trang. */
+const RACKS_2D_PAGE_SIZE = 4
+const LARGE_ROW_RACK_THRESHOLD = RACKS_2D_PAGE_SIZE
 const LARGE_ROW_BOX_THRESHOLD = 200
 
 export default function Rack2DView({
-  items,
-  allFarmSlots,
+  racks,
+  batchCode,
+  layoutVersion,
+  nextSlotNumber,
   filterPhase,
   searchTerm,
-  selectedSlotId,
-  highlightedSlotId,
+  selected,
+  highlighted,
   focusToken,
   isPending,
-  onSelectSlot,
+  onSelect,
   onApplyBulk,
   onRemoveSlots,
   onRenameRack,
@@ -81,137 +94,104 @@ export default function Rack2DView({
   onPlaceBox,
   onPlaceLooseBox,
 }: Props) {
-  const codeLabel = nextPlacementCode.trim() || String(suggestNextSlotNumber(allFarmSlots))
-  const { allFarmCoords, farmBoundsByRack } = useMemo(() => {
-    const coords = new Set<string>()
-    const bounds = new Map<string, { maxTier: number; maxCol: number }>()
-    for (const s of allFarmSlots) {
-      if (s.rowCode && s.rackNo && s.tierNo && s.columnNo) {
-        coords.add(`${s.rowCode}:${s.rackNo}:${s.tierNo}:${s.columnNo}`)
-        const key = `${s.rowCode}:${s.rackNo}`
-        const cur = bounds.get(key) ?? { maxTier: 1, maxCol: 1 }
-        cur.maxTier = Math.max(cur.maxTier, s.tierNo)
-        cur.maxCol = Math.max(cur.maxCol, s.columnNo)
-        bounds.set(key, cur)
-      }
-    }
-    return { allFarmCoords: coords, farmBoundsByRack: bounds }
-  }, [allFarmSlots])
-  const positioned = useMemo(
-    () => items.filter((b) => b.rowCode && b.rackNo && b.tierNo && b.columnNo),
-    [items],
-  )
-  const unpositioned = useMemo(
-    () => items.filter((b) => !b.rowCode || !b.rackNo || !b.tierNo || !b.columnNo),
-    [items],
-  )
+  const codeLabel = nextPlacementCode.trim() || String(nextSlotNumber)
+  const placed = useMemo(() => racks.filter((r) => !r.isLoose), [racks])
+  const nameOf = useMemo(() => {
+    const name = rackNamer(racks)
+    const labels = new Map(racks.map((r) => [rackKeyOf(r), name(r)]))
+    return (rowCode: string, rackNo: number) => labels.get(rackKeyOf({ rowCode, rackNo, isLoose: false })) ?? `Kệ ${rackNo}`
+  }, [racks])
+  const looseTotal = useMemo(() => racks.reduce((sum, r) => (r.isLoose ? sum + r.total : sum), 0), [racks])
+  const rowCodes = useMemo(() => [...new Set(placed.map((r) => r.rowCode!))], [placed])
+  const racksOf = (row: string) => {
+    const inRow = placed.filter((r) => r.rowCode === row)
+    const boxes = inRow.reduce((sum, r) => sum + r.total, 0)
+    return { racks: inRow, boxes, isLarge: inRow.length > LARGE_ROW_RACK_THRESHOLD || boxes > LARGE_ROW_BOX_THRESHOLD }
+  }
 
-  const rowCodes = useMemo(() => {
-    const set = [...new Set(positioned.map((b) => b.rowCode!))]
-    set.sort((a, b) => a.localeCompare(b, 'en', { numeric: true }))
-    return set
-  }, [positioned])
+  const [pickedRow, setActiveRow] = useState('')
+  const activeRow = (pickedRow === '__unpositioned__' && looseTotal > 0) || rowCodes.includes(pickedRow)
+    ? pickedRow
+    : rowCodes[0] ?? (looseTotal > 0 ? '__unpositioned__' : '')
+  const { racks: racksInRow, boxes: rowTotalBoxes, isLarge: isLargeRow } = racksOf(activeRow)
 
-  const [activeRow, setActiveRow] = useState<string>(() => rowCodes[0] ?? (unpositioned.length ? '__unpositioned__' : ''))
-  // 'ALL' = xem toàn bộ các kệ trong Dãy cạnh nhau (cho dãy gọn); dãy nhiều kệ/hộp tự mở từng kệ để tránh cuộn ngang quá dài.
-  const [activeRack, setActiveRack] = useState<number | 'ALL'>('ALL')
+  // 'ALL' = xem các kệ trong Dãy cạnh nhau. Chưa chọn (null): dãy gọn thì xem cả dãy, dãy nhiều kệ/hộp mở từng kệ để tránh cuộn ngang quá dài.
+  const [pickedRack, setPickedRack] = useState<number | 'ALL' | null>(null)
+  const activeRack = pickedRack === 'ALL' || racksInRow.some((r) => r.rackNo === pickedRack)
+    ? pickedRack!
+    : isLargeRow ? racksInRow[0].rackNo : 'ALL'
+  const [rackPage, setRackPage] = useState(1)
+  const safeRackPage = Math.min(rackPage, Math.max(1, Math.ceil(racksInRow.length / RACKS_2D_PAGE_SIZE)))
   const [loosePage, setLoosePage] = useState(1)
-  const userChoseAllRef = useRef(false)
-
-  useEffect(() => {
-    if (activeRow === '__unpositioned__' && unpositioned.length > 0) return
-    if (rowCodes.length > 0 && !rowCodes.includes(activeRow)) {
-      userChoseAllRef.current = false
-      setActiveRow(rowCodes[0])
-      setActiveRack('ALL')
-    } else if (rowCodes.length === 0 && unpositioned.length > 0) {
-      setActiveRow('__unpositioned__')
-    }
-  }, [rowCodes, unpositioned.length, activeRow])
+  const safeLoosePage = Math.min(loosePage, Math.max(1, Math.ceil(looseTotal / LOOSE_2D_PAGE_SIZE)))
+  const pickRow = (row: string) => {
+    setActiveRow(row)
+    setPickedRack(null)
+    setRackPage(1)
+    setSelectedIds(new Set())
+  }
 
   const lastJumpKeyRef = useRef<string>('')
   // Khi tìm kiếm hoặc đổi chế độ 3D -> 2D, tự nhảy sang đúng Dãy/Kệ/trang hộp lẻ chứa ô đó.
   useEffect(() => {
-    const targetId = highlightedSlotId ?? selectedSlotId
-    if (!targetId) {
+    const target = highlighted ?? selected
+    if (!target) {
       lastJumpKeyRef.current = ''
       return
     }
-    const jumpKey = `${focusToken}:${highlightedSlotId ?? ''}:${selectedSlotId ?? ''}`
+    const jumpKey = `${focusToken}:${highlighted?.slotId ?? ''}:${selected?.slotId ?? ''}`
     if (jumpKey === lastJumpKeyRef.current) return
     lastJumpKeyRef.current = jumpKey
 
-    const target = allFarmSlots.find((s) => s.slotId === targetId)
-    if (!target) return
-    if (!target.rowCode || !target.rackNo || !target.tierNo || !target.columnNo) {
+    const { rowCode, rackNo, isLoose } = target.rack
+    if (isLoose || !rowCode) {
       setActiveRow('__unpositioned__')
-      const idx = unpositioned.findIndex((s) => s.slotId === targetId)
-      if (idx >= 0) setLoosePage(Math.floor(idx / LOOSE_2D_PAGE_SIZE) + 1)
+      setLoosePage(Math.ceil(rackNo / LOOSE_GROUPS_PER_PAGE))
       return
     }
-    const targetRowSlots = positioned.filter((s) => s.rowCode === target.rowCode)
-    const targetRowRacks = new Set(targetRowSlots.map((s) => s.rackNo)).size
-    const targetRowIsLarge = targetRowRacks > LARGE_ROW_RACK_THRESHOLD || targetRowSlots.length > LARGE_ROW_BOX_THRESHOLD
-    setActiveRow(target.rowCode)
-    setActiveRack((prev) => (prev === 'ALL' && (!targetRowIsLarge || userChoseAllRef.current) ? 'ALL' : target.rackNo!))
-  }, [focusToken, highlightedSlotId, selectedSlotId, allFarmSlots, positioned, unpositioned])
+    const row = racksOf(rowCode)
+    setActiveRow(rowCode)
+    setPickedRack((prev) => (prev === 'ALL' || (prev === null && !row.isLarge) ? prev : rackNo))
+    setRackPage(Math.floor(Math.max(0, row.racks.findIndex((r) => r.rackNo === rackNo)) / RACKS_2D_PAGE_SIZE) + 1)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusToken, highlighted, selected, placed])
 
-  const racksInRow = useMemo(() => {
-    if (activeRow === '__unpositioned__') return []
-    const inRow = positioned.filter((b) => b.rowCode === activeRow)
-    const rackNos = [...new Set(inRow.map((b) => b.rackNo!))].sort((a, b) => a - b)
-    return rackNos.map((rackNo): RackGroup => {
-      const cells = inRow.filter((b) => b.rackNo === rackNo)
-      const maxTier = cells.reduce((m, c) => Math.max(m, c.tierNo!), 1)
-      const maxCol = cells.reduce((m, c) => Math.max(m, c.columnNo!), 1)
-      const byCoord = new Map<string, BoxLayoutItem>()
-      for (const c of cells) byCoord.set(`${c.tierNo}:${c.columnNo}`, c)
-      const storedName = cells.find((c) => c.rackName?.trim())?.rackName?.trim()
-      const defaultName = rowCodes.length > 1 ? `Kệ ${activeRow}${rackNo}` : `Kệ ${rackNo}`
-      return {
-        rackNo,
-        rackName: storedName || defaultName,
-        tiers: Array.from({ length: maxTier }, (_, i) => maxTier - i), // Tầng cao trên, tầng 1 dưới đáy
-        cols: Array.from({ length: maxCol }, (_, i) => i + 1),
-        byCoord,
-      }
-    })
-  }, [positioned, activeRow, rowCodes.length])
+  // Chỉ tải hộp của các kệ đang xem.
+  const query = useGet<BoxRackPage>(activeRow && '/api/boxes/racks/paged', {
+    batchCode,
+    ...(activeRow === '__unpositioned__'
+      ? { loose: true, page: safeLoosePage, pageSize: LOOSE_GROUPS_PER_PAGE }
+      : activeRack === 'ALL'
+        ? { rowCode: activeRow, page: safeRackPage, pageSize: RACKS_2D_PAGE_SIZE }
+        : { rowCode: activeRow, rackNo: activeRack, page: 1, pageSize: 1 }),
+  })
+  // Đang chuyển kệ thì màn hình còn giữ kệ trước, nên dãy và kệ luôn lấy từ chính dữ liệu đang vẽ.
+  const shown = query.data?.items ?? NO_RACKS
+  const inView = (cell: BoxLayoutItem) => !batchCode || cell.batchCode === batchCode
 
-  const rowTotalBoxes = useMemo(
-    () => racksInRow.reduce((sum, r) => sum + r.byCoord.size, 0),
-    [racksInRow],
-  )
-  const isLargeRow = racksInRow.length > LARGE_ROW_RACK_THRESHOLD || rowTotalBoxes > LARGE_ROW_BOX_THRESHOLD
-
-  useEffect(() => {
-    if (activeRack === 'ALL' && isLargeRow && !userChoseAllRef.current && racksInRow.length > 0) {
-      setActiveRack(racksInRow[0].rackNo)
+  const visibleRacks = useMemo(() => shown.filter((r) => !r.isLoose).map((r): RackGroup => {
+    const maxTier = r.items.reduce((m, c) => Math.max(m, c.tierNo!), 1)
+    const maxCol = r.items.reduce((m, c) => Math.max(m, c.columnNo!), 1)
+    return {
+      rowCode: r.rowCode!,
+      rackNo: r.rackNo,
+      rackName: nameOf(r.rowCode!, r.rackNo),
+      tiers: Array.from({ length: maxTier }, (_, i) => maxTier - i), // Tầng cao trên, tầng 1 dưới đáy
+      cols: Array.from({ length: maxCol }, (_, i) => i + 1),
+      cells: r.items,
+      byCoord: new Map(r.items.map((c) => [`${c.tierNo}:${c.columnNo}`, c])),
     }
-  }, [activeRack, isLargeRow, racksInRow])
+  }), [shown, nameOf])
+  const looseGroupOf = useMemo(() => new Map(shown.filter((r) => r.isLoose).flatMap((r) => r.items.map((c) => [c.slotId, r.rackNo] as const))), [shown])
+  const spotOf = (cell: BoxLayoutItem): BoxSpot => {
+    const group = looseGroupOf.get(cell.slotId)
+    return { slotId: cell.slotId, box: cell, rack: group === undefined ? { rowCode: cell.rowCode, rackNo: cell.rackNo!, isLoose: false } : { rowCode: null, rackNo: group, isLoose: true } }
+  }
 
-  const visibleRacks = useMemo(
-    () => (activeRack === 'ALL' ? racksInRow : racksInRow.filter((r) => r.rackNo === activeRack)),
-    [racksInRow, activeRack],
+  const visibleCells = useMemo(
+    () => shown.flatMap((r) => r.items).filter((c) => !batchCode || c.batchCode === batchCode),
+    [shown, batchCode],
   )
-
-  useEffect(() => {
-    if (activeRack !== 'ALL' && !racksInRow.some((r) => r.rackNo === activeRack)) {
-      setActiveRack(isLargeRow && racksInRow.length > 0 ? racksInRow[0].rackNo : 'ALL')
-    }
-  }, [racksInRow, activeRack, isLargeRow])
-
-  const loosePages = Math.max(1, Math.ceil(unpositioned.length / LOOSE_2D_PAGE_SIZE))
-  const safeLoosePage = Math.min(loosePage, loosePages)
-  const pagedUnpositioned = useMemo(
-    () => unpositioned.slice((safeLoosePage - 1) * LOOSE_2D_PAGE_SIZE, safeLoosePage * LOOSE_2D_PAGE_SIZE),
-    [unpositioned, safeLoosePage],
-  )
-
-  const visibleCells = useMemo(() => {
-    if (activeRow === '__unpositioned__') return pagedUnpositioned
-    return visibleRacks.flatMap((r) => [...r.byCoord.values()])
-  }, [activeRow, pagedUnpositioned, visibleRacks])
 
   // Chế độ chọn nhiều & kéo chọn chuột
   const [multiSelectMode, setMultiSelectMode] = useState(false)
@@ -222,6 +202,15 @@ export default function Rack2DView({
     startSlot: null,
   })
   const suppressClickRef = useRef(false)
+  // Vùng chọn có thể gồm hộp của kệ đã xem trước đó, nên giữ lại dữ liệu các hộp đã tải.
+  const seenCells = useRef(new Map<number, BoxLayoutItem>())
+  for (const cell of visibleCells) seenCells.current.set(cell.slotId, cell)
+  useEffect(() => {
+    // Sơ đồ vừa đổi hoặc vừa lọc sang Lô khác: hộp không còn trên màn hình thì bỏ khỏi vùng chọn, để không sửa nhầm hộp đang ẩn.
+    seenCells.current = new Map(visibleCells.map((c) => [c.slotId, c]))
+    setSelectedIds((prev) => (prev.size === 0 ? prev : new Set([...prev].filter((id) => seenCells.current.has(id)))))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutVersion, batchCode])
 
   useEffect(() => {
     const onUp = () => {
@@ -237,7 +226,9 @@ export default function Rack2DView({
 
   // Chế độ đánh số tự động cho vùng đang chọn
   const [showAutoPanel, setShowAutoPanel] = useState(false)
-  const [startFrom, setStartFrom] = useState<number | null>(() => suggestNextSlotNumber(allFarmSlots))
+  const codesQuery = useBoxCodes(showAutoPanel)
+  const codes = codesQuery.data
+  const [startFrom, setStartFrom] = useState<number | null>(nextSlotNumber)
   const [width, setWidth] = useState(1)
   const [order, setOrder] = useState<NumberOrder>('RowFirst')
   const [horizontal, setHorizontal] = useState<HorizontalDir>('LeftToRight')
@@ -265,8 +256,9 @@ export default function Rack2DView({
   }, [showAutoPanel, editingSlotId, onDraftDirtyChange])
 
   const selectedCells = useMemo(
-    () => items.filter((s) => selectedIds.has(s.slotId)),
-    [items, selectedIds],
+    () => [...selectedIds].flatMap((id) => seenCells.current.get(id) ?? []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [selectedIds, visibleCells],
   )
 
   const autoOpts: AutoNumberOptions = useMemo(
@@ -282,22 +274,23 @@ export default function Rack2DView({
   )
 
   const autoPreview = useMemo(() => {
-    if (!showAutoPanel || selectedCells.length === 0) return null
-    return previewAutoNumbering(selectedCells, allFarmSlots, autoOpts, confirmOccupied)
-  }, [showAutoPanel, selectedCells, allFarmSlots, autoOpts, confirmOccupied])
+    if (!showAutoPanel || !codes || selectedCells.length === 0) return null
+    return previewAutoNumbering(selectedCells, codes, autoOpts, confirmOccupied)
+  }, [showAutoPanel, selectedCells, codes, autoOpts, confirmOccupied])
 
   // Bản đồ vị trí cột toàn cục trong Dãy để kéo chọn hình chữ nhật qua nhiều kệ mượt mà.
   const globalColMap = useMemo(() => {
     const map = new Map<number, { tier: number; x: number }>()
     let offset = 0
     for (const r of visibleRacks) {
-      for (const c of r.byCoord.values()) {
+      for (const c of r.cells) {
+        if (batchCode && c.batchCode !== batchCode) continue
         map.set(c.slotId, { tier: c.tierNo!, x: offset + c.columnNo! })
       }
       offset += r.cols.length
     }
     return map
-  }, [visibleRacks])
+  }, [visibleRacks, batchCode])
 
   const selectRect = (a: BoxLayoutItem, b: BoxLayoutItem) => {
     const posA = globalColMap.get(a.slotId)
@@ -323,7 +316,7 @@ export default function Rack2DView({
   const performManualEdit = async (cell: BoxLayoutItem, trimmed: string) => {
     const ok = await onApplyBulk(
       `Sửa số hộp ${cell.slotCode ?? '(trống)'} → ${trimmed || '(xoá số)'}`,
-      [{ slotId: cell.slotId, updateSlotCode: true, slotCode: trimmed || null }],
+      [{ cell, slotCode: trimmed || null }],
       cell.status === 'Occupied',
     )
     if (!ok) return
@@ -333,24 +326,41 @@ export default function Rack2DView({
     else setEditingSlotId(null)
   }
 
+  // Phải hỏi máy chủ xem số đã dùng chưa, nên chặn nhấn Enter lần nữa trong lúc chờ.
+  const committing = useRef(false)
   const commitManualEdit = async (cell: BoxLayoutItem) => {
+    if (committing.current) return
+    committing.current = true
+    try {
+      await checkAndCommit(cell)
+    } finally {
+      committing.current = false
+    }
+  }
+
+  const checkAndCommit = async (cell: BoxLayoutItem) => {
     const trimmed = editingText.trim()
     if (trimmed && !isValidSlotCode(trimmed)) {
       setManualError('Số hộp chỉ dùng chữ, số, khoảng trắng hoặc dấu gạch (- _).')
       return
-    }
-    if (trimmed) {
-      const dup = findDuplicateSlotCode(cell.slotId, trimmed, allFarmSlots)
-      if (dup) {
-        setManualError(`Trùng số hộp ${trimmed} (đang ở Dãy ${dup.rowCode ?? '?'} · Kệ ${dup.rackNo ?? '?'}).`)
-        return
-      }
     }
     if (trimmed === (cell.slotCode ?? '')) {
       const next = nextCellInOrder(visibleCells, cell.slotId, autoOpts)
       if (next) startManualEdit(next)
       else setEditingSlotId(null)
       return
+    }
+    if (trimmed) {
+      try {
+        const used = await findBox(trimmed)
+        if (used && used.slotId !== cell.slotId && isUsedSlotCode(trimmed, [used.slotCode])) {
+          setManualError(`Trùng số hộp ${trimmed} (đang ở ${used.isLoose ? 'khu chưa xếp kệ' : `Dãy ${used.rowCode} · Kệ ${used.rackNo}`}).`)
+          return
+        }
+      } catch (err) {
+        setManualError(errorMessage(err))
+        return
+      }
     }
     if (cell.status === 'Occupied') {
       setPendingOccupiedEdit({ cell, trimmed })
@@ -374,14 +384,14 @@ export default function Rack2DView({
       })
       return
     }
-    if (e.shiftKey && selectedSlotId) {
-      const anchor = allFarmSlots.find((s) => s.slotId === selectedSlotId)
+    if (e.shiftKey && selected) {
+      const anchor = visibleCells.find((s) => s.slotId === selected.slotId)
       if (anchor) {
         selectRect(anchor, cell)
         return
       }
     }
-    onSelectSlot(cell.slotId)
+    onSelect(spotOf(cell))
   }
 
   const handleCellKeyDown = (cell: BoxLayoutItem, e: KeyboardEvent<HTMLButtonElement>) => {
@@ -419,15 +429,11 @@ export default function Rack2DView({
 
   const applyAutoNumbers = async () => {
     if (!autoPreview || autoPreview.duplicates.size > 0 || autoPreview.invalidLengthIds.size > 0) return
-    const updates: BulkBoxItemPatch[] = autoPreview.ordered.map((c) => ({
-      slotId: c.slotId,
-      updateSlotCode: true,
-      slotCode: autoPreview.assignments.get(c.slotId)!,
-    }))
-    if (updates.length === 0) return
+    const changes = autoPreview.ordered.map((cell): BoxChange => ({ cell, slotCode: autoPreview.assignments.get(cell.slotId)! }))
+    if (changes.length === 0) return
     const ok = await onApplyBulk(
-      `Đánh số tự động ${updates.length} ô`,
-      updates,
+      `Đánh số tự động ${changes.length} ô`,
+      changes,
       confirmOccupied,
     )
     if (ok) {
@@ -442,7 +448,7 @@ export default function Rack2DView({
     if (targets.length === 0) return
     const ok = await onApplyBulk(
       status === 'Maintenance' ? `Đặt bảo trì ${targets.length} ô` : `Đặt dùng lại ${targets.length} ô`,
-      targets.map((c) => ({ slotId: c.slotId, updateSlotCode: false, status })),
+      targets.map((cell) => ({ cell, status })),
     )
     if (ok) setSelectedIds(new Set())
   }
@@ -452,14 +458,14 @@ export default function Rack2DView({
     if (targets.length === 0) return
     const ok = await onApplyBulk(
       `Xoá số ${targets.length} ô`,
-      targets.map((c) => ({ slotId: c.slotId, updateSlotCode: true, slotCode: null })),
+      targets.map((cell) => ({ cell, slotCode: null })),
     )
     if (ok) setSelectedIds(new Set())
   }
 
   const removeSelected = async () => {
-    if (selectedIds.size === 0) return
-    const ok = await onRemoveSlots([...selectedIds])
+    if (selectedCells.length === 0) return
+    const ok = await onRemoveSlots(selectedCells)
     if (ok) setSelectedIds(new Set())
   }
 
@@ -473,9 +479,9 @@ export default function Rack2DView({
   const renderCell = (cell: BoxLayoutItem) => {
     const style = PHASE_STYLES[cell.phase]
     const PhaseIcon = style.icon
-    const isSel = selectedSlotId === cell.slotId
+    const isSel = selected?.slotId === cell.slotId
     const isMulti = selectedIds.has(cell.slotId)
-    const isFound = highlightedSlotId === cell.slotId
+    const isFound = highlighted?.slotId === cell.slotId
     const isEditing = editingSlotId === cell.slotId
     const previewCode = autoPreview?.assignments.get(cell.slotId)
     const isDup = autoPreview?.duplicates.has(cell.slotId) ?? false
@@ -566,32 +572,29 @@ export default function Rack2DView({
     <div className="op-stack">
       {/* Thanh công cụ chế độ chọn & sửa số */}
       <div className="op-rack-nav">
-        {(rowCodes.length > 1 || unpositioned.length > 0) && (
+        {(rowCodes.length > 1 || looseTotal > 0) && (
           <div className="op-rack-pills" role="tablist" aria-label="Chọn dãy kệ">
-            {rowCodes.map((row) => {
-              const count = positioned.filter((b) => b.rowCode === row).length
-              return (
-                <button
-                  key={row}
-                  type="button"
-                  role="tab"
-                  aria-selected={activeRow === row}
-                  className={`op-rack-pill ${activeRow === row ? 'is-on' : ''}`}
-                  onClick={() => { userChoseAllRef.current = false; setActiveRow(row); setActiveRack('ALL'); setSelectedIds(new Set()) }}
-                >
-                  Dãy {row} <small>({count})</small>
-                </button>
-              )
-            })}
-            {unpositioned.length > 0 && (
+            {rowCodes.map((row) => (
+              <button
+                key={row}
+                type="button"
+                role="tab"
+                aria-selected={activeRow === row}
+                className={`op-rack-pill ${activeRow === row ? 'is-on' : ''}`}
+                onClick={() => pickRow(row)}
+              >
+                Dãy {row} <small>({racksOf(row).boxes})</small>
+              </button>
+            ))}
+            {looseTotal > 0 && (
               <button
                 type="button"
                 role="tab"
                 aria-selected={activeRow === '__unpositioned__'}
                 className={`op-rack-pill ${activeRow === '__unpositioned__' ? 'is-on' : ''}`}
-                onClick={() => { setActiveRow('__unpositioned__'); setSelectedIds(new Set()) }}
+                onClick={() => pickRow('__unpositioned__')}
               >
-                Hộp chưa xếp kệ <small>({unpositioned.length})</small>
+                Hộp chưa xếp kệ <small>({looseTotal})</small>
               </button>
             )}
           </div>
@@ -608,10 +611,7 @@ export default function Rack2DView({
                     className="rd-iconbtn"
                     disabled={activeIdx <= 0}
                     onClick={() => {
-                      if (activeIdx > 0) {
-                        userChoseAllRef.current = false
-                        setActiveRack(racksInRow[activeIdx - 1].rackNo)
-                      }
+                      if (activeIdx > 0) setPickedRack(racksInRow[activeIdx - 1].rackNo)
                     }}
                     aria-label="Kệ trước"
                   >
@@ -622,19 +622,13 @@ export default function Rack2DView({
                     value={activeRack === 'ALL' ? 'ALL' : String(activeRack)}
                     onChange={(e) => {
                       const val = e.target.value
-                      if (val === 'ALL') {
-                        userChoseAllRef.current = true
-                        setActiveRack('ALL')
-                      } else {
-                        userChoseAllRef.current = false
-                        setActiveRack(Number(val))
-                      }
+                      setPickedRack(val === 'ALL' ? 'ALL' : Number(val))
                     }}
                     aria-label="Chọn kệ"
                   >
                     {racksInRow.map((r) => (
                       <option key={r.rackNo} value={String(r.rackNo)}>
-                        {r.rackName} ({r.byCoord.size} hộp)
+                        {nameOf(activeRow, r.rackNo)} ({r.total} hộp)
                       </option>
                     ))}
                     <option value="ALL">
@@ -646,10 +640,7 @@ export default function Rack2DView({
                     className="rd-iconbtn"
                     disabled={activeIdx < 0 || activeIdx >= racksInRow.length - 1}
                     onClick={() => {
-                      if (activeIdx >= 0 && activeIdx < racksInRow.length - 1) {
-                        userChoseAllRef.current = false
-                        setActiveRack(racksInRow[activeIdx + 1].rackNo)
-                      }
+                      if (activeIdx >= 0 && activeIdx < racksInRow.length - 1) setPickedRack(racksInRow[activeIdx + 1].rackNo)
                     }}
                     aria-label="Kệ sau"
                   >
@@ -665,7 +656,7 @@ export default function Rack2DView({
                     role="tab"
                     aria-selected={activeRack === 'ALL'}
                     className={`op-rack-pill ${activeRack === 'ALL' ? 'is-on' : ''}`}
-                    onClick={() => { userChoseAllRef.current = true; setActiveRack('ALL') }}
+                    onClick={() => setPickedRack('ALL')}
                   >
                     {rowCodes.length > 1 ? `Cả dãy ${activeRow}` : 'Tất cả kệ'} ({racksInRow.length})
                   </button>
@@ -677,9 +668,9 @@ export default function Rack2DView({
                     role="tab"
                     aria-selected={activeRack === r.rackNo}
                     className={`op-rack-pill ${activeRack === r.rackNo ? 'is-on' : ''}`}
-                    onClick={() => { userChoseAllRef.current = false; setActiveRack(r.rackNo) }}
+                    onClick={() => setPickedRack(r.rackNo)}
                   >
-                    {r.rackName} <small>({r.byCoord.size})</small>
+                    {nameOf(activeRow, r.rackNo)} <small>({r.total})</small>
                   </button>
                 ))}
               </div>
@@ -722,7 +713,8 @@ export default function Rack2DView({
                 onClick={() => {
                   setMultiSelectMode(true)
                   setManualMode(false)
-                  setSelectedIds(new Set(visibleCells.map((c) => c.slotId)))
+                  // Cộng dồn: chọn hết kệ này rồi sang kệ khác chọn tiếp.
+                  setSelectedIds((prev) => new Set([...prev, ...visibleCells.map((c) => c.slotId)]))
                 }}
               >
                 Chọn tất cả ({visibleCells.length})
@@ -750,7 +742,7 @@ export default function Rack2DView({
                 sm
                 variant={showAutoPanel ? 'primary' : 'ghost'}
                 onClick={() => {
-                  if (!showAutoPanel) setStartFrom(suggestNextSlotNumber(allFarmSlots))
+                  if (!showAutoPanel) setStartFrom(nextSlotNumber)
                   setShowAutoPanel((v) => !v)
                 }}
               >
@@ -779,6 +771,9 @@ export default function Rack2DView({
             </div>
           </div>
 
+          {showAutoPanel && !codes && (codesQuery.isError
+            ? <OpError error={codesQuery.error} onRetry={() => void codesQuery.refetch()} />
+            : <OpLoading label="Đang tải các số hộp đã dùng…" />)}
           {showAutoPanel && autoPreview && (
             <div className="op-stack">
               <div className="op-form__row">
@@ -858,15 +853,16 @@ export default function Rack2DView({
       )}
 
       {/* Lưới 2D */}
+      <QueryView query={query}>{() => <>
       <div className="op-rack-scroll">
-        {activeRow === '__unpositioned__' ? (
+        {looseGroupOf.size > 0 ? (
           <div className="op-rack-frame">
             <div className="op-rack-frame__head">
               <span>Hộp lẻ chưa khai vị trí kệ</span>
-              <small>{unpositioned.length} hộp</small>
+              <small>{looseTotal} hộp</small>
             </div>
             <div className="op-boxes">
-              {pagedUnpositioned.map(renderCell)}
+              {visibleCells.map(renderCell)}
               {isPlacingSingleBox && onPlaceLooseBox && (
                 <button
                   type="button"
@@ -883,7 +879,7 @@ export default function Rack2DView({
             <Pager
               page={safeLoosePage}
               pageSize={LOOSE_2D_PAGE_SIZE}
-              total={unpositioned.length}
+              total={looseTotal}
               unit="hộp"
               onChange={setLoosePage}
             />
@@ -891,9 +887,8 @@ export default function Rack2DView({
         ) : (
           <div className="op-rack-row">
             {visibleRacks.map((rack, rackIdx) => {
-              const farmBounds = farmBoundsByRack.get(`${activeRow}:${rack.rackNo}`)
-              const maxTier = Math.max(rack.tiers[0] ?? 1, farmBounds?.maxTier ?? 1)
-              const maxCol = Math.max(rack.cols[rack.cols.length - 1] ?? 1, farmBounds?.maxCol ?? 1)
+              const maxTier = rack.tiers.length
+              const maxCol = rack.cols.length
               const showColExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxCol < MAX_RACK_COLUMNS)
               const showTierExpand = Boolean(isPlacingSingleBox && onPlaceBox && maxTier < MAX_RACK_TIERS)
               const expandColNo = maxCol + 1
@@ -901,7 +896,7 @@ export default function Rack2DView({
               const gridCols = rack.cols.length + (showColExpand ? 1 : 0)
 
               return (
-              <div key={rack.rackNo} style={{ display: 'contents' }}>
+              <div key={`${rack.rowCode}|${rack.rackNo}`} style={{ display: 'contents' }}>
                 {rackIdx > 0 && <div className="op-rack-post" aria-hidden="true" title="Trụ kệ" />}
                 <div className="op-rack-frame" aria-label={rack.rackName}>
                   <div className="op-rack-frame__head">
@@ -917,7 +912,7 @@ export default function Rack2DView({
                             className="op-rack-mini-btn"
                             disabled={isPending}
                             title={`Đổi tên ${rack.rackName}`}
-                            onClick={() => onRenameRack(activeRow, rack.rackNo, rack.rackName)}
+                            onClick={() => onRenameRack(rack.rowCode, rack.rackNo, rack.rackName)}
                           >
                             <Pencil size={12} /> Đổi tên
                           </button>
@@ -929,12 +924,12 @@ export default function Rack2DView({
                             disabled={isPending}
                             title={`Sửa kích thước ${rack.rackName}`}
                             onClick={() => onResizeRack({
-                              rowCode: activeRow,
+                              rowCode: rack.rowCode,
                               rackNo: rack.rackNo,
                               rackName: rack.rackName,
                               columns: rack.cols.length,
                               tiers: rack.tiers.length,
-                            })}
+                            }, rack.cells)}
                           >
                             <Maximize2 size={12} /> Sửa cỡ
                           </button>
@@ -945,7 +940,7 @@ export default function Rack2DView({
                             className="op-rack-mini-btn is-danger"
                             disabled={isPending}
                             title={`Xoá ${rack.rackName}`}
-                            onClick={() => onDeleteRack(activeRow, rack.rackNo, rack.rackName, [...rack.byCoord.values()].map((c) => c.slotId))}
+                            onClick={() => onDeleteRack(rack.rowCode, rack.rackNo, rack.rackName, rack.cells)}
                           >
                             <Trash2 size={12} /> Xoá
                           </button>
@@ -964,7 +959,7 @@ export default function Rack2DView({
                           aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${expandTierNo} cột 1`}
                           onClick={() =>
                             void onPlaceBox({
-                              rowCode: activeRow,
+                              rowCode: rack.rowCode,
                               rackNo: rack.rackNo,
                               rackName: rack.rackName,
                               tierNo: expandTierNo,
@@ -986,11 +981,8 @@ export default function Rack2DView({
                         >
                           {rack.cols.map((colNo) => {
                             const cell = rack.byCoord.get(`${tierNo}:${colNo}`)
-                            if (!cell) {
-                              const occupiedByOtherFilter = allFarmCoords.has(
-                                `${activeRow}:${rack.rackNo}:${tierNo}:${colNo}`,
-                              )
-                              if (occupiedByOtherFilter || !onPlaceBox) {
+                            if (!cell || !inView(cell)) {
+                              if (cell || !onPlaceBox) {
                                 return (
                                   <div
                                     key={`gap-${tierNo}-${colNo}`}
@@ -1014,7 +1006,7 @@ export default function Rack2DView({
                                   aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${tierNo} cột ${colNo}`}
                                   onClick={() =>
                                     void onPlaceBox({
-                                      rowCode: activeRow,
+                                      rowCode: rack.rowCode,
                                       rackNo: rack.rackNo,
                                       rackName: rack.rackName,
                                       tierNo,
@@ -1040,7 +1032,7 @@ export default function Rack2DView({
                               aria-label={`Đặt hộp ${codeLabel} vào ${rack.rackName} tầng ${tierNo} cột ${expandColNo}`}
                               onClick={() =>
                                 void onPlaceBox({
-                                  rowCode: activeRow,
+                                  rowCode: rack.rowCode,
                                   rackNo: rack.rackNo,
                                   rackName: rack.rackName,
                                   tierNo,
@@ -1063,6 +1055,10 @@ export default function Rack2DView({
           </div>
         )}
       </div>
+      {activeRow !== '__unpositioned__' && activeRack === 'ALL' && (
+        <Pager page={safeRackPage} pageSize={RACKS_2D_PAGE_SIZE} total={racksInRow.length} unit="kệ" onChange={setRackPage} />
+      )}
+      </>}</QueryView>
 
       {/* Chú giải màu & ký hiệu */}
       <div className="op-legend-row" aria-label="Chú giải trạng thái hộp">

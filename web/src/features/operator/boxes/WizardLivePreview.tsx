@@ -138,11 +138,9 @@ export default function WizardLivePreview({
               <Rack3DView
                 items={preview3DItems}
                 selectedSlotId={null}
-                highlightedSlotId={null}
                 focusToken={0}
-                onSelectSlot={() => {}}
+                onSelectBox={() => {}}
                 readOnly
-                disablePaging
                 showLegend={false}
                 height={320}
               />

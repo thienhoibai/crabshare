@@ -8,7 +8,7 @@ import { ME, batchVisit, mockQc, taskVisit, valueOf, vnDate } from './support/qc
 import {
   acceptedTask, bell, early, farmVisit, gradingItem, item, mockQcSchedule, namedQcs, noSlot, poItem, poNeedsQc, schedule, slot, totals, urgent, visitItem, visitOf, visitTask, vnTime,
 } from './support/qcSchedule'
-import { CODE, batchOf, mockOperator } from './support/operator'
+import { CODE, batchOf, mockBoxFarm, mockOperator } from './support/operator'
 
 const LIST = '/api/admin/qc-schedule'
 const visitApi = (code: string) => `/api/admin/batches/${code}/mid-cycle-visit`
@@ -477,7 +477,7 @@ test.describe('chủ hộ · lịch thăm trại', () => {
     mockOperator(api)
     api.get(`/api/operators/me/batches/${CODE}`, batchOf({ status: 'InProduction', batchMode: 'P' }))
     api.get(`/api/batches/${CODE}/holding`, null)
-    api.get('/api/boxes/layout', { items: [] })
+    mockBoxFarm(api, () => [])
     api.get(`/api/batches/${CODE}/boxes`, [])
     api.get(`/api/batches/${CODE}/crab-units`, [])
     await signIn(page, 'OperatorMember')

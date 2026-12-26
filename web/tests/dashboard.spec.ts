@@ -68,7 +68,7 @@ test.describe('tổng quan của người nuôi', () => {
     expect(await fitsPhone(page)).toBe(true)
   })
 
-  test('hộ nuôi mới chưa có Lô: không có việc chờ, gợi ý tạo Lô P đầu tiên, vừa màn hình điện thoại', async ({ page, api }) => {
+  test('hộ nuôi mới chưa có Lô: không có việc chờ, gợi ý tạo Lô đầu tiên, vừa màn hình điện thoại', async ({ page, api }) => {
     const empty: OperatorDashboardResponse = { ...dashboard, batches: [], aliveCount: 0, openAlerts: 0, pendingCaptureRequests: 0, logsDueToday: 0, environmentByDay: [] }
     api.get('/api/operators/me/dashboard', empty)
     api.get('/api/operators/me/batches', paged([], 100))
@@ -79,7 +79,7 @@ test.describe('tổng quan của người nuôi', () => {
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto('/operator')
     await expect(page.getByText('Chưa có lô nào đang chạy')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Tạo lô P đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
+    await expect(page.getByRole('link', { name: 'Tạo lô đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
     await expect(page.getByText('Không có việc đang chờ.')).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Chỉ số nước', exact: true })).toHaveCount(0)
     expect(await fitsPhone(page)).toBe(true)
