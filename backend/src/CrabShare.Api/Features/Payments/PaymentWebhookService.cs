@@ -21,7 +21,7 @@ public sealed partial class PaymentWebhookService(
     IPaymentEmailNotifier? emailNotifier = null, IWorkflowEmailNotifier? workflowEmail = null)
 {
     private const int ReferenceCodeMaxLength = 60;
-    private sealed record MatchedEmailInfo(string Purpose, long Amount, string ReferenceCode, string BatchCode, long? ContributionId, long? OrderId,
+    internal sealed record MatchedEmailInfo(string Purpose, long Amount, string ReferenceCode, string BatchCode, long? ContributionId, long? OrderId,
         long? ExpectedAmount = null, DateTimeOffset ExpiresAt = default);
 
     public async Task<WebhookResult> ProcessAsync(ProviderPaymentNotification txn, CancellationToken ct)
@@ -37,16 +37,7 @@ public sealed partial class PaymentWebhookService(
                     await emailNotifier.NotifyWrongContributionAsync(wrongContributionId, matched.Amount, expected, matched.ExpiresAt, ct);
             }
             else if (matched is not null)
-            {
-                if (emailNotifier is not null)
-                    await emailNotifier.NotifyPaymentMatchedAsync(matched.Purpose, matched.Amount, matched.ReferenceCode,
-                        matched.BatchCode, matched.ContributionId, matched.OrderId, ct);
-                // Tiền đã lưu: bên gọi ngắt kết nối lúc này thì vẫn phải báo, vì lần gửi lại chỉ còn là giao dịch trùng và không báo nữa
-                if (emailNotifier is not null && matched is { Purpose: PaymentPurposes.Contribution, ContributionId: { } paidContributionId })
-                    await emailNotifier.NotifyContributionPaidToOperatorAsync(paidContributionId, matched.Amount, CancellationToken.None);
-                if (workflowEmail is not null && matched is { Purpose: PaymentPurposes.PreOrderDeposit, OrderId: { } oid })
-                    await workflowEmail.NotifyPreorderDepositedToOperatorAsync(oid, matched.BatchCode, matched.Amount, matched.ReferenceCode, ct);
-            }
+                await NotifyMatchedAsync(matched, ct);
             return result;
         }
         catch (DbUpdateException ex) when (IsDuplicateProviderTxn(ex))
@@ -58,6 +49,19 @@ public sealed partial class PaymentWebhookService(
                 .SingleAsync(t => t.ProviderTxnId == txn.ProviderTxnId, ct);
             return Duplicate(existing);
         }
+    }
+
+    /// <summary>Báo các bên sau khi một khoản thu đã <c>Paid</c> và transaction đã lưu; dùng cho webhook và khi Admin ghép tay.</summary>
+    internal async Task NotifyMatchedAsync(MatchedEmailInfo matched, CancellationToken ct)
+    {
+        if (emailNotifier is not null)
+            await emailNotifier.NotifyPaymentMatchedAsync(matched.Purpose, matched.Amount, matched.ReferenceCode,
+                matched.BatchCode, matched.ContributionId, matched.OrderId, ct);
+        // Tiền đã lưu: bên gọi ngắt kết nối lúc này thì vẫn phải báo, vì lần gửi lại chỉ còn là giao dịch trùng và không báo nữa
+        if (emailNotifier is not null && matched is { Purpose: PaymentPurposes.Contribution, ContributionId: { } paidContributionId })
+            await emailNotifier.NotifyContributionPaidToOperatorAsync(paidContributionId, matched.Amount, CancellationToken.None);
+        if (workflowEmail is not null && matched is { Purpose: PaymentPurposes.PreOrderDeposit, OrderId: { } oid })
+            await workflowEmail.NotifyPreorderDepositedToOperatorAsync(oid, matched.BatchCode, matched.Amount, matched.ReferenceCode, ct);
     }
 
     private async Task<(WebhookResult Result, MatchedEmailInfo? Matched)> ProcessInsideTransactionAsync(ProviderPaymentNotification txn, CancellationToken ct)
@@ -144,28 +148,7 @@ public sealed partial class PaymentWebhookService(
         }
         else
         {
-            transaction.PaymentRequestId = request.PaymentRecordId;
-            transaction.MatchStatus = WebhookResult.Matched;
-            request.Status = "Paid";
-            request.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-            // BR-068: giao dịch được phân bổ vào đúng nghĩa vụ nó trả; một giao dịch không phân bổ quá số tiền của nó (trigger CSDL).
-            db.PaymentApplications.Add(new PaymentApplication
-            {
-                TransactionId = transaction.PaymentRecordId, TargetType = ApplicationTarget(request.Purpose),
-                TargetId = request.ContributionId ?? request.OrderId ?? request.OfftakeId ?? request.PaymentRecordId,
-                Amount = txn.Amount, Status = "Applied", AppliedAt = now,
-            });
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("payment_request", request.PaymentRecordId, "paid", new { status = "Pending" },
-                new { status = "Paid", txn.ProviderTxnId, amount = txn.Amount, txn.OccurredAt }, now, ct);
-
-            var handler = handlers.FirstOrDefault(h => h.Purpose == request.Purpose);
-            if (handler is null)
-                log.LogWarning("Chưa có IPaymentPurposeHandler cho mục đích {Purpose}; khoản thu {PaymentRequestId} đã Paid nhưng module chủ chưa được báo",
-                    request.Purpose, request.PaymentRecordId);
-            else
-                await handler.OnPaidAsync(request, now, ct);
+            await ApplyMatchAsync(transaction, request, now, ct);
             reason = $"Khớp mã {request.ReferenceCode}, khoản thu chuyển sang Paid.";
         }
 
@@ -181,6 +164,36 @@ public sealed partial class PaymentWebhookService(
             : null;
         return (new WebhookResult(transaction.MatchStatus, transaction.PaymentRecordId, request?.ReferenceCode,
             transaction.PaymentRequestId, request?.Purpose, refundInstructionId), matchedInfo);
+    }
+
+    /// <summary>
+    /// Ghi một giao dịch là tiền trả cho một khoản thu đang chờ, đúng số tiền: khoản thu <c>Paid</c>, phân bổ tiền, audit, rồi báo module chủ.
+    /// Dùng cho webhook và khi Admin ghép tay. Gọi BÊN TRONG transaction đã khoá chuỗi audit; người gọi đã kiểm khoản thu còn nhận được tiền.
+    /// </summary>
+    internal async Task ApplyMatchAsync(ProviderTransaction transaction, PaymentRequest request, DateTimeOffset now, CancellationToken ct)
+    {
+        transaction.PaymentRequestId = request.PaymentRecordId;
+        transaction.MatchStatus = WebhookResult.Matched;
+        request.Status = "Paid";
+        request.UpdatedAt = now;
+        await db.SaveChangesAsync(ct);
+        // BR-068: giao dịch được phân bổ vào đúng nghĩa vụ nó trả; một giao dịch không phân bổ quá số tiền của nó (trigger CSDL).
+        db.PaymentApplications.Add(new PaymentApplication
+        {
+            TransactionId = transaction.PaymentRecordId, TargetType = ApplicationTarget(request.Purpose),
+            TargetId = request.ContributionId ?? request.OrderId ?? request.OfftakeId ?? request.PaymentRecordId,
+            Amount = transaction.Amount, Status = "Applied", AppliedAt = now,
+        });
+        await db.SaveChangesAsync(ct);
+        await audit.WriteAsync("payment_request", request.PaymentRecordId, "paid", new { status = "Pending" },
+            new { status = "Paid", transaction.ProviderTxnId, amount = (long)transaction.Amount, transaction.OccurredAt }, now, ct);
+
+        var handler = handlers.FirstOrDefault(h => h.Purpose == request.Purpose);
+        if (handler is null)
+            log.LogWarning("Chưa có IPaymentPurposeHandler cho mục đích {Purpose}; khoản thu {PaymentRequestId} đã Paid nhưng module chủ chưa được báo",
+                request.Purpose, request.PaymentRecordId);
+        else
+            await handler.OnPaidAsync(request, now, ct);
     }
 
     /// <summary>

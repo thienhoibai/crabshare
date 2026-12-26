@@ -87,10 +87,13 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
 | GET | `/api/admin/payment-instructions` | Type, Status, BatchCode, SettlementId, From, To, Q, Page, PageSize |  | PaymentInstructionPage | UC40 — Lệnh chi (giải ngân, chi trả, hoàn tiền) theo trang, lọc theo type, status, batchCode, tìm bằng q; mới nhất trước |
+| GET | `/api/admin/payments/unmatched/{id}/contributions` |  |  | MatchContributionOption[] | UC40 — Các khoản góp ghép được với giao dịch: cùng Lô, còn giữ chỗ, đang chờ đúng số tiền này; sắp hết hạn trước |
 | GET | `/api/admin/payments/unmatched/{id}/orders` |  |  | MatchOrderOption[] |  |
 | GET | `/api/admin/payments/unmatched` | MatchStatus, From, To, Q, Page, PageSize |  | PagedResultOfUnmatchedTransactionResponse | UC40 — Giao dịch tiền vào chưa khớp khoản thu hoặc đến trễ, chờ đối soát tay; q tìm theo nội dung, số tiền, tên Lô, tên trại, mã giao dịch |
 | POST | `/api/admin/payment-instructions/{id}/send` |  |  | PaymentInstructionResponse | UC40 — Gửi lệnh chi qua cổng thanh toán (sandbox xác nhận ngay → Succeeded; bị từ chối → Failed, gửi lại được) |
+| POST | `/api/admin/payments/unmatched/{id}/match-contribution` |  | MatchContributionRequest | MatchedContributionResponse | UC40 — Ghép giao dịch chuyển sai nội dung vào khoản góp đang chờ tiền, kèm căn cứ; xử lý tiếp như khi khớp mã |
 | POST | `/api/admin/payments/unmatched/{id}/match` |  | MatchOrderRequest | MatchedOrderResponse |  |
+| POST | `/api/admin/payments/unmatched/{id}/refund` |  | RefundTransactionRequest | RefundedTransactionResponse | UC40 — Lập lệnh hoàn giao dịch chưa khớp về tài khoản đã chuyển, kèm lý do; gửi lệnh ở danh sách lệnh chi |
 
 ## AdminQc
 

@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Funding;
+using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -427,5 +428,15 @@ public static class Br15Scenario
         using var client = f.Admin();
         return (await Br15Fixture.Body(await client.PostAsJsonAsync("/api/dev/payments/simulate", new { referenceCode, amount })))
             .GetProperty("outcome").GetString()!;
+    }
+
+    /// <summary>Tiền về tài khoản của Lô với nội dung tuỳ ý, đi qua webhook như tiền thật. Nội dung không có mã thì giao dịch chờ đối soát (Unmatched).</summary>
+    public static async Task<WebhookResult> TransferAsync(Br15Fixture f, long batchId, long amount, string content, string? txnId = null)
+    {
+        await using var db = f.OpenDb();
+        var account = await db.BatchAccounts.Where(a => a.BatchId == batchId).Select(a => a.ProviderAccountNo).SingleAsync();
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<PaymentWebhookService>().ProcessAsync(
+            new ProviderPaymentNotification(txnId ?? $"BANK-{Guid.NewGuid():N}", account, amount, content, DateTimeOffset.UtcNow), CancellationToken.None);
     }
 }

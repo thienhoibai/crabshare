@@ -54,6 +54,7 @@ public static class FieldLabels
         ["FarmLongitude"] = "Vị trí trại trên bản đồ",
         ["SiteType"] = "Loại địa điểm",
         ["SiteCode"] = "Mã địa điểm",
+        ["ContributionId"] = "Khoản góp",
         ["DeliverySiteId"] = "Địa điểm nhận hàng",
         ["HandoverAt"] = "Giờ giao",
         ["ContactName"] = "Người liên hệ",
