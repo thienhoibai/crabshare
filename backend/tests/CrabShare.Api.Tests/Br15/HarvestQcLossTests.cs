@@ -281,9 +281,11 @@ public sealed class HarvestQcLossTests(HarvestQcFixture f) : IClassFixture<Harve
         await using (var db = f.OpenDb())
         {
             var now = f.Clock.GetUtcNow();
+            var slotId = await db.BoxAssignments.Where(a => a.LeftAt == null && db.CrabUnits.Any(c => c.CrabUnitId == a.CrabUnitId && c.CrabCode == missing))
+                .Select(a => a.SlotId).SingleAsync();
             var photo = new Evidence
             {
-                BatchId = p.BatchId, MediaType = "Photo", FileUri = $"test/{Guid.NewGuid():N}.jpg", Sha256 = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
+                BatchId = p.BatchId, SlotId = slotId, MediaType = "Photo", FileUri = $"test/{Guid.NewGuid():N}.jpg", Sha256 = Guid.NewGuid().ToString("N") + Guid.NewGuid().ToString("N"),
                 CapturedAt = now, ReceivedAt = now, Source = "InAppCapture", ReviewStatus = "Accepted", CreatedAt = now,
             };
             db.Evidences.Add(photo);

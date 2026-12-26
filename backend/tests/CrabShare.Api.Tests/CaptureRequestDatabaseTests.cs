@@ -33,6 +33,24 @@ public class CaptureRequestDatabaseTests(KycDatabaseFixture fixture) : IClassFix
         db.SlotAllocations.Add(new SlotAllocation { Batch = batch, Slot = slot, AllocatedAt = now.AddDays(-1) });
         db.SlotAllocations.Add(new SlotAllocation { Batch = batch, Slot = new PhysicalSlot { Operator = farm, SlotCode = "0015", Status = "Available" }, AllocatedAt = now.AddDays(-1) });
         db.SlotAllocations.Add(new SlotAllocation { Batch = batch, Slot = new PhysicalSlot { Operator = farm, SlotCode = "0016", Status = "Occupied" }, AllocatedAt = now.AddDays(-1), ReleasedAt = now.AddHours(-1) });
+        await db.SaveChangesAsync();
+        // Hộp chỉ được yêu cầu chụp khi còn cua đang ở trong, như lúc người nuôi xếp hộp thật.
+        var supplier = new Party { LegalName = $"Vựa {Guid.NewGuid():N}"[..20], PartyType = "Household", VerificationStatus = "Verified", VerifiedAt = now, RegisteredAt = now, CreatedAt = now, UpdatedAt = now };
+        db.Parties.Add(supplier); await db.SaveChangesAsync();
+        var harvestedOn = DateOnly.FromDateTime(now.UtcDateTime.AddDays(-2));
+        var po = new ProcurementOrder { PoNo = $"PO{Guid.NewGuid():N}"[..12], BatchId = batch.BatchId, SupplierPartyId = supplier.PartyId, OrderedOn = harvestedOn, AgreedSpec = "Cua thịt",
+            Quantity = 1, UnitPrice = 250_000, Status = "Received", CreatedBy = user.UserId, CreatedAt = now, UpdatedAt = now };
+        db.ProcurementOrders.Add(po); await db.SaveChangesAsync();
+        var lot = new SupplyLot { LotCode = $"LN{Guid.NewGuid():N}"[..12], ProcurementOrderId = po.SupplyRecordId, BatchId = batch.BatchId, OriginRegion = "Năm Căn, Cà Mau",
+            HarvestedOn = harvestedOn, DeclaredSpecies = "Scylla paramamosain", DeclaredCount = 1, DeclaredWeightKg = 0.3m, CreatedAt = now };
+        db.SupplyLots.Add(lot); await db.SaveChangesAsync();
+        var receipt = new GoodsReceipt { ReceiptNo = $"GR{Guid.NewGuid():N}"[..12], SupplyLotId = lot.SupplyRecordId, BatchId = batch.BatchId, ReceivedAt = now.AddDays(-1), ReceivedBy = user.UserId,
+            AcceptedCount = 1, AcceptedWeightG = 300, Status = "Completed", CompletedAt = now.AddDays(-1), CreatedAt = now };
+        db.GoodsReceipts.Add(receipt); await db.SaveChangesAsync();
+        var crab = new CrabUnit { CrabCode = $"CU{Guid.NewGuid():N}"[..10].ToUpperInvariant(), BatchId = batch.BatchId, SupplyLotId = lot.SupplyRecordId, GoodsReceiptId = receipt.SupplyRecordId,
+            Species = "Scylla paramamosain", Sex = "Male", Maturity = "Mature", ReceivedWeightG = 300, InventoryStatus = "Holding", ReceivedAt = now.AddDays(-1), CreatedAt = now, UpdatedAt = now };
+        db.CrabUnits.Add(crab); await db.SaveChangesAsync();
+        db.BoxAssignments.Add(new BoxAssignment { BatchId = batch.BatchId, SlotId = slot.SlotId, CrabUnitId = crab.CrabUnitId, AssignedAt = now.AddDays(-1), Reason = "Stock", ActorId = user.UserId, CreatedAt = now });
         await db.SaveChangesAsync(); return new(user.UserId, batch.BatchId, batch.BatchCode, slot.SlotId);
     });
     private HttpClient Client(long id) { var client = fixture.Factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", id.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.OperatorMember); return client; }
