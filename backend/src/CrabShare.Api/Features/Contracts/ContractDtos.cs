@@ -30,12 +30,22 @@ public sealed record ContractSignatureResponse(string Role, byte Order, string S
 /// null khi chưa ai ký (bên nào ký trước cũng được), đã đủ chữ ký hoặc đã huỷ.</param>
 /// <param name="CanSign">Người đang xem có được bấm ký ngay bây giờ không.</param>
 /// <param name="LegalNotice">Cảnh báo bản demo: mẫu chưa rà soát pháp lý.</param>
+/// <param name="CapitalConfirmation">Số liệu Phụ lục 3, có sau khi Lô đóng gọi vốn và mở.</param>
 public sealed record ContractResponse(
     long ContractId, string ContractNo, string Status, string SigningMethod,
     string BatchCode, string BatchTitle, string OperatorName, string InvestorName,
     long ContributionId, long Amount, string ContributionStatus, string TemplateVersion,
     string DraftHash, string CurrentHash, string? FinalHash, DateTimeOffset? FullySignedAt, DateTimeOffset CreatedAt,
-    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, string LegalNotice);
+    IReadOnlyList<ContractSignatureResponse> Signatures, string? NextSigner, bool CanSign, string LegalNotice,
+    CapitalConfirmationResponse? CapitalConfirmation = null);
+
+/// <summary>Phụ lục 3 của hợp đồng: kết quả chốt vốn theo Điều 4 và Điều 5.</summary>
+/// <param name="ConfirmedCapital">Vốn đã xác nhận của Lô, trước khi hoàn phần lẻ.</param>
+/// <param name="SharePct">Tỷ lệ vốn của khoản góp này = số tiền góp ÷ Vốn đã xác nhận.</param>
+/// <param name="FundedQuantity">Null với Lô cũ đóng gọi vốn trước khi hệ thống lưu số con được cấp vốn.</param>
+/// <param name="OddRefund">Phần vốn lẻ không đủ một con hoàn cho Bên B (gộp mọi khoản góp của Bên B trong Lô).</param>
+public sealed record CapitalConfirmationResponse(
+    DateTimeOffset ClosedAt, long ConfirmedCapital, long Amount, decimal SharePct, int? FundedQuantity, long OddRefund);
 
 /// <summary>Một dòng trong danh sách hợp đồng (người nuôi, nhà đầu tư, admin).</summary>
 public sealed record ContractSummary(
