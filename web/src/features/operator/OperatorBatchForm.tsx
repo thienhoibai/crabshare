@@ -314,7 +314,7 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
           onConfirm={() => cancel.mutate({ reason: reason.trim() })}
           onClose={() => setDialog(null)}
         >
-          <Field label="Lý do huỷ" required>
+          <Field name="reason" label="Lý do huỷ" required>
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

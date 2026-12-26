@@ -193,7 +193,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
           disabled={reason.trim().length < 3} onConfirm={() => refuse.mutate({ reason: reason.trim() })} onClose={() => setDialog(null)}>
           <OpNote tone="danger">Bạn mất tiền cọc chưa dùng ({formatVnd(credit)}). Các đợt chưa giao bị huỷ. Không rút lại được.</OpNote>
           {!returnDenied && <p className="rd-muted">Cua chết, thiếu hoặc sai loại thì đóng hộp này và chọn “Trả cả chuyến vì lỗi của trại” để được hoàn cọc.</p>}
-          <Field label="Lý do từ chối" required>
+          <Field name="reason" label="Lý do từ chối" required>
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

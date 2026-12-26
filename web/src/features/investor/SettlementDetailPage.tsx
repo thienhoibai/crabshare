@@ -86,7 +86,7 @@ export default function SettlementDetailPage() {
                 onClose={() => setWriting(false)}
                 wide
               >
-                <Field label="Nội dung" required hint="Từ 10 ký tự, nêu rõ căn cứ.">
+                <Field name="content" label="Nội dung" required hint="Từ 10 ký tự, nêu rõ căn cứ.">
                   <TextArea rows={5} maxLength={1000} value={content} onChange={(e) => setContent(e.target.value)} />
                 </Field>
                 <p className="rd-muted">Bảng chưa được duyệt và chưa chi trả cho tới khi góp ý được trả lời.</p>

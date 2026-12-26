@@ -3,8 +3,7 @@
 import { useState } from 'react'
 import { ClipboardCheck } from '../../shared/ui/icons'
 import type { ReceiptRequest, ShipmentLineResponse, ShipmentResponse } from '../../shared/api/api.gen'
-import { Checkbox, DecimalInput, Field, OpBtn, OpConfirm, OpDl, OpError, OpLoading, OpNote, RadioCards, TextArea, formatVnd, useGet, useSend } from '../../shared/ui/console'
-import { errorMessage } from '../../shared/api/http'
+import { ErrorNote, FormErrors, Checkbox, DecimalInput, Field, OpBtn, OpConfirm, OpDl, OpError, OpLoading, OpNote, RadioCards, TextArea, formatVnd, useGet, useSend } from '../../shared/ui/console'
 import './customer-shopping.css'
 import { fmtKg } from './customerData'
 import { shortCode } from '../../shared/lib/shortCode'
@@ -84,15 +83,15 @@ export function BuyerReceiptForm({ s, credit, prepaid, specName }: { s: Shipment
   })
 
   return (
-    <form className="op-form receipt-form" aria-label="Nhập số cân nhận hàng" onSubmit={(e) => { e.preventDefault(); if (ready) submit() }}>
+    <form className="op-form receipt-form" aria-label="Nhập số cân nhận hàng" onSubmit={(e) => { e.preventDefault(); if (ready) submit() }}><FormErrors error={send.error}>
       <div className="op-form__row">
         {lines.map((l) => value(l).received > 0 && (
-          <Field key={l.lineId} label={`${withTare ? 'Cân cả cua và rổ' : 'Số kg vừa cân'} · ${specName(l.specCode)} · ${value(l).received} con`} required hint={`Trại xuất ${fmtKg(l.dispatchedKg)}`}>
+          <Field name={`receipt.lines[${s.lines.indexOf(l)}].${withTare ? 'grossKg' : 'receivedKg'}`} key={l.lineId} label={`${withTare ? 'Cân cả cua và rổ' : 'Số kg vừa cân'} · ${specName(l.specCode)} · ${value(l).received} con`} required hint={`Trại xuất ${fmtKg(l.dispatchedKg)}`}>
             <DecimalInput value={kg[l.lineId] ?? null} onChange={(n) => setKg({ ...kg, [l.lineId]: n })} unit="kg" />
           </Field>
         ))}
         {withTare && lines.map((l) => value(l).received > 0 && (
-          <Field key={`tare-${l.lineId}`} label={`Rổ rỗng · ${specName(l.specCode)}`} required>
+          <Field name={`receipt.lines[${s.lines.indexOf(l)}].tareKg`} key={`tare-${l.lineId}`} label={`Rổ rỗng · ${specName(l.specCode)}`} required>
             <DecimalInput value={tare[l.lineId] ?? null} onChange={(n) => setTare({ ...tare, [l.lineId]: n })} unit="kg" />
           </Field>
         ))}
@@ -112,11 +111,11 @@ export function BuyerReceiptForm({ s, credit, prepaid, specName }: { s: Shipment
             ))}
           </div>
           {values.filter((v) => v.rejected > 0 && v.accepted > 0).map((v) => (
-            <Field key={v.l.lineId} label={`Số kg của ${v.accepted} con bạn nhận · ${specName(v.l.specCode)}`} required hint={`Cân lại sau khi bỏ ${v.rejected} con trả lại`}>
+            <Field name={`receipt.lines[${s.lines.indexOf(v.l)}].acceptedKg`} key={v.l.lineId} label={`Số kg của ${v.accepted} con bạn nhận · ${specName(v.l.specCode)}`} required hint={`Cân lại sau khi bỏ ${v.rejected} con trả lại`}>
               <DecimalInput value={keptKg[v.l.lineId] ?? null} onChange={(n) => setKeptKg({ ...keptKg, [v.l.lineId]: n })} unit="kg" />
             </Field>
           ))}
-          {discrepancy && <Field label="Lý do" required><TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Ví dụ: 2 con chết khi mở thùng" /></Field>}
+          {discrepancy && <Field name="discrepancyReason" label="Lý do" required><TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder="Ví dụ: 2 con chết khi mở thùng" /></Field>}
         </>
       ))}
 
@@ -128,9 +127,9 @@ export function BuyerReceiptForm({ s, credit, prepaid, specName }: { s: Shipment
         { label: prepaid ? 'Trừ vào tiền đã trả' : 'Trừ tiền cọc', value: formatVnd(Math.min(credit, goods)) },
         { label: 'Còn phải trả', value: formatVnd(prepaid ? 0 : Math.max(0, goods - credit)), total: true },
       ]} />}
-      {!!send.error && <OpNote tone="danger">{errorMessage(send.error)}</OpNote>}
+      <ErrorNote error={send.error} />
       <div className="op-formfoot"><OpBtn type="submit" disabled={!ready || send.isPending}><ClipboardCheck size={17} /> {send.isPending ? 'Đang gửi…' : 'Gửi số cân cho trại'}</OpBtn></div>
-    </form>
+    </FormErrors></form>
   )
 }
 
@@ -158,7 +157,7 @@ export function FarmFaultDialog({ s, onClose }: { s: ShipmentResponse; onClose: 
       })}>
       <OpNote tone="info">Trại bấm đồng ý thì chuyến này huỷ, bạn được hoàn tiền cọc và trại mang cua về. Trại không đồng ý thì hai bên kiểm lại rồi gửi lại.</OpNote>
       <RadioCards name="farm-fault" value={fault} onChange={setFault} options={FAULTS} />
-      <Field label="Mô tả" required hint="Trại đọc nội dung này để đối chiếu"><TextArea value={detail} maxLength={280} onChange={(e) => setDetail(e.target.value)} placeholder="Ví dụ: 7 trong 10 con đã chết khi mở thùng" /></Field>
+      <Field name="discrepancyReason" label="Mô tả" required hint="Trại đọc nội dung này để đối chiếu"><TextArea value={detail} maxLength={280} onChange={(e) => setDetail(e.target.value)} placeholder="Ví dụ: 7 trong 10 con đã chết khi mở thùng" /></Field>
     </OpConfirm>
   )
 }

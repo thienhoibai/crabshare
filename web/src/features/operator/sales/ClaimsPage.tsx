@@ -173,11 +173,11 @@ function RespondDialog({ claim, onClose }: { claim: ClaimResponse; onClose: () =
         ]}
       />
       {choice === 'accept' && (
-        <Field label="Số kg hoàn" hint="Để trống: lấy số khách khai">
+        <Field name="refundKg" label="Số kg hoàn" hint="Để trống: lấy số khách khai">
           <DecimalInput value={refundKg} onChange={setRefundKg} unit="kg" />
         </Field>
       )}
-      <Field label="Nội dung phản hồi" required>
+      <Field name="response" label="Nội dung phản hồi" required>
         <TextArea value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} required />
       </Field>
     </OpConfirm>

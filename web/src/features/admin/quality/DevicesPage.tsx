@@ -87,10 +87,10 @@ function UnpairDialog({ device, onClose, onIssued }: { device: DeviceResponse; o
       </OpNote>
       {needsDims && (
         <div className="op-form__row">
-          <Field label="Số tầng thực tế của camera" required>
+          <Field name="hardwareTiers" label="Số tầng thực tế của camera" required>
             <NumberInput value={tiers} onChange={setTiers} unit="tầng" />
           </Field>
-          <Field label="Số cột mỗi tầng" required>
+          <Field name="hardwareColumns" label="Số cột mỗi tầng" required>
             <NumberInput value={cols} onChange={setCols} unit="cột" />
           </Field>
         </div>

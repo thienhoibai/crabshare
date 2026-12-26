@@ -8,7 +8,7 @@ import { DeviceMobile, QrCode, ShieldCheck } from '../../shared/ui/icons'
 import type { KycStatusResponse } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import {
-  Checkbox, Field, OpBtn, OpKv, OpMore, OpNote, OpPhoto, QueryView, StatusBadge, errorMessage,
+  ErrorNote, FormErrors, Checkbox, Field, OpBtn, OpKv, OpMore, OpNote, OpPhoto, QueryView, StatusBadge, errorMessage,
   formatDateTime, label, useSend,
 } from '../../shared/ui/console'
 import {
@@ -19,9 +19,9 @@ import {
 type EkycForm = { IdCardFront: File; IdCardBack: File; Selfie: File; Consent: boolean }
 
 const PHOTOS = [
-  { key: 'front', label: 'CCCD mặt trước', hint: 'Chụp rõ bốn góc, không loá' },
-  { key: 'back', label: 'CCCD mặt sau', hint: 'Chụp rõ bốn góc, không loá' },
-  { key: 'selfie', label: 'Ảnh khuôn mặt', hint: 'Nhìn thẳng, không che mặt' },
+  { key: 'front', field: 'idCardFront', label: 'CCCD mặt trước', hint: 'Chụp rõ bốn góc, không loá' },
+  { key: 'back', field: 'idCardBack', label: 'CCCD mặt sau', hint: 'Chụp rõ bốn góc, không loá' },
+  { key: 'selfie', field: 'selfie', label: 'Ảnh khuôn mặt', hint: 'Nhìn thẳng, không che mặt' },
 ] as const
 type PhotoKey = (typeof PHOTOS)[number]['key']
 
@@ -50,6 +50,7 @@ function InvestorKyc() {
   const [cancelledLocally, setCancelledLocally] = useState(false)
   const verify = useSend<KycStatusResponse, EkycForm>('post', '/api/kyc/ekyc', {
     form: true,
+    quietError: true,
     // Người xác minh lại mà trượt vẫn giữ trạng thái Verified, nên phải xét cả lần kiểm vừa chạy.
     success: (res) => (res.verificationStatus === 'Verified' && res.lastCheck?.result !== 'Failed' && !res.needsIdNumber
       ? 'Đã xác minh danh tính.' : 'Xác minh chưa đạt. Gửi lại ảnh rõ hơn.'),
@@ -135,7 +136,7 @@ function InvestorKyc() {
                     <OpBtn variant="ghost" onClick={() => { void handoffStatus.refetch() }}>Thử kiểm tra lại</OpBtn>
                   </>
                 )}
-                {createHandoff.isError && <OpNote tone="danger">{errorMessage(createHandoff.error)}</OpNote>}
+                <ErrorNote error={createHandoff.error} />
 
                 {(!handoff || status === 'Claimed' || status === 'Expired' || status === 'Cancelled' || createHandoff.isError) && (
                   <OpBtn disabled={createHandoff.isPending} onClick={() => createHandoff.mutate()}>
@@ -151,10 +152,10 @@ function InvestorKyc() {
             {!verified && last?.failureReason && <OpNote tone="danger">{last.failureReason}</OpNote>}
 
             {!verified && (
-              <form className="op-form" onSubmit={submit}>
+              <form className="op-form" onSubmit={submit}><FormErrors error={verify.error}>
                 <div className="op-form__row">
                   {PHOTOS.map((photo) => (
-                    <Field key={photo.key} label={photo.label} required>
+                    <Field name={photo.field} key={photo.key} label={photo.label} required>
                       <OpPhoto value={files[photo.key]} onChange={(file) => pick(photo.key, file)} label={photo.label} hint={photo.hint} capture={photo.key === 'selfie' ? 'user' : 'environment'} />
                     </Field>
                   ))}
@@ -162,7 +163,7 @@ function InvestorKyc() {
                 <Checkbox checked={consent} onChange={setConsent} disabled={verify.isPending}>
                   Tôi đồng ý gửi ảnh cho nhà cung cấp eKYC để xác minh. Hệ thống không lưu ảnh, chỉ lưu kết quả, 4 số cuối và mã hóa một chiều của số CCCD để phát hiện tài khoản trùng.
                 </Checkbox>
-                {problem && <OpNote tone="danger">{problem}</OpNote>}
+                {problem ? <OpNote tone="danger">{problem}</OpNote> : <ErrorNote error={verify.error} />}
                 {refused === 'kyc.id_already_used' && (
                   <div><OpBtn type="button" variant="ghost" onClick={signInAsOther}>Đăng nhập tài khoản khác</OpBtn></div>
                 )}
@@ -171,7 +172,7 @@ function InvestorKyc() {
                     {verify.isPending ? <><span className="op-spin op-spin--btn" aria-hidden="true" />Đang xác minh…</> : 'Gửi xác minh'}
                   </OpBtn>
                 </div>
-              </form>
+              </FormErrors></form>
             )}
 
             {last && (

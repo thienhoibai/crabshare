@@ -1,7 +1,6 @@
 import { useState } from 'react'
 import type { ShipmentResponse, ShipmentReviewDto } from '../../shared/api/api.gen'
-import { Field, OpBtn, OpNote, OpTable, TextArea, formatDateTime, formatVnd, useSend } from '../../shared/ui/console'
-import { errorMessage } from '../../shared/api/http'
+import { ErrorNote, FormErrors, Field, OpBtn, OpNote, OpTable, TextArea, formatDateTime, formatVnd, useSend } from '../../shared/ui/console'
 import { useSpecName } from '../../shared/api/useSizeName'
 
 export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse; review: ShipmentReviewDto; buyer: boolean }) {
@@ -40,15 +39,15 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
       : `Trả lời trước ${formatDateTime(review.replyDueAt)}. Quá hạn thì ${refuse ? 'quản trị viên quyết định thay bạn.' : 'tính là bạn đồng ý với số cân này.'}`}</OpNote>}
     {review.status === 'Escalated' && <OpNote tone="info">{buyer ? 'Trại không trả lời đúng hạn. ' : 'Bạn đã quá hạn trả lời. '}Quản trị viên sẽ xem xét và quyết định có hoàn cọc hay không.</OpNote>}
     {review.status === 'ReturnDenied' && <OpNote tone="warn">{buyer ? 'Nhập số cân để nhận hàng. Nếu không nhận thì bạn mất cọc.' : 'Chờ khách nhập số cân để nhận hàng.'}</OpNote>}
-    {canReply && <>
-      {action.error && <OpNote tone="danger">{errorMessage(action.error)}</OpNote>}
+    {canReply && <FormErrors error={action.error}>
+      <ErrorNote error={action.error} />
       {before ? (
         <div className="op-formfoot">
           <OpBtn variant="ghost" disabled={action.isPending} onClick={() => send(false)}>Huỷ đợt này, nhận lại cọc</OpBtn>
           <OpBtn disabled={action.isPending} onClick={() => send(true)}>Đồng ý nhận phần còn lại</OpBtn>
         </div>
       ) : disagree ? <>
-        <Field label="Vì sao bạn không đồng ý" required><TextArea maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="Ví dụ: cân lại ra 3,18 kg, khách nhập 2,18 kg" /></Field>
+        <Field name="note" label="Vì sao bạn không đồng ý" required><TextArea maxLength={300} value={note} onChange={e => setNote(e.target.value)} placeholder="Ví dụ: cân lại ra 3,18 kg, khách nhập 2,18 kg" /></Field>
         <p className="rd-muted">Yêu cầu cân lại thì khách nhập lại số khác.{refuse ? '' : ' Huỷ chuyến thì khách được hoàn cọc của đợt và bạn mang cua về.'}</p>
         <div className="op-formfoot">
           <OpBtn variant="ghost" disabled={action.isPending} onClick={() => setDisagree(false)}>Quay lại</OpBtn>
@@ -61,6 +60,6 @@ export function ShipmentReviewPanel({ s, review, buyer }: { s: ShipmentResponse;
           <OpBtn disabled={action.isPending} onClick={() => send(true)}>{refuse ? 'Đồng ý, nhận cua về' : 'Đồng ý'}</OpBtn>
         </div>
       )}
-    </>}
+    </FormErrors>}
   </div>
 }

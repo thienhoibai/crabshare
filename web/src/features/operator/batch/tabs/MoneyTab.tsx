@@ -251,11 +251,11 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
           />
         </Field>
       ) : <OpNote tone="warn">{NO_NEW_RISK}</OpNote>)}
-      <Field label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">
+      <Field name="proposal" label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">
         <TextArea rows={4} value={proposal} onChange={(e) => setProposal(e.target.value)} maxLength={1000} required />
       </Field>
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Thời gian biểu quyết">
+        <Field name="votingHours" label="Thời gian biểu quyết">
           <NumberInput value={hours} onChange={setHours} unit="giờ" max={336} />
         </Field>
       </OpMore>

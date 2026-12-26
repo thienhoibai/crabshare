@@ -12,7 +12,8 @@ import { LotName } from '../../shared/lots/lots'
 const fmtNum = (v: number | null | undefined, digits = 1) =>
   v === null || v === undefined ? '—' : v.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
 
-function WaterMetricRow({ label, unit, metric, typed, onChange }: {
+function WaterMetricRow({ name, label, unit, metric, typed, onChange }: {
+  name: keyof ProductionLogRequest
   label: string
   unit: string
   metric: WaterMetricPreview
@@ -33,7 +34,7 @@ function WaterMetricRow({ label, unit, metric, typed, onChange }: {
     )
   }
   return (
-    <Field label={`${label} (đo thủ công)`} required hint={metric.missingReason ?? 'Chưa có số đo cảm biến hợp lệ trong ngày.'}>
+    <Field name={name} label={`${label} (đo thủ công)`} required hint={metric.missingReason ?? 'Chưa có số đo cảm biến hợp lệ trong ngày.'}>
       <DecimalInput unit={unit.trim() || undefined} value={typed} onChange={onChange} />
     </Field>
   )
@@ -105,9 +106,9 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
       ) : (
         <div className="op-stack">
           <div className="op-kv">
-            <WaterMetricRow label="pH" unit="" metric={p.ph} typed={phManual} onChange={setPhManual} />
-            <WaterMetricRow label="Nhiệt độ" unit=" °C" metric={p.waterTempC} typed={tempManual} onChange={setTempManual} />
-            <WaterMetricRow label="Độ mặn" unit=" ‰" metric={p.salinityPpt} typed={salinityManual} onChange={setSalinityManual} />
+            <WaterMetricRow name="ph" label="pH" unit="" metric={p.ph} typed={phManual} onChange={setPhManual} />
+            <WaterMetricRow name="waterTempC" label="Nhiệt độ" unit=" °C" metric={p.waterTempC} typed={tempManual} onChange={setTempManual} />
+            <WaterMetricRow name="salinityPpt" label="Độ mặn" unit=" ‰" metric={p.salinityPpt} typed={salinityManual} onChange={setSalinityManual} />
           </div>
 
           {hasPlan ? (
@@ -131,18 +132,18 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
                 <span>Thực tế khác định mức</span>
               </label>
               {useActualFeed && (
-                <Field label="Lượng thức ăn thực tế" required hint="Nhập 0 nếu hôm nay không cho ăn.">
+                <Field name="feedKg" label="Lượng thức ăn thực tế" required hint="Nhập 0 nếu hôm nay không cho ăn.">
                   <DecimalInput unit="kg" value={actualFeedKg} onChange={setActualFeedKg} autoFocus />
                 </Field>
               )}
             </div>
           ) : (
-            <Field label="Lượng thức ăn thực tế" required hint={p.feedPlanNote ?? 'Chưa có định mức — nhập lượng thức ăn thực tế.'}>
+            <Field name="feedKg" label="Lượng thức ăn thực tế" required hint={p.feedPlanNote ?? 'Chưa có định mức — nhập lượng thức ăn thực tế.'}>
               <DecimalInput unit="kg" value={actualFeedKg} onChange={setActualFeedKg} autoFocus />
             </Field>
           )}
 
-          <Field label="Ghi chú">
+          <Field name="note" label="Ghi chú">
             <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} placeholder="Thay nước, vệ sinh hộp, cua bỏ ăn…" aria-label="Ghi chú chăm sóc" />
           </Field>
         </div>

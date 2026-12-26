@@ -304,7 +304,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
           {isP ? (
             <>
               <div className="op-form__row">
-                <Field label="Mở gọi vốn lúc" required error={openAtError}>
+                <Field name="fundingOpenAt" label="Mở gọi vốn lúc" required error={openAtError}>
                   <Input
                     type="datetime-local"
                     value={openAt}
@@ -312,7 +312,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                     onChange={(e) => setOpenAt(e.target.value)}
                   />
                 </Field>
-                <Field
+                <Field name="fundingDeadline"
                   label="Hạn gọi vốn"
                   required
                   hint={
@@ -331,7 +331,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
                   />
                 </Field>
               </div>
-              <Field
+              <Field name="expectedReceiptDate"
                 label="Ngày nhận cua dự kiến (tuỳ chọn chỉnh tay)"
                 hint="Bỏ trống để hệ thống tự cộng số ngày chuẩn bị bắt cua sau khi chốt vốn."
                 error={overrideReceiptError}
@@ -345,7 +345,7 @@ export default function AdminBatchReview({ detail }: { detail: AdminBatch }) {
               </Field>
             </>
           ) : (
-            <Field
+            <Field name="preorderDeadline"
               label="Hạn nhận đặt trước (tuỳ chọn)"
               hint="Lô T/A không mở đặt trước cho khách cũ trước QC; chỉ nhập nếu cần lưu mốc tham chiếu."
               error={preorderDeadlineError}

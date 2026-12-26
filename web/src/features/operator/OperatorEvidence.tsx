@@ -8,7 +8,7 @@ import {
   DateRange, Input, OpBadge, OpBtn, OpConfirm, OpEmpty, OpHeading, OpIcon, OpMore, OpNote, OpPanel, OpPhoto, OpRow, OpTable, OpTabs, Pager, QueryView, StatusBadge, formatDateTime,
   tone, useGet,
 } from '../../shared/ui/console'
-import { actionError, uploadBoxPhoto, useAction, verdictLabel } from './opA'
+import { uploadBoxPhoto, useAction, verdictLabel } from './opA'
 import { LotName } from '../../shared/lots/lots'
 
 type Status = 'Flagged' | 'Watch' | 'Accepted' | 'Rejected' | 'all'
@@ -32,12 +32,12 @@ function CaptureDialog({ request, onClose }: { request: CaptureRequestResponse; 
       sub={<><LotName code={request.batchCode} /> · hạn {formatDateTime(request.dueAt)}</>}
       confirmLabel="Gửi ảnh"
       pending={capture.isPending}
+      error={capture.error}
       disabled={!photo}
       onClose={onClose}
       onConfirm={() => capture.mutate()}
     >
       <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh hộp" />
-      {capture.isError && <OpNote tone="danger">{actionError(capture.error)}</OpNote>}
     </OpConfirm>
   )
 }

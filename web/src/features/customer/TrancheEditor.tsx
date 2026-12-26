@@ -66,9 +66,11 @@ export function splitProblem(lines: SplitLine[], tranches: TrancheDraft[], minDa
 }
 
 /** Đổi bản chia thành body của API; thứ tự đợt theo ngày đến hạn. */
+/** Các đợt theo thứ tự gửi lên máy chủ: đợt đến hạn sớm đứng trước. */
+const inSendOrder = (tranches: TrancheDraft[]) => [...tranches].sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+
 export function toTrancheRequests(lines: SplitLine[], tranches: TrancheDraft[]): TrancheRequest[] {
-  return [...tranches]
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  return inSendOrder(tranches)
     .map((t, i) => ({
       seq: i + 1,
       dueDate: t.dueDate,
@@ -89,6 +91,8 @@ export function TrancheEditor({ lines, value, onChange, minDate, minimum = 0 }: 
   minDate: string
   minimum?: number
 }) {
+  // Máy chủ báo lỗi theo thứ tự gửi, có thể khác thứ tự đang hiện.
+  const sent = inSendOrder(value)
   const patch = (index: number, change: Partial<TrancheDraft>) => onChange(value.map((t, i) => (i === index ? { ...t, ...change } : t)))
   return (
     <div className="op-stack" style={{ gap: 12 }}>
@@ -100,10 +104,10 @@ export function TrancheEditor({ lines, value, onChange, minDate, minimum = 0 }: 
               <OpBtn type="button" variant="ghost" sm onClick={() => onChange(value.filter((_, j) => j !== i))}><Trash2 size={15} /> Xoá đợt</OpBtn>
             )}
           </div>
-          <Field label="Ngày đến hạn giao" required>
+          <Field name={`tranches[${sent.indexOf(t)}].dueDate`} label="Ngày đến hạn giao" required>
             <Input type="date" sm value={t.dueDate} min={minDate} onChange={(e) => patch(i, { dueDate: e.target.value })} />
           </Field>
-          <Field label="Giờ nhận (giờ Việt Nam)">
+          <Field name={`tranches[${sent.indexOf(t)}].receiveTime`} label="Giờ nhận (giờ Việt Nam)">
             <Input type="time" sm value={t.receiveTime ?? '10:00'} onChange={e => patch(i, { receiveTime: e.target.value || '10:00' })} />
           </Field>
           {lines.map((l) => (

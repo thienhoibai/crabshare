@@ -44,6 +44,7 @@ function TimeDialog({ action, onClose }: { action: Action; onClose: () => void }
     <OpConfirm title={title} sub={share(order)} confirmLabel={title} pending={send.isPending} error={send.error}
       disabled={iso === null || late} onConfirm={() => send.mutate({ handoverAt: iso })} onClose={onClose}>
       <Field
+        name="handoverAt"
         label={propose ? 'Giờ giao' : 'Giờ nhận mới'}
         required
         error={late ? `Giờ giao phải trước ${formatDateTime(plan.proposeBy)}.` : undefined}
@@ -88,7 +89,7 @@ function NotReceivedDialog({ order, onClose }: { order: DistributionResponse; on
   return (
     <OpConfirm title="Báo chưa nhận cua" sub={share(order)} confirmLabel="Gửi báo cáo" pending={send.isPending} error={send.error} disabled={note.trim().length < 5}
       onConfirm={() => send.mutate({ note: note.trim() })} onClose={onClose}>
-      <Field label="Chuyện gì đã xảy ra?" required hint="Quản trị viên sẽ xem ảnh lúc giao và liên hệ hai bên.">
+      <Field name="note" label="Chuyện gì đã xảy ra?" required hint="Quản trị viên sẽ xem ảnh lúc giao và liên hệ hai bên.">
         <Input value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -114,13 +115,13 @@ function MethodDialog({ order, onClose }: { order: DistributionResponse; onClose
         method, siteId: method === 'Delivery' ? Number(siteId) : null,
         recipientName: method === 'Authorized' ? name.trim() : null, recipientPhone: method === 'Authorized' ? phone.trim() : null,
       })}>
-      <Field label="Cách nhận" required>
+      <Field name="method" label="Cách nhận" required>
         <Select value={method} onChange={(e) => setMethod(e.target.value)}>
           {Object.entries(METHOD).map(([value, text]) => <option key={value} value={value}>{text}</option>)}
         </Select>
       </Field>
       {method === 'Delivery' && (usable.length > 0 ? (
-        <Field label="Địa chỉ nhận" required hint="Địa chỉ phải nằm trong bán kính giao của Lô.">
+        <Field name="siteId" label="Địa chỉ nhận" required hint="Địa chỉ phải nằm trong bán kính giao của Lô.">
           <Select value={siteId} onChange={(e) => setSiteId(e.target.value)}>
             <option value="">Chọn địa chỉ</option>
             {usable.map((s) => <option key={s.siteId} value={s.siteId}>{s.name}: {s.fullAddress}</option>)}
@@ -129,8 +130,8 @@ function MethodDialog({ order, onClose }: { order: DistributionResponse; onClose
       ) : !sites.isPending && <OpNote tone="info">Bạn chưa có địa chỉ đã ghim trên bản đồ. <a href="/investor/sites">Thêm địa chỉ nhận</a></OpNote>)}
       {method === 'Authorized' && (
         <>
-          <Field label="Tên người lấy thay" required><Input value={name} maxLength={150} onChange={(e) => setName(e.target.value)} /></Field>
-          <Field label="Số điện thoại người lấy thay" required><Input type="tel" value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} /></Field>
+          <Field name="recipientName" label="Tên người lấy thay" required><Input value={name} maxLength={150} onChange={(e) => setName(e.target.value)} /></Field>
+          <Field name="recipientPhone" label="Số điện thoại người lấy thay" required><Input type="tel" value={phone} maxLength={20} onChange={(e) => setPhone(e.target.value)} /></Field>
         </>
       )}
     </OpConfirm>

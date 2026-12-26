@@ -1,4 +1,3 @@
-using System.ComponentModel.DataAnnotations;
 using System.Data;
 using System.Text.RegularExpressions;
 using CrabShare.Api.Common;
@@ -2082,9 +2081,8 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
 
     internal static void Validate(object request)
     {
-        var errors = new List<ValidationResult>();
-        if (!Validator.TryValidateObject(request, new ValidationContext(request), errors, true))
-            throw new BusinessRuleException("batch.invalid_data", string.Join(" ", errors.Select(e => e.ErrorMessage)));
+        if (ValidationMessages.Check(request) is { Count: > 0 } problems)
+            throw new BusinessRuleException("batch.invalid_data", string.Join(" ", problems));
     }
 }
 

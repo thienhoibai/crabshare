@@ -32,20 +32,20 @@ function ActualCostDialog({ code, items, preset, onClose }: { code: string; item
       onClose={onClose}
       onConfirm={() => record.mutate({ costItemId: Number(costItemId), amount: amount ?? 0, incurredOn, documentRef: documentRef.trim(), note: note.trim() || null })}
     >
-      <Field label="Khoản chi" required>
+      <Field name="costItemId" label="Khoản chi" required>
         <Select value={costItemId} onChange={(e) => setCostItemId(e.target.value)}>
           {items.map((i) => <option key={i.costItemId} value={i.costItemId}>{i.description}</option>)}
         </Select>
       </Field>
       <div className="op-form__row">
-        <Field label="Số tiền" required>
+        <Field name="amount" label="Số tiền" required>
           <MoneyInput value={amount} onChange={setAmount} />
         </Field>
-        <Field label="Ngày chi" required>
+        <Field name="incurredOn" label="Ngày chi" required>
           <Input type="date" max={todayIso()} value={incurredOn} onChange={(e) => setIncurredOn(e.target.value)} />
         </Field>
       </div>
-      <Field label="Số chứng từ" required hint="Số hoá đơn hoặc mã chuyển khoản">
+      <Field name="documentRef" label="Số chứng từ" required hint="Số hoá đơn hoặc mã chuyển khoản">
         <Input value={documentRef} maxLength={100} onChange={(e) => setDocumentRef(e.target.value)} />
       </Field>
       <OpMore label="Ghi chú">

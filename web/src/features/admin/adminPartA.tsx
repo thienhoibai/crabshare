@@ -5,7 +5,8 @@ import type { AdminBatchResponse } from '../../shared/api/api.gen'
 import { Field, Input, OpBadge, OpNote, TextArea, useUrlFilters, type Tone } from '../../shared/ui/console'
 
 /** Ô lý do trong hộp xác nhận. API giới hạn 300 ký tự. */
-export function ReasonField({ value, onChange, label = 'Lý do', hint, required = true, autoFocus = true }: {
+export function ReasonField({ name = 'reason', value, onChange, label = 'Lý do', hint, required = true, autoFocus = true }: {
+  name?: string
   value: string
   onChange: (value: string) => void
   label?: string
@@ -15,7 +16,7 @@ export function ReasonField({ value, onChange, label = 'Lý do', hint, required 
   autoFocus?: boolean
 }) {
   return (
-    <Field label={label} required={required} hint={hint ?? `${value.length} / 300 ký tự`}>
+    <Field name={name} label={label} required={required} hint={hint ?? `${value.length} / 300 ký tự`}>
       <TextArea value={value} maxLength={300} onChange={(e) => onChange(e.target.value)} autoFocus={autoFocus} />
     </Field>
   )
@@ -74,7 +75,7 @@ export function useAccountSearch({ get, set }: ReturnType<typeof useUrlFilters>,
 /** Ô số CCCD trong hộp của Quản trị. Số chỉ gửi trong thân yêu cầu; nơi dùng xoá ô khi đóng hộp. */
 export function IdNumberField({ value, onChange, hint }: { value: string; onChange: (value: string) => void; hint: string }) {
   return (
-    <Field label="Số CCCD" required hint={hint}>
+    <Field name="idNumber" label="Số CCCD" required hint={hint}>
       <Input value={value} inputMode="numeric" autoComplete="off" onChange={(e) => onChange(e.target.value)} autoFocus />
     </Field>
   )

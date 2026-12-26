@@ -1,8 +1,7 @@
 import { useState } from 'react'
 import type { SettlementResponse } from '../api/api.gen'
-import { errorMessage } from '../api/http'
 import { formatDateTime } from '../lib/format'
-import { Checkbox, Field, OpBtn, OpNote, StatusBadge, TextArea } from '../ui/console'
+import { ErrorNote, FormErrors, Checkbox, Field, OpBtn, OpNote, StatusBadge, TextArea } from '../ui/console'
 import { useAnswerFeedback } from './settlementApi'
 
 /**
@@ -46,17 +45,17 @@ export function SettlementFeedbackList({ s, canAnswer = false }: { s: Settlement
                 if (text.trim().length < 5 || answer.isPending) return
                 answer.mutate({ feedbackId: f.feedbackId, response: text.trim(), unresolved }, { onSuccess: () => setOpenFor(null) })
               }}
-            >
-              <Field label="Nội dung trả lời" hint="Từ 5 ký tự, nêu căn cứ.">
+            ><FormErrors error={answer.error}>
+              <Field name="response" label="Nội dung trả lời" hint="Từ 5 ký tự, nêu căn cứ.">
                 <TextArea value={text} maxLength={1000} onChange={(e) => setText(e.target.value)} />
               </Field>
               <Checkbox checked={unresolved} onChange={setUnresolved}>Hai bên chưa thống nhất</Checkbox>
-              {answer.isError && <OpNote tone="danger">{errorMessage(answer.error)}</OpNote>}
+              <ErrorNote error={answer.error} />
               <div className="op-formfoot">
                 <OpBtn type="button" variant="ghost" sm onClick={() => setOpenFor(null)}>Đóng</OpBtn>
                 <OpBtn type="submit" sm disabled={text.trim().length < 5 || answer.isPending}>{answer.isPending ? 'Đang gửi…' : 'Gửi trả lời'}</OpBtn>
               </div>
-            </form>
+            </FormErrors></form>
           ) : (
             <div className="is-wide"><OpBtn variant="ghost" sm onClick={() => start(f.feedbackId)}>Trả lời góp ý</OpBtn></div>
           ))}

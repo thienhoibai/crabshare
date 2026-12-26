@@ -77,7 +77,7 @@ public static class SecuritySetup
                     app.Logger.LogWarning("Rejected non-HTTPS request {Method} {Path} from {RemoteIp}; X-Forwarded-Proto='{Proto}'; X-Forwarded-For='{For}'",
                         context.Request.Method, context.Request.Path, context.Connection.RemoteIpAddress,
                         context.Request.Headers["X-Forwarded-Proto"].ToString(), context.Request.Headers["X-Forwarded-For"].ToString());
-                    await Results.Problem(statusCode: 400, title: "security.https_required", detail: "HTTPS is required.").ExecuteAsync(context);
+                    await Results.Problem(statusCode: 400, title: "security.https_required", detail: "Địa chỉ này chỉ mở được qua HTTPS.").ExecuteAsync(context);
                     return;
                 }
                 await next(context);

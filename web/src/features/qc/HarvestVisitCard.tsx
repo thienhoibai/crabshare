@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import type { GradingCheckInResult, HarvestCheckInRequest, HarvestPauseRequest, HarvestVisitView, QcTaskLocationResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, Select, TextArea, errorMessage, formatDateTime, http, toast, useSend,
+  ErrorNote, Field, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, Select, TextArea, errorMessage, formatDateTime, http, toast, useSend,
 } from '../../shared/ui/console'
 import { MapPin } from '../../shared/ui/icons'
 import { IncidentList, isOpenIncident } from '../../shared/harvest/IncidentList'
@@ -94,7 +94,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           </div>
         </>
       )}
-      {respond.isError && !dialog && <OpNote tone="danger">{errorMessage(respond.error)}</OpNote>}
+      {!dialog && <ErrorNote error={respond.error} />}
 
       {returned && <OpNote tone="warn">Bạn đã xin trả lịch. Chờ Quản trị viên điều phối.</OpNote>}
       {v.verificationPending && <OpNote tone="info">Đang chờ Quản trị viên xác minh vị trí. Chưa tính là đã điểm danh.</OpNote>}
@@ -164,7 +164,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           onClose={() => { respond.reset(); close() }}
         >
           {dialog === 'return' && <OpNote tone="info">Lịch vẫn là của bạn cho tới khi Quản trị viên đổi người.</OpNote>}
-          <Field label="Lý do" required>
+          <Field name="reason" label="Lý do" required>
             <TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -179,7 +179,7 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           onClose={close}
         >
           <p className="rd-muted">Vị trí hiện tại (nếu lấy được) được gửi kèm. Chưa tính là có mặt cho tới khi Admin chấp nhận.</p>
-          <Field label="Ghi chú cho Admin"><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field name="reason" label="Ghi chú cho Admin"><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </OpConfirm>
       )}
       {dialog === 'pause' && (
@@ -194,13 +194,13 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           onClose={() => { pause.reset(); close() }}
         >
           {unsaved && <OpNote tone="warn">Số vừa nhập chưa gửi. Tạm dừng thì số đó không được lưu.</OpNote>}
-          <Field label="Lý do" required>
+          <Field name="reason" label="Lý do" required>
             <Select value={pauseReason} onChange={(e) => setPauseReason(e.target.value)}>
               {PAUSE_REASONS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
             </Select>
           </Field>
           {pauseReason === 'Handover' && <OpNote tone="info">Quản trị viên được báo để đổi người. Bạn không tự tiếp tục được.</OpNote>}
-          <Field label="Mô tả" required={pauseReason === 'Other'}>
+          <Field name="reason" label="Mô tả" required={pauseReason === 'Other'}>
             <TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -216,13 +216,13 @@ export function HarvestVisitCard({ view: v, location, unsaved = false }: {
           onConfirm={() => report.mutate({ kind: siteKind, note: reason.trim() })}
           onClose={() => { report.reset(); close() }}
         >
-          <Field label="Tình trạng" required>
+          <Field name="kind" label="Tình trạng" required>
             <Select value={siteKind} onChange={(e) => setSiteKind(e.target.value as typeof siteKind)}>
               <option value="SiteNotReady">Trại chưa sẵn sàng</option>
               <option value="FarmerAbsent">Người nuôi vắng mặt</option>
             </Select>
           </Field>
-          <Field label="Mô tả" required><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+          <Field name="reason" label="Mô tả" required><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         </OpConfirm>
       )}
       {dialog === 'missing' && <MissingCrabDialog batchCode={v.batchCode} onClose={close} />}

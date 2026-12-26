@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { MapPin, Scale } from '../../shared/ui/icons'
 import type { BatchGradingSummary, DeviceResponse, GradingCheckInResult, HarvestVisitView, QcTaskResponse, SessionResponse } from '../../shared/api/api.gen'
 import {
-  Field, OpBtn, OpEmpty, OpLoading, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
+  ErrorNote, Field, OpBtn, OpEmpty, OpLoading, OpNote, OpPanel, OpTabs, QueryView, Select, errorMessage, useGet, useSend,
 } from '../../shared/ui/console'
 import { BatchWeighingHistory, type WeighingHistoryPage } from '../operator/devices/BatchWeighingHistory'
 import { GradeAiOpenSessionForm } from '../operator/devices/GradeAiOpenSessionForm'
@@ -36,7 +36,7 @@ function CheckIn({ batchCode, task }: { batchCode: string; task: QcTaskResponse 
   return (
     <OpPanel title="Điểm danh tại trại" subtitle="Tới nơi rồi mới bấm. Sau khi điểm danh bạn mới cân được cua của lô này." accent>
       <QcLocationCard location={task.location} kind="GradingSession" heading={false} />
-      {checkIn.isError && <OpNote tone="danger">{errorMessage(checkIn.error)}</OpNote>}
+      <ErrorNote error={checkIn.error} />
       <OpBtn full disabled={checkIn.isPending} onClick={() => checkIn.mutate()}>
         <MapPin size={17} /> {checkIn.isPending ? 'Đang ghi…' : 'Tôi đã có mặt tại trại'}
       </OpBtn>

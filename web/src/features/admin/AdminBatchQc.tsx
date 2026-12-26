@@ -315,7 +315,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
                 ? 'Phiếu chưa kiểm con nào sẽ được huỷ và trả toàn bộ hạn mức về đơn mua nguồn và Lô.'
                 : 'Phiếu sẽ chốt hoàn tất theo số con đã kiểm thực tế; phần chưa kiểm sẽ được trả về hạn mức để lập phiếu mới.'}
           </OpNote>
-          <Field label="Lý do xử lý" required>
+          <Field name="reason" label="Lý do xử lý" required>
             <TextArea
               rows={2}
               maxLength={300}
@@ -341,7 +341,7 @@ export default function AdminBatchQc({ batch }: { batch: BatchResponse }) {
           <OpNote tone="info">
             Hệ thống sẽ bốc ngẫu nhiên một QC đủ điều kiện (khớp địa bàn nếu đang bật lọc), không xung đột lợi ích và đang trống lịch ở khung giờ này (loại trừ QC hiện tại và QC đã từ chối/quá hạn). QC được bố trí sẽ có hạn xác nhận khẩn trước giờ hẹn.
           </OpNote>
-          <Field label="Lý do bố trí / thay đổi" required hint="Ít nhất 3 ký tự">
+          <Field name="reason" label="Lý do bố trí / thay đổi" required hint="Ít nhất 3 ký tự">
             <TextArea
               rows={2}
               maxLength={300}

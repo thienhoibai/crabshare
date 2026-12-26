@@ -155,11 +155,11 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           onClose={() => setResolving(null)}
         >
           {resolving.decision === 'ApproveLateDelivery' && (
-            <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
+            <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
               <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
             </Field>
           )}
-          <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -178,10 +178,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReopeningPo(null)}
         >
-          <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
+          <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
             <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
           </Field>
-          <Field label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -200,10 +200,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReschedulingPo(null)}
         >
-          <Field label="Ngày giao dự kiến mới" required>
+          <Field name="newExpectedDeliveryDate" label="Ngày giao dự kiến mới" required>
             <Input type="date" max={reschedulingPo.priceValidUntil ?? undefined} value={newExpectedDate} onChange={(e) => setNewExpectedDate(e.target.value)} />
           </Field>
-          <Field label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

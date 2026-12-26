@@ -4,7 +4,7 @@ import { ArrowRight } from '../../shared/ui/icons'
 import { useNavigate, useSearchParams } from 'react-router'
 import { errorMessage, type ApiProblem } from '../../shared/api/http'
 import { OPERATOR_REGISTRATION_PATH, PROFILE_SETUP_PATH, resolveNextPathFor, type Me } from '../../shared/auth/authStore'
-import { Checkbox, Field, Input, OpBtn, OpNote } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, Checkbox, Field, Input, OpBtn } from '../../shared/ui/console'
 import AuthLayout from './AuthLayout'
 import PasswordInput from './PasswordInput'
 import RoleWelcomePicker, { parseRoleParam, roleMetaFor } from './RoleWelcomePicker'
@@ -166,12 +166,12 @@ export default function RegisterPage() {
       </div>
       <p className="auth-role-hint">{selectedOption.requirement}</p>
 
-      <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate>
+      <form className="op-form" onSubmit={submit} onChange={() => setMessage('')} noValidate><FormErrors error={register.error}>
         <div className="op-form__row">
-          <Field {...nameInput.field} label={role === 'Investor' ? 'Họ và tên theo CCCD' : 'Họ và tên'} required>
+          <Field name="fullName" {...nameInput.field} label={role === 'Investor' ? 'Họ và tên theo CCCD' : 'Họ và tên'} required>
             <Input {...nameInput.input} autoComplete="name" required value={fullName} onChange={(e) => setFullName(e.target.value)} />
           </Field>
-          <Field label="Số điện thoại" required htmlFor="register-phone" error={phoneError} descriptionId="register-phone-error">
+          <Field name="phone" label="Số điện thoại" required htmlFor="register-phone" error={phoneError} descriptionId="register-phone-error">
             <Input id="register-phone" name="phone" type="tel" autoComplete="tel" required maxLength={15} value={phone}
               aria-invalid={phoneError ? true : undefined} aria-describedby={phoneError ? 'register-phone-error' : undefined}
               onChange={(e) => { setPhone(e.target.value); setRejectedPhone(null) }} />
@@ -179,10 +179,10 @@ export default function RegisterPage() {
         </div>
 
         <div className="op-form__row">
-          <Field {...emailInput.field} label="Email" required>
+          <Field name="email" {...emailInput.field} label="Email" required>
             <Input {...emailInput.input} type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
           </Field>
-          <Field {...passwordInput.field} label="Mật khẩu" required>
+          <Field name="password" {...passwordInput.field} label="Mật khẩu" required>
             <PasswordInput {...passwordInput.input} autoComplete="new-password" required minLength={8} value={password}
               onChange={(e) => setPassword(e.target.value)} />
           </Field>
@@ -197,12 +197,12 @@ export default function RegisterPage() {
           {termsError && <p id="register-terms-description" className="op-field__error" role={termsBlocked ? 'alert' : undefined}>{termsError}</p>}
         </div>
 
-        {message && <div role="alert"><OpNote tone="danger">{message}</OpNote></div>}
+        {message && <ErrorNote error={register.error} />}
         <OpBtn className="auth-submit" type="submit" full disabled={busy}>
           {register.isPending ? 'Đang tạo tài khoản…' : 'Tạo tài khoản'}
           <ArrowRight size={18} aria-hidden="true" />
         </OpBtn>
-      </form>
+      </FormErrors></form>
       <TermsDialog open={termsOpen} onClose={() => setTermsOpen(false)} onRead={() => { setTermsRead(true); setTerms(true); setTermsBlocked(false); setTermsOpen(false) }} />
     </AuthLayout>
   )

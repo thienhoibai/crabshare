@@ -359,7 +359,7 @@ export default function OrderDetailPage() {
         <OpConfirm title={`Huỷ đơn ${shortCode(o.orderNo)}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
           disabled={cancellationClosed} onConfirm={() => { if (cutoff === null || Date.now() < cutoff) cancel.mutate({ reason: reason.trim() || null }) }} onClose={() => setCancelling(false)}>
           <OpNote tone={cancellationClosed ? 'danger' : consequence.tone}>{cancellationClosed ? cutoffText : consequence.text}</OpNote>
-          <Field label="Lý do huỷ (không bắt buộc)">
+          <Field name="reason" label="Lý do huỷ (không bắt buộc)">
             <TextArea value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>

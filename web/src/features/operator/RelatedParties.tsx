@@ -22,18 +22,18 @@ function AddDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       onConfirm={() => add.mutate({ fullName: fullName.trim(), relation: relation.trim(), idNumber: idNumber.trim(), linkedPartyCode: linkedPartyCode.trim() || null })}
     >
-      <Field label="Họ và tên" required>
+      <Field name="fullName" label="Họ và tên" required>
         <Input value={fullName} maxLength={150} onChange={(e) => setFullName(e.target.value)} />
       </Field>
       <div className="op-form__row">
-        <Field label="Quan hệ" required hint="Vợ, chồng, con, cổ đông…">
+        <Field name="relation" label="Quan hệ" required hint="Vợ, chồng, con, cổ đông…">
           <Input value={relation} maxLength={50} onChange={(e) => setRelation(e.target.value)} />
         </Field>
-        <Field label="Số CCCD" required error={idNumber && !idOk ? 'Từ 6 đến 20 chữ số hoặc chữ cái.' : undefined}>
+        <Field name="idNumber" label="Số CCCD" required error={idNumber && !idOk ? 'Từ 6 đến 20 chữ số hoặc chữ cái.' : undefined}>
           <Input value={idNumber} maxLength={20} inputMode="numeric" autoComplete="off" onChange={(e) => setIdNumber(e.target.value)} />
         </Field>
       </div>
-      <Field label="Mã đối tác trên CrabShare" hint="Nếu người này có tài khoản, hãy điền để hệ thống chặn họ mua cua và biểu quyết ở Lô của bạn.">
+      <Field name="linkedPartyCode" label="Mã đối tác trên CrabShare" hint="Nếu người này có tài khoản, hãy điền để hệ thống chặn họ mua cua và biểu quyết ở Lô của bạn.">
         <Input value={linkedPartyCode} maxLength={10} onChange={(e) => setLinkedPartyCode(e.target.value)} placeholder="DT00000012" />
       </Field>
     </OpConfirm>

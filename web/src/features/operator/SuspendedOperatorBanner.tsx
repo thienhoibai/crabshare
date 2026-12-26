@@ -53,7 +53,7 @@ export default function SuspendedOperatorBanner({ operator }: { operator: Operat
           onClose={() => setOpen(false)}
         >
           {operator.suspensionReason && <OpNote tone="info">Lý do tạm dừng: {operator.suspensionReason}</OpNote>}
-          <Field label="Nội dung giải trình / kháng nghị" required hint="Nêu rõ biện pháp đã khắc phục để Admin xem xét khôi phục.">
+          <Field name="reason" label="Nội dung giải trình / kháng nghị" required hint="Nêu rõ biện pháp đã khắc phục để Admin xem xét khôi phục.">
             <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} autoFocus />
           </Field>
         </OpConfirm>

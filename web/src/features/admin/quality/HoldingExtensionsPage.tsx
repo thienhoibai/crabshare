@@ -40,7 +40,7 @@ function DecisionDialog({ item, approve, onClose }: { item: HoldingExtension; ap
         Thêm {item.days} ngày: từ {formatDate(item.previousEndDate)} đến {formatDate(item.newEndDate)}. Lý do: {item.reason}.
       </p>
       {approve && <p className="rd-muted">Nhà đầu tư và khách đặt trước sẽ được báo ngày đến hạn mới.</p>}
-      <Field label={approve ? 'Ghi chú cho người nuôi' : 'Lý do từ chối'} required={!approve}>
+      <Field name="note" label={approve ? 'Ghi chú cho người nuôi' : 'Lý do từ chối'} required={!approve}>
         <TextArea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

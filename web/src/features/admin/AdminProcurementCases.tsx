@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { OpBadge, OpBtn, OpNote, OpPanel, OpTable, errorMessage, formatDateTime, formatVnd, http, useGet } from '../../shared/ui/console'
+import { ErrorNote, OpBadge, OpBtn, OpNote, OpPanel, OpTable, formatDateTime, formatVnd, http, useGet } from '../../shared/ui/console'
 import { shortCode } from '../../shared/lib/shortCode'
 
 interface CaseSummary {
@@ -216,7 +216,7 @@ function CaseCard({ row, refresh }: { row: CaseSummary; refresh: () => void }) {
           </>
         )}
       </form>
-      {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
+      <ErrorNote error={save.error} />
     </OpPanel>
   )
 }

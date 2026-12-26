@@ -538,14 +538,14 @@ export default function AdminPartyDetail() {
                 )}
                 {!dialog.fixedRole && (
                   <div className="op-form__row">
-                    <Field label="Vai trò đối tác ngoài">
+                    <Field name="roleType" label="Vai trò đối tác ngoài">
                       <Select value={dialog.roleType} onChange={(e) => setDialog({ ...dialog, roleType: e.target.value })}>
                         {availableExternalRoles.map((roleType) => (
                           <option key={roleType} value={roleType}>{label('roleType', roleType)}</option>
                         ))}
                       </Select>
                     </Field>
-                    <Field label="Trạng thái">
+                    <Field name="status" label="Trạng thái">
                       <Select value={dialog.status} onChange={(e) => setDialog({ ...dialog, status: e.target.value })}>
                         {verified && <option value="Active">{label('partyRole', 'Active')}</option>}
                         <option value="Pending">{label('partyRole', 'Pending')}</option>

@@ -49,7 +49,7 @@ function CommandDialog({ device, boxCodes, onCommandSent, onClose }: {
     >
       <RadioCards<Command> value={commandType} onChange={setCommandType} options={COMMANDS} />
       {commandType === 'ScanBox' && (
-        <Field label="Hộp cần quét" required>
+        <Field name="boxCode" label="Hộp cần quét" required>
           {boxCodes?.length ? (
             <Select value={boxCode} onChange={(e) => setBoxCode(e.target.value)}>
               <option value="">Chọn hộp</option>
@@ -91,22 +91,22 @@ function CalibrationDialog({ device, onClose }: { device: DeviceResponse; onClos
         kind, performedAt: performedAt ? new Date(performedAt).toISOString() : null, errorG: kind === 'scale' ? errorG : null, note: note.trim() || null,
       })}
     >
-      <Field label="Hạng mục" required>
+      <Field name="kind" label="Hạng mục" required>
         <Select value={kind} onChange={(e) => setKind(e.target.value)}>
           {calibrationKinds.map((k) => <option key={k.value} value={k.value}>{k.label}</option>)}
         </Select>
       </Field>
       {kind === 'scale' && (
-        <Field label="Sai số với quả cân chuẩn" required hint="Đạt khi không quá 0,5 g" error={errorGMsg}>
+        <Field name="errorG" label="Sai số với quả cân chuẩn" required hint="Đạt khi không quá 0,5 g" error={errorGMsg}>
           <DecimalInput unit="g" value={errorG} onChange={setErrorG} maxLength={6} />
         </Field>
       )}
       {failing && <OpNote tone="danger">Sai số quá 0,5 g: lần này được ghi là không đạt.</OpNote>}
-      <Field label="Cách làm và kết quả" required={kind !== 'scale'}>
+      <Field name="note" label="Cách làm và kết quả" required={kind !== 'scale'}>
         <TextArea rows={2} value={note} maxLength={500} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <OpMore label="Làm vào lúc khác">
-        <Field label="Thời điểm hiệu chuẩn" error={performedAtMsg}>
+        <Field name="performedAt" label="Thời điểm hiệu chuẩn" error={performedAtMsg}>
           <Input type="datetime-local" value={performedAt} max={nowLocal} onChange={(e) => setPerformedAt(e.target.value)} aria-label="Thời điểm hiệu chuẩn" />
         </Field>
       </OpMore>
@@ -156,7 +156,7 @@ function ScheduleDialog({ device, onClose }: { device: DeviceResponse; onClose: 
       <RadioCards<'off' | 'on'> value={mode} onChange={setMode} options={SCHEDULE_MODES} />
       {enabled && (
         <>
-          <Field label="Khung giờ quét hằng ngày (tối đa 6 khung giờ)">
+          <Field name="times" label="Khung giờ quét hằng ngày (tối đa 6 khung giờ)">
             <span className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
               {times.length === 0 ? (
                 <small className="rd-muted">Chưa chọn khung giờ nào.</small>
