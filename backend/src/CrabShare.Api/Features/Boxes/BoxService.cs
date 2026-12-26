@@ -124,7 +124,9 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 .OrderByDescending(a => a.AllocatedAt)
                 .Select(a => new { a.BatchId, a.Batch.BatchCode, a.AllocatedAt }).FirstOrDefault(),
         });
-        return await assigned.OrderBy(b => b.Slot.SlotCode).Select(b => new BoxResponse(b.Slot.SlotCode, b.Slot.Status,
+        // Gõ "4" thì hộp số 4 đứng đầu, rồi mới tới 14, 24, 40…
+        var exact = query.Search?.Trim();
+        return await assigned.OrderBy(b => b.Slot.SlotCode == exact ? 0 : 1).ThenBy(b => b.Slot.SlotCode).Select(b => new BoxResponse(b.Slot.SlotCode, b.Slot.Status,
             b.Slot.RowCode, b.Slot.RackNo, b.Slot.TierNo, b.Slot.ColumnNo,
             b.Allocation == null ? null : b.Allocation.BatchCode,
             b.Allocation == null ? null : db.Evidences.Where(e => e.SlotId == b.Slot.SlotId
@@ -134,6 +136,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 .Select(e => new BoxEvidenceResponse(e.EvidenceRecordId, e.ReceivedAt, e.ReviewStatus)).FirstOrDefault())).ToPagedAsync(paging, ct);
     }
 
+    /// <summary>Toàn bộ sơ đồ trong một lần tải, giữ cho app điện thoại. Web dùng bản chia trang theo kệ ở <see cref="RackPageAsync"/>.</summary>
     public async Task<BoxLayoutResponse> LayoutAsync(string? batchCode, CancellationToken ct)
     {
         var member = await MemberAsync(false, ct);
@@ -141,196 +144,19 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
             .Where(o => o.OperatorId == member.OperatorId)
             .Select(o => o.ApprovedSlotCapacity)
             .SingleAsync(ct);
-
-        long? filterBatchId = null;
-        if (!string.IsNullOrWhiteSpace(batchCode))
-        {
-            var trimmed = batchCode.Trim();
-            var batch = await db.Batches.AsNoTracking()
-                .Where(b => b.OperatorId == member.OperatorId && b.BatchCode == trimmed)
-                .Select(b => new { b.BatchId })
-                .SingleOrDefaultAsync(ct)
-                ?? throw new NotFoundException("batch.not_found", "Không tìm thấy Lô.");
-            filterBatchId = batch.BatchId;
-        }
-
-        var slots = await db.PhysicalSlots.AsNoTracking()
-            .Where(s => s.OperatorId == member.OperatorId)
-            .ToListAsync(ct);
-
-        var version = ComputeLayoutVersion(slots);
-        if (slots.Count == 0)
-            return new BoxLayoutResponse(approvedCapacity, version, new BoxLayoutStats(0, 0, 0, 0, 0, 0, 0, 0), []);
-
-        var slotIds = slots.Select(s => s.SlotId).ToList();
-
-        var allocations = await db.SlotAllocations.AsNoTracking()
-            .Where(a => slotIds.Contains(a.SlotId) && a.ReleasedAt == null
-                && ActiveHoldingStatuses.Contains(a.Batch.Status))
-            .Select(a => new { a.SlotId, a.BatchId, a.Batch.BatchCode, a.AllocatedAt })
-            .ToListAsync(ct);
-        var allocMap = allocations
-            .GroupBy(a => a.SlotId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.AllocatedAt).First());
-
-        var openCrabs = await db.BoxAssignments.AsNoTracking()
-            .Where(a => slotIds.Contains(a.SlotId) && a.LeftAt == null)
-            .Join(db.CrabUnits, a => a.CrabUnitId, c => c.CrabUnitId, (a, c) => new
-            {
-                a.SlotId,
-                a.BatchId,
-                c.CrabCode,
-                c.Condition,
-                c.ReceivedWeightG,
-                c.InventoryStatus,
-                a.AssignedAt,
-            })
-            .Join(db.Batches, x => x.BatchId, b => b.BatchId, (x, b) => new
-            {
-                x.SlotId,
-                x.BatchId,
-                b.BatchCode,
-                x.CrabCode,
-                x.Condition,
-                x.ReceivedWeightG,
-                x.InventoryStatus,
-                x.AssignedAt,
-            })
-            .ToDictionaryAsync(x => x.SlotId, ct);
-
-        var farmBatches = await db.Batches.AsNoTracking()
-            .Where(b => b.OperatorId == member.OperatorId)
-            .Select(b => new { b.BatchId, b.BatchCode, b.Status })
-            .ToDictionaryAsync(b => b.BatchId, ct);
-        var activeBatchIds = farmBatches.Values
-            .Where(b => ActiveHoldingStatuses.Contains(b.Status))
-            .Select(b => b.BatchId)
-            .ToHashSet();
-
-        // Cua đã chết chưa thả bù (thuộc Lô đang chọn hoặc các Lô đang hoạt động).
-        var deadTargetBatchIds = filterBatchId is { } fb ? new HashSet<long> { fb } : activeBatchIds;
-        var deadCrabIds = deadTargetBatchIds.Count == 0
-            ? []
-            : await db.CrabUnits.AsNoTracking()
-                .Where(c => deadTargetBatchIds.Contains(c.BatchId)
-                    && c.InventoryStatus == "Dead"
-                    && !db.CrabUnits.Any(r => r.ReplacesCrabUnitId == c.CrabUnitId))
-                .Select(c => new { c.CrabUnitId, c.CrabCode, c.BatchId })
-                .ToListAsync(ct);
-
-        var deadBySlot = new Dictionary<long, (string CrabCode, long BatchId, string BatchCode)>();
-        if (deadCrabIds.Count > 0)
-        {
-            var deadIds = deadCrabIds.Select(d => d.CrabUnitId).ToList();
-            var deadMeta = deadCrabIds.ToDictionary(d => d.CrabUnitId);
-            var deadAssignments = await db.BoxAssignments.AsNoTracking()
-                .Where(a => deadIds.Contains(a.CrabUnitId))
-                .Select(a => new { a.CrabUnitId, a.SlotId, a.AssignedAt })
-                .ToListAsync(ct);
-            foreach (var g in deadAssignments.GroupBy(a => a.CrabUnitId))
-            {
-                var latest = g.OrderByDescending(x => x.AssignedAt).First();
-                var meta = deadMeta[g.Key];
-                deadBySlot[latest.SlotId] = (meta.CrabCode, meta.BatchId, farmBatches[meta.BatchId].BatchCode);
-            }
-        }
-
-        // Hộp đã thu hoạch trong Lô đang chọn hoặc Lô đang hoạt động.
-        var closedTargetBatchIds = filterBatchId is { } fb2 ? new HashSet<long> { fb2 } : activeBatchIds;
-        var latestClosed = closedTargetBatchIds.Count == 0
-            ? new Dictionary<long, (long SlotId, string? LeaveReason, DateTimeOffset AssignedAt, long BatchId)>()
-            : (await db.BoxAssignments.AsNoTracking()
-                .Where(a => slotIds.Contains(a.SlotId) && a.LeftAt != null && closedTargetBatchIds.Contains(a.BatchId))
-                .Select(a => new { a.SlotId, a.LeaveReason, a.AssignedAt, a.BatchId })
-                .ToListAsync(ct))
-                .GroupBy(a => a.SlotId)
-                .ToDictionary(
-                    g => g.Key,
-                    g =>
-                    {
-                        var x = g.OrderByDescending(i => i.AssignedAt).First();
-                        return (x.SlotId, x.LeaveReason, x.AssignedAt, x.BatchId);
-                    });
-
-        // Ảnh mới nhất theo slot và allocation đang mở.
-        var evidenceRows = await db.Evidences.AsNoTracking()
-            .Where(e => e.SlotId != null && slotIds.Contains(e.SlotId.Value)
-                && e.MediaType == "Photo" && (e.Source == "InAppCapture" || e.Source == "FarmApi"))
-            .Select(e => new { SlotId = e.SlotId!.Value, e.BatchId, e.EvidenceRecordId, e.ReceivedAt, e.ReviewStatus })
-            .ToListAsync(ct);
-        var evidenceMap = new Dictionary<long, BoxEvidenceResponse>();
-        foreach (var g in evidenceRows.GroupBy(e => e.SlotId))
-        {
-            if (!allocMap.TryGetValue(g.Key, out var alloc)) continue;
-            var latest = g.Where(e => e.BatchId == alloc.BatchId && e.ReceivedAt >= alloc.AllocatedAt)
-                .OrderByDescending(e => e.ReceivedAt)
-                .ThenByDescending(e => e.EvidenceRecordId)
-                .FirstOrDefault();
-            if (latest is not null)
-                evidenceMap[g.Key] = new BoxEvidenceResponse(latest.EvidenceRecordId, latest.ReceivedAt, latest.ReviewStatus);
-        }
-
+        var batch = await FilterBatchAsync(member.OperatorId, batchCode, ct);
+        var slots = await FarmSlotsAsync(member.OperatorId, ct);
+        var states = await StatesAsync(member.OperatorId, slots, batch?.Id, ct);
+        var photos = await LatestPhotosAsync(slots.Select(s => s.SlotId), ct);
         var items = slots
             .OrderBy(s => s.RowCode ?? "~", StringComparer.OrdinalIgnoreCase)
             .ThenBy(s => s.RackNo ?? short.MaxValue)
             .ThenBy(s => s.TierNo ?? short.MaxValue)
             .ThenBy(s => s.ColumnNo ?? short.MaxValue)
             .ThenBy(s => s.SlotCode, StringComparer.OrdinalIgnoreCase)
-            .Select(s =>
-            {
-                var publicCode = PublicSlotCode(s.SlotCode);
-                allocMap.TryGetValue(s.SlotId, out var alloc);
-                openCrabs.TryGetValue(s.SlotId, out var crab);
-                var hasDead = deadBySlot.TryGetValue(s.SlotId, out var dead);
-
-                string phase;
-                if (s.Status == "Maintenance")
-                    phase = "Maintenance";
-                else if (crab is not null)
-                    phase = crab.InventoryStatus is "Graded" or "Allocated" ? "Graded" : "Growing";
-                else if (hasDead)
-                    phase = "Dead";
-                else if (latestClosed.TryGetValue(s.SlotId, out var closed) && closed.LeaveReason == "Harvested" && (alloc is null || alloc.BatchId == closed.BatchId))
-                    phase = "Harvested";
-                else if (s.Status == "Occupied")
-                    phase = "Growing";
-                else if (publicCode is null)
-                    phase = "Unnumbered";
-                else
-                    phase = "Empty";
-
-                var itemBatchCode = crab?.BatchCode ?? alloc?.BatchCode ?? (hasDead ? dead.BatchCode : null);
-                return new BoxLayoutItemResponse(
-                    s.SlotId,
-                    publicCode,
-                    s.Status,
-                    phase,
-                    s.RowCode,
-                    s.RackNo,
-                    s.TierNo,
-                    s.ColumnNo,
-                    itemBatchCode,
-                    crab?.CrabCode,
-                    crab?.Condition,
-                    crab?.ReceivedWeightG,
-                    crab?.AssignedAt,
-                    hasDead ? dead.CrabCode : null,
-                    evidenceMap.GetValueOrDefault(s.SlotId),
-                    s.RackName);
-            })
+            .Select(s => ToItem(s, states[s.SlotId], photos.GetValueOrDefault(s.SlotId)))
             .ToList();
-
-        var stats = new BoxLayoutStats(
-            Total: items.Count,
-            Numbered: items.Count(i => i.SlotCode is not null),
-            Unnumbered: items.Count(i => i.SlotCode is null),
-            Occupied: items.Count(i => i.Status == "Occupied"),
-            Available: items.Count(i => i.Status == "Available"),
-            Maintenance: items.Count(i => i.Status == "Maintenance"),
-            DeadWaitingRestock: items.Count(i => i.Phase == "Dead"),
-            Harvested: items.Count(i => i.Phase == "Harvested"));
-
-        return new BoxLayoutResponse(approvedCapacity, version, stats, items);
+        return new BoxLayoutResponse(approvedCapacity, ComputeLayoutVersion(slots), StatsOf(slots, states), items);
     }
 
     // Khóa hộ nuôi trước khi đếm sức chứa để hai yêu cầu tạo hộp không cùng vượt hạn mức.
