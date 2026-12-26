@@ -1,7 +1,9 @@
 /* Danh sách quyết toán của Quản trị (/admin/settlements): Lô đang bán, chờ quyết toán, đang quyết toán, đã đóng;
    xem điều kiện còn thiếu và tính bảng nháp lần đầu. Các bước sau bảng nháp nằm ở trang chi tiết. */
-import type { AdminSettlementSummary, CalculateSettlementRequest, PaymentInstructionResponse } from '../src/shared/api/api.gen'
-import { expect, reply, signIn, test, vnd, type Page } from './support/app'
+import type {
+  AdminSettlementSummary, CalculateSettlementRequest, MatchContributionOption, PaymentInstructionResponse, UnmatchedTransactionResponse,
+} from '../src/shared/api/api.gen'
+import { daysFromNow, expect, reply, signIn, test, vnd, type Page } from './support/app'
 import { draftSettlement, mockAdmin, sellingReadiness, settlements, shownDateTime } from './support/admin'
 import { instructionListReply, listReply, settlementListReply } from './support/lists'
 
@@ -60,22 +62,34 @@ test.beforeEach(async ({ page, api }) => {
   await signIn(page, 'PlatformAdmin')
 })
 
+const UNMATCHED = '/api/admin/payments/unmatched'
+
+/** Một giao dịch tiền vào chưa khớp. */
+const moneyIn = (transactionId: number, over: Partial<UnmatchedTransactionResponse> = {}): UnmatchedTransactionResponse => ({
+  transactionId, providerTxnId: `FT26341${transactionId}`, batchCode: selling.batchCode, amount: 5_000_000, content: 'gop von nuoi cua',
+  matchStatus: 'Unmatched', occurredAt: '2026-12-07T01:00:00Z', receivedAt: '2026-12-07T01:00:00Z',
+  paymentRequestReference: null, paymentRequestStatus: null, paymentRequestAmount: null, ...over,
+})
+
+/** Hai người đang giữ chỗ cùng một số tiền trong cùng một Lô. */
+const holders: MatchContributionOption[] = [
+  { contributionId: 501, investorName: 'Lê Minh Khôi', amount: 5_000_000, reservedAt: daysFromNow(-0.01), expiresAt: daysFromNow(0.01) },
+  { contributionId: 502, investorName: 'Ngô Thu Trang', amount: 5_000_000, reservedAt: daysFromNow(-0.005), expiresAt: daysFromNow(0.015) },
+]
+
 test('Admin xem trước khoản 1 đồng, xác nhận ghép rồi mở đúng bảng quyết toán', async ({ page, api }) => {
-  const base = '/api/admin/payments/unmatched'
-  const txn = {
-    transactionId: 82, providerTxnId: 'BS-82', batchCode: 'QT-82', amount: 1, content: 'Bổ sung',
-    matchStatus: 'Unmatched', occurredAt: '2026-12-07T01:00:00Z', receivedAt: '2026-12-07T01:00:00Z',
-    paymentRequestReference: null, paymentRequestStatus: null, paymentRequestAmount: null,
-  }
+  const base = UNMATCHED
+  const txn = moneyIn(82, { providerTxnId: 'BS-82', batchCode: 'QT-82', amount: 1, content: 'Bổ sung' })
   let matched = false
   api.get(base, listReply(() => matched ? [] : [txn]))
+  api.get(`${base}/82/contributions`, [])
   api.get(`${base}/82/orders`, [{ orderNo: 'OD82', totalAmount: 2880000, matchedAmount: 2879999 }])
   api.post(`${base}/82/match`, () => { matched = true; return { orderNo: 'OD82', settlementId: 31 } })
   await page.goto('/admin/finance?tab=unmatched')
-  const open = page.getByRole('button', { name: 'Đối soát', exact: true })
+  const open = page.getByRole('button', { name: 'Ghép tiền', exact: true })
   await open.click()
-  const dialog = page.getByRole('dialog', { name: 'Đối soát tiền vào' })
-  await expect(dialog.getByLabel('Đơn cần ghép')).toHaveValue('OD82')
+  const dialog = page.getByRole('dialog', { name: 'Ghép tiền' })
+  await expect(dialog.getByLabel('Khoản cần ghép')).toHaveValue('OD82')
   await expect(dialog).toContainText(vnd(2879999))
   await dialog.getByText('Đóng', { exact: true }).click()
   expect(api.writes()).toEqual([])
@@ -84,6 +98,145 @@ test('Admin xem trước khoản 1 đồng, xác nhận ghép rồi mở đúng 
   await expect(page.getByText('Mọi giao dịch tiền vào đều đã khớp')).toBeVisible()
   await expect(page.getByRole('link', { name: 'Mở bảng quyết toán' })).toHaveAttribute('href', '/admin/settlements/31')
   expect(api.sent('POST', `${base}/82/match`).map(c => c.body)).toEqual([{ orderNo: 'OD82' }])
+})
+
+test('hai người góp cùng số tiền: Admin phải tự chọn người và ghi căn cứ mới ghép được', async ({ page, api }) => {
+  let matched = false
+  api.get(UNMATCHED, listReply(() => matched ? [] : [moneyIn(90)]))
+  api.get(`${UNMATCHED}/90/contributions`, holders)
+  api.get(`${UNMATCHED}/90/orders`, [{ orderNo: 'OD90', totalAmount: 9_000_000, matchedAmount: 4_000_000 }])
+  api.post(`${UNMATCHED}/90/match-contribution`, () => { matched = true; return { investorName: 'Ngô Thu Trang', amount: 5_000_000, confirmed: false } })
+  await page.goto('/admin/finance?tab=unmatched')
+  await page.getByRole('button', { name: 'Ghép tiền', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ghép tiền' })
+  const pick = dialog.getByLabel('Khoản cần ghép')
+  const confirm = dialog.getByRole('button', { name: 'Xác nhận ghép' })
+
+  // Khoản góp đứng trước đơn bán; chưa chọn sẵn ai.
+  const [first, second] = holders
+  await expect(pick.locator('option')).toHaveText([
+    'Chọn khoản cần ghép',
+    `${first.investorName} · ${vnd(first.amount)} · giữ chỗ tới ${await shownDateTime(page, first.expiresAt)}`,
+    `${second.investorName} · ${vnd(second.amount)} · giữ chỗ tới ${await shownDateTime(page, second.expiresAt)}`,
+    'Đơn OD90',
+  ])
+  await expect(pick).toHaveValue('')
+  await expect(confirm).toBeDisabled()
+
+  await pick.selectOption({ index: 2 })
+  await expect(dialog.getByRole('definition')).toHaveText([
+    second.investorName, vnd(second.amount), await shownDateTime(page, second.reservedAt), await shownDateTime(page, second.expiresAt),
+  ])
+  await expect(confirm).toBeDisabled()
+  const note = dialog.getByLabel('Căn cứ ghép')
+  await note.fill('  abcd  ')
+  await expect(confirm).toBeDisabled()
+  await note.fill('  Có biên lai chuyển khoản  ')
+  await confirm.click()
+
+  await expect(dialog).toHaveCount(0)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ghép' }))
+    .toHaveText(`Đã ghép ${vnd(5_000_000)} vào khoản góp của Ngô Thu Trang. Khoản góp đang chờ đủ chữ ký.`)
+  await expect(page.getByText('Mọi giao dịch tiền vào đều đã khớp')).toBeVisible()
+  expect(api.sent('POST', `${UNMATCHED}/90/match-contribution`).map((c) => c.body)).toEqual([{ contributionId: 502, note: 'Có biên lai chuyển khoản' }])
+  expect(api.writes()).toEqual([`POST ${UNMATCHED}/90/match-contribution`])
+})
+
+test('khoản góp vừa hết giữ chỗ: lỗi ở lại trong hộp, giao dịch còn đó, chọn được người khác', async ({ page, api }) => {
+  api.get(UNMATCHED, listReply([moneyIn(91)]))
+  api.get(`${UNMATCHED}/91/contributions`, holders)
+  api.get(`${UNMATCHED}/91/orders`, [])
+  const expired = 'Khoản góp đã hết thời gian giữ chỗ. Hãy hoàn tiền cho người chuyển.'
+  api.post(`${UNMATCHED}/91/match-contribution`, ({ body }) => (body as { contributionId: number }).contributionId === 501
+    ? reply(422, { status: 422, code: 'payment.contribution_expired', detail: expired })
+    : { investorName: 'Ngô Thu Trang', amount: 5_000_000, confirmed: true })
+  await page.goto('/admin/finance?tab=unmatched')
+  const open = page.getByRole('row').filter({ hasText: 'gop von nuoi cua' }).getByRole('button', { name: 'Ghép tiền' })
+  await open.click()
+  const dialog = page.getByRole('dialog', { name: 'Ghép tiền' })
+  const pick = dialog.getByLabel('Khoản cần ghép')
+  const confirm = dialog.getByRole('button', { name: 'Xác nhận ghép' })
+  await pick.selectOption({ index: 1 })
+  await dialog.getByLabel('Căn cứ ghép').fill('Có biên lai chuyển khoản')
+  await confirm.click()
+  await expect(dialog.getByText(expired)).toBeVisible()
+  await dialog.getByText('Đóng', { exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ghép' })).toHaveCount(0)
+
+  // Mở lại từ đúng dòng đó; đổi sang người khác thì câu báo lỗi cũ mất.
+  await open.click()
+  await pick.selectOption({ index: 1 })
+  await dialog.getByLabel('Căn cứ ghép').fill('Có biên lai chuyển khoản')
+  await confirm.click()
+  await expect(dialog.getByText(expired)).toBeVisible()
+  await pick.selectOption({ index: 2 })
+  await expect(dialog.getByText(expired)).toHaveCount(0)
+  await confirm.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ghép' })).toContainText('Khoản góp đã được xác nhận.')
+  expect(api.sent('POST', `${UNMATCHED}/91/match-contribution`).map((c) => (c.body as { contributionId: number }).contributionId)).toEqual([501, 501, 502])
+})
+
+test('không có gì để ghép thì chỉ sang Hoàn tiền; danh sách không tải được thì báo lỗi, không báo trống', async ({ page, api }) => {
+  api.get(UNMATCHED, listReply([moneyIn(92)]))
+  api.get(`${UNMATCHED}/92/contributions`, [])
+  api.get(`${UNMATCHED}/92/orders`, () => reply(500, { status: 500, detail: 'Máy chủ đang bận.' }))
+  await page.goto('/admin/finance?tab=unmatched')
+  await page.getByRole('button', { name: 'Ghép tiền', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Ghép tiền' })
+  await expect(dialog.getByText('Máy chủ đang bận.')).toBeVisible()
+  await expect(dialog).not.toContainText('Lô này không có khoản góp hay đơn nào')
+  await expect(dialog.getByRole('button', { name: 'Xác nhận ghép' })).toBeDisabled()
+
+  api.get(`${UNMATCHED}/92/orders`, [])
+  await dialog.getByRole('button', { name: 'Thử lại' }).click()
+  await expect(dialog).toContainText(`Lô này không có khoản góp hay đơn nào đang chờ đúng ${vnd(5_000_000)}.`)
+  await expect(dialog).toContainText('bấm “Hoàn tiền”')
+  await expect(dialog.getByRole('button', { name: 'Xác nhận ghép' })).toBeDisabled()
+  expect(api.writes()).toEqual([])
+})
+
+test('hoàn tiền: ghi lý do, lập lệnh hoàn rồi chỉ sang tab Lệnh chi để gửi', async ({ page, api }) => {
+  let refunded = false
+  const txn = moneyIn(93)
+  api.get(UNMATCHED, listReply(() => [refunded ? { ...txn, matchStatus: 'LatePayment' } : txn]))
+  api.post(`${UNMATCHED}/93/refund`, () => { refunded = true; return { instructionId: 700, amount: 5_000_000 } })
+  api.get('/api/admin/payment-instructions', instructionListReply([
+    payout(700, 'Created', { type: 'Refund', beneficiary: null, settlementLineId: null, note: `Hoàn giao dịch ${txn.providerTxnId}` }),
+    payout(701, 'Created', { type: 'Disbursement', beneficiary: null }),
+  ]))
+  await page.goto('/admin/finance?tab=unmatched')
+  await page.getByRole('button', { name: 'Hoàn tiền', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Hoàn tiền' })
+  await expect(dialog.getByRole('definition')).toHaveText(['gop von nuoi cua', txn.providerTxnId, vnd(5_000_000)])
+  await expect(dialog).toContainText('Tiền về đúng tài khoản đã chuyển')
+  const confirm = dialog.getByRole('button', { name: 'Xác nhận hoàn' })
+  await expect(confirm).toBeDisabled()
+  const reason = dialog.getByLabel('Lý do hoàn')
+  await reason.fill('  sai  ')
+  await expect(confirm).toBeDisabled()
+  await reason.fill('  Sai nội dung, quá hạn giữ chỗ  ')
+  await confirm.click()
+
+  const done = page.getByRole('status').filter({ hasText: 'Đã lập lệnh hoàn' })
+  await expect(done).toContainText(`Đã lập lệnh hoàn ${vnd(5_000_000)}`)
+  expect(api.sent('POST', `${UNMATCHED}/93/refund`).map((c) => c.body)).toEqual([{ note: 'Sai nội dung, quá hạn giữ chỗ' }])
+  expect(api.writes()).toEqual([`POST ${UNMATCHED}/93/refund`])
+
+  // Lệnh hoàn không có tên người nhận: ghi rõ tiền về tài khoản đã chuyển.
+  const link = done.getByRole('link')
+  await expect(link).toHaveAttribute('href', '/admin/finance?type=Refund')
+  await link.click()
+  await expect(page.getByRole('row').filter({ hasText: 'Số 700' })).toContainText('Tài khoản đã chuyển tiền')
+  await expect(page.getByRole('row').filter({ hasText: 'Số 701' })).toHaveCount(0)
+})
+
+test('giao dịch đã có lệnh hoàn thì không còn nút ghép hay hoàn', async ({ page, api }) => {
+  api.get(UNMATCHED, listReply([moneyIn(94), moneyIn(95, { matchStatus: 'LatePayment', content: 'tien ve tre' })]))
+  await page.goto('/admin/finance?tab=unmatched')
+  await expect(page.getByRole('row').filter({ hasText: 'gop von nuoi cua' }).getByRole('button')).toHaveText(['Ghép tiền', 'Hoàn tiền'])
+  const late = page.getByRole('row').filter({ hasText: 'tien ve tre' })
+  await expect(late).toContainText('Sẽ hoàn')
+  await expect(late.getByRole('button')).toHaveCount(0)
 })
 
 test('mỗi Lô hiện trạng thái, bảng quyết toán, doanh thu thực thu, góp ý và đúng một việc kế tiếp', async ({ page, api }) => {

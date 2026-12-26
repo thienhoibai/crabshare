@@ -2563,6 +2563,25 @@ export interface ManualCalibrationRequest {
   note?: string | null
 }
 
+export interface MatchContributionOption {
+  contributionId: number
+  investorName: string
+  amount: number
+  reservedAt: string
+  expiresAt: string
+}
+
+export interface MatchContributionRequest {
+  contributionId?: number
+  note: string
+}
+
+export interface MatchedContributionResponse {
+  investorName: string
+  amount: number
+  confirmed: boolean
+}
+
 export interface MatchedOrderResponse {
   orderNo: string
   settlementId: number | null
@@ -4127,6 +4146,15 @@ export interface ReconcileSeedRecoveryRequest {
   providerTransactionId?: number | null
   authorizedOffsetVnd?: number | null
   note?: string | null
+}
+
+export interface RefundedTransactionResponse {
+  instructionId: number
+  amount: number
+}
+
+export interface RefundTransactionRequest {
+  note: string
 }
 
 export interface RefuseDeliveryRequest {
