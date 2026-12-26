@@ -630,7 +630,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-08). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-09). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>

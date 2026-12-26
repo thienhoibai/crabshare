@@ -114,7 +114,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V118: mẫu có địa chỉ, điện thoại hai Bên
+        Assert.Equal("CT-2026-09", draft.TemplateVersion); // V122: mẫu có địa chỉ, điện thoại hai Bên
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -672,7 +672,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             var preview = (await response.Content.ReadFromJsonAsync<ContractPreviewContentResponse>())!;
             Assert.Equal(code, preview.BatchCode);
             Assert.Equal("BẢN NHÁP", preview.ContractNo);
-            Assert.Equal("CT-2026-08", preview.TemplateVersion);
+            Assert.Equal("CT-2026-09", preview.TemplateVersion);
             Assert.Contains("{{batch.title}}", preview.TemplateMarkdown);
             Assert.Contains("[[chu_ky]]", preview.TemplateMarkdown);
             Assert.Equal("Lô nháp xem hợp đồng", preview.Values["batch.title"]);
@@ -710,7 +710,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var owner = await OperatorMemberAsync("Owner");
         var preview = await owner.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content");
         Assert.NotNull(preview);
-        Assert.Equal("CT-2026-08", preview!.TemplateVersion);
+        Assert.Equal("CT-2026-09", preview!.TemplateVersion);
         Assert.Contains("TÓM TẮT ĐIỀU KHOẢN THƯƠNG MẠI CỐT LÕI", preview.TemplateMarkdown);
         Assert.DoesNotContain("Bên A được góp thêm tiền như một nhà đầu tư thông thường", preview.TemplateMarkdown);
         Assert.DoesNotContain("Được góp tiền vào Lô và hưởng quyền như nhà đầu tư", preview.TemplateMarkdown);
@@ -722,16 +722,16 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     }
 
     [Fact]
-    public async Task Ct2026_08_hash_passes_and_formats_ras_v2_tiers_buyer_fallback_crab_type_and_verified_payout()
+    public async Task Ct2026_09_hash_passes_and_formats_ras_v2_tiers_buyer_fallback_crab_type_and_verified_payout()
     {
         long isolatedOperatorId;
         var batchCode = $"TV-{Guid.NewGuid():N}"[..20];
         var now = DateTimeOffset.UtcNow;
         await using (var db = fixture.OpenDb())
         {
-            var ct08 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-08");
+            var ct09 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-09");
             var ct07 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-07");
-            Assert.Equal("Active", ct08.Status);
+            Assert.Equal("Active", ct09.Status);
             Assert.Equal("Retired", ct07.Status);
 
             var farm = new Operator
@@ -772,9 +772,9 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var dbScoped = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
         var service = scope.ServiceProvider.GetRequiredService<ContractService>();
 
-        var activeTemplate = await dbScoped.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == "CT-2026-08");
+        var activeTemplate = await dbScoped.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == "CT-2026-09");
         var raw = templates.Read(activeTemplate.VersionCode, activeTemplate.ContentHash);
-        Assert.Contains("Mẫu: CT-2026-08", raw);
+        Assert.Contains("Mẫu: CT-2026-09", raw);
         Assert.DoesNotContain("batch.sale_days", raw);
         Assert.Contains("{{batch.sale_period}}", raw);
         Assert.Contains("Giá sàn xả lô cuối vụ & Đầu ra", raw);

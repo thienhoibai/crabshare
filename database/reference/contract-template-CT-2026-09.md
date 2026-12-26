@@ -4,7 +4,7 @@
 
 # HỢP ĐỒNG HỢP TÁC KINH DOANH NUÔI CUA THEO LÔ
 ^ (Hợp đồng hợp tác giữa các nhà đầu tư trong nước, không thành lập pháp nhân)
-^ Số: {{contract.no}} · Lô: {{batch.batch_code}} · Mẫu: CT-2026-08
+^ Số: {{contract.no}} · Lô: {{batch.batch_code}} · Mẫu: CT-2026-09
 
 Căn cứ Bộ luật Dân sự số 91/2015/QH13, các Điều 504 đến 512 về hợp đồng hợp tác;
 Căn cứ Luật Đầu tư số 143/2025/QH15 và Nghị định số 96/2026/NĐ-CP quy định chi tiết và hướng dẫn thi hành một số điều của Luật Đầu tư, về đầu tư theo hình thức hợp đồng hợp tác kinh doanh giữa các nhà đầu tư trong nước;
