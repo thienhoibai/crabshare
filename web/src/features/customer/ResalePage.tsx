@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useLocation } from 'react-router'
 import type { PartySiteResponse, WholesaleLot } from '../../shared/api/api.gen'
-import { Money, OpBadge, OpBtn, OpEmpty, OpHeading, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
+import { Money, OpBtn, OpEmpty, OpHeading, OpPanel, QueryView, formatDate, useGet, useSend } from '../../shared/ui/console'
 import { BuyerApprovalNote, useBlockedBuyer } from './BuyerApproval'
 import { PayBox, type PayStart } from './PayBox'
 import { orderHref } from './customerData'
@@ -10,7 +10,7 @@ import { WholesaleOffer } from './WholesaleOffer'
 import './resale.css'
 import { shortCode } from '../../shared/lib/shortCode'
 
-type Pack = { code: string; trancheId: number; seq: number; batchCode: string; title: string; count: number; kg: number; original: number; total: number; earliestDispatchDate: string | null }
+type Pack = { code: string; trancheId: number; seq: number; batchCode: string; title: string; count: number; kg: number; total: number; earliestDispatchDate: string | null }
 type Receipt = { orderNo: string; sourceCode: string; status: string; total: number; address: string; pendingRefund: number; paidRefund: number; payment: PayStart; hasTranches: boolean }
 type Selection = { trancheId: number; receiveAt: string | null }
 const vietnamInput = (at: number) => new Date(at + 7 * 3600000).toISOString().slice(0, 16)
@@ -46,7 +46,7 @@ function Offer({ packages, sites, blocked }: { packages: Pack[]; sites: PartySit
             : <label>Giờ nhận (giờ Việt Nam) <input className="op-input op-input--sm" type="datetime-local" value={chosen[p.trancheId]} min={minimumTime(p)}
                 onChange={e => setChosen({ ...chosen, [p.trancheId]: e.target.value })} /></label>}
         </div>}</div>
-      <div className="resale-price"><OpBadge tone="ok">Giảm 20%</OpBadge><del><Money value={p.original} /></del><strong><Money value={p.total} /></strong></div>
+      <div className="resale-price"><strong><Money value={p.total} /></strong></div>
     </div>)}
     {selected.length > 0 && <div className="resale-address">
       {address.element}

@@ -47,7 +47,7 @@ function Checkout({ lot, wanted, sites, blocked }: { lot: WholesaleLot; wanted: 
   const problem = !wanted.length ? 'Bạn chưa chọn số con.'
     : known.length < wanted.length ? 'Lô đã thay đổi, hãy chọn lại số con.'
     : short ? `${nameOf(short.item)} chỉ còn ${short.item.available} con.`
-    : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
+    : quantityProblem(crabs, lot)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: !problem })
   const earliest = Date.parse(lot.earliestReceiveAt)
   const latest = lot.maxReceiveAt ? Date.parse(lot.maxReceiveAt) : null

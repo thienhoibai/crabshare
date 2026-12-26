@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Features.Settlement;
+using CrabShare.Api.Infrastructure.Persistence;
 using CrabShare.Api.Infrastructure.Persistence.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -38,14 +39,44 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/grade-decisions/{measured.GetProperty("decision").GetProperty("decisionNo").GetString()}/approve", new { }));
     }
 
-    /// <summary>Mỗi con 0,32 kg theo cân phân hạng. Lô P mới bán ngay sau thu hoạch. Chỉ lùi ngày với lô còn giới hạn thời gian bán.</summary>
+    /// <summary>
+    /// Dựng sẵn việc bán hết cua còn lại trên web: mỗi con 0,32 kg theo cân phân hạng, cua đã giao, có hoá đơn, doanh thu và tiền vào tài khoản Lô.
+    /// Luồng đặt mua, giao và nghiệm thu có test riêng; ở đây chỉ cần kết quả bán để thử quyết toán.
+    /// </summary>
     private async Task<long> SellRemainingAsync(HttpClient farmer, string code, long batchId, long price)
     {
-        await using (var db = f.OpenDb())
-            await db.Batches.Where(b => b.BatchId == batchId && b.SaleDays != null).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-20)));
-        var final = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{code}/final-order", new { pricePerKg = price }));
-        await Br15Scenario.PayAsync(f, final.GetProperty("payment").GetProperty("referenceCode").GetString()!);
-        return final.GetProperty("totalAmount").GetInt64();
+        _ = farmer;
+        _ = code;
+        var buyer = await Br15Scenario.CustomerAsync(f);
+        await using var scope = f.Factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var ledger = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Features.Delivery.SalesLedger>();
+        var now = DateTimeOffset.UtcNow;
+        var batch = await db.Batches.SingleAsync(b => b.BatchId == batchId);
+        var crabs = await db.CrabUnits.Where(c => c.BatchId == batchId && (c.InventoryStatus == "Graded" || c.InventoryStatus == "Returned")).ToListAsync();
+        var total = CrabShare.Api.Features.Delivery.SalesLedger.Money(crabs.Count * 0.32m * price);
+        var order = new SalesOrder
+        {
+            OrderNo = $"T{Guid.NewGuid():N}"[..16], CustomerId = buyer.UserId, BatchId = batchId, OrderType = "PreOrder", Status = "Completed",
+            TotalAmount = total, DepositAmount = total, RecipientName = "Khách sỉ", RecipientPhone = "", ShippingAddress = "", PlacedAt = now, CreatedAt = now, UpdatedAt = now,
+            CompletedAt = now,
+        };
+        db.SalesOrders.Add(order);
+        foreach (var c in crabs) { c.InventoryStatus = "Delivered"; c.UpdatedAt = now; }
+        await db.SaveChangesAsync();
+        await db.InTransactionAsync(async () =>
+        {
+            await ledger.IssueInvoiceAsync(order, batch, null, total, buyer.PartyId, "Khách sỉ", now, CancellationToken.None);
+            await ledger.RecognizeAsync(batchId, "PreOrderDelivered", order.OrderId, total, $"Bán {order.OrderNo}", now, CancellationToken.None);
+        }, CancellationToken.None);
+        var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batchId);
+        db.ProviderTransactions.Add(new ProviderTransaction
+        {
+            ProviderTxnId = $"SALE-{Guid.NewGuid():N}", BatchAccountId = account.BatchRecordId, Direction = "In", Amount = total,
+            ReferenceCode = order.OrderNo, MatchStatus = "Matched", OccurredAt = now, ReceivedAt = now,
+        });
+        await db.SaveChangesAsync();
+        return (long)total;
     }
 
     /// <summary>Lỗi nghiệp vụ 422 tranche.not_eligible kèm lý do trong detail.</summary>

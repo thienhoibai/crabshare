@@ -91,13 +91,18 @@ public sealed class PaymentRequestService(AppDbContext db, IPaymentGateway gatew
                           Request = r,
                           r.BatchAccount,
                           r.BatchAccount.Batch.BatchCode,
+                          r.BatchAccount.Batch.OperatorId,
                           OwnerId = r.ContributionId != null ? r.Contribution!.InvestorId
                               : r.OrderId != null ? r.Order!.CustomerId
                               : r.Offtake!.Contribution.InvestorId,
                       })
                       .SingleOrDefaultAsync(ct)
                   ?? throw new NotFoundException("payment.not_found", "Không tìm thấy yêu cầu chuyển khoản.");
-        if (row.OwnerId != userId)
+        // Khoản trại đền gắn vào đơn của nhà đầu tư nhưng người trả là chủ trại.
+        var mine = row.Request.Purpose == PaymentPurposes.DistributionCompensation
+            ? await db.OperatorMembers.AnyAsync(m => m.UserId == userId && m.OperatorId == row.OperatorId && m.MemberRole == "Owner", ct)
+            : row.OwnerId == userId;
+        if (!mine)
             throw new ForbiddenException("payment.not_owner", "Yêu cầu chuyển khoản này không phải của bạn.");
         var described = await DescribeAsync(row.Request, row.BatchAccount, row.BatchCode, ct);
         var returned = row.Request.Purpose == PaymentPurposes.PreOrderDeposit ? await ReturnedTransfersAsync(row.Request.OrderId!.Value, ct) : 0;

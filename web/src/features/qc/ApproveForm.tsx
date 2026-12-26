@@ -128,7 +128,7 @@ export function ApproveFields({ form: f, compact = false }: { form: ReturnType<t
           <TextArea rows={2} maxLength={300} value={f.reason} onChange={(e) => f.setReason(e.target.value)} />
         </Field>
       )}
-      {isSubstandard(d.proposedSize, f.grade) && <OpNote>Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được qua mục Bán có hoá đơn, không giao cho đơn đặt trước.</OpNote>}
+      {isSubstandard(d.proposedSize, f.grade) && <OpNote>Duyệt Chưa đạt: cua được ghi là dưới chuẩn. Vẫn bán được trên trang mua sỉ với giá loại 2, không tự giao cho đơn đặt trước.</OpNote>}
       {f.roeProminent && <RoeReferenceGuide />}
       <OpMore label={f.roeProminent ? 'Ghi chú cảm quan' : 'Ghi chú cảm quan và gạch (tuỳ chọn)'}>
         <div className="op-stack" style={{ gap: 10 }}>

@@ -55,6 +55,7 @@ public static class FieldLabels
         ["SiteType"] = "Loại địa điểm",
         ["SiteCode"] = "Mã địa điểm",
         ["DeliverySiteId"] = "Địa điểm nhận hàng",
+        ["HandoverAt"] = "Giờ giao",
         ["ContactName"] = "Người liên hệ",
         ["RecipientName"] = "Người nhận",
         ["BuyerName"] = "Tên người mua",

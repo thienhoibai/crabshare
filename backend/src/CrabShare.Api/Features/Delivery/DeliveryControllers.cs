@@ -199,7 +199,7 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
     public async Task<ActionResult<OrderRatingResponse>> Rate(string orderNo, RateOrderRequest req, CancellationToken ct) => Ok(await claims.RateAsync(orderNo, req, ct));
 }
 
-/// <summary>Đơn có hoá đơn và đơn hàng cuối (BR-177 – BR-182).</summary>
+/// <summary>Cua còn bán được, quyền bán của Lô và đơn bán trực tiếp cũ (chỉ xem, Admin đối soát).</summary>
 [ApiController]
 [Authorize]
 public sealed class DirectSalesController(DirectSaleService sales) : ControllerBase
@@ -209,7 +209,7 @@ public sealed class DirectSalesController(DirectSaleService sales) : ControllerB
     public async Task<ActionResult<IReadOnlyList<SellableCrab>>> Sellable(string code, CancellationToken ct) => Ok(await sales.SellableAsync(code, ct));
 
     [HttpGet("api/batches/{code}/selling-permissions")]
-    [EndpointSummary("Quyền mở bán hiện tại của Lô (bao tiêu / sỉ / bán ngoài sàn)")]
+    [EndpointSummary("Quyền mở bán hiện tại của Lô (bao tiêu / sỉ)")]
     public async Task<ActionResult<SellingPermissionSummary>> SellingPermissions(string code, CancellationToken ct)
         => Ok(await sales.SellingPermissionsAsync(code, ct));
 
@@ -217,29 +217,14 @@ public sealed class DirectSalesController(DirectSaleService sales) : ControllerB
     [HttpGet("api/batches/{code}/direct-sales")]
     public async Task<ActionResult<IReadOnlyList<DirectSaleResponse>>> List(string code, CancellationToken ct) => Ok(await sales.ListAsync(code, ct));
 
-    [HttpPost("api/batches/{code}/invoiced-sales")]
-    [EndpointSummary("Đơn có hoá đơn: dưới chuẩn, bán lại do mất cọc, phần dư (BR-169, BR-177, BR-182)")]
-    public async Task<ActionResult<DirectSaleResponse>> InvoicedSale(string code, InvoicedSaleRequest req, CancellationToken ct)
-        => StatusCode(StatusCodes.Status201Created, await sales.CreateInvoicedSaleAsync(code, req, ct));
-
-    [HttpPost("api/batches/{code}/final-order")]
-    [EndpointSummary("Đơn hàng cuối cho bên cam kết thu mua, đơn giá không dưới giá sàn (BR-179 – BR-181)")]
-    public async Task<ActionResult<DirectSaleResponse>> FinalOrder(string code, FinalOrderRequest req, CancellationToken ct)
-        => StatusCode(StatusCodes.Status201Created, await sales.CreateFinalOrderAsync(code, req, ct));
-
     [EndpointSummary("Xem chi tiết đơn bán trực tiếp")]
     [HttpGet("api/direct-sales/{orderNo}")]
     public async Task<ActionResult<DirectSaleResponse>> Get(string orderNo, CancellationToken ct) => Ok(await sales.GetAsync(orderNo, ct));
 
-    [HttpPost("api/direct-sales/{orderNo}/cancel")]
-    [EndpointSummary("Huỷ đơn chưa thu tiền; với đơn hàng cuối là ghi bên cam kết không mua (BR-182)")]
-    public async Task<ActionResult<DirectSaleResponse>> Cancel(string orderNo, CancelDirectSaleRequest req, CancellationToken ct)
+    [HttpPost("api/admin/direct-sales/{orderNo}/cancel"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Admin đóng đơn bán trực tiếp cũ còn chưa thu tiền")]
+    public async Task<ActionResult<DirectSaleResponse>> AdminCancel(string orderNo, CancelDirectSaleRequest req, CancellationToken ct)
         => Ok(await sales.CancelAsync(orderNo, req, ct));
-
-    [HttpPost("api/direct-sales/{orderNo}/delivery-evidence"), Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("Bổ sung bằng chứng bàn giao/cân cho hoá đơn bán ngoài")]
-    public async Task<ActionResult<DirectSaleResponse>> DeliveryEvidence(string orderNo, RecordDeliveryEvidenceRequest req, CancellationToken ct)
-        => Ok(await sales.RecordDeliveryEvidenceAsync(orderNo, req, ct));
 
     [HttpPost("api/admin/direct-sales/{orderNo}/reconcile"), Authorize(Policy = Policies.Admin)]
     [EndpointSummary("Admin đối soát hoá đơn bán ngoài bị lệch tiền hoặc chờ kiểm chứng")]

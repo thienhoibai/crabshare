@@ -51,21 +51,20 @@ public sealed partial class DirectSaleService
             var closeAt = t.SellingStartedAt?.AddDays(t.SaleDays is > 0 ? t.SaleDays.Value : SellingPolicy.DefaultSaleDays);
             if (closeAt is { } c && now >= c) continue;
             var crabs = new List<ReleasedCrab>();
-            decimal original = 0;
+            // Bán lại đúng giá đã chốt của đơn cũ, không giảm: tiền cọc bị mất đã là doanh thu riêng của Lô (ForfeitedDeposit).
             long total = 0;
             foreach (var line in group)
             {
                 var rows = byLine[(t.DeliveryRecordId, line.LineId)].ToList();
                 if (rows.Count != line.ConvertedCrabs) break;
                 var kg = rows.Sum(c => (decimal)c.Weight) / 1000m;
-                original += kg * line.PricePerKg;
-                total += SalesLedger.Money(kg * SalesLedger.Money(line.PricePerKg * 0.8m));
+                total += SalesLedger.Money(kg * line.PricePerKg);
                 crabs.AddRange(rows.Select(c => new ReleasedCrab(c.CrabCode, line.LineId, c.Weight)));
             }
             if (crabs.Count == 0 || crabs.Select(c => c.Code).Distinct().Count() != group.Sum(l => l.ConvertedCrabs)) continue;
             var planned = t.ExpectedReceiptDate?.AddDays(t.HasHolding ? t.CycleDays : 2);
             var offer = new ResalePack(t.OrderNo, t.DeliveryRecordId, t.Seq, t.BatchCode, t.Title, crabs.Count,
-                crabs.Sum(c => c.Weight) / 1000m, SalesLedger.Money(original), total, planned < today ? today : planned);
+                crabs.Sum(c => c.Weight) / 1000m, total, total, planned < today ? today : planned);
             packs.Add(new(offer, crabs));
         }
         return packs;
@@ -178,7 +177,7 @@ public sealed partial class DirectSaleService
                 {
                     var original = originalLines[group.Key];
                     var weight = group.Sum(c => c.Weight) / 1000m;
-                    var price = SalesLedger.Money(original.PricePerKg * 0.8m);
+                    var price = original.PricePerKg;
                     if (!newLines.TryGetValue(group.Key, out var line))
                     {
                         line = new SalesOrderLine { OrderId = order.OrderId, BatchId = batch.BatchId, OfferId = original.OfferId, SpecId = original.SpecId,
