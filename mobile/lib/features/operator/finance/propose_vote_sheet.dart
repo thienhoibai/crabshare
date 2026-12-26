@@ -36,17 +36,16 @@ class _ProposeVoteSheetState extends ConsumerState<ProposeVoteSheet> {
   // Một khoá cho mỗi lần mở hộp: bấm gửi hai lần chỉ tạo một phiếu.
   final _requestKey = newRequestKey();
   final _openedAt = DateTime.now();
-  late String _kind = _canLiquidate ? 'EarlyLiquidation' : 'SurplusSale';
   SurvivalIncident? _incident;
   bool _busy = false;
   String? _error;
 
   /// Máy chủ là nơi quyết định quyền đề nghị.
   bool get _canLiquidate => widget.survival?.canPropose ?? _liquidationStages.contains(widget.batchStatus);
-  bool get _liquidation => _kind == 'EarlyLiquidation';
-  bool get _needsIncident => _liquidation && (widget.survival?.needsNewIncident ?? false);
+  bool get _needsIncident => widget.survival?.needsNewIncident ?? false;
   int get _votingHours => int.tryParse(_hours.text.trim()) ?? 72;
   bool get _valid =>
+      _canLiquidate &&
       _proposal.text.trim().length >= 10 && _votingHours >= 1 && _votingHours <= 336 && (!_needsIncident || _incident != null);
 
   @override
@@ -67,12 +66,12 @@ class _ProposeVoteSheetState extends ConsumerState<ProposeVoteSheet> {
     try {
       await ref.read(operatorExtendedRepositoryProvider).proposeDecision(
         widget.batchCode,
-        kind: _kind,
+        kind: 'EarlyLiquidation',
         proposal: _proposal.text.trim(),
         votingHours: _votingHours,
         incidentAlertId: incident?.kind == 'Alert' ? incident!.id : null,
         incidentEvidenceId: incident?.kind == 'Evidence' ? incident!.id : null,
-        idempotencyKey: _liquidation ? _requestKey : null,
+        idempotencyKey: _requestKey,
       );
       if (mounted) Navigator.of(context).pop(true);
     } catch (e) {
@@ -114,24 +113,10 @@ class _ProposeVoteSheetState extends ConsumerState<ProposeVoteSheet> {
             children: [
               Text('Mở biểu quyết nhà đầu tư', style: text.titleLarge),
               const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                children: [
-                  ChoiceChip(
-                    label: const Text('Thanh lý sớm'),
-                    selected: _liquidation,
-                    onSelected: !_canLiquidate ? null : (_) => setState(() => _kind = 'EarlyLiquidation'),
-                  ),
-                  ChoiceChip(
-                    label: const Text('Bán phần dư'),
-                    selected: _kind == 'SurplusSale',
-                    onSelected: (_) => setState(() => _kind = 'SurplusSale'),
-                  ),
-                ],
-              ),
+              const Text('Thanh lý sớm Lô. Cua còn lại lúc hết hạn bán thì hệ thống tự mở biểu quyết, bạn không cần đề nghị.'),
               const SizedBox(height: 8),
               if (!_canLiquidate && s?.proposeBlockedReason != null) Text(s!.proposeBlockedReason!, style: text.bodySmall),
-              if (_liquidation && s != null && s.baseCount != null && s.alive != null && s.survivalPct != null) _facts(s),
+              if (s != null && s.baseCount != null && s.alive != null && s.survivalPct != null) _facts(s),
               if (_needsIncident)
                 if (s!.incidents.isEmpty)
                   const Text(noNewRisk, style: TextStyle(color: AppColors.danger))

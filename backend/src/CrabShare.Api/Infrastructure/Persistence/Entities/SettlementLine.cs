@@ -31,6 +31,10 @@ public partial class SettlementLine : SettlementRecord
     [System.ComponentModel.DataAnnotations.Schema.Column("debt_offset", TypeName = "decimal(18, 0)")]
     public decimal? DebtOffset { get; set; }
 
+    /// <summary>Bù tiền chia cua: dương là được cộng (nhận thiếu cua), âm là bị trừ (nhận vượt).</summary>
+    [System.ComponentModel.DataAnnotations.Schema.Column("distribution_adjustment", TypeName = "decimal(18, 0)")]
+    public decimal? DistributionAdjustment { get; set; }
+
     public decimal InKindQtyKg { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; } = DateTimeOffset.UtcNow;

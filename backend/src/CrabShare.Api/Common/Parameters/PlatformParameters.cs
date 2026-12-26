@@ -92,6 +92,14 @@ public static class ParamKeys
     public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
     public const string MaxInvestorsPerBatch = "MaxInvestorsPerBatch";
     public const string MaxInvestorPct = "MaxInvestorPct";
+    public const string WholesaleLastPackCrabs = "WholesaleLastPackCrabs";
+    public const string SurplusVoteHours = "SurplusVoteHours";
+    public const string SurplusDiscountPct = "SurplusDiscountPct";
+    public const string SurplusDiscountDays = "SurplusDiscountDays";
+    public const string SurplusDiscountMinCrabs = "SurplusDiscountMinCrabs";
+    public const string DistributionProposeHours = "DistributionProposeHours";
+    public const string DistributionRescheduleHours = "DistributionRescheduleHours";
+    public const string DistributionReceiveHours = "DistributionReceiveHours";
 
     public static readonly IReadOnlySet<string> IntegerOnlyKeys = new HashSet<string>(StringComparer.Ordinal)
     {
@@ -140,6 +148,14 @@ public static class ParamKeys
         WholesaleMaxDeliveries,
         HandoverPaymentMinutes,
         MaxInvestorsPerBatch,
+        WholesaleLastPackCrabs,
+        SurplusVoteHours,
+        SurplusDiscountPct,
+        SurplusDiscountDays,
+        SurplusDiscountMinCrabs,
+        DistributionProposeHours,
+        DistributionRescheduleHours,
+        DistributionReceiveHours,
     };
 
     /// <summary>Khoảng % thức ăn gợi ý mỗi ngày: nuôi hộp RAS (2–5%) và sổ tay ao/lồng FAO, ĐH Cần Thơ (5–10%).</summary>
@@ -234,6 +250,14 @@ public static class ParamKeys
         [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
         [MaxInvestorsPerBatch] = (2, 100, "Số người góp tối đa mỗi Lô"),
         [MaxInvestorPct] = (10, 50, "Mức góp tối đa mỗi người (% vốn mục tiêu)"),
+        [WholesaleLastPackCrabs] = (1, 100_000, "Lô còn từ bao nhiêu con trở xuống thì bán nguyên gói cuối"),
+        [SurplusVoteHours] = (1, 168, "Biểu quyết cua còn lại mở trước hạn bán bao nhiêu giờ (giờ)"),
+        [SurplusDiscountPct] = (1, 90, "Đợt giảm giá cua còn lại: giảm bao nhiêu % trên giá đang bán"),
+        [SurplusDiscountDays] = (1, 30, "Đợt giảm giá cua còn lại kéo dài bao nhiêu ngày"),
+        [SurplusDiscountMinCrabs] = (1, 100_000, "Đợt giảm giá: mỗi đơn mua ít nhất bao nhiêu con"),
+        [DistributionProposeHours] = (1, 168, "Chia cua: hạn người nuôi hẹn giờ giao kể từ lúc chia (giờ)"),
+        [DistributionRescheduleHours] = (1, 168, "Chia cua: hạn nhà đầu tư đổi giờ một lần kể từ lúc người nuôi hẹn (giờ)"),
+        [DistributionReceiveHours] = (1, 168, "Chia cua: nhà đầu tư không bấm Đã nhận trong bao nhiêu giờ sau khi trại giao thì tính là đã nhận"),
     };
 
     /// <summary>Giá trị mặc định cho điều khoản nguồn cung ứng và đồng hồ phản hồi QC V2.</summary>

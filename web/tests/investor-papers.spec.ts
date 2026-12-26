@@ -32,7 +32,7 @@ test.describe('biểu quyết', () => {
     await expect(openTab).toContainText('1')
     const current = panel(page, `Thanh lý sớm, Lô ${RUN}`)
     await expect(current.getByText(decisionOpen.proposal)).toBeVisible()
-    await expect(page.getByText('Bán phần dư')).toHaveCount(0)
+    await expect(page.getByText('Cua chưa bán hết')).toHaveCount(0)
 
     await current.getByRole('button', { name: 'Tiếp tục nuôi' }).click()
     await page.getByRole('dialog', { name: 'Biểu quyết: Tiếp tục nuôi' }).getByRole('button', { name: 'Gửi phiếu tiếp tục nuôi' }).click()
@@ -44,9 +44,9 @@ test.describe('biểu quyết', () => {
     expect(api.sent('POST', path).map((c) => c.body)).toEqual([expect.objectContaining({ choice: 'No' })])
 
     await page.getByRole('tab', { name: 'Đã kết thúc' }).click()
-    const past = panel(page, `Bán phần dư, Lô ${RUN}`)
+    const past = panel(page, `Cua chưa bán hết, Lô ${RUN}`)
     await expect(past.getByText('Thông qua', { exact: true })).toBeVisible()
-    await expect(past.getByText('Bạn đã chọn: Đồng ý')).toBeVisible()
+    await expect(past.getByText('Bạn đã chọn: Giảm giá, bán thêm trên web')).toBeVisible()
     await expect(page.getByText('Thanh lý sớm')).toHaveCount(0)
 
     // Chỉ hỏi biểu quyết của Lô đã chốt vốn (RUN, DONE), không hỏi Lô còn gọi vốn.
@@ -56,22 +56,26 @@ test.describe('biểu quyết', () => {
 
   test('bán cua chưa có người mua: thẻ nói rõ còn bao nhiêu cua, tình hình Lô và hệ quả của từng lựa chọn', async ({ page, api }) => {
     const surplus: DecisionResponse = {
-      ...decisionOpen, kind: 'SurplusSale', proposal: 'Lô đã hết hạn bán trên web mà còn cua chưa có người mua.', yesVoters: 1, noVoters: 0,
+      ...decisionOpen, kind: 'SurplusSale', proposal: 'Lô sắp hết hạn bán trên web mà còn cua chưa có người mua.', yesVoters: 1, noVoters: 0,
       facts: {
         title: 'Lô thử', status: 'Selling', crabType: 'MeatCrab', investorCount: 3, totalCapital: 200_000_000, myCapital: 50_000_000,
-        totalCrabs: 40, soldCrabs: 23, deadCrabs: 2, sellingStartedAt: decisionPassed.openedAt, salesCloseAt: decisionPassed.closesAt, adminReviewHours: 24,
+        totalCrabs: 40, soldCrabs: 23, deadCrabs: 2, sellingStartedAt: decisionPassed.openedAt, salesCloseAt: decisionPassed.closesAt, adminReviewHours: 24, discountPct: 20, discountDays: 7,
         unsold: [{ sizeCode: 'L', below: false, crabs: 15, kg: 4.8, listPricePerKg: 400_000 }],
       },
     }
     api.get(`/api/batches/${RUN}/decisions`, () => [surplus])
     api.get('/api/specs', () => [])
     await page.goto('/investor/decisions')
-    const card = panel(page, `Bán 15 con cua chưa có người mua, Lô ${RUN}`)
+    const card = panel(page, `15 con cua chưa có người mua, Lô ${RUN}`)
     await expect(card).toContainText('15/40 con')
     await expect(card).toContainText('3 nhà đầu tư')
     await expect(card).toContainText(`khoảng ${vnd(1_920_000)}`)
-    await expect(card.getByRole('heading', { name: 'Nếu đồng ý', exact: true })).toBeVisible()
-    await expect(card).toContainText('Quản trị viên xem xét trong 24 giờ')
+    await expect(card.getByRole('heading', { name: 'Nếu giảm giá, bán thêm trên web', exact: true })).toBeVisible()
+    await expect(card).toContainText('giảm 20% và bán thêm 7 ngày trên trang mua sỉ')
+    await expect(card.getByRole('heading', { name: 'Nếu dừng bán, chia cua', exact: true })).toBeVisible()
+    await expect(card).toContainText('chia cho nhà đầu tư theo tỷ lệ vốn')
+    await expect(card).toContainText('Hoà hoặc không ai bỏ phiếu thì giảm giá.')
+    await expect(card).not.toContainText('ngoài web')
     await expect(card).toContainText('40%, 1 người')
   })
 

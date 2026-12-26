@@ -9,15 +9,16 @@ function amount(title: string, value: number, note: string, rows: [string, numbe
 
 export function settlementAmounts(s: SettlementResponse) {
   const b = s.breakdown
-  const revenueRows: [string, number][] = [
-    ['Đơn đặt trước đã nghiệm thu', b.preOrderRevenue], ['Đơn có hóa đơn', b.invoicedSaleRevenue],
-    ['Đơn hàng cuối', b.finalOrderRevenue], ['Cọc bị mất', b.forfeitedDeposits],
-  ]
+  // Chỉ bán qua web: đơn có hoá đơn và đơn hàng cuối chỉ còn ở Lô cũ, có tiền mới hiện.
+  const revenueRows = ([
+    ['Đơn đặt trước đã nghiệm thu', b.preOrderRevenue], ['Đơn có hóa đơn (Lô cũ)', b.invoicedSaleRevenue],
+    ['Đơn hàng cuối (Lô cũ)', b.finalOrderRevenue], ['Cọc bị mất', b.forfeitedDeposits],
+  ] as [string, number][]).filter(([label, value], i) => value !== 0 || i === 0 || label === 'Cọc bị mất')
   return {
-    preorders: amount(revenueRows[0][0], b.preOrderRevenue, 'Tiền hàng được ghi nhận khi chốt đơn đặt trước.'),
-    invoices: amount(revenueRows[1][0], b.invoicedSaleRevenue, 'Tiền bán theo hóa đơn, sau khi trừ các lệnh hoàn tiền hàng mua lại đã thành công.'),
-    finalOrders: amount(revenueRows[2][0], b.finalOrderRevenue, 'Các đơn hàng cuối đã được ghi vào sổ doanh thu của lô.'),
-    deposits: amount(revenueRows[3][0], b.forfeitedDeposits, 'Phần cọc lô được giữ khi khách bỏ cọc.'),
+    preorders: amount('Đơn đặt trước đã nghiệm thu', b.preOrderRevenue, 'Tiền hàng được ghi nhận khi chốt đơn đặt trước.'),
+    invoices: amount('Đơn có hóa đơn (Lô cũ)', b.invoicedSaleRevenue, 'Tiền bán theo hóa đơn, sau khi trừ các lệnh hoàn tiền hàng mua lại đã thành công.'),
+    finalOrders: amount('Đơn hàng cuối (Lô cũ)', b.finalOrderRevenue, 'Các đơn hàng cuối đã được ghi vào sổ doanh thu của lô.'),
+    deposits: amount('Cọc bị mất', b.forfeitedDeposits, 'Phần cọc lô được giữ khi khách bỏ cọc.'),
     revenue: amount('Doanh thu thực thu', s.actualRevenue, 'Tổng tiền hàng đã ghi nhận và tiền cọc lô được giữ.', revenueRows),
     fee: amount('Phí nền tảng', b.platformFee, `Doanh thu thực thu × ${b.platformFeeRatePct}% theo tỷ lệ đã chốt của lô.`, [['Doanh thu tính phí', s.actualRevenue]]),
     cost: amount(b.mode === 'T' ? 'Giá vốn mua cua và chi phí trực tiếp' : 'Chi phí trừ', s.lockedStandardCost,

@@ -638,8 +638,6 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var (shipment, order, _) = await LoadShipmentAsync(shipmentNo, ct);
             if (order.CustomerId != me.UserId)
                 throw new ForbiddenException("delivery.not_customer", "Chỉ khách của đơn từ chối nhận.");
-            if (order.IsPrepaidResale)
-                throw new BusinessRuleException("resale.change_of_mind", "Gói bán lại đã thanh toán. Hãy báo vấn đề khi nhận nếu trại giao sai cam kết.");
             if (shipment.Status != "Dispatched")
                 throw new BusinessRuleException("delivery.not_dispatched", "Chỉ từ chối được chuyến đang giao.");
             // Quản trị viên đã kết luận trại không có lỗi thì khách vẫn được bỏ hàng, nhưng mất cọc.

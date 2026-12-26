@@ -23,7 +23,8 @@ public sealed record SettlementReadinessResponse(string BatchCode, string BatchS
 
 /// <summary>
 /// BR-183: Lô chuyển sang chờ quyết toán khi đủ sáu điều kiện; hệ thống tự kiểm và hiện điều kiện nào còn thiếu.
-/// (1) mọi con cua đã nhận đã giao, bán, chết hoặc huỷ; (2) mọi đơn đặt trước ở trạng thái cuối; (3) đơn có hoá đơn và đơn hàng cuối đã thu đủ;
+/// (1) mọi con cua đã nhận đã giao, bán, chia, chết hoặc huỷ; (2) mọi đơn đặt trước và đơn chia cua ở trạng thái cuối;
+/// (3) không còn khoản phải thu chưa xong (đơn bán trực tiếp cũ trước khi bỏ bán ngoài web, đơn mua nguồn khi thanh lý);
 /// (4) mọi lệnh hoàn tiền cho khách đã thành công; (5) hết mọi hạn đổi trả và không còn khiếu nại mở; (6) không còn giao dịch tiền chưa khớp.
 /// Lô P có lưu nuôi thêm (7): mốc giải ngân giữa vụ đã xử lý xong.
 /// </summary>
@@ -61,11 +62,13 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         var totalCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id, ct);
         var openCrabs = await db.CrabUnits.CountAsync(c => c.BatchId == id && !(c.InventoryStatus == "Delivered" || c.InventoryStatus == "Sold"
             || c.InventoryStatus == "Dead" || c.InventoryStatus == "Destroyed" || c.InventoryStatus == "Returned" || c.InventoryStatus == "Lost"), ct);
+        // Lô P: cua khách trả về mà còn bán được (trang sỉ vẫn rao) thì chưa xong, phải bán hoặc chia cho nhà đầu tư.
+        if (batch.BatchMode == "P") openCrabs += await SurplusRound.LeftoverCrabs(db, id).CountAsync(c => c.InventoryStatus == "Returned", ct);
         var crabsMet = inSettlementStage && (totalCrabs > 0 || batch.Status is "Liquidating" or "Closed" or NoStockClosure.Status) && openCrabs == 0;
         var openSurplusCase = batch.SurplusAdminCaseStatus is "PendingReview" or "Escalated" && openCrabs > 0;
         var crabsPending = openCrabs > 0 ? openCrabs : (crabsMet ? 0 : Math.Max(1, batch.FundedQuantity ?? batch.SeedQuantity));
         if (openSurplusCase && crabsMet) crabsMet = false;
-        var preorders = await db.SalesOrders.CountAsync(o => o.BatchId == id && o.OrderType == "PreOrder"
+        var preorders = await db.SalesOrders.CountAsync(o => o.BatchId == id && (o.OrderType == "PreOrder" || o.OrderType == Distribution.OrderType)
             && !(o.Status == "Completed" || o.Status == "Forfeited" || o.Status == "Refunded" || o.Status == "Cancelled" || o.Status == "Returned"), ct)
             + await db.ShortageResponses.CountAsync(s => s.BatchId == id && s.Status == "Pending", ct);
         string[] pendingReconcile = ["PaidPendingEvidence", "DeliveredPendingPayment", "PendingAdminReview"];
@@ -87,8 +90,8 @@ public sealed class SettlementReadinessService(AppDbContext db, TimeProvider clo
         List<ReadinessCondition> conditions =
         [
             new(1, "crabs_closed", "Mọi con cua đã nhận đã được giao, bán, ghi chết hoặc huỷ", crabsMet, openSurplusCase ? Math.Max(1, crabsPending) : crabsPending),
-            new(2, "preorders_final", "Mọi đơn đặt trước ở trạng thái cuối: hoàn tất, mất cọc, đã hoàn hoặc đã trả hàng", preorders == 0, preorders),
-            new(3, "direct_sales_paid", "Đơn có hoá đơn và đơn hàng cuối đã thu đủ tiền", unpaid == 0, unpaid),
+            new(2, "preorders_final", "Mọi đơn đặt mua và phần cua chia cho nhà đầu tư đã xong: hoàn tất, mất cọc, đã hoàn hoặc đã trả hàng", preorders == 0, preorders),
+            new(3, "direct_sales_paid", "Không còn khoản phải thu chưa xong của Lô", unpaid == 0, unpaid),
             new(4, "refunds_done", "Mọi lệnh hoàn tiền cho khách đã thành công", refunds == 0, refunds),
             new(5, "returns_closed", "Mọi hạn đổi trả đã qua và không còn khiếu nại đang mở", windows == 0, windows),
             new(6, "money_matched", "Không còn giao dịch tiền chưa khớp của Lô chờ đối soát", unmatched == 0, unmatched),
@@ -208,6 +211,12 @@ public sealed class SettlementReadinessJob(IServiceScopeFactory scopes, ILogger<
         var decisions = services.GetRequiredService<CollectiveDecisionService>();
         await decisions.AutoOpenSurplusVotesAsync(ct);
         await decisions.CloseExpiredAsync(ct);
+        // Hết hạn bán (chọn chia cua) hoặc hết đợt giảm giá mà còn cua: chia cho nhà đầu tư theo vốn.
+        await services.GetRequiredService<DirectSaleService>().SplitDueDistributionsAsync(ct);
+        // Quá hạn mà người nhận vượt chưa trả thêm: chuyển con cua gây vượt cho người đang nhận thiếu nhất.
+        await services.GetRequiredService<DirectSaleService>().MoveUnpaidTopUpCrabsAsync(ct);
+        // Trại đã giao phần chia mà nhà đầu tư không bấm Đã nhận, cũng không báo chưa nhận trong hạn: tính là đã nhận.
+        await services.GetRequiredService<DirectSaleService>().AutoReceiveDistributionsAsync(ct);
         // Sau khi chốt phiếu hết hạn và trước quyết toán: bắt các mốc tỷ lệ sống chưa được xử lý.
         await services.GetRequiredService<MortalityVoteService>().SweepAsync(ct);
         await decisions.EscalateOverdueSurplusCasesAsync(ct);
