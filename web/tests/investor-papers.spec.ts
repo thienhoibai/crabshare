@@ -307,3 +307,16 @@ test.describe('quyết toán', () => {
     await expect(page.getByText('Tôi thực nhận')).toHaveCount(0)
   })
 })
+
+test('hợp đồng của Lô đã đóng gọi vốn hiện số liệu Phụ lục 3', async ({ page, api }) => {
+  const signed = contracts.find((c) => c.contractId === 412)!
+  api.get('/api/contracts/412', contractDetail(signed, {
+    capitalConfirmation: { closedAt: daysFromNow(-20), confirmedCapital: 160_000_000, amount: 20_000_000, sharePct: 12.5, fundedQuantity: 1_230, oddRefund: 12_500 },
+  }))
+  await page.goto('/investor/contracts?id=412')
+  const annex = page.getByRole('region', { name: 'Phụ lục 3. Xác nhận chốt vốn' })
+  await expect(annex).toContainText(vnd(160_000_000))
+  await expect(annex).toContainText('12,5%')
+  await expect(annex).toContainText('1.230 con')
+  await expect(annex).toContainText(vnd(12_500))
+})

@@ -12,6 +12,7 @@ import {
   Field, Input, NumberInput, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpPhoto,
   QueryView, TextArea, formatDateTime, label, useGet, useSend,
 } from '../../shared/ui/console'
+import { demoTools } from '../../shared/demoTools'
 import { QcLocationCard } from './parts'
 import { isScheduledVisit, num, useBatchHead, useQcTasks, useTaskClock } from './qc'
 import VisitScheduleCard from './VisitScheduleCard'
@@ -20,7 +21,7 @@ import { shortCode } from '../../shared/lib/shortCode'
 
 type Geo =
   | { state: 'asking' | 'denied' | 'unavailable' | 'unsupported' | 'insecure' }
-  | { state: 'ok'; lat: number; lng: number; accuracy: number }
+  | { state: 'ok'; lat: number; lng: number; accuracy: number; demo?: boolean }
 
 /** Lý do không lấy được vị trí và việc cần làm, mỗi dòng một câu ngắn. */
 const GEO_MESSAGE: Record<Exclude<Geo['state'], 'ok' | 'asking'>, string> = {
@@ -44,7 +45,8 @@ function useGeo() {
     )
   }, [])
   useEffect(() => { ask() }, [ask])
-  return { geo, ask }
+  const useDemo = useCallback((lat: number, lng: number) => setGeo({ state: 'ok', lat, lng, accuracy: 0, demo: true }), [])
+  return { geo, ask, useDemo }
 }
 
 interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; MissingBoxCodes?: string; Findings: string; LateReason?: string; Photo: File }
@@ -94,7 +96,10 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
   const required = task.requiredBoxCodes ?? []
   const assigned = required.length > 0
   const boxes = useGet<BoxStateResponse[]>(assigned ? null : `/api/batches/${encodeURIComponent(task.batchCode)}/boxes`, undefined, { retry: false })
-  const { geo, ask } = useGeo()
+  const { geo, ask, useDemo } = useGeo()
+  const farmLat = task.location?.latitude ?? null
+  const farmLng = task.location?.longitude ?? null
+  const canUseDemoLocation = demoTools && farmLat !== null && farmLng !== null
   const [picked, setPicked] = useState<string[]>([])
   const [typed, setTyped] = useState('')
   const [counted, setCounted] = useState<number | null>(null)
@@ -175,9 +180,16 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
           </Field>
           <div className="op-between">
             {geo.state === 'asking' ? <OpBadge>Đang lấy vị trí…</OpBadge>
-              : geo.state === 'ok' ? <OpBadge tone="ok">Đã có vị trí · sai số {num(geo.accuracy, 0)} m</OpBadge>
+              : geo.state === 'ok' ? <OpBadge tone="ok">{geo.demo ? 'Đang dùng tọa độ trại (Demo)' : `Đã có vị trí · sai số ${num(geo.accuracy, 0)} m`}</OpBadge>
                 : <OpBadge tone="danger">Chưa có vị trí</OpBadge>}
-            <OpBtn type="button" variant="ghost" sm disabled={geo.state === 'asking'} onClick={ask}><LocateFixed size={15} /> Lấy lại</OpBtn>
+            <span className="op-inline">
+              <OpBtn type="button" variant="ghost" sm disabled={geo.state === 'asking'} onClick={ask}><LocateFixed size={15} /> Lấy lại</OpBtn>
+              {canUseDemoLocation && (
+                <OpBtn type="button" variant="ghost" sm onClick={() => useDemo(farmLat, farmLng)}>
+                  <MapPin size={15} /> Dùng tọa độ trại (Demo)
+                </OpBtn>
+              )}
+            </span>
           </div>
           {geo.state !== 'ok' && geo.state !== 'asking' && <OpNote tone="danger">{GEO_MESSAGE[geo.state]}</OpNote>}
           <OpBtn type="submit" full className="rd-btn--lg" disabled={missing.length > 0}>

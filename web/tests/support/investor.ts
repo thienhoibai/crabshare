@@ -473,6 +473,7 @@ export function mockInvestor(api: Api): void {
   api.get(/^\/api\/device-images\/900\d\/file$/, file(PNG, 'image/png'))
 
   // Việc cần làm, hợp đồng, quyết toán
+  api.get('/api/me/sites', [{ siteId: 1 }])
   api.get('/api/me/contracts', contracts)
   api.get('/api/me/contracts/paged', contractListReply(contracts, 'Investor'))
   for (const c of contracts) api.get(`/api/contracts/${c.contractId}`, contractDetail(c))
