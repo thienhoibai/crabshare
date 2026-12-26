@@ -59,6 +59,7 @@ class CareBatch {
     this.dayOfCycle,
     this.cycleDays = 0,
     this.loggedToday = false,
+    this.canRecord,
     this.latestLog,
   });
 
@@ -68,10 +69,16 @@ class CareBatch {
   final int? dayOfCycle;
   final int cycleDays;
   final bool loggedToday;
+  final bool? canRecord;
   final DailyLog? latestLog;
 
-  /// Máy chủ chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch.
-  bool get recordable => status == 'InProduction' || status == 'Harvesting';
+  /// Máy chủ quyết định qua `canRecord`; tương thích JSON cũ không có trường này.
+  bool get recordable =>
+      canRecord ??
+      (status == 'InProduction' ||
+          status == 'Harvesting' ||
+          status == 'Selling' ||
+          status == 'Liquidating');
 
   factory CareBatch.fromJson(Json j) {
     final latest = asJsonOrNull(j['latestLog']);
@@ -82,30 +89,135 @@ class CareBatch {
       dayOfCycle: intOrNull(j, 'dayOfCycle'),
       cycleDays: intOf(j, 'cycleDays'),
       loggedToday: boolOf(j, 'loggedToday'),
+      canRecord: j.containsKey('canRecord') ? boolOf(j, 'canRecord') : null,
       latestLog: latest == null ? null : DailyLog.fromJson(latest),
     );
   }
 }
 
-/// Số đo người nuôi nhập; ngày ghi và người ghi do máy chủ xác định.
-class DailyLogInput {
-  const DailyLogInput({
+/// Dữ liệu một chỉ số nước từ GET /api/batches/{code}/production-logs/preview.
+class WaterMetricPreview {
+  const WaterMetricPreview({
+    this.value,
+    this.locked = false,
+    this.readingId,
+    this.measuredAt,
+    this.deviceCode,
+    this.deviceSource,
+    this.quality,
+    this.missingReason,
+  });
+
+  final double? value;
+  final bool locked;
+  final int? readingId;
+  final DateTime? measuredAt;
+  final String? deviceCode;
+  final String? deviceSource;
+  final String? quality;
+  final String? missingReason;
+
+  factory WaterMetricPreview.fromJson(Json j) => WaterMetricPreview(
+    value: doubleOrNull(j, 'value'),
+    locked: boolOf(j, 'locked'),
+    readingId: intOrNull(j, 'readingId'),
+    measuredAt: dateOrNull(j, 'measuredAt'),
+    deviceCode: strOrNull(j, 'deviceCode'),
+    deviceSource: strOrNull(j, 'deviceSource'),
+    quality: strOrNull(j, 'quality'),
+    missingReason: strOrNull(j, 'missingReason'),
+  );
+}
+
+/// Dữ liệu xem trước form nhật ký chăm sóc từ server.
+class CareLogPreview {
+  const CareLogPreview({
     required this.batchCode,
-    required this.feedKg,
+    required this.logDate,
+    required this.canRecord,
+    required this.alreadyLogged,
+    this.existingLog,
+    this.plannedFeedKg,
+    this.feedPhase,
+    this.feedPlanNote,
     required this.ph,
     required this.waterTempC,
     required this.salinityPpt,
-    this.note,
   });
 
   final String batchCode;
-  final double feedKg;
-  final double ph;
-  final double waterTempC;
-  final double salinityPpt;
-  final String? note;
+  final DateTime logDate;
+  final bool canRecord;
+  final bool alreadyLogged;
+  final DailyLog? existingLog;
+  final double? plannedFeedKg;
+  final String? feedPhase;
+  final String? feedPlanNote;
+  final WaterMetricPreview ph;
+  final WaterMetricPreview waterTempC;
+  final WaterMetricPreview salinityPpt;
 
-  Json toJson() => {'ph': ph, 'waterTempC': waterTempC, 'salinityPpt': salinityPpt, 'feedKg': feedKg, 'note': note};
+  bool get hasPlan => plannedFeedKg != null;
+
+  factory CareLogPreview.fromJson(Json j) {
+    final existing = asJsonOrNull(j['existingLog']);
+    return CareLogPreview(
+      batchCode: str(j, 'batchCode'),
+      logDate: dateOf(j, 'logDate'),
+      canRecord: boolOf(j, 'canRecord'),
+      alreadyLogged: boolOf(j, 'alreadyLogged'),
+      existingLog: existing == null ? null : DailyLog.fromJson(existing),
+      plannedFeedKg: doubleOrNull(j, 'plannedFeedKg'),
+      feedPhase: strOrNull(j, 'feedPhase'),
+      feedPlanNote: strOrNull(j, 'feedPlanNote'),
+      ph: WaterMetricPreview.fromJson(asJsonOrNull(j['ph']) ?? const {}),
+      waterTempC: WaterMetricPreview.fromJson(asJsonOrNull(j['waterTempC']) ?? const {}),
+      salinityPpt: WaterMetricPreview.fromJson(asJsonOrNull(j['salinityPpt']) ?? const {}),
+    );
+  }
+}
+
+/// Dữ liệu gửi lên POST /api/batches/{code}/production-logs.
+/// Chỉ số nước đã có từ cảm biến hợp lệ sẽ khóa (không gửi giá trị, chỉ gửi *ReadingId để kiểm đồng bộ).
+class DailyLogInput {
+  const DailyLogInput({
+    required this.batchCode,
+    this.feedMode = 'Actual',
+    this.feedKg,
+    this.ph,
+    this.waterTempC,
+    this.salinityPpt,
+    this.phReadingId,
+    this.waterTempReadingId,
+    this.salinityReadingId,
+    this.note,
+    this.logDate,
+  });
+
+  final String batchCode;
+  final String feedMode;
+  final double? feedKg;
+  final double? ph;
+  final double? waterTempC;
+  final double? salinityPpt;
+  final int? phReadingId;
+  final int? waterTempReadingId;
+  final int? salinityReadingId;
+  final String? note;
+  final String? logDate;
+
+  Json toJson() => {
+    'feedMode': feedMode,
+    if (feedKg != null) 'feedKg': feedKg,
+    if (ph != null) 'ph': ph,
+    if (waterTempC != null) 'waterTempC': waterTempC,
+    if (salinityPpt != null) 'salinityPpt': salinityPpt,
+    if (phReadingId != null) 'phReadingId': phReadingId,
+    if (waterTempReadingId != null) 'waterTempReadingId': waterTempReadingId,
+    if (salinityReadingId != null) 'salinityReadingId': salinityReadingId,
+    'note': note,
+    if (logDate != null) 'logDate': logDate,
+  };
 }
 
 /// Số đo gần nhất của cảm biến nước, dùng để điền sẵn ba chỉ số nước.
@@ -129,6 +241,7 @@ abstract interface class CareLogRepository {
 
   /// Các bản đã ghi của hộ nuôi, mới nhất đứng trước.
   Future<Paged<DailyLog>> logs({int page = 1, int pageSize = 30});
+  Future<CareLogPreview> preview(String batchCode, {String? logDate});
   Future<DailyLog> submit(DailyLogInput input);
 
   /// Số đo cảm biến mới nhất trong bảy ngày qua; null khi Lô chưa có cảm biến gửi số.
@@ -152,6 +265,11 @@ class ApiCareLogRepository implements CareLogRepository {
       Paged.fromJson(await dio.getJson('/api/operators/me/production-logs', query: {'page': page, 'pageSize': pageSize}), DailyLog.fromJson);
 
   @override
+  Future<CareLogPreview> preview(String batchCode, {String? logDate}) async => CareLogPreview.fromJson(
+    await dio.getJson('${_batch(batchCode)}/production-logs/preview', query: logDate == null ? null : {'logDate': logDate}),
+  );
+
+  @override
   Future<DailyLog> submit(DailyLogInput input) async =>
       DailyLog.fromJson(await dio.postJson('${_batch(input.batchCode)}/production-logs', data: input.toJson()));
 
@@ -172,6 +290,11 @@ final careBatchesProvider = FutureProvider.autoDispose<List<CareBatch>>((ref) {
 final careLogsProvider = FutureProvider.autoDispose<Paged<DailyLog>>((ref) {
   ref.watch(farmAccountProvider);
   return ref.watch(careLogRepositoryProvider).logs();
+}, retry: (_, _) => null);
+
+final careLogPreviewProvider = FutureProvider.autoDispose.family<CareLogPreview, String>((ref, code) {
+  ref.watch(farmAccountProvider);
+  return ref.watch(careLogRepositoryProvider).preview(code);
 }, retry: (_, _) => null);
 
 /// Số đo cảm biến gần nhất của một Lô. Lỗi tải không chặn việc ghi nhật ký: coi như chưa có số để điền sẵn.

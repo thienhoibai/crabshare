@@ -147,7 +147,7 @@ export default function BoxDetailPanel({
     if (!box.crabCode || !box.batchCode || !box.slotCode) throw new LocalError('Thiếu thông tin cua hoặc hộp.')
     let evidenceId: number | null = null
     if (eventType === 'Died') {
-      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto })
+      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto, mortality: true, crabCode: box.crabCode })
     }
     const body: CrabEventRequest = { eventType, evidenceId, note: eventNote.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(box.crabCode)}/events`, body)).data

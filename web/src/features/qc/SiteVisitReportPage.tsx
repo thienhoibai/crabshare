@@ -52,17 +52,20 @@ function useGeo() {
 interface ReportBody { Latitude: string; Longitude: string; BoxCodes: string; CrabsSeen: number; MissingBoxCodes?: string; Findings: string; LateReason?: string; Photo: File }
 
 /** Các hộp hệ thống giao: mỗi hộp một dòng, ghi có cua hay không. */
-function RequiredBoxes({ codes, recheck, marks, onMark }: {
+function RequiredBoxes({ codes, recheck, eligibleCount, marks, onMark }: {
   codes: string[]
   recheck: string[]
+  eligibleCount?: number | null
   marks: Record<string, boolean>
   onMark: (code: string, hasCrab: boolean) => void
 }) {
+  const checked = codes.filter((code) => code in marks).length
+  const subtitle = eligibleCount !== null && eligibleCount !== undefined
+    ? `Lô có ${eligibleCount} hộp đang nuôi cua sống. Hệ thống chọn 20%, làm tròn lên, tối thiểu 5 hộp. Nếu có dưới 5 hộp thì kiểm hết.`
+    : 'Hệ thống chọn sẵn các hộp này. Mở từng hộp rồi ghi có cua hay không.'
   return (
-    <OpPanel
-      title={`Hộp phải kiểm · ${codes.filter((code) => code in marks).length}/${codes.length}`}
-      subtitle="Hệ thống chọn sẵn các hộp này. Mở từng hộp rồi ghi có cua hay không."
-    >
+    <OpPanel title={`Đã kiểm ${checked}/${codes.length} hộp`}>
+      <p className="rd-muted" style={{ marginTop: 0, marginBottom: 12, fontSize: 13 }}>{subtitle}</p>
       <div className="op-stack">
         {codes.map((code) => (
           <div key={code} className="op-between" role="group" aria-label={`Hộp ${code}`}>
@@ -94,8 +97,11 @@ function RequiredBoxes({ codes, recheck, marks, onMark }: {
 /** onRefused: máy chủ không nhận biên bản. Có thể một hộp vừa trống nên danh sách hộp đã đổi; tải lại việc để thấy hộp thay thế. */
 function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: (report: SiteVisitReportResponse) => void; onRefused: () => void }) {
   const required = task.requiredBoxCodes ?? []
+  const eligibleCount = task.eligibleLiveBoxCount ?? null
+  const isSampled = eligibleCount !== null || required.length > 0
+  const noEligibleBoxes = isSampled && required.length === 0
   const assigned = required.length > 0
-  const boxes = useGet<BoxStateResponse[]>(assigned ? null : `/api/batches/${encodeURIComponent(task.batchCode)}/boxes`, undefined, { retry: false })
+  const boxes = useGet<BoxStateResponse[]>(isSampled ? null : `/api/batches/${encodeURIComponent(task.batchCode)}/boxes`, undefined, { retry: false })
   const { geo, ask, useDemo } = useGeo()
   const farmLat = task.location?.latitude ?? null
   const farmLng = task.location?.longitude ?? null
@@ -124,10 +130,11 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
   // DTO nhận chuỗi mã hộp dài 4 đến 4000 ký tự.
   const boxesOk = boxCodes.length >= 4 && boxCodes.length <= 4000
   const missing = [
+    noEligibleBoxes && 'không còn hộp đủ điều kiện',
     geo.state !== 'ok' && 'vị trí',
-    !boxesOk && (boxCodes.length > 4000 ? 'bớt hộp' : 'hộp đã xem'),
+    !noEligibleBoxes && !boxesOk && (boxCodes.length > 4000 ? 'bớt hộp' : 'hộp đã xem'),
     unmarked > 0 && `${unmarked} hộp chưa ghi`,
-    crabsSeen === null && 'số cua',
+    !noEligibleBoxes && crabsSeen === null && 'số cua',
     findings.trim().length < 3 && 'nhận xét',
     task.lateReasonRequired && !lateReason.trim() && 'lý do nộp muộn',
     !photo && 'ảnh',
@@ -136,8 +143,12 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
 
   return (
     <>
-      {assigned ? (
-        <RequiredBoxes codes={required} recheck={task.recheckBoxCodes ?? []} marks={marks} onMark={(code, hasCrab) => setMarks((old) => ({ ...old, [code]: hasCrab }))} />
+      {noEligibleBoxes ? (
+        <OpPanel title="Hộp phải kiểm">
+          <OpNote tone="warn">Không còn hộp đang nuôi đủ điều kiện kiểm. Liên hệ Admin để xử lý ngoại lệ.</OpNote>
+        </OpPanel>
+      ) : assigned ? (
+        <RequiredBoxes codes={required} recheck={task.recheckBoxCodes ?? []} eligibleCount={eligibleCount} marks={marks} onMark={(code, hasCrab) => setMarks((old) => ({ ...old, [code]: hasCrab }))} />
       ) : <OpPanel title={hasGrid ? `Hộp đã xem · ${picked.length}` : 'Hộp đã xem'}>
         {boxes.isPending ? <OpLoading /> : hasGrid ? (
           <div className="op-boxes">
@@ -162,7 +173,7 @@ function VisitForm({ task, onDone, onRefused }: { task: QcTaskResponse; onDone: 
 
       <OpPanel title="Ghi nhận" subtitle="Biên bản phải lập ngay tại trại, cách trại không quá 2 km.">
         <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (missing.length === 0) setConfirming(true) }} noValidate>
-          {!assigned && (
+          {!isSampled && (
             <Field name="crabsSeen" label="Số cua đã thấy" required>
               <NumberInput value={counted} onChange={setCounted} unit="con" max={100000} />
             </Field>

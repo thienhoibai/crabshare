@@ -107,7 +107,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         {
             var batchCode = query.BatchCode.Trim();
             boxes = boxes.Where(b => db.SlotAllocations.Any(a => a.SlotId == b.SlotId && a.ReleasedAt == null && a.Batch.BatchCode == batchCode
-                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting")));
+                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting" || a.Batch.Status == "Selling" || a.Batch.Status == "Liquidating")));
         }
         foreach (var (word, _) in PagingExtensions.Words(query.Search))
         {
@@ -120,7 +120,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         {
             Slot = b,
             Allocation = db.SlotAllocations.Where(a => a.SlotId == b.SlotId && a.ReleasedAt == null
-                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting"))
+                && (a.Batch.Status == "InProduction" || a.Batch.Status == "Stocked" || a.Batch.Status == "Harvesting" || a.Batch.Status == "Selling" || a.Batch.Status == "Liquidating"))
                 .OrderByDescending(a => a.AllocatedAt)
                 .Select(a => new { a.BatchId, a.Batch.BatchCode, a.AllocatedAt }).FirstOrDefault(),
         });
@@ -287,7 +287,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
                 if (s.Status == "Maintenance")
                     phase = "Maintenance";
                 else if (crab is not null)
-                    phase = crab.InventoryStatus is "Graded" or "Allocated" ? "Graded" : "Growing";
+                    phase = crab.InventoryStatus == "Allocated" ? "Allocated" : crab.InventoryStatus == "Graded" ? "Graded" : "Growing";
                 else if (hasDead)
                     phase = "Dead";
                 else if (latestClosed.TryGetValue(s.SlotId, out var closed) && closed.LeaveReason == "Harvested" && (alloc is null || alloc.BatchId == closed.BatchId))

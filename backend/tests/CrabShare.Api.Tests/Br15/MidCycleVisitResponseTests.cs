@@ -33,13 +33,15 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
         Assert.Single(await s.BellAsync(f.AdminId), n => EventOf(n) == "accepted");
     }
 
-    [Fact(DisplayName = "QC14: từ chối phải có lý do; khung được nhả cho QC khác, chủ hộ không nhận gì")]
+    [Fact(DisplayName = "QC14: từ chối khi có ≥2 lô tự phân cùng ngày phải có lý do; khung được nhả cho QC khác, chủ hộ không nhận gì")]
     public async Task Declining_passes_the_slot_to_another_qc()
     {
         var s = await ArrangeAsync(f);
         await s.SweepAsync(E.AddHours(-48));
         var visit = (await s.ActiveAsync())!;
+        Assert.Equal("sitevisit.decline_not_allowed", await Br15Fixture.ErrorCode(await s.RespondAsync(visit, "Decline", "Chỉ có 1 lô")));
 
+        await s.AddAutoBatchSameDayAsync(visit.QcUserId, visit.ScheduledDate!.Value, slot: "S16_18");
         Assert.Equal("sitevisit.reason_required", await Br15Fixture.ErrorCode(await s.RespondAsync(visit, "Decline")));
         await Br15Fixture.Body(await s.RespondAsync(visit, "Decline", "Trùng lịch khám bệnh"));
 
@@ -58,8 +60,10 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
     {
         var s = await ArrangeAsync(f, qcs: 1);
         await s.SweepAsync(E.AddHours(-48));
+        var visit = (await s.ActiveAsync())!;
+        await s.AddAutoBatchSameDayAsync(visit.QcUserId, visit.ScheduledDate!.Value, slot: "S16_18");
 
-        await Br15Fixture.Body(await s.RespondAsync((await s.ActiveAsync())!, "Decline", "Có việc bận", scope));
+        await Br15Fixture.Body(await s.RespondAsync(visit, "Decline", "Có việc bận", scope));
 
         Assert.Equal(nextSlot, (await s.ActiveAsync())?.ScheduledSlotCode);
         Assert.Equal(nextSlot is null ? "NeedsAdmin" : "Open", (await s.RoundsAsync()).Single().State);
@@ -125,19 +129,18 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
         Assert.Equal("Accepted", (await s.ActiveAsync())!.ResponseStatus);
     }
 
-    [Fact(DisplayName = "QC đã nhận báo bận: chủ hộ được báo hủy, hệ thống tìm người thay")]
-    public async Task Withdrawing_an_accepted_visit_cancels_and_searches_again()
+    [Fact(DisplayName = "QC đã nhận không thể tự rút (Withdraw bị chặn); lịch giữ nguyên")]
+    public async Task Withdrawing_an_accepted_visit_is_rejected()
     {
         var s = await ArrangeAsync(f);
         var visit = await s.AcceptedVisitAsync();
 
-        await Br15Fixture.Body(await s.RespondAsync(visit, "Withdraw", "Xe hỏng", "Visit"));
+        var res = await s.RespondAsync(visit, "Withdraw", "Xe hỏng", "Visit");
+        Assert.Equal("sitevisit.withdraw_not_allowed", await Br15Fixture.ErrorCode(res));
 
-        var visits = await s.VisitsAsync();
-        Assert.Equal(("Cancelled", "Accepted", "Visit"), (visits[0].Status, visits[0].ResponseStatus, visits[0].DeclineScope));
-        Assert.Equal("Pending", visits[1].ResponseStatus);
-        Assert.NotEqual(visit.QcUserId, visits[1].QcUserId);
-        Assert.Equal(["accepted", "cancelled"], (await s.BellAsync(s.Lot.Farmer.UserId)).Select(EventOf));
+        var current = Assert.Single(await s.VisitsAsync());
+        Assert.Equal(("Assigned", "Accepted"), (current.Status, current.ResponseStatus));
+        Assert.Equal(["accepted"], (await s.BellAsync(s.Lot.Farmer.UserId)).Select(EventOf));
     }
 
     [Fact(DisplayName = "Danh sách việc của QC nói rõ được làm gì và vì sao bị khoá")]
@@ -149,6 +152,8 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
 
         var pending = await TaskAsync(visit.QcUserId, visit.QcRecordId);
         Assert.True(pending.GetProperty("canRespond").GetBoolean());
+        Assert.False(pending.GetProperty("canDecline").GetBoolean());
+        Assert.False(pending.GetProperty("canWithdraw").GetBoolean());
         Assert.False(pending.GetProperty("canSubmit").GetBoolean());
         Assert.Equal(visit.ResponseDueAt, pending.GetProperty("responseDueAt").GetDateTimeOffset());
         Assert.Equal(System.Text.Json.JsonValueKind.Null, pending.GetProperty("requiredBoxCodes").ValueKind);
@@ -156,7 +161,8 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
         await Br15Fixture.Body(await s.RespondAsync(visit, "Accept"));
         var early = await TaskAsync(visit.QcUserId, visit.QcRecordId);
         Assert.False(early.GetProperty("canRespond").GetBoolean());
-        Assert.True(early.GetProperty("canWithdraw").GetBoolean());
+        Assert.False(early.GetProperty("canDecline").GetBoolean());
+        Assert.False(early.GetProperty("canWithdraw").GetBoolean());
         Assert.False(early.GetProperty("canSubmit").GetBoolean());
         Assert.Contains("10:00", early.GetProperty("blockedReason").GetString());
 
@@ -165,6 +171,88 @@ public sealed class MidCycleVisitResponseTests(MidCycleVisitFixture f) : IClassF
         Assert.True(ready.GetProperty("canSubmit").GetBoolean());
         Assert.False(ready.GetProperty("canWithdraw").GetBoolean());
         Assert.NotEmpty(ready.GetProperty("requiredBoxCodes").EnumerateArray());
+    }
+
+    [Fact(DisplayName = "Hai yêu cầu Decline đồng thời trên 2 lô cùng ngày: chỉ tối đa 1 yêu cầu thành công")]
+    public async Task Concurrent_declines_on_two_same_day_batches_serialize()
+    {
+        var s = await ArrangeAsync(f, qcs: 2);
+        await s.SweepAsync(E.AddHours(-48));
+        var first = (await s.ActiveAsync())!;
+        var second = await s.AddAutoBatchSameDayAsync(first.QcUserId, first.ScheduledDate!.Value);
+
+        var r1 = s.RespondAsync(first, "Decline", "Bận lô 1");
+        var r2 = s.RespondAsync(second, "Decline", "Bận lô 2");
+        var results = await Task.WhenAll(r1, r2);
+
+        Assert.Equal(1, results.Count(r => r.IsSuccessStatusCode));
+        var refused = results.Single(r => !r.IsSuccessStatusCode);
+        Assert.Equal("sitevisit.decline_not_allowed", await Br15Fixture.ErrorCode(refused));
+    }
+
+    [Fact(DisplayName = "§3: Lô 32 hộp sống, 3 cua chết -> eligibleLiveBoxCount = 29, mẫu 6 hộp không chứa hộp đã chết")]
+    public async Task Sample_counts_only_live_boxes_and_excludes_dead_ones()
+    {
+        f.Clock.SetUtcNow(StockedAt);
+        var (lot, _, _) = await SurvivalVoteScenario.StockedAsync(f, 32);
+        await using (var db = f.OpenDb())
+        {
+            await db.AppUserRoles.Where(r => r.RoleCode == Roles.QcInspector).ExecuteDeleteAsync();
+            await db.DisbursementTranches.Where(t => t.BatchId == lot.BatchId && t.MilestoneKind == "Receipt")
+                .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Released").SetProperty(t => t.ReleasedAt, StockedAt.AddHours(1)));
+        }
+        var qcId = await f.CreateUserAsync("QC mẫu 29", Roles.QcInspector);
+        List<string> deadSlots;
+        await using (var db = f.OpenDb())
+        {
+            var deadCrabs = await db.CrabUnits.Where(c => c.BatchId == lot.BatchId).OrderBy(c => c.CrabUnitId).Take(3).ToListAsync();
+            var deadIds = deadCrabs.Select(c => c.CrabUnitId).ToList();
+            deadSlots = await (from a in db.BoxAssignments
+                               join p in db.PhysicalSlots on a.SlotId equals p.SlotId
+                               where deadIds.Contains(a.CrabUnitId) && a.LeftAt == null
+                               select p.SlotCode).ToListAsync();
+            foreach (var c in deadCrabs) c.InventoryStatus = "Dead";
+            await db.BoxAssignments.Where(a => deadIds.Contains(a.CrabUnitId) && a.LeftAt == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.LeftAt, StockedAt.AddDays(5)).SetProperty(a => a.LeaveReason, "Died"));
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(3, deadSlots.Count);
+
+        f.Clock.SetUtcNow(E.AddHours(-48));
+        await using (var scope = f.Factory.Services.CreateAsyncScope())
+            await scope.ServiceProvider.GetRequiredService<MidCycleVisitScheduler>().SweepBatchAsync(lot.BatchId, default);
+        CrabShare.Api.Infrastructure.Persistence.Entities.QcAssignment visit;
+        await using (var db = f.OpenDb())
+            visit = await db.QcAssignments.AsNoTracking().SingleAsync(a => a.BatchId == lot.BatchId && a.AssignmentKind == QcAssignmentKinds.SiteVisit);
+        using var qc = f.Client(qcId, Roles.QcInspector);
+        await Br15Fixture.Body(await Br15Fixture.PostJson(qc, $"/api/qc/site-visits/{visit.QcRecordId}/response",
+            new { decision = "Accept", scheduleVersion = visit.ScheduleVersion }));
+
+        var task = await TaskAsync(qcId, visit.QcRecordId);
+        Assert.Equal(29, task.GetProperty("eligibleLiveBoxCount").GetInt32());
+        var required = task.GetProperty("requiredBoxCodes").EnumerateArray().Select(e => e.GetString()!).ToList();
+        Assert.Equal(6, required.Count);
+        Assert.Empty(required.Intersect(deadSlots));
+    }
+
+    [Fact(DisplayName = "§3: Không còn hộp đang nuôi đủ điều kiện (N = 0) thì chặn lập biên bản")]
+    public async Task Report_is_rejected_when_no_eligible_live_boxes_remain()
+    {
+        var s = await ArrangeAsync(f);
+        var visit = await s.AcceptedVisitAsync();
+        await using (var db = f.OpenDb())
+        {
+            await db.BoxAssignments.Where(a => a.BatchId == s.Lot.BatchId && a.LeftAt == null)
+                .ExecuteUpdateAsync(u => u.SetProperty(a => a.LeftAt, E).SetProperty(a => a.LeaveReason, "Died"));
+            await db.CrabUnits.Where(c => c.BatchId == s.Lot.BatchId)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.InventoryStatus, "Dead"));
+        }
+        f.Clock.SetUtcNow(E.AddHours(1));
+
+        var task = await TaskAsync(visit.QcUserId, visit.QcRecordId);
+        Assert.Equal(0, task.GetProperty("eligibleLiveBoxCount").GetInt32());
+        Assert.Empty(task.GetProperty("requiredBoxCodes").EnumerateArray());
+        Assert.Equal("sitevisit.no_eligible_boxes", await Br15Fixture.ErrorCode(await s.ReportAsync(visit, ["0001"])));
     }
 
     [Fact(DisplayName = "QC21: chưa nhận, đi sớm, sai người, ngoài phạm vi, sai hộp đều bị chặn và không để lại ảnh")]

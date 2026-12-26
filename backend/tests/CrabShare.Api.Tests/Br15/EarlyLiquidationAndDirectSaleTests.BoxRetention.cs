@@ -95,4 +95,101 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests
         }
         Assert.DoesNotContain(codes[0], await BoxedAsync());
     }
+
+    [Fact]
+    public async Task R04b_Legacy_invoiced_sale_keeps_box_allocated_and_handover_blocks_mortality_at_farm()
+    {
+        var (batch, codes, _, farmer, _) = await SeedSellingPBatchAsync(expired14d: true, crabCount: 2);
+        long handoverEvidenceId;
+        long deathEvidenceId;
+        long orderId;
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            var slots = await db.PhysicalSlots.Where(p => p.OperatorId == batch.Farmer.OperatorId).OrderBy(p => p.SlotCode).Take(codes.Count).ToListAsync();
+            var crabs = await db.CrabUnits.Where(c => codes.Contains(c.CrabCode)).ToDictionaryAsync(c => c.CrabCode);
+            for (var i = 0; i < codes.Count; i++)
+            {
+                var crab = crabs[codes[i]];
+                db.SlotAllocations.Add(new SlotAllocation { BatchId = batch.BatchId, SlotId = slots[i].SlotId, AllocatedAt = now, CreatedAt = now });
+                slots[i].Status = "Occupied";
+                db.BoxAssignments.Add(new BoxAssignment
+                {
+                    CrabUnitId = crab.CrabUnitId, BatchId = batch.BatchId, SlotId = slots[i].SlotId, AssignedAt = now, Reason = "Stock", ActorId = batch.Farmer.UserId, CreatedAt = now,
+                });
+            }
+            var handover = new Evidence
+            {
+                MediaType = "Photo", FileUri = "test/handover-r04b.jpg", Sha256 = new string('c', 64), Source = "InAppCapture", CapturedAt = now, ReceivedAt = now, CreatedAt = now,
+                BatchId = batch.BatchId,
+            };
+            var death = new Evidence
+            {
+                MediaType = "Photo", FileUri = "test/death-r04b.jpg", Sha256 = new string('d', 64), Source = "InAppCapture", CapturedAt = now.AddMinutes(1), ReceivedAt = now.AddMinutes(1), CreatedAt = now.AddMinutes(1),
+                BatchId = batch.BatchId, SlotId = slots[0].SlotId,
+            };
+            db.Evidences.AddRange(handover, death);
+            await db.SaveChangesAsync();
+            handoverEvidenceId = handover.EvidenceRecordId;
+            deathEvidenceId = death.EvidenceRecordId;
+
+            // Đơn bán trực tiếp cũ chưa thu tiền -> con cua vẫn ở hộp, phase = Allocated.
+            var allocatedCrab = crabs[codes[0]];
+            var grade = await db.GradeDecisions.SingleAsync(d => d.CrabUnitId == allocatedCrab.CrabUnitId && d.IsCurrent);
+            var order = new SalesOrder
+            {
+                OrderNo = $"DS{Guid.NewGuid():N}"[..12].ToUpperInvariant(),
+                CustomerId = batch.Farmer.UserId,
+                BatchId = batch.BatchId,
+                OrderType = "InvoicedSale",
+                SaleReason = "Surplus",
+                Status = OrderStatus.PendingPayment,
+                TotalAmount = 140_000,
+                RecipientName = "Thương lái B",
+                RecipientPhone = "",
+                ShippingAddress = "",
+                BuyerName = "Thương lái B",
+                SaleKg = 0.400m,
+                SalePricePerKg = 350_000,
+                PlacedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+            };
+            db.SalesOrders.Add(order);
+            await db.SaveChangesAsync();
+            orderId = order.OrderId;
+            db.InventoryAllocations.Add(new InventoryAllocation
+            {
+                CrabUnitId = allocatedCrab.CrabUnitId,
+                BatchId = batch.BatchId,
+                OrderId = order.OrderId,
+                GradeDecisionId = grade.GradeDecisionId,
+                CrabSpecId = grade.SpecId,
+                Status = "Active",
+                AllocatedAt = now,
+                ActorId = batch.Farmer.UserId,
+                CreatedAt = now,
+            });
+            allocatedCrab.InventoryStatus = "Allocated";
+            allocatedCrab.UpdatedAt = now;
+            await db.SaveChangesAsync();
+        }
+
+        var layout = await Br15Fixture.Body(await farmer.GetAsync($"/api/boxes/layout?batchCode={batch.Code}"));
+        Assert.Equal(1, layout.GetProperty("items").EnumerateArray().Count(i => i.GetProperty("phase").GetString() == "Allocated"));
+        Assert.Equal(1, layout.GetProperty("items").EnumerateArray().Count(i => i.GetProperty("phase").GetString() == "Graded"));
+
+        // Đơn cũ đã có bằng chứng bàn giao trước khi thu tiền -> chặn báo chết tại trại.
+        await using (var db = f.OpenDb())
+        {
+            var now = DateTimeOffset.UtcNow;
+            await db.SalesOrders.Where(o => o.OrderId == orderId).ExecuteUpdateAsync(u => u
+                .SetProperty(o => o.DeliveryEvidenceId, handoverEvidenceId)
+                .SetProperty(o => o.DeliveredRecordedAt, now)
+                .SetProperty(o => o.ReconciliationStatus, "DeliveredPendingPayment"));
+        }
+        Assert.Equal("holding.already_handed_over", await Br15Fixture.ErrorCode(
+            await Br15Fixture.PostJson(farmer, $"/api/crab-units/{codes[0]}/events",
+                new { eventType = "Died", evidenceId = deathEvidenceId, note = "Thử báo chết sau giao" })));
+    }
 }

@@ -105,9 +105,14 @@ public sealed class MidCycleVisitNamedQcTests(MidCycleVisitFixture f) : IClassFi
     {
         await Br15Fixture.Body(await ActAsync(s, "Arrange", s.Qcs[0], reason: "Đã gọi trước"));
 
-        await Br15Fixture.Body(await s.RespondAsync((await s.ActiveAsync())!, "Decline", "Có việc gấp"));
+        var manual = (await s.ActiveAsync())!;
+        Assert.Equal("sitevisit.decline_not_allowed", await Br15Fixture.ErrorCode(await s.RespondAsync(manual, "Decline", "Có việc gấp")));
+        using var admin = f.Admin();
+        await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/batches/{s.Lot.Code}/mid-cycle-visit/actions",
+            new { action = "Revoke", version = (await s.RoundsAsync()).Last().Version, reason = "Có việc gấp" }));
 
-        await AssertWaitingForAdminAsync(s);
+        Assert.Null(await s.ActiveAsync());
+        Assert.Equal(("NeedsAdmin", "Revoked"), (await s.RoundsAsync()).Select(r => (r.State, r.Reason)).Single());
         Assert.Single(await s.AlertsAsync(), a => a.ClosedAt is null);
         await Br15Fixture.Body(await ActAsync(s, "Arrange", s.Qcs[1], reason: "Người thứ hai đồng ý"));
         Assert.Equal(s.Qcs[1], (await s.ActiveAsync())!.QcUserId);
@@ -137,6 +142,7 @@ public sealed class MidCycleVisitNamedQcTests(MidCycleVisitFixture f) : IClassFi
         try
         {
             var first = (await s.ActiveAsync())!;
+            await s.AddAutoBatchSameDayAsync(first.QcUserId, first.ScheduledDate!.Value);
             await Br15Fixture.Body(await s.RespondAsync(first, "Decline", "Có việc gấp"));
             var next = s.Qcs.Single(id => id != first.QcUserId);
             await Br15Fixture.Body(await ActAsync(s, "Arrange", next, reason: "Đã gọi trước"));

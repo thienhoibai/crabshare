@@ -102,11 +102,11 @@ export const slots: AdminVisitSlotOption[] = [
 export const visitTask = (over: Partial<QcTaskResponse> = {}): QcTaskResponse => ({
   ...taskVisit, scheduledDate: dateFromNow(1), scheduledSlotCode: 'S08_10', scheduledSlotLabel: '08:00–10:00', scheduleVersion: 3, schedulePurpose: 'MidCycle',
   responseStatus: 'Pending', responseDueAt: daysFromNow(0.1), attemptNo: 2, slotStartsAt: vnTime(1, '08:00'), slotEndsAt: vnTime(1, '10:00'),
-  requiredBoxCodes: null, recheckBoxCodes: null, canRespond: true, canWithdraw: false, canSubmit: false, lateReasonRequired: false,
+  requiredBoxCodes: null, recheckBoxCodes: null, canRespond: true, canDecline: true, canWithdraw: false, canSubmit: false, lateReasonRequired: false,
   blockedReason: 'Nhận lịch trước khi lập biên bản.', ...over,
 })
 export const acceptedTask = (over: Partial<QcTaskResponse> = {}) => visitTask({
-  responseStatus: 'Accepted', canRespond: false, canWithdraw: true, blockedReason: 'Lập được biên bản từ 08:00 ngày mai.', requiredBoxCodes: ['R02-T1-01', 'R02-T1-03'], recheckBoxCodes: [], ...over,
+  responseStatus: 'Accepted', canRespond: false, canDecline: false, canWithdraw: false, blockedReason: 'Lập được biên bản từ 08:00 ngày mai.', requiredBoxCodes: ['R02-T1-01', 'R02-T1-03'], recheckBoxCodes: [], ...over,
 })
 
 export const farmVisit = (over: Partial<FarmVisitResponse> = {}): FarmVisitResponse => ({

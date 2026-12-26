@@ -347,7 +347,14 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             {
                 if (req.EvidenceId is not { } evidenceId)
                     throw new BusinessRuleException("holding.photo_required", "Sự kiện chết phải kèm ảnh chụp trực tiếp của hộp (BR-127).");
-                await RequireUnusedMortalityEvidenceAsync(evidenceId, batch.BatchId, box?.SlotId, crab.CrabUnitId, now, ct);
+                var alreadyHandedOver = await db.InventoryAllocations.AsNoTracking()
+                    .Join(db.SalesOrders.AsNoTracking(), a => a.OrderId, o => o.OrderId, (a, o) => new { a, o })
+                    .AnyAsync(x => x.a.CrabUnitId == crab.CrabUnitId && x.a.Status == "Active"
+                        && (x.o.OrderType == "InvoicedSale" || x.o.OrderType == "FinalOrder")
+                        && x.o.DeliveryEvidenceId != null, ct);
+                if (alreadyHandedOver)
+                    throw new BusinessRuleException("holding.already_handed_over", "Con cua đã có bằng chứng bàn giao khách, không thể báo chết tại trại.");
+                await RequireUnusedMortalityEvidenceAsync(evidenceId, batch.BatchId, box, crab.CrabUnitId, now, ct);
                 crab.InventoryStatus = "Dead";
                 crab.Condition = "Dead";
                 if (box is not null)
@@ -355,6 +362,9 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
                     box.LeftAt = at;
                     box.LeaveReason = "Died";
                 }
+                await db.DecisionCrabScopes
+                    .Where(s => s.CrabUnitId == crab.CrabUnitId && (s.ScopeStatus == "Eligible" || s.ScopeStatus == "Reserved"))
+                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.ScopeStatus, "Excluded").SetProperty(s => s.UpdatedAt, now), ct);
                 await db.Evidences.Where(e => e.EvidenceRecordId == evidenceId)
                     .ExecuteUpdateAsync(s => s
                         .SetProperty(e => e.CrabUnitId, crab.CrabUnitId)
@@ -657,14 +667,16 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
             throw new BusinessRuleException("holding.manual_confirm_reason_required", "AI chưa xác nhận được cua trong ảnh; cần nhập lý do xác nhận thủ công.");
     }
 
-    private async Task RequireUnusedMortalityEvidenceAsync(long evidenceId, long batchId, long? slotId, long targetCrabId, DateTimeOffset now, CancellationToken ct)
+    private async Task RequireUnusedMortalityEvidenceAsync(long evidenceId, long batchId, BoxAssignment? box, long targetCrabId, DateTimeOffset now, CancellationToken ct)
     {
         var e = await db.Evidences.AsNoTracking().SingleOrDefaultAsync(x => x.EvidenceRecordId == evidenceId, ct)
                 ?? throw new NotFoundException("holding.photo_not_found", "Không tìm thấy ảnh bằng chứng.");
         if (e.BatchId != batchId)
             throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh phải thuộc Lô này.");
-        if (slotId is { } sid && e.SlotId is not null && e.SlotId != sid)
+        if (box is not null && e.SlotId != box.SlotId)
             throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh phải chụp đúng hộp của con cua (BR-132).");
+        if (box is not null && e.CapturedAt is { } capturedAt && capturedAt < box.AssignedAt)
+            throw new BusinessRuleException("holding.photo_wrong_box", "Ảnh chụp trước khi xếp con cua vào hộp này.");
         RequireFreshEvidence(e, now);
         if (e.EvidenceKind is not null && e.EvidenceKind != "Mortality")
             throw new BusinessRuleException("evidence.purpose_mismatch", $"Ảnh đã gắn mục đích {e.EvidenceKind}, không thể đổi thành bằng chứng cua chết (BL-05).");

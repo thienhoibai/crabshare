@@ -174,9 +174,14 @@ function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: (
 
 function DailyPhotoForm({ crab, slotCode, onBack }: { crab: CrabUnitResponse; slotCode: string; onBack: () => void }) {
   const current = crab.boxes.find((b) => !b.leftAt)
+  const postGrading = AWAITING_DISPATCH.includes(crab.inventoryStatus)
   return (
     <div className="op-stack">
-      <OpNote tone="info">Chụp con {shortCode(crab.crabCode)} tại hộp {slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.</OpNote>
+      <OpNote tone="info">
+        {postGrading
+          ? `Chụp con ${shortCode(crab.crabCode)} tại hộp ${slotCode} để tiếp tục giám sát trong thời gian chờ bán / chờ giao.`
+          : `Chụp con ${shortCode(crab.crabCode)} tại hộp ${slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.`}
+      </OpNote>
       <BoxPhotoForm batchCode={crab.batchCode} slotCode={slotCode} notBefore={current && { at: current.assignedAt, why: 'cua vào hộp' }} onClose={onBack} />
     </div>
   )
