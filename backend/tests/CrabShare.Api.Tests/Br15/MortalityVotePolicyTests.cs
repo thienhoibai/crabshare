@@ -45,7 +45,7 @@ public sealed class MortalityVotePolicyTests(SurvivalVoteFixture f) : IClassFixt
         {
             using var operatorClient = lot.Farmer.Client(f);
             var preview = await Br15Fixture.Body(await operatorClient.GetAsync($"/api/batches/{lot.Code}/contract-preview/content"));
-            Assert.Equal("CT-2026-08", preview.GetProperty("templateVersion").GetString());
+            Assert.Equal("CT-2026-10", preview.GetProperty("templateVersion").GetString());
             var values = preview.GetProperty("values");
             Assert.Equal(expected, values.GetProperty("batch.survival_vote_thresholds").GetString());
             Assert.Equal("72", values.GetProperty("batch.vote_hours").GetString());

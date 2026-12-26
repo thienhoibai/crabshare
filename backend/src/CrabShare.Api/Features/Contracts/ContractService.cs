@@ -537,7 +537,30 @@ public sealed class ContractService(
             c.ContractSignatures.OrderBy(s => s.SigningOrder)
                 .Select(s => new ContractSignatureResponse(s.SignerRole, s.SigningOrder, s.SignerUser.FullName, s.SignedAt, s.SignedHash, s.ProviderRequestId))
                 .ToList(),
-            next, canSign, IsAwaitingPayment(c, now), dueAt, role == ContractStatuses.Investor && dueAt <= now, LegalNotice);
+            next, canSign, IsAwaitingPayment(c, now), dueAt, role == ContractStatuses.Investor && dueAt <= now, LegalNotice,
+            await CapitalConfirmationAsync(c, ct));
+    }
+
+    /// <summary>
+    /// Phụ lục 3 (Xác nhận chốt vốn): bản PDF đã ký để trống bảng này vì lúc ký chưa đóng gọi vốn. Lô mở rồi thì tính từ số đã chốt;
+    /// không sửa file đã ký. Null khi hợp đồng chưa đủ chữ ký hoặc Lô chưa đóng gọi vốn.
+    /// </summary>
+    private async Task<CapitalConfirmationResponse?> CapitalConfirmationAsync(InvestmentContract c, CancellationToken ct)
+    {
+        var batch = c.Contribution.Batch;
+        if (c.Status != ContractStatuses.FullySigned || batch.CapitalClosedAt is not { } closedAt || batch.TotalConfirmedCapital is not > 0) return null;
+        var counted = await db.Contributions.AsNoTracking()
+            .Where(x => x.BatchId == batch.BatchId && x.ConfirmedAt != null && x.ConfirmedAt <= closedAt)
+            .Select(x => new { x.ContributionId, x.InvestorId, x.Amount }).ToListAsync(ct);
+        var total = (long)counted.Sum(x => x.Amount);
+        // Khoản góp không nằm trong đợt chốt, hoặc dữ liệu mẫu cũ thiếu khoản góp: không đủ căn cứ để lập phụ lục
+        if (total < (long)batch.TotalConfirmedCapital || counted.All(x => x.ContributionId != c.ContributionId)) return null;
+        var kept = await db.CapitalShares.AsNoTracking().Where(s => s.BatchId == batch.BatchId && s.InvestorId == c.Contribution.InvestorId)
+            .Select(s => (decimal?)s.ConfirmedAmount).SingleOrDefaultAsync(ct);
+        if (kept is null) return null;
+        var mine = counted.Where(x => x.InvestorId == c.Contribution.InvestorId).Sum(x => x.Amount);
+        return new CapitalConfirmationResponse(closedAt, total, (long)c.Contribution.Amount,
+            Math.Round(c.Contribution.Amount * 100m / total, 4), batch.FundedQuantity, (long)(mine - kept.Value));
     }
 
     /// <summary>Ai được xem: nhà đầu tư của khoản góp, thành viên hộ nuôi của lô, admin. Người khác → 404 (không lộ là có hợp đồng).</summary>
@@ -589,6 +612,8 @@ public sealed class ContractService(
     [
         "investor.full_name",
         "investor.id_or_tax_code",
+        "investor.address",
+        "investor.phone",
         "investor.payout_account",
         "contribution.amount",
         "contribution.amount_words",
@@ -664,7 +689,7 @@ public sealed class ContractService(
     private static string InvestorName(Investor investor) => investor.User.FullName;
 
     /// <summary>
-    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-08). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
+    /// Dữ liệu điền vào {{placeholder}} của mẫu hợp đồng (CT-2026-01..CT-2026-10). Trường chưa có dữ liệu để trống: mẫu in "—", không in số 0.
     /// Các khoá annex.* là các dòng bảng Markdown của phụ lục (chi phí, mốc, bậc thù lao, chào giá), luôn có ít nhất một dòng.
     /// </summary>
     /// <remarks>
@@ -708,6 +733,9 @@ public sealed class ContractService(
         var investorAccountText = investor is null ? Blank : await ReadPayoutTextAsync(
             q => q.Where(a => a.OwnerUserId == investor.UserId && a.Status == "Active"),
             "tài khoản nhận tiền của Bên B đã xác minh trên CrabShare", ct);
+        var operatorPhone = batch.Operator.PartyId is { } operatorPartyId
+            ? await db.Parties.AsNoTracking().Where(p => p.PartyId == operatorPartyId).Select(p => p.Phone).SingleOrDefaultAsync(ct) : null;
+        var (investorId, investorAddress, investorPhone) = investor is null ? (Blank, Blank, Blank) : await InvestorIdentityAsync(investor, ct);
         // Tham số nền tảng đọc theo lúc Lô mở gọi vốn (BR-218); thiếu tham số thì để trống, không chặn việc lập hợp đồng
         var paramsAt = await parameters.SnapshotAsync(batch.FundingOpenAt ?? now, ct);
         string Param(string key) => paramsAt.TryGetValue(key, out var v) ? v.ToString("0.##", Vi) : "";
@@ -785,12 +813,12 @@ public sealed class ContractService(
             ["operator.tax_code"] = batch.Operator.TaxCode,
             ["operator.farm_address"] = batch.Operator.FarmAddress,
             ["operator.representative"] = representative is null ? "" : $"{representative}, chủ hộ nuôi trên CrabShare",
+            ["operator.phone"] = operatorPhone ?? "",
             ["operator.payout_account"] = operatorAccountText,
             ["investor.full_name"] = investor is null ? "(điền khi nhà đầu tư giữ chỗ)" : InvestorName(investor),
-            ["investor.id_or_tax_code"] = investor is null ? Blank
-                : investor.VerifiedAt is { } verified
-                    ? $"đã xác minh danh tính (eKYC) ngày {verified.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}"
-                    : "chưa xác minh danh tính",
+            ["investor.id_or_tax_code"] = investorId,
+            ["investor.address"] = investorAddress,
+            ["investor.phone"] = investorPhone,
             ["investor.payout_account"] = investorAccountText,
             ["batch.batch_code"] = batch.BatchCode,
             ["batch.title"] = batch.Title,
@@ -829,7 +857,7 @@ public sealed class ContractService(
             ["batch.min_viable_capital"] = Vnd(batch.MinViableCapital),
             ["batch.target_capital"] = Vnd(approved ? batch.TargetCapital : perCrab > 0 ? perCrab * planned : null),
             ["batch.min_contribution"] = minContribution is null && unapproved ? Blank : Vnd(minContribution),
-            // Điều khoản khác nhau theo loại Lô (mẫu CT-2026-08): mẫu chọn theo ngày nên Lô cũ còn gọi vốn cũng dùng, phải giữ câu cũ.
+            // Điều khoản khác nhau theo loại Lô (từ mẫu CT-2026-10): mẫu chọn theo ngày nên Lô cũ còn gọi vốn cũng dùng, phải giữ câu cũ.
             ["batch.max_contribution"] = signFirst ? $"{(maxContribution is null ? Blank : Vnd(maxContribution))} đ" : "không áp dụng",
             ["batch.remainder_rule"] = signFirst
                 ? "Khi phần vốn còn thiếu nhỏ hơn mức tối thiểu, người góp nhận đúng phần còn thiếu"
@@ -901,10 +929,32 @@ public sealed class ContractService(
         {
             "Receipt" => "Nhận cua xong", "MidCycle" => "Giữa vụ", "Settlement" => "Quyết toán", _ => kind ?? "",
         };
-
-        // Ô bảng không được chứa dấu | hay xuống dòng
-        static string Cell(string? value) => (value ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ').Trim();
     }
+
+    /// <summary>
+    /// Thông tin Bên B in trên hợp đồng: giấy tờ (số che bớt, giống tài khoản nhận tiền), địa chỉ liên hệ và điện thoại lấy từ hồ sơ đối tác.
+    /// Địa chỉ là địa điểm mặc định trong sổ địa chỉ của nhà đầu tư; chưa khai thì ghi rõ là chưa khai.
+    /// </summary>
+    private async Task<(string Id, string Address, string Phone)> InvestorIdentityAsync(Investor investor, CancellationToken ct)
+    {
+        var party = investor.User.PartyId is { } partyId
+            ? await db.Parties.AsNoTracking().SingleOrDefaultAsync(p => p.PartyId == partyId, ct) : null;
+        var site = party is null ? null : await db.PartySites.AsNoTracking()
+            .Where(s => s.PartyId == party.PartyId && s.Status == "Active" && s.SiteType == "DeliveryAddress")
+            .OrderByDescending(s => s.IsDefault).ThenBy(s => s.PartyRecordId).FirstOrDefaultAsync(ct);
+        var verified = investor.VerifiedAt is { } at
+            ? $"đã xác minh danh tính (eKYC) ngày {at.ToOffset(TimeSpan.FromHours(7)):dd/MM/yyyy}" : "chưa xác minh danh tính";
+        // Cá nhân: in 4 số cuối của đúng số CCCD đã xác minh. Số trong hồ sơ đối tác do người dùng tự khai nên chỉ dùng khi chưa có số đó.
+        var last4 = investor.InvestorKind != "Organization" && investor.IdNumberLast4 is { } checkedLast4 ? checkedLast4
+            : party?.RegistrationNo?.Trim() is { Length: >= 9 } declared ? declared[^4..] : null;
+        return (
+            last4 is null ? verified : $"CCCD/MST ••••{last4}, {verified}",
+            site is null ? "Bên B chưa khai địa chỉ trên CrabShare" : Cell(site.FullAddress),
+            party?.Phone ?? investor.User.Phone ?? "");
+    }
+
+    /// <summary>Ô bảng Markdown không được chứa dấu | hay xuống dòng.</summary>
+    private static string Cell(string? value) => (value ?? "").Replace('|', '/').Replace('\n', ' ').Replace('\r', ' ').Trim();
 
     /// <summary>Đọc mô tả tài khoản nhận tiền cho hợp đồng; nếu bản ghi cũ không giải mã được số tài khoản thì vẫn giữ ngân hàng và tên chủ tài khoản để không làm gián đoạn lập hợp đồng.</summary>
     private async Task<string> ReadPayoutTextAsync(Func<IQueryable<PayoutAccount>, IQueryable<PayoutAccount>> filter, string fallback, CancellationToken ct)

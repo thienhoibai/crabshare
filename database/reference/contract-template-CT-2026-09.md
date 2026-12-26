@@ -4,7 +4,7 @@
 
 # HỢP ĐỒNG HỢP TÁC KINH DOANH NUÔI CUA THEO LÔ
 ^ (Hợp đồng hợp tác giữa các nhà đầu tư trong nước, không thành lập pháp nhân)
-^ Số: {{contract.no}} · Lô: {{batch.batch_code}} · Mẫu: CT-2026-08
+^ Số: {{contract.no}} · Lô: {{batch.batch_code}} · Mẫu: CT-2026-09
 
 Căn cứ Bộ luật Dân sự số 91/2015/QH13, các Điều 504 đến 512 về hợp đồng hợp tác;
 Căn cứ Luật Đầu tư số 143/2025/QH15 và Nghị định số 96/2026/NĐ-CP quy định chi tiết và hướng dẫn thi hành một số điều của Luật Đầu tư, về đầu tư theo hình thức hợp đồng hợp tác kinh doanh giữa các nhà đầu tư trong nước;
@@ -20,12 +20,15 @@ Hợp đồng này được lập dưới dạng điện tử trên nền tảng
 | Mã số thuế | {{operator.tax_code}} |
 | Địa chỉ trại nuôi | {{operator.farm_address}} |
 | Người đại diện | {{operator.representative}} |
+| Điện thoại | {{operator.phone}} |
 | Tài khoản nhận giải ngân và thù lao | {{operator.payout_account}} |
 
 ### BÊN B: NHÀ ĐẦU TƯ
 |-----------|----------------|
 | Họ và tên | {{investor.full_name}} |
 | Giấy tờ định danh | {{investor.id_or_tax_code}} |
+| Địa chỉ liên hệ | {{investor.address}} |
+| Điện thoại | {{investor.phone}} |
 | Tài khoản nhận tiền | {{investor.payout_account}} |
 
 Bên A và Bên B sau đây gọi riêng là "Bên", gọi chung là "Các Bên".
@@ -78,16 +81,16 @@ Các Bên thống nhất ký Hợp đồng với các điều khoản sau:
 1. Bên B góp {{contribution.amount}} đồng ({{contribution.amount_words}}) bằng tiền.
 2. Bên A góp cơ sở nuôi, hệ thống hộp và lọc tuần hoàn, nguồn điện dự phòng, nhân công và kinh nghiệm kỹ thuật, và tự chịu phần chi phí cố định không giảm theo số con. Theo quy tắc tách biệt vai trò của nền tảng, Bên A là đơn vị vận hành Lô và không góp vốn tiền mặt với tư cách nhà đầu tư vào Lô.
 3. Vốn góp trả một lần, đủ số tiền, bằng mã thanh toán (VietQR hoặc cổng VNPay) vào Tài khoản của Lô; không chia đợt. Mỗi mã thanh toán có nội dung chuyển khoản riêng và hết hạn cùng lúc với lượt giữ chỗ ({{param.hold_minutes}} phút).
-4. Tiền chuyển sai số tiền, hoặc tiền đến khi giữ chỗ đã hết hạn, được hoàn lại sau khi đối soát. Tiền chuyển sai nội dung hoặc sai tài khoản đến mức không khớp được khoản thu nào thì không được tính là vốn góp và chờ quản trị viên đối soát.
+4. Tiền chuyển sai số tiền hoặc sai nội dung, hoặc tiền đến khi giữ chỗ đã hết hạn mà Lô không còn đủ chỗ nhận, được hoàn lại sau khi đối soát.
 5. CrabShare không nhận và không giữ tiền của các Bên. Vốn góp, tiền bán cua, tiền hoàn và tiền chi trả của Lô chỉ đi qua Tài khoản của Lô.
 
 ## Điều 4. Xác nhận khoản góp, mở Lô và hoàn vốn
-1. Khoản góp của Bên B được xác nhận khi đã nhận đủ tiền và Hợp đồng đã đủ chữ ký của hai Bên. {{batch.signing_order}}
+1. Khoản góp của Bên B được xác nhận khi đã nhận đủ tiền và Hợp đồng đã đủ chữ ký của hai Bên. Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.
 2. Hết hạn gọi vốn mà khoản góp chưa đủ tiền hoặc chưa đủ chữ ký thì khoản góp không được tính vào Vốn đã xác nhận, phần đã trả được hoàn đủ và Hợp đồng chấm dứt.
-3. Khi Vốn đã xác nhận đạt 100% Vốn mục tiêu và tỷ lệ đặt trước đạt mức tại điểm (b), Bên A hoặc quản trị viên có thể mở Lô sớm. Nếu không, Lô mở khi hết hạn gọi vốn và đạt cả hai điều kiện: (a) Vốn đã xác nhận không thấp hơn vốn tối thiểu khả thi {{batch.min_viable_capital}} đồng; (b) tỷ lệ đặt trước không thấp hơn {{param.min_preorder_pct}}%.
+3. Lô mở ngay khi Vốn đã xác nhận đạt đủ 100% Vốn mục tiêu (và không còn khoản giữ chỗ đang chờ), hoặc khi hết hạn gọi vốn mà đạt cả hai điều kiện: (a) Vốn đã xác nhận không thấp hơn vốn tối thiểu khả thi {{batch.min_viable_capital}} đồng; (b) tỷ lệ đặt trước không thấp hơn {{param.min_preorder_pct}}%.
 4. Lô không mở, hoặc Lô bị huỷ trước khi mở, thì vốn góp được hoàn 100% tự động, không cần Bên B yêu cầu, và Hợp đồng chấm dứt; không Bên nào phải bồi thường cho Bên kia vì lý do này.
 5. Lô mở thì Bên A chỉ mua và nuôi Số con được cấp vốn; phần vốn lẻ không đủ một con được hoàn cho các nhà đầu tư theo Tỷ lệ vốn.
-6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp nêu tại Điều này, khi Lô không thể triển khai sau chốt vốn và khi thanh lý sớm theo Điều 12.
+6. Sau khi khoản góp được xác nhận, Bên B không rút vốn. Vốn chỉ được hoàn trước khi quyết toán trong các trường hợp tại khoản 2, khoản 4 Điều này và khi thanh lý sớm theo Điều 12.
 
 ## Điều 5. Tỷ lệ vốn
 1. Tỷ lệ vốn của Bên B được tính theo công thức:
@@ -224,7 +227,7 @@ e) Giữ bí mật thông tin không công khai của Lô.
 ## Điều 21. Sửa đổi và chấm dứt hợp đồng
 1. Việc sửa đổi, bổ sung Hợp đồng chỉ thực hiện bằng phụ lục điện tử có chữ ký số của hai Bên. Khi mẫu hợp đồng có phiên bản mới, hợp đồng đã ký vẫn theo phiên bản cũ, trừ khi hai Bên ký lại.
 2. Hợp đồng chấm dứt khi:
-  a) Khoản góp không được xác nhận trong các trường hợp nêu tại Điều 4;
+  a) Khoản góp không được xác nhận khi hết hạn gọi vốn;
   b) Lô không mở hoặc bị huỷ trước khi mở;
   c) Lô đóng sau khi mọi lệnh chi đã thành công, tức mục đích hợp tác đã đạt được;
   d) Thanh lý sớm đã xong và đã chi trả;
@@ -243,10 +246,11 @@ e) Giữ bí mật thông tin không công khai của Lô.
 3. CrabShare cung cấp gói chứng cứ theo yêu cầu của các Bên hoặc của cơ quan có thẩm quyền, không phán xử.
 
 ## Điều 24. Hình thức hợp đồng, ký điện tử và hiệu lực
-1. Hợp đồng được lập dưới dạng thông điệp dữ liệu (file PDF) và ký bằng chữ ký số theo Luật Giao dịch điện tử. Hai Bên ký số tuần tự trên cùng một thông điệp dữ liệu (file PDF); {{batch.signing_sequence}} và Bên ký sau ký nối tiếp trực tiếp trên đúng phiên bản file đã có chữ ký số của Bên ký trước.
+1. Hợp đồng được lập dưới dạng thông điệp dữ liệu (file PDF) và ký bằng chữ ký số theo Luật Giao dịch điện tử. Hai Bên ký số tuần tự trên cùng một thông điệp dữ liệu (file PDF); Bên nào ký trước cũng hợp lệ và Bên ký sau ký nối tiếp trực tiếp trên đúng phiên bản file đã có chữ ký số của Bên ký trước.
 2. Mỗi lần ký tạo một phiên bản file mới. Bản đủ hai chữ ký được lưu nguyên vẹn kèm thời điểm nhận; mỗi Bên tải được bản này trên nền tảng.
 3. Khi dịch vụ ký số gián đoạn, hai Bên có thể ký tay bản in; quản trị viên đối chiếu đủ chữ ký và tải bản quét lên; bản quét được lưu như bản ký số.
-4. Hợp đồng có hiệu lực từ thời điểm có đủ chữ ký số của hai Bên. Quyền và nghĩa vụ về vận hành Lô, giải ngân và quyết toán phát sinh từ Ngày hiệu lực.
+4. Hợp đồng có hiệu lực từ thời điểm có đủ chữ ký số của hai Bên, hoặc từ khi quản trị viên xác nhận bản quét có đủ chữ ký tay của hai Bên theo khoản 3 Điều này. Quyền và nghĩa vụ về vận hành Lô, giải ngân và quyết toán phát sinh từ Ngày hiệu lực.
+5. Các Phụ lục kèm theo là bộ phận không tách rời của Hợp đồng.
 
 [[chu_ky]]
 
@@ -265,8 +269,6 @@ Kế hoạch chi phí phiên bản {{standard_cost.version_no}}, khoá ngày {{s
 | Vốn mục tiêu | {{batch.target_capital}} đ |
 | Vốn tối thiểu khả thi | {{batch.min_viable_capital}} đ |
 | Mức góp tối thiểu của một khoản góp | {{batch.min_contribution}} đ |
-| Mức góp tối đa của một nhà đầu tư | {{batch.max_contribution}} |
-| Phần lẻ cuối | {{batch.remainder_rule}} |
 | Tỷ lệ đặt trước tối thiểu để mở Lô | {{param.min_preorder_pct}}% |
 > Chi phí cố định không giảm theo số con (điện, lọc nước, nhân công) do Bên A tự chịu khi Lô không đủ vốn mục tiêu. Bên A đặt vốn tối thiểu khả thi ở số con thấp nhất mà mình vẫn chấp nhận được phần tự chịu đó.
 
@@ -308,7 +310,7 @@ Kế hoạch chi phí phiên bản {{standard_cost.version_no}}, khoá ngày {{s
 | Số con được cấp vốn | ……………… con |
 | Phần vốn lẻ hoàn cho Bên B | …………………… đ |
 | Kết quả mở Lô | Lô mở / Lô không mở |
-> Phụ lục này chỉ ghi kết quả tính theo Điều 4 và Điều 5, không thay đổi điều khoản của Hợp đồng.
+> Bảng này để trống khi ký vì chưa đóng gọi vốn. Nền tảng tự lập số liệu lúc đóng gọi vốn và hiển thị kèm Hợp đồng cho hai Bên. Phụ lục này chỉ ghi kết quả tính theo Điều 4 và Điều 5, không thay đổi điều khoản của Hợp đồng.
 
 ## PHỤ LỤC 4. VÍ DỤ CÁCH TÍNH KHI QUYẾT TOÁN
 ^ Ví dụ chỉ minh hoạ công thức tại Điều 11, không phải dự báo kết quả của Lô.

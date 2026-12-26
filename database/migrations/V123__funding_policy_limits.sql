@@ -1,4 +1,4 @@
--- V118: giới hạn góp vốn mỗi người và ký hợp đồng trước trả tiền sau.
+-- V123: giới hạn góp vốn mỗi người và ký hợp đồng trước trả tiền sau.
 -- Không sửa dữ liệu cũ. Lô đã duyệt trước đây không nhận chính sách mới (funding_policy_version để trống).
 
 -- 1. Phiên bản quy tắc và mức góp cao nhất, chốt theo Lô lúc duyệt (mức thấp nhất dùng cột min_contribution đã có).

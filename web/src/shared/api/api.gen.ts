@@ -895,6 +895,15 @@ export interface CancelTrancheRequest {
   reason: string
 }
 
+export interface CapitalConfirmationResponse {
+  closedAt: string
+  confirmedCapital: number
+  amount: number
+  sharePct: number
+  fundedQuantity: number | null
+  oddRefund: number
+}
+
 export interface CapitalDay {
   date: string
   amount: number
@@ -1085,6 +1094,7 @@ export interface ContractResponse {
   operatorSignDueAt: string | null
   canWithdraw: boolean
   legalNotice: string
+  capitalConfirmation?: CapitalConfirmationResponse | null
 }
 
 export interface ContractSignatureResponse {

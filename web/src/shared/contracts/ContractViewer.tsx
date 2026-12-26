@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Download, FileSignature, Undo2 } from '../ui/icons'
-import type { ContractResponse } from '../api/api.gen'
+import type { CapitalConfirmationResponse, ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { Checkbox, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'
 import { OpBadge, OpBtn, OpMore, OpNote } from '../ui/console/ui'
@@ -90,6 +90,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
               : <StatusBadge kind="contract" value={contract.status} />,
         },
       ]} />
+      {contract.capitalConfirmation && <CapitalAnnex c={contract.capitalConfirmation} />}
     </>
   )
 
@@ -205,6 +206,25 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         </OpConfirm>
       )}
     </div>
+  )
+}
+
+/** Phụ lục 3 của hợp đồng: file đã ký để trống bảng này vì lúc ký Lô chưa đóng gọi vốn, nên số liệu hiện ở đây. */
+function CapitalAnnex({ c }: { c: CapitalConfirmationResponse }) {
+  return (
+    <section className="ct-annex" aria-label="Phụ lục 3. Xác nhận chốt vốn">
+      <h3 className="ct-annex__title">Phụ lục 3. Xác nhận chốt vốn</h3>
+      <OpKv items={[
+        { label: 'Đóng gọi vốn lúc', value: formatDateTime(c.closedAt) },
+        { label: 'Vốn đã xác nhận của Lô', value: formatVnd(c.confirmedCapital) },
+        { label: 'Vốn góp của Bên B', value: formatVnd(c.amount) },
+        { label: 'Tỷ lệ vốn của Bên B', value: `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 }).format(c.sharePct)}%` },
+        ...(c.fundedQuantity === null ? [] : [{ label: 'Số con được cấp vốn', value: `${new Intl.NumberFormat('vi-VN').format(c.fundedQuantity)} con` }]),
+        { label: 'Phần vốn lẻ hoàn cho Bên B', value: formatVnd(c.oddRefund) },
+        { label: 'Kết quả', value: 'Lô mở' },
+      ]} />
+      <p className="rd-muted">Tính theo Điều 4 và Điều 5 của hợp đồng, không thay đổi điều khoản đã ký.</p>
+    </section>
   )
 }
 

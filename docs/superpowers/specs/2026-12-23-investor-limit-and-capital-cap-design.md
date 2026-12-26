@@ -184,7 +184,7 @@ Biến thể: hết hạn mới có 16,2 triệu. Lô vẫn mở, nuôi 32 con, 
   chặn cấp mã thanh toán khi chưa ký (`FundingService.RequestPaymentAsync`), người nuôi chỉ ký khi tiền đã về (`ContractService`), nhắc ký 12 và 24 giờ, rút lại sau 24 giờ.
 - **eKYC giả lập:** bản `Fake` trả số CCCD giả ngẫu nhiên. Bản `QrCccd` đã đọc được số thật từ mã QR. Cả hai không đủ để nhận tiền thật.
 - **Web, mobile:** đổi thứ tự bước thành Hợp đồng rồi Chuyển khoản, bỏ câu "có thể thực hiện song song"; màn báo CCCD trùng; ô nhập tiền hiện mức từ–đến theo từng người; tự điền phần lẻ cuối; trang tham số Admin có hai tham số mới.
-- **Hợp đồng:** bản mẫu mới CT-2026-08 thêm mức góp tối đa mỗi người và ngoại lệ phần lẻ cuối; thay câu "Việc ký và chuyển tiền làm song song" bằng K1–K5; sửa câu "Lô mở ngay khi đủ 100%" thành người nuôi hoặc Admin
+- **Hợp đồng:** bản mẫu mới CT-2026-10 thêm mức góp tối đa mỗi người và ngoại lệ phần lẻ cuối; thay câu "Việc ký và chuyển tiền làm song song" bằng K1–K5; sửa câu "Lô mở ngay khi đủ 100%" thành người nuôi hoặc Admin
   mở sớm được khi đủ 100%, cho khớp cách hệ thống chạy.
 - **Tài liệu:** cập nhật `business-context.md`, `business-open-questions.md` (BR-010, BR-071) và README của Funding, Contracts.
 - **Test:** mỗi dòng "Mới" ở mục 6 và mỗi dòng bảng trường hợp ở mục 3 một test; thêm test nhiều người giữ chỗ cùng lúc, hai tài khoản nộp cùng một CCCD cùng lúc và test lô cũ giữ quy tắc cũ. Chỉ chạy test liên quan ở máy, để CI chạy toàn bộ.

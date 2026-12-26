@@ -1,5 +1,8 @@
 /* Xem hợp đồng góp vốn (ContractViewer): phần còn lại dùng thành phần op-* của bộ kit. */
 .ct-pdf { width: 100%; border: 1px solid var(--line); border-radius: var(--radius-lg, 18px); background: var(--surface); }
+/* Phụ lục 3: số liệu chốt vốn, hiện sau khi Lô mở */
+.ct-annex { display: grid; gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-lg, 18px); background: var(--surface); }
+.ct-annex__title { margin: 0; font-size: 16px; }
 .ct-hash { font-size: var(--text-xs, 12px); color: var(--muted); overflow-wrap: anywhere; }
 .ct-hash code { font-size: var(--text-xs, 12px); }
 /* Khung hợp đồng của bên ký: 1 xem, 2 ký số. Mỗi bước có chấm số, đường dọc nối sang bước sau. */

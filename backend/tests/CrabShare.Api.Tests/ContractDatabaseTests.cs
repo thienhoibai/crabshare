@@ -118,7 +118,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Draft, draft.Status);
         Assert.Null(draft.NextSigner); // chưa ai ký: bên nào ký trước cũng được
         Assert.True(draft.CanSign);
-        Assert.Equal("CT-2026-08", draft.TemplateVersion); // V115: mẫu hợp đồng nêu điều khoản ký trước trả sau (CT-2026-08)
+        Assert.Equal("CT-2026-10", draft.TemplateVersion); // V124: mẫu có điều khoản ký trước trả sau
         Assert.Equal(draft.DraftHash, draft.CurrentHash);
         var again = await investor.PostAsync($"/api/contributions/{contributionId}/contract", null);
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
@@ -314,6 +314,96 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal(ContractStatuses.Void, (await check.InvestmentContracts.SingleAsync(c => c.ContractRecordId == contract.ContractId)).Status);
     }
 
+    [Fact]
+    public async Task Investor_identity_and_address_are_printed_and_masked()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, userId) = await InvestorAsync("Lê Thị Địa Chỉ");
+        var contributionId = await ReserveAsync(investor, code);
+
+        async Task<Dictionary<string, string>> ValuesAsync()
+        {
+            await using var scope = fixture.Factory.Services.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
+            var contribution = await db.Contributions.AsNoTracking().Include(c => c.Batch).ThenInclude(b => b.Operator)
+                .Include(c => c.Investor).ThenInclude(i => i.User).SingleAsync(c => c.ContributionId == contributionId);
+            return await scope.ServiceProvider.GetRequiredService<ContractService>()
+                .PlaceholdersAsync(contribution.Batch, contribution, "HD-TEST", DateTimeOffset.UtcNow, CancellationToken.None);
+        }
+
+        Assert.Equal("Bên B chưa khai địa chỉ trên CrabShare", (await ValuesAsync())["investor.address"]);
+
+        (await investor.PostAsJsonAsync("/api/me/sites", new
+        {
+            siteType = "DeliveryAddress", name = "Nhà", addressLine = "12 Lê Lợi | phường Sài Gòn", province = "TP.HCM",
+            latitude = 10.77m, longitude = 106.70m, contactName = "Lê Thị Địa Chỉ", contactPhone = "0900000001", isDefault = true, deliveryPinConfirmed = true,
+        })).EnsureSuccessStatusCode();
+        await using (var db = fixture.OpenDb())
+        {
+            var partyId = await db.AppUsers.Where(u => u.UserId == userId).Select(u => u.PartyId).SingleAsync();
+            await db.Parties.Where(p => p.PartyId == partyId).ExecuteUpdateAsync(s => s
+                .SetProperty(p => p.RegistrationNo, "079000001234").SetProperty(p => p.Phone, "0900000009"));
+        }
+
+        var values = await ValuesAsync();
+        Assert.Equal("12 Lê Lợi / phường Sài Gòn, TP.HCM", values["investor.address"]);
+        Assert.Equal("0900000009", values["investor.phone"]);
+        Assert.StartsWith("CCCD/MST ••••1234, đã xác minh danh tính (eKYC) ngày", values["investor.id_or_tax_code"]);
+        Assert.DoesNotContain("079000001234", string.Join(' ', values.Values));
+
+        // Đã xác minh bằng số CCCD thì hợp đồng in đúng số đó, không in số tự khai trong hồ sơ.
+        await using (var db = fixture.OpenDb())
+            await db.Investors.Where(i => i.UserId == userId).ExecuteUpdateAsync(s => s.SetProperty(i => i.IdNumberLast4, "5678"));
+        Assert.StartsWith("CCCD/MST ••••5678, đã xác minh danh tính (eKYC) ngày", (await ValuesAsync())["investor.id_or_tax_code"]);
+    }
+
+    [Fact]
+    public async Task Annex_three_is_shown_after_capital_closes_with_share_and_odd_refund()
+    {
+        var code = await FundingBatchAsync();
+        var (investor, investorId) = await InvestorAsync("Phạm Văn Chốt Vốn");
+        var contributionId = await ReserveAsync(investor, code);
+        var draft = (await (await investor.PostAsync($"/api/contributions/{contributionId}/contract", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        await investor.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
+        var owner = await OperatorMemberAsync("Owner");
+        var signed = (await (await owner.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).Content.ReadFromJsonAsync<ContractResponse>())!;
+        Assert.Equal(ContractStatuses.FullySigned, signed.Status);
+        Assert.Null(signed.CapitalConfirmation); // chưa đóng gọi vốn
+
+        var (_, otherId) = await InvestorAsync("Người góp còn lại");
+        var closedAt = DateTimeOffset.UtcNow;
+        await using (var db = fixture.OpenDb())
+        {
+            var batch = await db.Batches.SingleAsync(b => b.BatchCode == code);
+            // 2.000.000 + 6.000.000 = 8.000.000; 130.000 đ/con → 61 con = 7.930.000; lẻ 70.000, Bên B nhận 17.500
+            await db.Contributions.Where(c => c.ContributionId == contributionId).ExecuteUpdateAsync(s => s
+                .SetProperty(c => c.Status, "Confirmed").SetProperty(c => c.ConfirmedAt, closedAt.AddMinutes(-5)));
+            db.Contributions.Add(new Contribution
+            {
+                BatchId = batch.BatchId, InvestorId = otherId, Amount = 6_000_000, Status = "Confirmed", ReservedAt = closedAt.AddHours(-1),
+                ExpiresAt = closedAt.AddMinutes(-30), ConfirmedAt = closedAt.AddMinutes(-10), CreatedAt = closedAt, UpdatedAt = closedAt,
+            });
+            db.CapitalShares.AddRange(
+                new CapitalShare { BatchId = batch.BatchId, InvestorId = investorId, ConfirmedAmount = 1_982_500, SnapshottedAt = closedAt, CreatedAt = closedAt },
+                new CapitalShare { BatchId = batch.BatchId, InvestorId = otherId, ConfirmedAmount = 5_947_500, SnapshottedAt = closedAt, CreatedAt = closedAt });
+            batch.CapitalClosedAt = closedAt;
+            batch.TotalConfirmedCapital = 7_930_000;
+            batch.FundedQuantity = 61;
+            await db.SaveChangesAsync();
+        }
+
+        foreach (var client in new[] { investor, owner })
+        {
+            var annex = (await client.GetFromJsonAsync<ContractResponse>($"/api/contracts/{draft.ContractId}"))!.CapitalConfirmation;
+            Assert.NotNull(annex);
+            Assert.Equal(8_000_000, annex!.ConfirmedCapital);
+            Assert.Equal(2_000_000, annex.Amount);
+            Assert.Equal(25m, annex.SharePct);
+            Assert.Equal(61, annex.FundedQuantity);
+            Assert.Equal(17_500, annex.OddRefund);
+        }
+    }
+
     private async Task<HttpClient> AdminAsync()
     {
         var email = await RegisterAsync("Customer", "Quản trị TH-09");
@@ -483,7 +573,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         + "Nếu Bên B chưa ký số mà hai Bên ký tay theo khoản 3 Điều 24 trước khi trả tiền thì Bên B nhận được mã thanh toán sau khi quản trị viên đối chiếu xong bản ký tay.";
     private const string ParallelSigning = "Việc ký và chuyển tiền làm song song, không phụ thuộc thứ tự.";
 
-    /// <summary>Bốn chỗ điền của CT-2026-08 với Lô ký trước trả sau.</summary>
+    /// <summary>Bốn chỗ điền của CT-2026-10 với Lô ký trước trả sau.</summary>
     private static void AssertSignFirstTerms(IReadOnlyDictionary<string, string> values, string min, string max)
     {
         Assert.Equal(SequentialSigning, values["batch.signing_order"]);
@@ -519,7 +609,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     private static async Task<ContractPreviewContentResponse> PreviewAsync(HttpClient client, string code)
     {
         var preview = (await client.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content"))!;
-        Assert.Equal("CT-2026-08", preview.TemplateVersion);
+        Assert.Equal("CT-2026-10", preview.TemplateVersion);
         AssertFilled(preview);
         return preview;
     }
@@ -712,7 +802,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
             var preview = (await response.Content.ReadFromJsonAsync<ContractPreviewContentResponse>())!;
             Assert.Equal(code, preview.BatchCode);
             Assert.Equal("BẢN NHÁP", preview.ContractNo);
-            Assert.Equal("CT-2026-08", preview.TemplateVersion);
+            Assert.Equal("CT-2026-10", preview.TemplateVersion);
             Assert.Contains("{{batch.title}}", preview.TemplateMarkdown);
             Assert.Contains("[[chu_ky]]", preview.TemplateMarkdown);
             Assert.Equal("Lô nháp xem hợp đồng", preview.Values["batch.title"]);
@@ -750,7 +840,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var owner = await OperatorMemberAsync("Owner");
         var preview = await owner.GetFromJsonAsync<ContractPreviewContentResponse>($"/api/batches/{code}/contract-preview/content");
         Assert.NotNull(preview);
-        Assert.Equal("CT-2026-08", preview!.TemplateVersion);
+        Assert.Equal("CT-2026-10", preview!.TemplateVersion);
         Assert.Contains("TÓM TẮT ĐIỀU KHOẢN THƯƠNG MẠI CỐT LÕI", preview.TemplateMarkdown);
         Assert.DoesNotContain("Bên A được góp thêm tiền như một nhà đầu tư thông thường", preview.TemplateMarkdown);
         Assert.DoesNotContain("Được góp tiền vào Lô và hưởng quyền như nhà đầu tư", preview.TemplateMarkdown);
@@ -764,7 +854,7 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     /// <summary>Phụ lục 1 của Lô trả thẳng nhà cung cấp ghi "áp dụng thay khoản 1 Điều 9" và "áp dụng thay khoản 3 Điều 8" cho mọi mẫu: số khoản phải còn đúng ở từng mẫu.</summary>
     [Theory]
     [InlineData("CT-2026-07")]
-    [InlineData("CT-2026-08")]
+    [InlineData("CT-2026-10")]
     public async Task Direct_supplier_payment_rows_name_clauses_that_exist_in_the_template(string version)
     {
         await using var db = fixture.OpenDb();
@@ -776,17 +866,17 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
     }
 
     [Fact]
-    public async Task Ct2026_08_hash_passes_and_formats_ras_v2_tiers_buyer_fallback_crab_type_and_verified_payout()
+    public async Task Ct2026_10_hash_passes_and_formats_ras_v2_tiers_buyer_fallback_crab_type_and_verified_payout()
     {
         long isolatedOperatorId;
         var batchCode = $"TV-{Guid.NewGuid():N}"[..20];
         var now = DateTimeOffset.UtcNow;
         await using (var db = fixture.OpenDb())
         {
-            var ct08 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-08");
-            var ct07 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-07");
-            Assert.Equal("Active", ct08.Status);
-            Assert.Equal("Retired", ct07.Status);
+            var ct10 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-10");
+            var ct09 = await db.ContractTemplates.SingleAsync(t => t.VersionCode == "CT-2026-09");
+            Assert.Equal("Active", ct10.Status);
+            Assert.Equal("Retired", ct09.Status);
 
             var farm = new Operator
             {
@@ -826,9 +916,9 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         var dbScoped = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
         var service = scope.ServiceProvider.GetRequiredService<ContractService>();
 
-        var activeTemplate = await dbScoped.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == "CT-2026-08");
+        var activeTemplate = await dbScoped.ContractTemplates.AsNoTracking().SingleAsync(t => t.VersionCode == "CT-2026-10");
         var raw = templates.Read(activeTemplate.VersionCode, activeTemplate.ContentHash);
-        Assert.Contains("Mẫu: CT-2026-08", raw);
+        Assert.Contains("Mẫu: CT-2026-10", raw);
         Assert.DoesNotContain("batch.sale_days", raw);
         Assert.Contains("{{batch.sale_period}}", raw);
         Assert.Contains("Giá sàn xả lô cuối vụ & Đầu ra", raw);
