@@ -132,11 +132,15 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
         order.ReconciliationStatus = "Reconciled";
         order.UpdatedAt = at;
         var allocs = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status == "Active").ToListAsync(ct);
+        if (allocs.Count == 0)
+            throw new ConflictException("sale.no_allocated_crabs", "Đơn không còn con cua sống nào đang giữ để hoàn tất.");
         var crabIds = new List<long>();
         foreach (var a in allocs)
         {
-            a.Status = "Delivered";
             var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
+            if (crab.InventoryStatus != "Allocated")
+                throw new ConflictException("sale.crab_not_available", $"Con cua {crab.CrabCode} không còn ở trạng thái giữ cho đơn.");
+            a.Status = "Delivered";
             crab.InventoryStatus = "Sold";
             crab.UpdatedAt = at;
             crabIds.Add(crab.CrabUnitId);
@@ -239,6 +243,8 @@ public sealed partial class DirectSaleService(AppDbContext db, ICurrentUser me, 
             c.Crab.InventoryStatus = "Allocated";
             c.Crab.UpdatedAt = now;
         }
+        if (deliveryEvidenceId.HasValue)
+            await BoxLinks.CloseAsync(db, crabs.Select(c => c.Crab.CrabUnitId).ToList(), "Harvested", now, ct);
         await db.SaveChangesAsync(ct);
         if (quotedTotal == null) await ledger.IssueInvoiceAsync(order, batch, null, total, buyerPartyId, buyerName, now, ct);
         var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == batch.BatchId, ct);
@@ -324,14 +330,30 @@ public sealed class DirectSalePaymentHandler(AppDbContext db, IAuditLog audit, S
                 new { order.ReconciliationStatus, request.ReferenceCode, amount = (long)request.Amount }, paidAt, ct);
             return;
         }
+        var activeAllocs = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status == "Active").ToListAsync(ct);
+        var activeCrabIds = activeAllocs.Select(a => a.CrabUnitId).ToList();
+        var activeCrabs = activeCrabIds.Count == 0
+            ? new Dictionary<long, CrabUnit>()
+            : await db.CrabUnits.Where(c => activeCrabIds.Contains(c.CrabUnitId)).ToDictionaryAsync(c => c.CrabUnitId, ct);
+        if (activeAllocs.Count == 0 || activeAllocs.Any(a => !activeCrabs.TryGetValue(a.CrabUnitId, out var c) || c.InventoryStatus != "Allocated"))
+        {
+            order.PaidAt = paidAt;
+            order.ReconciliationStatus = "PendingAdminReview";
+            order.UpdatedAt = paidAt;
+            await db.SaveChangesAsync(ct);
+            await audit.WriteAsync("sales_order", order.OrderId, "paid_allocation_mismatch",
+                new { status = OrderStatus.PendingPayment },
+                new { order.ReconciliationStatus, request.ReferenceCode, amount = (long)request.Amount, activeCount = activeAllocs.Count }, paidAt, ct);
+            return;
+        }
         order.Status = OrderStatus.Completed;
         order.PaidAt = order.CompletedAt = order.UpdatedAt = paidAt;
         order.ReconciliationStatus = "Reconciled";
         var soldIds = new List<long>();
-        foreach (var a in await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.Status == "Active").ToListAsync(ct))
+        foreach (var a in activeAllocs)
         {
             a.Status = "Delivered";
-            var crab = await db.CrabUnits.SingleAsync(c => c.CrabUnitId == a.CrabUnitId, ct);
+            var crab = activeCrabs[a.CrabUnitId];
             crab.InventoryStatus = "Sold";
             crab.UpdatedAt = paidAt;
             soldIds.Add(crab.CrabUnitId);

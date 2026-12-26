@@ -77,6 +77,14 @@ public sealed partial class GradingTests
         Assert.Equal(3, layout.GetProperty("items").EnumerateArray().Count(i => i.GetProperty("phase").GetString() == "Graded"));
         // Cua còn trong hộp thì ảnh hộp vẫn gửi được dù Lô đã chuyển sang bán.
         await Br15Fixture.Body(await UploadFarmPhotoAsync(farmer, set.Batch.Code, before[0].SlotCode));
+
+        // §4.3: Lô Selling còn cua trong hộp vẫn nằm trong danh sách ghi nhật ký và ghi được.
+        var careBatches = await Br15Fixture.Body(await farmer.GetAsync("/api/operators/me/production-batches"));
+        var row = careBatches.GetProperty("items").EnumerateArray().Single(b => b.GetProperty("batchCode").GetString() == set.Batch.Code);
+        Assert.True(row.GetProperty("canRecord").GetBoolean());
+        Assert.Equal(3, row.GetProperty("aliveCount").GetInt32());
+        await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{set.Batch.Code}/production-logs",
+            new { ph = 8.0m, waterTempC = 28.5m, salinityPpt = 20.0m, feedKg = 0.2m, feedMode = "Actual", note = "Chăm sóc chờ bán" }));
     }
 
     [Fact]

@@ -74,7 +74,7 @@ export default function OperatorDashboard() {
   const missingLogs = new Map<string, string>()
   for (const code of new Set([...orderedAlerts.map((alert) => alert.batchCode), ...evidence.map((item) => item.batchCode)])) {
     const forBatch = orderedAlerts.filter((alert) => alert.batchCode === code)
-    const daily = forBatch.filter((alert) => alert.type === 'MissingCareLog' && alert.severity !== 'Critical')
+    const daily = forBatch.filter((alert) => (alert.type === 'MissingCareLog' || alert.type === 'DataSilence') && alert.severity !== 'Critical')
     const urgent = forBatch.filter((alert) => !daily.includes(alert))
     const count = evidence.filter((item) => item.batchCode === code).length
     if (urgent.length || count) attention.set(code, { alerts: urgent, evidence: count })

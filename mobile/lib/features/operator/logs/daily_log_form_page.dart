@@ -11,8 +11,10 @@ import '../../../shared/widgets/app_ui.dart';
 import '../data/care_log_repository.dart';
 import 'log_numbers.dart';
 
-/// Ghi nhật ký chăm sóc hôm nay cho một Lô: lượng thức ăn và ba chỉ số nước.
-/// Ba chỉ số nước được điền sẵn từ số đo cảm biến gần nhất của Lô; người nuôi vẫn sửa tay được.
+/// Ghi nhật ký chăm sóc hôm nay cho một Lô dựa trên GET /api/batches/{code}/production-logs/preview:
+/// - Chỉ số nước hợp lệ từ cảm biến chỉ đọc, không cho sửa tay.
+/// - Thức ăn mặc định xác nhận theo định mức ngày ("Plan"); bật "Thực tế khác định mức" mới mở ô nhập kg (cho phép 0 kg).
+/// - Khi thiếu cảm biến hoặc thiếu định mức thì chỉ mở đúng ô cần nhập tay.
 class DailyLogFormPage extends ConsumerStatefulWidget {
   const DailyLogFormPage({super.key, this.initialBatchCode});
   final String? initialBatchCode;
@@ -27,26 +29,18 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
   /// Lô người dùng tự chọn; null thì lấy Lô mở sẵn, rồi tới Lô đầu tiên chưa ghi hôm nay.
   String? _picked;
 
-  /// Chữ người dùng đã gõ ở từng ô; ô chưa gõ thì lấy số của cảm biến.
+  /// Giá trị người dùng gõ cho các ô thủ công.
   final _typed = <String, String>{};
+  bool _useActualFeed = false;
   String _note = '';
   bool _saving = false;
   String? _error;
 
-  String? _fromSensor(String field, WaterReading? r) {
-    final value = switch (field) {
-      'ph' => r?.ph,
-      'waterTempC' => r?.temperatureC,
-      'salinityPpt' => r?.salinityPpt,
-      _ => null,
-    };
-    return value == null ? null : prefillNumber(value);
-  }
+  String _text(String field) => _typed[field] ?? '';
 
-  String _text(String field, WaterReading? r) => _typed[field] ?? _fromSensor(field, r) ?? '';
-
-  Future<void> _save(String batchCode, WaterReading? reading) async {
+  Future<void> _save(String batchCode, CareLogPreview preview) async {
     if (_saving || !(_form.currentState?.validate() ?? false)) return;
+    final usePlan = preview.hasPlan && !_useActualFeed;
     setState(() {
       _saving = true;
       _error = null;
@@ -57,15 +51,19 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
           .submit(
             DailyLogInput(
               batchCode: batchCode,
-              feedKg: parseDecimal(_text('feedKg', reading))!,
-              ph: parseDecimal(_text('ph', reading))!,
-              waterTempC: parseDecimal(_text('waterTempC', reading))!,
-              salinityPpt: parseDecimal(_text('salinityPpt', reading))!,
+              feedMode: usePlan ? 'Plan' : 'Actual',
+              feedKg: usePlan ? null : parseDecimal(_text('feedKg')),
+              ph: preview.ph.locked ? null : parseDecimal(_text('ph')),
+              waterTempC: preview.waterTempC.locked ? null : parseDecimal(_text('waterTempC')),
+              salinityPpt: preview.salinityPpt.locked ? null : parseDecimal(_text('salinityPpt')),
+              phReadingId: preview.ph.locked ? preview.ph.readingId : null,
+              waterTempReadingId: preview.waterTempC.locked ? preview.waterTempC.readingId : null,
+              salinityReadingId: preview.salinityPpt.locked ? preview.salinityPpt.readingId : null,
               note: _note.trim().isEmpty ? null : _note.trim(),
             ),
           );
       if (!mounted) return;
-      showAppToast(context, 'Đã ghi nhật ký Lô $batchCode.');
+      showAppToast(context, 'Đã xác nhận chăm sóc Lô $batchCode.');
       final navigator = Navigator.of(context);
       if (navigator.canPop()) {
         navigator.pop();
@@ -78,7 +76,8 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
           _saving = false;
           _error = apiErrorMessage(error);
         });
-        // Lô có thể vừa được người khác ghi: tải lại tình trạng hôm nay.
+        // Số đo cảm biến hoặc định mức có thể đã đổi (409): tải lại preview và danh sách Lô.
+        ref.invalidate(careLogPreviewProvider(batchCode));
         ref.invalidate(careBatchesProvider);
       }
     }
@@ -90,24 +89,73 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
     final batches = [...?batchesState.value].where((b) => b.recordable).toList();
     CareBatch? byCode(String? code) => batches.where((b) => b.code == code).firstOrNull;
     final selected = byCode(_picked) ?? byCode(widget.initialBatchCode) ?? batches.where((b) => !b.loggedToday).firstOrNull ?? batches.firstOrNull;
-    final reading = selected == null ? null : ref.watch(latestWaterProvider(selected.code)).value;
-    final sensorUsed = reading != null && ['ph', 'waterTempC', 'salinityPpt'].every((f) => !_typed.containsKey(f) && _fromSensor(f, reading) != null);
+    final previewState = selected == null ? null : ref.watch(careLogPreviewProvider(selected.code));
+    final preview = previewState?.value;
 
-    Widget number(String field, String label, String unit, {double min = 0, required double max, int digits = 1, bool autofocus = false}) =>
+    Widget manualNumber(String field, String label, String unit, {double min = 0, required double max, int digits = 1, String? helper, bool autofocus = false}) =>
         KeyedSubtree(
-          // Số của cảm biến về sau khi ô đã dựng thì dựng lại ô để nhận số điền sẵn; ô thức ăn không phụ thuộc cảm biến.
-          key: ValueKey('$field-${selected?.code}-${field == 'feedKg' ? '' : reading?.measuredAt.millisecondsSinceEpoch}'),
+          key: ValueKey('$field-${selected?.code}'),
           child: TextFormField(
             key: ValueKey('log-$field'),
-            initialValue: _text(field, reading),
+            initialValue: _text(field),
             enabled: !_saving,
             autofocus: autofocus,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
             onChanged: (value) => setState(() => _typed[field] = value),
             validator: (text) => validateLogNumber(text, min: min, max: max, digits: digits),
-            decoration: InputDecoration(labelText: label, suffixText: unit.isEmpty ? null : unit, errorMaxLines: 3),
+            decoration: InputDecoration(
+              labelText: label,
+              suffixText: unit.isEmpty ? null : unit,
+              helperText: helper,
+              helperMaxLines: 2,
+              errorMaxLines: 3,
+            ),
           ),
         );
+
+    Widget waterMetric(String field, String label, String unit, WaterMetricPreview metric, {required double max}) {
+      if (metric.locked) {
+        final sourceLabel = metric.deviceSource == 'Simulated' ? 'Cảm biến giả lập' : 'Cảm biến';
+        final valueText = metric.value == null ? '—' : '${formatLogNumber(metric.value)}${unit.isEmpty ? '' : ' $unit'}';
+        final meta = [
+          if ((metric.deviceCode ?? '').isNotEmpty) metric.deviceCode!,
+          if (metric.measuredAt != null) '${formatTime(metric.measuredAt!)} ${formatDayMonth(metric.measuredAt!)}',
+        ].join(' · ');
+        return Padding(
+          key: ValueKey('locked-$field'),
+          padding: const EdgeInsets.only(bottom: 10),
+          child: AppCard(
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(label, style: Theme.of(context).textTheme.bodySmall),
+                      const SizedBox(height: 2),
+                      Text(valueText, style: Theme.of(context).textTheme.titleMedium),
+                      if (meta.isNotEmpty) Text(meta, style: Theme.of(context).textTheme.bodySmall),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                InfoChip(label: sourceLabel, background: AppColors.accentSoft, foreground: AppColors.accentText),
+              ],
+            ),
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: manualNumber(
+          field,
+          '$label (đo thủ công)',
+          unit,
+          max: max,
+          helper: metric.missingReason ?? 'Chưa có số đo cảm biến hợp lệ trong ngày.',
+        ),
+      );
+    }
 
     return Scaffold(
       body: SafeArea(
@@ -145,6 +193,7 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                             : (_) => setState(() {
                                 _picked = b.code;
                                 _typed.clear();
+                                _useActualFeed = false;
                                 _error = null;
                               }),
                       ),
@@ -157,28 +206,69 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                   [selected.title, if (selected.dayOfCycle != null) 'ngày nuôi ${selected.dayOfCycle}/${selected.cycleDays}'].join(' · '),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
-                // Nhãn của ô nhập nổi lên mép trên của ô nên cần chừa chỗ phía trên.
-                const SizedBox(height: 22),
-                if (selected.loggedToday)
-                  _LoggedToday(log: selected.latestLog)
-                else ...[
-                  number('feedKg', 'Thức ăn đã cho', 'kg', max: 999999999.999, digits: 3, autofocus: true),
-                  const SizedBox(height: 22),
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: number('ph', 'pH', '', max: 14)),
-                      const SizedBox(width: 8),
-                      Expanded(child: number('waterTempC', 'Nhiệt độ', '°C', max: 999.9)),
-                      const SizedBox(width: 8),
-                      Expanded(child: number('salinityPpt', 'Độ mặn', '‰', max: 999.9)),
-                    ],
-                  ),
-                  if (sensorUsed) ...[
-                    const SizedBox(height: 8),
-                    Text(
-                      'Chỉ số nước lấy từ cảm biến lúc ${formatTime(reading.measuredAt)} ${formatDayMonth(reading.measuredAt)}.',
-                      style: Theme.of(context).textTheme.bodySmall,
+                const SizedBox(height: 18),
+                if (selected.loggedToday || preview?.alreadyLogged == true)
+                  _LoggedToday(log: preview?.existingLog ?? selected.latestLog)
+                else if (previewState != null && previewState.isLoading && !previewState.hasValue)
+                  const LoadingSkeleton(rows: 2)
+                else if (previewState != null && previewState.hasError && !previewState.hasValue)
+                  ErrorView(message: apiErrorMessage(previewState.error!), onRetry: () => ref.invalidate(careLogPreviewProvider(selected.code)))
+                else if (preview != null) ...[
+                  waterMetric('ph', 'pH', '', preview.ph, max: 14),
+                  waterMetric('waterTempC', 'Nhiệt độ', '°C', preview.waterTempC, max: 999.9),
+                  waterMetric('salinityPpt', 'Độ mặn', '‰', preview.salinityPpt, max: 999.9),
+                  const SizedBox(height: 6),
+                  if (preview.hasPlan) ...[
+                    AppCard(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Đã cho ăn theo định mức: ${formatLogNumber(preview.plannedFeedKg, digits: 3)} kg',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          if ((preview.feedPlanNote ?? '').isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(preview.feedPlanNote!, style: Theme.of(context).textTheme.bodySmall),
+                          ],
+                          const SizedBox(height: 4),
+                          CheckboxListTile(
+                            key: const ValueKey('toggle-actual-feed'),
+                            value: _useActualFeed,
+                            contentPadding: EdgeInsets.zero,
+                            controlAffinity: ListTileControlAffinity.leading,
+                            title: const Text('Thực tế khác định mức'),
+                            onChanged: _saving
+                                ? null
+                                : (checked) => setState(() {
+                                    _useActualFeed = checked ?? false;
+                                    if (!_useActualFeed) _typed.remove('feedKg');
+                                  }),
+                          ),
+                          if (_useActualFeed) ...[
+                            const SizedBox(height: 8),
+                            manualNumber(
+                              'feedKg',
+                              'Lượng thức ăn thực tế',
+                              'kg',
+                              max: 999999999.999,
+                              digits: 3,
+                              helper: 'Nhập 0 nếu hôm nay không cho ăn.',
+                              autofocus: true,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ] else ...[
+                    manualNumber(
+                      'feedKg',
+                      'Lượng thức ăn thực tế',
+                      'kg',
+                      max: 999999999.999,
+                      digits: 3,
+                      helper: preview.feedPlanNote ?? 'Chưa có định mức — nhập lượng thức ăn thực tế.',
+                      autofocus: true,
                     ),
                   ],
                   MoreSection(
@@ -203,8 +293,8 @@ class _DailyLogFormPageState extends ConsumerState<DailyLogFormPage> {
                   const SizedBox(height: 8),
                   FilledButton(
                     key: const ValueKey('save-log'),
-                    onPressed: _saving ? null : () => _save(selected.code, reading),
-                    child: Text(_saving ? 'Đang lưu…' : 'Lưu nhật ký'),
+                    onPressed: _saving || !preview.canRecord ? null : () => _save(selected.code, preview),
+                    child: Text(_saving ? 'Đang lưu…' : 'Xác nhận chăm sóc'),
                   ),
                 ],
               ],

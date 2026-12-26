@@ -1,5 +1,5 @@
-/* Thẻ một lần thăm trại giữa vụ có lịch hẹn: ngày, khung, địa điểm, hạn trả lời, và các nút nhận, từ chối, báo bận, lập biên bản.
-   POST /api/qc/site-visits/{assignmentId}/response. Nút nào hiện do máy chủ quyết định (canRespond, canWithdraw, canSubmit). */
+/* Thẻ một lần thăm trại giữa vụ có lịch hẹn: ngày, khung, địa điểm, hạn trả lời, và các nút nhận, từ chối (khi canDecline), lập biên bản.
+   POST /api/qc/site-visits/{assignmentId}/response. Lịch đã nhận không thể tự rút; gặp sự cố liên hệ Admin để điều phối. */
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Check, MapPin, X } from '../../shared/ui/icons'
@@ -10,7 +10,6 @@ import {
 import { lotLabel } from '../../shared/lots/lots'
 import { useBatchHead, useTaskClock } from './qc'
 
-type Refusal = 'Decline' | 'Withdraw'
 type DeclineScope = 'Slot' | 'Visit'
 
 export default function VisitScheduleCard({ task, showReportLink = true }: { task: QcTaskResponse; showReportLink?: boolean }) {
@@ -18,21 +17,21 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
   const head = useBatchHead(task.batchCode)
   const lot = lotLabel(head.data?.title ?? task.batchCode)
   const nowMs = useTaskClock(task.responseDueAt, task.slotStartsAt, task.slotEndsAt)
-  const [refusing, setRefusing] = useState<Refusal | null>(null)
+  const [declining, setDeclining] = useState(false)
   const [scope, setScope] = useState<DeclineScope>('Slot')
   const [reason, setReason] = useState('')
   const reload = () => void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
-  const close = () => { setRefusing(null); setReason(''); setScope('Slot'); send.reset() }
+  const close = () => { setDeclining(false); setReason(''); setScope('Slot'); send.reset() }
   const send = useSend<SiteVisitDecisionResponse, SiteVisitDecisionRequest>('post', `/api/qc/site-visits/${task.assignmentId}/response`, {
     quietError: true,
-    success: (_, body) => (body.decision === 'Accept' ? `Đã nhận lịch thăm trại ${lot}.`
-      : body.decision === 'Decline' ? `Đã từ chối lịch thăm trại ${lot}.` : `Đã báo bận lịch thăm trại ${lot}.`),
-    onSuccess: close,
+    success: (_, body) => (body.decision === 'Accept' ? `Đã nhận lịch thăm trại ${lot}.` : `Đã từ chối lịch thăm trại ${lot}.`),
+    onSuccess: () => { close(); reload() },
   })
   const answer = (body: Omit<SiteVisitDecisionRequest, 'scheduleVersion'>) => send.mutate({ ...body, scheduleVersion: task.scheduleVersion ?? null }, { onError: reload })
 
   const accepted = task.responseStatus === 'Accepted'
   const expired = !accepted && (!task.canRespond || (!!task.responseDueAt && nowMs >= Date.parse(task.responseDueAt)))
+  const canDecline = !accepted && !expired && task.canDecline === true
   const slot = `${formatDate(task.scheduledDate)} · ${task.scheduledSlotLabel ?? ''}`
   const place = [task.location?.siteName, task.location?.address].filter(Boolean).join(' · ')
 
@@ -48,32 +47,33 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
         {place && <small className="rd-muted">{place}</small>}
         {!accepted && task.responseDueAt && <small className={expired ? 'op-danger' : 'rd-muted'}>Hạn trả lời {formatDateTime(task.responseDueAt)}</small>}
         {task.blockedReason && (accepted || expired) && <OpNote tone={expired ? 'warn' : 'info'}>{task.blockedReason}</OpNote>}
-        {send.isError && !refusing && <OpNote tone="danger">{errorMessage(send.error)}</OpNote>}
+        {accepted && !task.canSubmit && <small className="rd-muted">Nếu có sự cố, liên hệ Admin để điều phối.</small>}
+        {send.isError && !declining && <OpNote tone="danger">{errorMessage(send.error)}</OpNote>}
       </div>
       <div className="op-actions">
         {!accepted && !expired && (
           <>
             <OpBtn type="button" disabled={send.isPending} onClick={() => answer({ decision: 'Accept' })}><Check size={16} /> Nhận lịch</OpBtn>
-            <OpBtn type="button" variant="ghost" disabled={send.isPending} onClick={() => { send.reset(); setRefusing('Decline') }}><X size={16} /> Từ chối</OpBtn>
+            {canDecline && (
+              <OpBtn type="button" variant="ghost" disabled={send.isPending} onClick={() => { send.reset(); setDeclining(true) }}><X size={16} /> Từ chối</OpBtn>
+            )}
           </>
         )}
         {accepted && showReportLink && task.canSubmit && <a className="rd-btn rd-btn--primary" href={`/qc/site-visits/${task.assignmentId}`}><MapPin size={16} /> Lập biên bản</a>}
-        {accepted && task.canWithdraw && <OpBtn type="button" variant="ghost" disabled={send.isPending} onClick={() => { send.reset(); setRefusing('Withdraw') }}>Báo bận</OpBtn>}
       </div>
 
-      {refusing && (
+      {declining && (
         <OpConfirm
-          title={refusing === 'Decline' ? 'Từ chối lịch thăm trại' : 'Báo bận lịch đã nhận'}
+          title="Từ chối lịch thăm trại"
           sub={`${lot} · ${slot}`}
-          confirmLabel={refusing === 'Decline' ? 'Từ chối' : 'Báo bận'}
+          confirmLabel="Từ chối"
           variant="danger"
           pending={send.isPending}
           error={send.error}
           disabled={!reason.trim()}
-          onConfirm={() => answer({ decision: refusing, declineScope: scope, reason: reason.trim() })}
+          onConfirm={() => answer({ decision: 'Decline', declineScope: scope, reason: reason.trim() })}
           onClose={close}
         >
-          {refusing === 'Withdraw' && <OpNote tone="warn">Bạn đã nhận lịch này nên chủ hộ sẽ được báo huỷ. Hệ thống tìm QC khác ngay sau khi bạn gửi.</OpNote>}
           <div className="op-field" role="group" aria-label="Phạm vi">
             <RadioCards
               value={scope}

@@ -13,6 +13,8 @@ public sealed class SiteVisitSampleTests
     [InlineData(10, 5)]
     [InlineData(25, 5)]
     [InlineData(26, 6)]
+    [InlineData(29, 6)]
+    [InlineData(32, 7)]
     [InlineData(100, 20)]
     [InlineData(101, 21)]
     public void Size_is_twenty_percent_rounded_up_with_a_floor_of_five(int occupied, int expected)

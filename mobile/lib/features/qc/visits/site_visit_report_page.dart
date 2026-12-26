@@ -146,10 +146,13 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
   Widget _form(BuildContext context, QcTask task) {
     final batchCode = task.batchCode;
     final required = task.requiredBoxCodes;
+    final eligibleCount = task.eligibleLiveBoxCount;
+    final isSampled = eligibleCount != null || required.isNotEmpty;
+    final noEligibleBoxes = isSampled && required.isEmpty;
     final assigned = required.isNotEmpty;
     final head = ref.watch(batchHeadProvider(batchCode)).value;
     final progress = ref.watch(batchProgressProvider(batchCode)).value;
-    final boxes = assigned ? const AsyncData(<VisitBox>[]) : ref.watch(visitBoxesProvider(batchCode));
+    final boxes = isSampled ? const AsyncData(<VisitBox>[]) : ref.watch(visitBoxesProvider(batchCode));
     final past = ref.watch(pastVisitsProvider(batchCode)).value ?? const <SiteVisitReport>[];
     final hasGrid = (boxes.value ?? const <VisitBox>[]).isNotEmpty;
     final codes = assigned
@@ -165,10 +168,11 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
     ];
     final crabs = assigned ? required.length - unmarked - noCrab.length : int.tryParse(_crabs.text.trim());
     final missing = [
+      if (noEligibleBoxes) 'không còn hộp đủ điều kiện',
       if (_photo == null) 'ảnh',
-      if (boxText.length > 4000) 'bớt hộp' else if (boxText.length < 4) 'hộp đã xem',
+      if (!noEligibleBoxes && boxText.length > 4000) 'bớt hộp' else if (!noEligibleBoxes && boxText.length < 4) 'hộp đã xem',
       if (unmarked > 0) '$unmarked hộp chưa ghi',
-      if (crabs == null || crabs > 100000) 'số cua',
+      if (!noEligibleBoxes && (crabs == null || crabs > 100000)) 'số cua',
       if (_findings.text.trim().length < 3) 'nhận xét',
       if (task.lateReasonRequired && _lateReason.text.trim().isEmpty) 'lý do nộp muộn',
     ];
@@ -198,16 +202,21 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                assigned
-                    ? 'Hộp phải kiểm · ${required.length - unmarked}/${required.length}'
+                noEligibleBoxes
+                    ? 'Hộp phải kiểm'
+                    : assigned
+                    ? 'Đã kiểm ${required.length - unmarked}/${required.length} hộp'
                     : (hasGrid ? 'Hộp đã xem · ${codes.length}' : 'Hộp đã xem'),
                 style: Theme.of(context).textTheme.titleMedium,
               ),
               const SizedBox(height: 10),
-              if (assigned)
+              if (noEligibleBoxes)
+                const QcNote('Không còn hộp đang nuôi đủ điều kiện kiểm. Liên hệ Admin để xử lý ngoại lệ.', color: AppColors.warning)
+              else if (assigned)
                 RequiredBoxList(
                   codes: required,
                   recheck: task.recheckBoxCodes,
+                  eligibleLiveBoxCount: eligibleCount,
                   marks: _marks,
                   onMark: (code, hasCrab) => setState(() => _marks[code] = hasCrab),
                 )
@@ -231,7 +240,7 @@ class _SiteVisitReportPageState extends ConsumerState<SiteVisitReportPage> {
             ],
           ),
         ),
-        if (!assigned) ...[
+        if (!isSampled) ...[
           const SizedBox(height: 12),
           QcNumberField(
             controller: _crabs,

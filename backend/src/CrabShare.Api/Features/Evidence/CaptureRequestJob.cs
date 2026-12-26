@@ -53,14 +53,19 @@ public sealed class CaptureRequestJob(AppDbContext db, AlertService alerts, IOpt
         var created = 0;
         if (settings.RandomDailyRequests && local.Hour >= settings.DailyRequestHour)
         {
-            var batchIds = await db.Batches.AsNoTracking().Where(b => b.Status == "InProduction" && (b.Operator.Status == "Approved" || b.Operator.Status == "Suspended")
+            var batchIds = await db.Batches.AsNoTracking().Where(b =>
+                    (b.Status == "InProduction"
+                        || ((b.Status == "Selling" || b.Status == "Liquidating") && b.HasHolding
+                            && db.BoxAssignments.Any(a => a.BatchId == b.BatchId && a.LeftAt == null)))
+                && (b.Operator.Status == "Approved" || b.Operator.Status == "Suspended")
                 && (b.StockedAt == null || b.StockedAt <= now)
                 && !b.CaptureRequests.Any(r => r.Status == "Open" || (r.RequestedAt >= dayStart && r.RequestedAt < dayEnd)))
                 .OrderBy(b => b.BatchId).Select(b => b.BatchId).ToListAsync(ct);
             foreach (var batchId in batchIds)
             {
                 var slots = await db.SlotAllocations.AsNoTracking().Where(a => a.BatchId == batchId && a.ReleasedAt == null
-                    && a.AllocatedAt <= now && a.Slot.Status == "Occupied" && a.Slot.OperatorId == a.Batch.OperatorId)
+                    && a.AllocatedAt <= now && a.Slot.Status == "Occupied" && a.Slot.OperatorId == a.Batch.OperatorId
+                    && db.BoxAssignments.Any(ba => ba.BatchId == batchId && ba.SlotId == a.SlotId && ba.LeftAt == null))
                     .Select(a => a.SlotId).Distinct().OrderBy(id => id).ToListAsync(ct);
                 if (slots.Count == 0) continue;
                 var request = new CaptureRequest { BatchId = batchId, SlotId = slots[RandomNumberGenerator.GetInt32(slots.Count)],

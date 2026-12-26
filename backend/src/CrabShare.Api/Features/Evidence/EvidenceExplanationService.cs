@@ -21,9 +21,11 @@ public sealed class EvidenceExplanationService(AppDbContext db, EvidenceAccess a
         e.EvidenceReviews.OrderByDescending(r => r.ReviewedAt).ThenByDescending(r => r.EvidenceRecordId)
             .Select(r => new OperatorEvidenceReview(r.Verdict, r.Note, r.ReviewedAt)).FirstOrDefault(),
         e.ReviewStatus == "Flagged",
-        // Chỉ chụp thay được khi hộp còn nuôi cua của Lô, cùng điều kiện với lúc nhận ảnh ở EvidenceService.
+        // Chỉ chụp thay được khi hộp còn nuôi/giữ cua của Lô, cùng điều kiện với lúc nhận ảnh ở EvidenceService.
         EvidenceReplacements.Replaceable(db).Any(r => r.EvidenceRecordId == e.EvidenceRecordId)
-            && (e.Batch.Status == "Stocked" || e.Batch.Status == "InProduction" || e.Batch.Status == "Harvesting")
+            && ((e.Batch.Status == "Stocked" || e.Batch.Status == "InProduction" || e.Batch.Status == "Harvesting")
+                || ((e.Batch.Status == "Selling" || e.Batch.Status == "Liquidating")
+                    && db.BoxAssignments.Any(a => a.BatchId == e.BatchId && a.SlotId == e.SlotId && a.LeftAt == null)))
             && e.Slot!.Status == "Occupied"
             && db.SlotAllocations.Any(a => a.BatchId == e.BatchId && a.SlotId == e.SlotId && a.ReleasedAt == null),
         e.EvidenceKind == null ? e.ParentEvidenceId : null, Array.Empty<EvidenceReplacement>());

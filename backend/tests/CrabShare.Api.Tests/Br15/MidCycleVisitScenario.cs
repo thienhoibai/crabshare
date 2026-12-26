@@ -176,6 +176,36 @@ public sealed class MidCycleVisitScenario
         await db.SaveChangesAsync();
     }
 
+    /// <summary>Thêm một lịch tự phân trực tiếp của Lô khác cùng ngày cho QC (để đủ điều kiện ≥2 lô khác nhau khi thử Decline).</summary>
+    public async Task<QcAssignment> AddAutoBatchSameDayAsync(long qcUserId, DateOnly date, string slot = "S14_16",
+        string kind = QcAssignmentKinds.SiteVisit, string targetType = "Batch", string purpose = "MidCycle",
+        string source = QcResponsePolicy.SourceAutoSchedule, string responseStatus = "Pending",
+        DateTimeOffset? responseDueAt = null, long? batchId = null, long? targetId = null)
+    {
+        var savedClock = f.Clock.GetUtcNow();
+        List<long> existingQcs;
+        await using (var db0 = f.OpenDb())
+            existingQcs = await db0.AppUserRoles.Where(r => r.RoleCode == Roles.QcInspector).Select(r => r.UserId).ToListAsync();
+        var otherBatchId = batchId ?? (await SurvivalVoteScenario.StockedAsync(f, 20)).Lot.BatchId;
+        f.Clock.SetUtcNow(savedClock);
+        await using var db = f.OpenDb();
+        await db.AppUserRoles.Where(r => r.RoleCode == Roles.QcInspector && !existingQcs.Contains(r.UserId)).ExecuteDeleteAsync();
+        var siteId = await db.Batches.Where(b => b.BatchId == otherBatchId).Select(b => b.DispatchSiteId).SingleAsync();
+        var a = new QcAssignment
+        {
+            AssignmentKind = kind, BatchId = otherBatchId, TargetType = targetType,
+            TargetId = targetId ?? (targetType == "Batch" ? otherBatchId : 9_100_000 + f.Next()),
+            QcUserId = qcUserId, AssignedAt = savedClock, Status = "Assigned",
+            ScheduledDate = date, ScheduledSlotCode = slot, SchedulePurpose = purpose,
+            AssignmentSource = source, ResponseStatus = responseStatus,
+            ResponseDueAt = responseDueAt ?? savedClock.AddHours(2), ScheduleVersion = 1,
+            ScheduleSiteId = siteId, ScheduleRoundKey = $"MC-{otherBatchId}-1",
+        };
+        db.QcAssignments.Add(a);
+        await db.SaveChangesAsync();
+        return a;
+    }
+
     public async Task AddReportAsync(DateTimeOffset at, int seen = 5, int expected = 5, long? assignmentId = null)
     {
         await using var db = f.OpenDb();

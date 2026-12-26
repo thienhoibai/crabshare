@@ -24,8 +24,9 @@ String visitPlace(QcTask task) => [
     if ((part ?? '').isNotEmpty) part!,
 ].join(' · ');
 
-/// Một lần thăm trại giữa vụ có lịch hẹn: khung giờ, địa điểm, hạn trả lời và các nút nhận, từ chối, báo bận, lập biên bản.
-/// Nút nào hiện do máy chủ quyết định. [showReport] tắt khi thẻ đã nằm trong màn biên bản.
+/// Một lần thăm trại giữa vụ có lịch hẹn: khung giờ, địa điểm, hạn trả lời và các nút nhận, từ chối (khi canDecline), lập biên bản.
+/// Lịch đã nhận không thể tự rút; gặp sự cố liên hệ Admin để điều phối.
+/// [showReport] tắt khi thẻ đã nằm trong màn biên bản.
 class VisitScheduleCard extends ConsumerStatefulWidget {
   const VisitScheduleCard({super.key, required this.task, this.showReport = true});
   final QcTask task;
@@ -56,16 +57,11 @@ class _VisitScheduleCardState extends ConsumerState<VisitScheduleCard> {
     ref.invalidate(qcTasksProvider);
   }
 
-  Future<void> _refuse(String decision) async {
+  Future<void> _decline() async {
     final task = widget.task;
-    final sent = await showQcSheet<bool>(context, _RefuseSheet(task: task, decision: decision));
+    final sent = await showQcSheet<bool>(context, _DeclineSheet(task: task));
     if (sent != true || !mounted) return;
-    showAppToast(
-      context,
-      decision == VisitDecisions.withdraw
-          ? 'Đã báo bận lịch thăm trại Lô ${task.batchCode}.'
-          : 'Đã từ chối lịch thăm trại Lô ${task.batchCode}.',
-    );
+    showAppToast(context, 'Đã từ chối lịch thăm trại Lô ${task.batchCode}.');
     ref.invalidate(qcTasksProvider);
   }
 
@@ -77,6 +73,7 @@ class _VisitScheduleCardState extends ConsumerState<VisitScheduleCard> {
     final accepted = t.responseStatus == 'Accepted';
     final dueAt = t.responseDueAt;
     final expired = !accepted && (!t.canRespond || (dueAt != null && !DateTime.now().isBefore(dueAt)));
+    final canDecline = !accepted && !expired && t.canDecline;
     final place = visitPlace(t);
     final showBlocked = (accepted || expired) && (t.blockedReason ?? '').isNotEmpty;
 
@@ -112,14 +109,20 @@ class _VisitScheduleCardState extends ConsumerState<VisitScheduleCard> {
               const SizedBox(height: 8),
               QcNote(t.blockedReason!, color: expired ? AppColors.warning : AppColors.info),
             ],
+            if (accepted && !t.canSubmitReport) ...[
+              const SizedBox(height: 6),
+              Text('Nếu có sự cố, liên hệ Admin để điều phối.', style: small),
+            ],
             if (!accepted && !expired) ...[
               const SizedBox(height: 10),
               Row(
                 children: [
-                  Expanded(
-                    child: OutlinedButton(onPressed: _busy ? null : () => _refuse(VisitDecisions.decline), child: const Text('Từ chối')),
-                  ),
-                  const SizedBox(width: 10),
+                  if (canDecline) ...[
+                    Expanded(
+                      child: OutlinedButton(onPressed: _busy ? null : _decline, child: const Text('Từ chối')),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
                   Expanded(
                     child: FilledButton(onPressed: _busy ? null : _accept, child: Text(_busy ? 'Đang gửi…' : 'Nhận lịch')),
                   ),
@@ -134,10 +137,6 @@ class _VisitScheduleCardState extends ConsumerState<VisitScheduleCard> {
                 label: const Text('Lập biên bản'),
               ),
             ],
-            if (accepted && t.canWithdraw) ...[
-              const SizedBox(height: 10),
-              OutlinedButton(onPressed: () => _refuse(VisitDecisions.withdraw), child: const Text('Báo bận')),
-            ],
           ],
         ),
       ),
@@ -145,17 +144,16 @@ class _VisitScheduleCardState extends ConsumerState<VisitScheduleCard> {
   }
 }
 
-/// Từ chối lời mời hoặc báo bận lịch đã nhận: phạm vi và lý do. Trả true khi máy chủ đã ghi.
-class _RefuseSheet extends ConsumerStatefulWidget {
-  const _RefuseSheet({required this.task, required this.decision});
+/// Từ chối lời mời thăm trại: phạm vi và lý do. Trả true khi máy chủ đã ghi.
+class _DeclineSheet extends ConsumerStatefulWidget {
+  const _DeclineSheet({required this.task});
   final QcTask task;
-  final String decision;
 
   @override
-  ConsumerState<_RefuseSheet> createState() => _RefuseSheetState();
+  ConsumerState<_DeclineSheet> createState() => _DeclineSheetState();
 }
 
-class _RefuseSheetState extends ConsumerState<_RefuseSheet> {
+class _DeclineSheetState extends ConsumerState<_DeclineSheet> {
   final _reason = TextEditingController();
   String _scope = VisitDecisions.scopeSlot;
   bool _busy = false;
@@ -177,7 +175,7 @@ class _RefuseSheetState extends ConsumerState<_RefuseSheet> {
           .read(siteVisitRepositoryProvider)
           .respond(
             widget.task.assignmentId,
-            decision: widget.decision,
+            decision: VisitDecisions.decline,
             scheduleVersion: widget.task.scheduleVersion,
             reason: _reason.text.trim(),
             declineScope: _scope,
@@ -195,23 +193,15 @@ class _RefuseSheetState extends ConsumerState<_RefuseSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final withdraw = widget.decision == VisitDecisions.withdraw;
     return QcSheet(
-      title: withdraw ? 'Báo bận lịch đã nhận' : 'Từ chối lịch thăm trại',
+      title: 'Từ chối lịch thăm trại',
       message: 'Lô ${widget.task.batchCode} · ${visitSlot(widget.task)}',
-      confirmLabel: withdraw ? 'Gửi báo bận' : 'Gửi từ chối',
+      confirmLabel: 'Gửi từ chối',
       danger: true,
       busy: _busy,
       error: _error,
       onConfirm: _reason.text.trim().isEmpty ? null : _send,
       children: [
-        if (withdraw) ...[
-          const SizedBox(height: 12),
-          const QcNote(
-            'Bạn đã nhận lịch này nên chủ hộ sẽ được báo huỷ. Hệ thống tìm QC khác ngay sau khi bạn gửi.',
-            color: AppColors.warning,
-          ),
-        ],
         const QcLabel('Phạm vi'),
         QcChoice<String>(
           options: const [(VisitDecisions.scopeSlot, 'Bận khung giờ này'), (VisitDecisions.scopeVisit, 'Không nhận lần thăm này')],

@@ -7,18 +7,29 @@ import '../widgets/qc_parts.dart';
 /// Các hộp hệ thống giao kiểm khi thăm trại giữa vụ: mỗi hộp một dòng, ghi có cua hay không. Hộp lần trước không thấy cua
 /// có nhãn Kiểm lại.
 class RequiredBoxList extends StatelessWidget {
-  const RequiredBoxList({super.key, required this.codes, required this.recheck, required this.marks, required this.onMark});
+  const RequiredBoxList({
+    super.key,
+    required this.codes,
+    required this.recheck,
+    required this.marks,
+    required this.onMark,
+    this.eligibleLiveBoxCount,
+  });
   final List<String> codes;
   final List<String> recheck;
   final Map<String, bool> marks;
   final void Function(String code, bool hasCrab) onMark;
+  final int? eligibleLiveBoxCount;
 
   @override
   Widget build(BuildContext context) {
+    final hint = eligibleLiveBoxCount != null
+        ? 'Lô có $eligibleLiveBoxCount hộp đang nuôi cua sống. Hệ thống chọn 20%, làm tròn lên, tối thiểu 5 hộp. Nếu có dưới 5 hộp thì kiểm hết.'
+        : 'Hệ thống chọn sẵn các hộp này. Mở từng hộp rồi ghi có cua hay không.';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text('Hệ thống chọn sẵn các hộp này. Mở từng hộp rồi ghi có cua hay không.', style: Theme.of(context).textTheme.bodySmall),
+        Text(hint, style: Theme.of(context).textTheme.bodySmall),
         for (final code in codes)
           Padding(
             key: ValueKey('visit-box-$code'),

@@ -90,6 +90,14 @@ public sealed class RailCameraScheduleService(AppDbContext db, TimeProvider cloc
             var due = RailCameraSchedule.FindDueSlot(d.AutoScanTimes, now, d.AutoScanLastTriggeredAt);
             if (due is null) continue;
             if (await db.DeviceCommands.AnyAsync(c => c.DeviceId == d.DeviceId && c.Status == "Pending", ct)) continue;
+            var hasOpenBoxes = await (
+                from ba in db.BoxAssignments.AsNoTracking()
+                join s in db.PhysicalSlots.AsNoTracking() on ba.SlotId equals s.SlotId
+                where ba.LeftAt == null
+                    && s.OperatorId == d.OperatorId
+                    && (d.ScopeRackCode == null || s.RowCode == d.ScopeRackCode)
+                select ba.InventoryRecordId).AnyAsync(ct);
+            if (!hasOpenBoxes) continue;
 
             db.DeviceCommands.Add(new DeviceCommand
             {

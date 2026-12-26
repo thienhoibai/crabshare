@@ -27,8 +27,13 @@ public sealed class AlertJob(AlertService alerts, Infrastructure.Persistence.App
 
         if (local.Hour >= settings.DailyLogDueHour)
         {
-            var silent = await db.Batches.Where(b => b.Status == "InProduction" && (b.StockedAt == null || b.StockedAt <= now)
-                && !b.ProductionLogs.Any(p => p.LogDate == today))
+            var silent = await db.Batches.Where(b => (b.StockedAt == null || b.StockedAt <= now)
+                && !b.ProductionLogs.Any(p => p.LogDate == today)
+                && (b.Status == "InProduction"
+                    || ((b.Status == "Harvesting" || b.Status == "Selling" || b.Status == "Liquidating") && b.HasHolding
+                        && db.BoxAssignments.Any(a => a.BatchId == b.BatchId && a.LeftAt == null
+                            && db.CrabUnits.Any(c => c.CrabUnitId == a.CrabUnitId && c.BatchId == b.BatchId
+                                && (c.InventoryStatus == "Holding" || c.InventoryStatus == "Graded" || c.InventoryStatus == "Allocated"))))))
                 .Select(b => b.BatchId).ToListAsync(ct);
             foreach (var batchId in silent)
                 changed += await RaiseDailyAsync(batchId, AlertType.DataSilence, "Chưa có nhật ký ngày " + today.ToString("dd/MM/yyyy") + ".", dayStart, settings, ct);

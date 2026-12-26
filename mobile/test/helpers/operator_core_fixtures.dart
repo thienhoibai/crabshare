@@ -210,6 +210,7 @@ Map<String, dynamic> careBatchJson({
   String code = 'CS-P1',
   String status = 'InProduction',
   bool loggedToday = false,
+  bool? canRecord,
   String title = 'Cua thịt hộp',
 }) => {
   'batchCode': code,
@@ -222,7 +223,7 @@ Map<String, dynamic> careBatchJson({
   'dayOfCycle': 13,
   'latestLog': loggedToday ? careLogJson(batchCode: code) : null,
   'loggedToday': loggedToday,
-  'canRecord': false,
+  'canRecord': canRecord ?? (status == 'InProduction' || status == 'Harvesting' || status == 'Selling' || status == 'Liquidating'),
   'businessDate': '2026-11-12',
 };
 
@@ -280,6 +281,8 @@ class FarmServer {
   List<Map<String, dynamic>> careBatches = [careBatchJson()];
   List<Map<String, dynamic>> logs = [];
   List<Map<String, dynamic>> water = [];
+  double? plannedFeedKg;
+  String? feedPlanNote;
 
   /// Lịch QC thăm trại giữa vụ mà chủ hộ thấy; null là chưa có lịch.
   Map<String, dynamic>? farmVisit;
@@ -366,6 +369,51 @@ class FarmServer {
       if (path.endsWith('/crab-units')) return _json(crabs);
       if (path.endsWith('/mid-cycle-visit')) return _json(farmVisit ?? {'state': 'None', 'notices': <dynamic>[]});
       if (path.endsWith('/holding')) return holding == null ? _problem(404, 'Lô chưa có đợt lưu nuôi.') : _json(holding);
+      if (path.endsWith('/production-logs/preview')) {
+        final code = segments[2];
+        final latest = water.isEmpty ? null : water.last;
+        Map<String, dynamic> metric(String key, int idOffset) {
+          final v = latest?[key];
+          if (v is num) {
+            final rounded = double.parse(v.toStringAsFixed(1));
+            return {
+              'value': rounded,
+              'locked': true,
+              'readingId': 100 + idOffset,
+              'measuredAt': latest!['measuredAt'],
+              'deviceCode': latest['deviceCode'],
+              'deviceSource': latest['source'] ?? 'Live',
+              'quality': latest['quality'] ?? 'Calibrated',
+              'missingReason': null,
+            };
+          }
+          return {
+            'value': null,
+            'locked': false,
+            'readingId': null,
+            'measuredAt': null,
+            'deviceCode': null,
+            'deviceSource': null,
+            'quality': null,
+            'missingReason': 'Chưa có số đo cảm biến hợp lệ trong ngày.',
+          };
+        }
+        final existing = logs.where((l) => l['batchCode'] == code && l['logDate'] == '2026-11-12').firstOrNull;
+        final batchRow = careBatches.where((b) => b['batchCode'] == code).firstOrNull;
+        return _json({
+          'batchCode': code,
+          'logDate': '2026-11-12',
+          'canRecord': batchRow?['canRecord'] ?? true,
+          'alreadyLogged': existing != null || batchRow?['loggedToday'] == true,
+          'existingLog': existing ?? batchRow?['latestLog'],
+          'plannedFeedKg': plannedFeedKg,
+          'feedPhase': plannedFeedKg == null ? null : 'Raising',
+          'feedPlanNote': feedPlanNote,
+          'ph': metric('ph', 1),
+          'waterTempC': metric('temperatureC', 2),
+          'salinityPpt': metric('salinityPpt', 3),
+        });
+      }
       if (path.endsWith('/water-readings')) return _json(water);
       if (path.startsWith('/api/crab-units/')) return _json(_crab(segments.last));
     }

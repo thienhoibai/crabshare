@@ -36,6 +36,7 @@ Map<String, dynamic> _visitJson([Map<String, dynamic> over = const {}]) {
     'requiredBoxCodes': null,
     'recheckBoxCodes': null,
     'canRespond': true,
+    'canDecline': true,
     'canWithdraw': false,
     'canSubmit': false,
     'lateReasonRequired': false,
@@ -47,7 +48,8 @@ Map<String, dynamic> _visitJson([Map<String, dynamic> over = const {}]) {
 Map<String, dynamic> _accepted([Map<String, dynamic> over = const {}]) => _visitJson({
   'responseStatus': 'Accepted',
   'canRespond': false,
-  'canWithdraw': true,
+  'canDecline': false,
+  'canWithdraw': false,
   'blockedReason': 'Lập được biên bản từ 08:00 ngày mai.',
   'requiredBoxCodes': ['A-01-01', 'A-01-02'],
   ...over,
@@ -180,18 +182,21 @@ void main() {
     expect(find.text('Chưa có lần thăm trại nào được phân cho bạn'), findsOneWidget);
   });
 
-  testWidgets('an accepted visit can be given back before the slot, with a warning about the farm', (tester) async {
+  testWidgets('an accepted visit cannot be withdrawn and points QC to Admin for incidents', (tester) async {
     final visits = FakeSiteVisitRepository();
     await pumpQc(tester, _list, _with(_tasksOf([_accepted()]), visits));
 
-    await tester.tap(find.text('Báo bận'));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('chủ hộ sẽ được báo huỷ'), findsOneWidget);
-    await tester.enterText(find.widgetWithText(TextField, 'Lý do'), 'Xe hỏng');
-    await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Gửi báo bận'));
-    await tester.pumpAndSettle();
-    expect(visits.answered.single, (12, 'Withdraw', 3, 'Xe hỏng', 'Slot'));
+    expect(find.text('Báo bận'), findsNothing);
+    expect(find.text('Từ chối'), findsNothing);
+    expect(find.text('Nếu có sự cố, liên hệ Admin để điều phối.'), findsOneWidget);
+  });
+
+  testWidgets('a single-batch invitation hides Decline when canDecline is false', (tester) async {
+    final tasks = _tasksOf([_visitJson({'canDecline': false})]);
+    await pumpQc(tester, _list, _with(tasks, FakeSiteVisitRepository()));
+
+    expect(find.text('Nhận lịch'), findsOneWidget);
+    expect(find.text('Từ chối'), findsNothing);
   });
 
   testWidgets('past the deadline the answer buttons are gone', (tester) async {
@@ -236,7 +241,8 @@ void main() {
     await pumpQc(tester, _report, _with(_tasksOf([_accepted()]), FakeSiteVisitRepository()));
     expect(find.text('Lập được biên bản từ 08:00 ngày mai.'), findsOneWidget);
     expect(find.text('Chụp ảnh tại trại'), findsNothing);
-    expect(find.text('Báo bận'), findsOneWidget);
+    expect(find.text('Báo bận'), findsNothing);
+    expect(find.text('Nếu có sự cố, liên hệ Admin để điều phối.'), findsOneWidget);
   });
 
   testWidgets('report page: inside the slot the assigned boxes are checked and sent', (tester) async {
