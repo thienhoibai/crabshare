@@ -9,6 +9,7 @@ import { openFile } from '../../shared/api/hooks'
 import {
   Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpEmpty, OpFacts, OpKv, OpMore, OpNote, OpPanel, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, label, useGet, useSend, type KvItem, type Tone,
 } from '../../shared/ui/console'
+import { BEFORE_APPROVAL } from '../../shared/batch/batchStages'
 import { CostPlanStatusBadge, costBearerLabel, formatNumber, milestoneKindLabel, settlementBasisLabel, type AdminBatch } from './adminPartA'
 import { BatchCapitalPlanSummary } from '../../shared/batch/BatchCapitalPlanSummary'
 import type { CapitalPlanSummaryResponse } from '../../shared/batch/capitalPlanTypes'
@@ -154,11 +155,11 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           onClose={() => setResolving(null)}
         >
           {resolving.decision === 'ApproveLateDelivery' && (
-            <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
+            <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)" hint="Để trống sẽ gia hạn thêm theo thời hạn giao bù chuẩn kể từ lúc duyệt">
               <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
             </Field>
           )}
-          <Field label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do xử lý" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -177,10 +178,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReopeningPo(null)}
         >
-          <Field label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
+          <Field name="lateDeliveryDueAt" label="Thời hạn giao bù mới (tuỳ chọn, giờ VN)">
             <Input type="datetime-local" value={lateDueLocal} onChange={(e) => setLateDueLocal(e.target.value)} />
           </Field>
-          <Field label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do mở lại" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -199,10 +200,10 @@ function AdminV2ShortagePanel({ batch: b }: { batch: BatchResponse }) {
           })}
           onClose={() => setReschedulingPo(null)}
         >
-          <Field label="Ngày giao dự kiến mới" required>
+          <Field name="newExpectedDeliveryDate" label="Ngày giao dự kiến mới" required>
             <Input type="date" max={reschedulingPo.priceValidUntil ?? undefined} value={newExpectedDate} onChange={(e) => setNewExpectedDate(e.target.value)} />
           </Field>
-          <Field label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
+          <Field name="reason" label="Lý do dời lịch" required hint="Ít nhất 5 ký tự">
             <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
           </Field>
         </OpConfirm>
@@ -319,7 +320,8 @@ export default function AdminBatchTerms({ detail }: { detail: AdminBatch }) {
           <OpFacts items={[
             { label: 'Vốn mục tiêu', value: formatVnd(b.targetCapital) },
             { label: 'Vốn tối thiểu khả thi', value: formatVnd(b.minViableCapital), tone: b.minViableCapital > b.targetCapital ? 'danger' : undefined },
-            { label: 'Góp tối thiểu', value: formatVnd(b.minContribution) },
+            // Mức góp chốt cùng lúc với phí nền tảng, khi Admin duyệt Lô.
+            { label: 'Góp tối thiểu', value: BEFORE_APPROVAL.includes(b.status) ? 'Chốt khi duyệt' : formatVnd(b.minContribution) },
             { label: 'Tỷ lệ cọc tối thiểu', value: b.minPreorderRatioPct != null ? `${formatNumber(b.minPreorderRatioPct)}%` : 'Chưa khai', tone: b.minPreorderRatioPct == null ? 'danger' : undefined },
             { label: 'Phí nền tảng', value: b.platformFeeRatePct !== null ? `${formatNumber(b.platformFeeRatePct)}% doanh thu` : 'Chốt khi duyệt' },
           ]} />

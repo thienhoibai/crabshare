@@ -67,7 +67,7 @@ public sealed class BoxRackPagingTests(ListFixture f) : IClassFixture<ListFixtur
     private static async Task<JsonElement> GetAsync(HttpClient client, string path) => await Br15Fixture.Body(await client.GetAsync(path));
     private static string Key(JsonElement rack) => rack.GetProperty("isLoose").GetBoolean() ? $"Lẻ {rack.GetProperty("rackNo").GetInt32()}" : $"{rack.GetProperty("rowCode").GetString()}|{rack.GetProperty("rackNo").GetInt32()}";
     private static string[] Keys(JsonElement racks) => racks.EnumerateArray().Select(Key).ToArray();
-    private static string?[] Codes(JsonElement rack) => rack.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("slotCode").GetString()).ToArray();
+    private static string[] Codes(JsonElement rack) => rack.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("slotCode").GetString() ?? "").ToArray();
     private static JsonElement Box(JsonElement source, string code) => source.EnumerateArray().Single(i => i.GetProperty("slotCode").GetString() == code);
 
     [Fact]
@@ -117,6 +117,7 @@ public sealed class BoxRackPagingTests(ListFixture f) : IClassFixture<ListFixtur
         var dead = await BoxAsync(mine, farm.SlotIds["2"], "Dead", "Died");
         await BoxAsync(mine, farm.SlotIds["3"], "Sold", "Harvested");
         await BoxAsync(other, farm.SlotIds["7"], "Graded");
+        await BoxAsync(other, farm.SlotIds["8"], "Allocated");
         await BoxAsync(mine, farm.SlotIds["19"]);
         await using (var db = f.OpenDb())
         {
@@ -124,7 +125,7 @@ public sealed class BoxRackPagingTests(ListFixture f) : IClassFixture<ListFixtur
             await db.PhysicalSlots.Where(s => s.SlotId == farm.SlotIds["14"]).ExecuteUpdateAsync(u => u.SetProperty(s => s.SlotCode, "~A10-01-01-02"));
         }
 
-        var expected = new Dictionary<string, string> { ["1"] = "Growing", ["2"] = "Dead", ["3"] = "Harvested", ["7"] = "Graded", ["13"] = "Maintenance", ["20"] = "Empty" };
+        var expected = new Dictionary<string, string> { ["1"] = "Growing", ["2"] = "Dead", ["3"] = "Harvested", ["7"] = "Graded", ["8"] = "Allocated", ["13"] = "Maintenance", ["20"] = "Empty" };
         var layout = await GetAsync(farm.Client, "/api/boxes/layout");
         var paged = (await GetAsync(farm.Client, "/api/boxes/racks/paged?pageSize=10")).GetProperty("items");
         var boxes = paged.EnumerateArray().SelectMany(r => r.GetProperty("items").EnumerateArray()).ToDictionary(i => i.GetProperty("slotId").GetInt64(), i => i.GetRawText());
@@ -140,6 +141,8 @@ public sealed class BoxRackPagingTests(ListFixture f) : IClassFixture<ListFixtur
         Assert.Equal(1, graded.GetProperty("total").GetInt32());
         Assert.Equal(6, Assert.Single(graded.GetProperty("items").EnumerateArray()).GetProperty("items").GetArrayLength());
 
+        Assert.Equal(["A2|2"], Keys((await GetAsync(farm.Client, "/api/boxes/racks/paged?phase=Allocated")).GetProperty("items")));
+
         // Lọc Lô: đếm riêng hộp của Lô, kệ trả đủ hộp, hộp lẻ chỉ lấy của Lô.
         var index = await GetAsync(farm.Client, $"/api/boxes/racks?batchCode={mine.BatchCode}");
         Assert.Equal(["A2|1", "Lẻ 1"], Keys(index.GetProperty("racks")));
@@ -151,10 +154,10 @@ public sealed class BoxRackPagingTests(ListFixture f) : IClassFixture<ListFixtur
         Assert.Equal(["19"], Codes(ofBatch[1]));
         Assert.Equal(HttpStatusCode.NotFound, (await farm.Client.GetAsync("/api/boxes/racks?batchCode=KHONGCO")).StatusCode);
 
-        // Còn nhận cua: 20 hộp trừ 1 bảo trì, 1 chưa số, 5 hộp đang thuộc hai Lô; riêng Lô này dùng lại được hộp 2 và 3 đang trống.
-        Assert.Equal(13, index.GetProperty("usableBoxes").GetInt32());
+        // Còn nhận cua: 20 hộp trừ 1 bảo trì, 1 chưa số, 6 hộp đang thuộc hai Lô; riêng Lô này dùng lại được hộp 2 và 3 đang trống.
+        Assert.Equal(12, index.GetProperty("usableBoxes").GetInt32());
         var free = await GetAsync(farm.Client, $"/api/boxes/racks?usableFor={mine.BatchCode}");
-        Assert.Equal(15, free.GetProperty("usableBoxes").GetInt32());
+        Assert.Equal(14, free.GetProperty("usableBoxes").GetInt32());
 
         // Kệ A10 chỉ còn hộp 14–18: bảo trì cả bốn hộp đã đánh số thì kệ không còn hộp nhận cua (hộp 14 chưa có số).
         await using (var db = f.OpenDb())

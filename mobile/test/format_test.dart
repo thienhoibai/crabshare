@@ -1,4 +1,5 @@
 import 'package:crabshare_mobile/core/format/dates.dart';
+import 'package:crabshare_mobile/core/format/lots.dart';
 import 'package:crabshare_mobile/core/format/money.dart';
 import 'package:crabshare_mobile/features/operator/logs/log_numbers.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -8,6 +9,12 @@ void main() {
     expect(formatVnd(15000000), '15.000.000 đ');
     expect(formatMillions(120000000), '120 triệu');
     expect(formatMillions(21500000), '21,5 triệu');
+  });
+
+  test('gọi Lô bằng tên, không lặp chữ "Lô"', () {
+    expect(lotLabel('Cua gạch tháng 12'), 'Lô Cua gạch tháng 12');
+    expect(lotLabel('Lô vỗ béo'), 'Lô vỗ béo');
+    expect(lotLabel('Lộc Phát'), 'Lô Lộc Phát');
   });
 
   test('đọc số kiểu Việt có dấu phẩy', () {

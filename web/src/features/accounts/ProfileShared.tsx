@@ -13,8 +13,8 @@ import type {
 } from '../../shared/api/api.gen'
 import { useAuthStore, type Me, type Role } from '../../shared/auth/authStore'
 import {
-  AREAS, Field, Input, OpBadge, OpBtn, OpConfirm, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
-  areasFor, errorMessage, formatDateTime, useGet, useSend, type Tone,
+  ErrorNote, FormErrors, AREAS, Field, Input, OpBadge, OpBtn, OpConfirm, OpKv, OpLoading, OpNote, OpPanel, StatusBadge,
+  areasFor, formatDateTime, useGet, useSend, type Tone,
 } from '../../shared/ui/console'
 import PasswordInput from '../auth/PasswordInput'
 import './profile.css'
@@ -111,10 +111,10 @@ export function AccountEditModal({
       onClose={onClose}
       onConfirm={() => save.mutate({ fullName: fullName.trim(), phone: phone.trim() || null })}
     >
-      <Field label="Họ và tên" required>
+      <Field name="fullName" label="Họ và tên" required>
         <Input value={fullName} maxLength={150} autoComplete="name" onChange={(e) => setFullName(e.target.value)} />
       </Field>
-      <Field label="Số điện thoại liên hệ" required={Boolean(initialPhone)} hint="Dùng để liên hệ vận hành và đối soát tài khoản.">
+      <Field name="phone" label="Số điện thoại liên hệ" required={Boolean(initialPhone)} hint="Dùng để liên hệ vận hành và đối soát tài khoản.">
         <Input type="tel" inputMode="tel" autoComplete="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -159,7 +159,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
       {profile.isPending ? <OpLoading /> : (
         <>
           {hasPassword && (
-            <Field label="Mật khẩu hiện tại" required>
+            <Field name="currentPassword" label="Mật khẩu hiện tại" required>
               <PasswordInput
                 id="modal-current-password"
                 value={currentPassword}
@@ -169,7 +169,7 @@ export function ChangePasswordModal({ onClose }: { onClose: () => void }) {
               />
             </Field>
           )}
-          <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
+          <Field name="newPassword" label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
             <PasswordInput
               id="modal-new-password"
               value={newPassword}
@@ -289,9 +289,9 @@ export function SecuritySessionsPanel({
         ? 'Đổi mật khẩu sẽ tự động thu hồi mọi phiên đăng nhập cũ trên thiết bị khác và giữ nguyên phiên hiện tại của bạn.'
         : 'Tài khoản này chưa có mật khẩu. Hãy thiết lập mật khẩu để đăng nhập bằng email.'}
     >
-      <form className="op-form" onSubmit={submitPassword}>
+      <form className="op-form" onSubmit={submitPassword}><FormErrors error={changePwd.error}>
         {hasPassword && (
-          <Field label="Mật khẩu hiện tại" required>
+          <Field name="currentPassword" label="Mật khẩu hiện tại" required>
             <PasswordInput
               id="sec-current-password"
               value={currentPassword}
@@ -302,7 +302,7 @@ export function SecuritySessionsPanel({
           </Field>
         )}
         <div className="op-form__row">
-          <Field label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
+          <Field name="newPassword" label="Mật khẩu mới" required error={tooShort ? 'Mật khẩu mới cần ít nhất 8 ký tự.' : undefined} hint="Tối thiểu 8 ký tự.">
             <PasswordInput
               id="sec-new-password"
               value={newPassword}
@@ -321,7 +321,7 @@ export function SecuritySessionsPanel({
             />
           </Field>
         </div>
-        {changePwd.isError && <OpNote tone="danger">{errorMessage(changePwd.error)}</OpNote>}
+        <ErrorNote error={changePwd.error} />
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!pwdReady || changePwd.isPending}>
             {changePwd.isPending ? (
@@ -331,7 +331,7 @@ export function SecuritySessionsPanel({
             )}
           </OpBtn>
         </div>
-      </form>
+      </FormErrors></form>
       <OpNote tone="info">
         <span className="op-inline">
           <Lock size={15} aria-hidden="true" />

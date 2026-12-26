@@ -62,7 +62,7 @@ function DecisionDialog({ item, onClose }: { item: EscalatedReturnResponse; onCl
           { value: 'reject', label: 'Trại không có lỗi', hint: 'Khách nhận hàng, bỏ thì mất cọc' },
         ]}
       />
-      <Field label="Căn cứ quyết định" required hint="Khách và trại đều đọc được.">
+      <Field name="decision" label="Căn cứ quyết định" required hint="Khách và trại đều đọc được.">
         <TextArea rows={3} maxLength={300} value={decision} onChange={(e) => setDecision(e.target.value)} />
       </Field>
       <OpNote tone="info">Quyết định cuối, không sửa lại được.</OpNote>

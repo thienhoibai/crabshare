@@ -4,11 +4,11 @@ import type {
   BatchResponse, BoxRequest, CrabEventRequest, CrabUnitResponse, MoveRequest,
 } from '../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
-  errorMessage, formatDateTime, http, label, useGet, useSend,
+  ErrorNote, FormErrors, AuthImage, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
+  LocalError, errorMessage, formatDateTime, http, label, useGet, useSend,
 } from '../../../shared/ui/console'
 import {
-  LocalError, RECORDABLE_EVENTS, actionError, useAction, usePhotoUpload, type RecordableEvent,
+  RECORDABLE_EVENTS, useAction, usePhotoUpload, type RecordableEvent,
 } from '../opA'
 import CrabDetailModal from '../batch/tabs/CrabDetailModal'
 import { acceptsBoxPhoto } from '../BoxPhotoForm'
@@ -151,7 +151,7 @@ export default function BoxDetailPanel({
     if (!box.crabCode || !box.batchCode || !box.slotCode) throw new LocalError('Thiếu thông tin cua hoặc hộp.')
     let evidenceId: number | null = null
     if (eventType === 'Died') {
-      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto })
+      evidenceId = await upload({ batchCode: box.batchCode, slotCode: box.slotCode, image: eventPhoto, mortality: true, crabCode: box.crabCode })
     }
     const body: CrabEventRequest = { eventType, evidenceId, note: eventNote.trim() || null }
     return (await http.post<CrabUnitResponse>(`/api/crab-units/${encodeURIComponent(box.crabCode)}/events`, body)).data
@@ -446,9 +446,9 @@ export default function BoxDetailPanel({
               Chưa có Lô có lưu nuôi đang nhận cua hoặc đang nuôi.
             </p>
           ) : (
-            <form className="op-form" onSubmit={submitStock}>
+            <form className="op-form" onSubmit={submitStock}><FormErrors error={assign.error}>
               {eligibleBatches.length > 1 && (
-                <Field label="Lô thả cua">
+                <Field name="batchCode" label="Lô thả cua">
                   <Select value={stockBatchCode} onChange={(e) => setStockBatchCode(e.target.value)}>
                     {eligibleBatches.map((b) => (
                       <option key={b.batchCode} value={b.batchCode}>{b.title}</option>
@@ -462,7 +462,7 @@ export default function BoxDetailPanel({
                 <OpNote>Không còn con cua nào ở trạng thái chờ xếp hộp trong <LotName code={stockBatchCode} />.</OpNote>
               ) : (
                 <>
-                  <Field
+                  <Field name="crabCode"
                     label="Mã cua"
                     required
                     hint={
@@ -511,10 +511,9 @@ export default function BoxDetailPanel({
                   </OpMore>
 
                   {assign.isError && (
-                    <OpNote tone="danger">
-                      {actionError(assign.error)}{' '}
-                      <button type="button" className="op-link" onClick={() => submitStock()}>Thử lại</button>
-                    </OpNote>
+                    <ErrorNote error={assign.error}>
+                      {' '}<button type="button" className="op-link" onClick={() => submitStock()}>Thử lại</button>
+                    </ErrorNote>
                   )}
 
                   <OpBtn
@@ -526,7 +525,7 @@ export default function BoxDetailPanel({
                   </OpBtn>
                 </>
               )}
-            </form>
+            </FormErrors></form>
           )}
         </div>
       )}
@@ -550,30 +549,30 @@ export default function BoxDetailPanel({
           </div>
 
           {crabAction === 'event' && (
-            <form className="op-form" onSubmit={(e) => { e.preventDefault(); recordEvent.mutate() }}>
+            <form className="op-form" onSubmit={(e) => { e.preventDefault(); recordEvent.mutate() }}><FormErrors error={recordEvent.error}>
               <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={[...RECORDABLE_EVENTS]} />
               {eventType === 'Died' && <OpPhoto value={eventPhoto} onChange={setEventPhoto} label={`Chụp hộp ${box.slotCode ?? ''}`} />}
-              <Field label="Ghi chú">
+              <Field name="note" label="Ghi chú">
                 <Input value={eventNote} maxLength={300} onChange={(e) => setEventNote(e.target.value)} />
               </Field>
-              {recordEvent.isError && <OpNote tone="danger">{actionError(recordEvent.error)}</OpNote>}
+              <ErrorNote error={recordEvent.error} />
               <OpBtn type="submit" sm variant={eventType === 'Died' ? 'danger' : 'primary'} disabled={recordEvent.isPending || (eventType === 'Died' && !eventPhoto)}>
                 {recordEvent.isPending ? 'Đang lưu…' : eventType === 'Died' ? 'Báo cua chết' : 'Lưu sự kiện'}
               </OpBtn>
-            </form>
+            </FormErrors></form>
           )}
 
           {crabAction === 'move' && (
-            <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}>
+            <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (moveTarget) moveCrab.mutate({ slotCode: moveTarget, reason: moveReason.trim() || null }) }}><FormErrors error={moveCrab.error}>
               <FreeBoxFields batchCode={box.batchCode} label="Chuyển sang hộp trống" emptyLabel="-- Chọn hộp trống --" required value={moveTarget} onChange={setMoveTarget} />
-              <Field label="Lý do">
+              <Field name="reason" label="Lý do">
                 <Input value={moveReason} maxLength={300} onChange={(e) => setMoveReason(e.target.value)} placeholder="Hộp rò nước, cần bảo trì" />
               </Field>
-              {moveCrab.isError && <OpNote tone="danger">{actionError(moveCrab.error)}</OpNote>}
+              <ErrorNote error={moveCrab.error} />
               <OpBtn type="submit" sm disabled={!moveTarget || moveCrab.isPending}>
                 {moveCrab.isPending ? 'Đang chuyển…' : 'Xác nhận chuyển hộp'}
               </OpBtn>
-            </form>
+            </FormErrors></form>
           )}
         </div>
       )}

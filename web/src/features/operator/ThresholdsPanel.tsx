@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { Save } from '../../shared/ui/icons'
 import type { ProductionThresholdRequest, ProductionThresholdResponse, ProductionThresholdState } from '../../shared/api/api.gen'
-import { DecimalInput, Field, OpBtn, OpMore, OpNote, errorMessage, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, DecimalInput, Field, OpBtn, OpMore, formatDateTime, useGet, useSend } from '../../shared/ui/console'
 
 type Draft = Omit<ProductionThresholdRequest, 'expectedVersionNo'>
 
@@ -23,24 +23,24 @@ function ThresholdForm({ code, state }: { code: string; state: ProductionThresho
   const disabled = !state.canConfigure
 
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (complete && ordered) save.mutate({ expectedVersionNo: c?.versionNo ?? 0, ...f }) }}>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (complete && ordered) save.mutate({ expectedVersionNo: c?.versionNo ?? 0, ...f }) }}><FormErrors error={save.error}>
       {c && <small className="rd-muted">Đang áp dụng phiên bản #{c.versionNo} · cập nhật {formatDateTime(c.createdAt)}</small>}
       <div className="op-form__row">
-        <Field label="pH từ"><DecimalInput sm value={f.phMin} disabled={disabled} onChange={set('phMin')} /></Field>
-        <Field label="pH đến"><DecimalInput sm value={f.phMax} disabled={disabled} onChange={set('phMax')} /></Field>
-        <Field label="Nhiệt độ từ"><DecimalInput sm unit="°C" value={f.waterTempMinC} disabled={disabled} onChange={set('waterTempMinC')} /></Field>
-        <Field label="Nhiệt độ đến"><DecimalInput sm unit="°C" value={f.waterTempMaxC} disabled={disabled} onChange={set('waterTempMaxC')} /></Field>
-        <Field label="Độ mặn từ"><DecimalInput sm unit="‰" value={f.salinityMinPpt} disabled={disabled} onChange={set('salinityMinPpt')} /></Field>
-        <Field label="Độ mặn đến"><DecimalInput sm unit="‰" value={f.salinityMaxPpt} disabled={disabled} onChange={set('salinityMaxPpt')} /></Field>
+        <Field name="phMin" label="pH từ"><DecimalInput sm value={f.phMin} disabled={disabled} onChange={set('phMin')} /></Field>
+        <Field name="phMax" label="pH đến"><DecimalInput sm value={f.phMax} disabled={disabled} onChange={set('phMax')} /></Field>
+        <Field name="waterTempMinC" label="Nhiệt độ từ"><DecimalInput sm unit="°C" value={f.waterTempMinC} disabled={disabled} onChange={set('waterTempMinC')} /></Field>
+        <Field name="waterTempMaxC" label="Nhiệt độ đến"><DecimalInput sm unit="°C" value={f.waterTempMaxC} disabled={disabled} onChange={set('waterTempMaxC')} /></Field>
+        <Field name="salinityMinPpt" label="Độ mặn từ"><DecimalInput sm unit="‰" value={f.salinityMinPpt} disabled={disabled} onChange={set('salinityMinPpt')} /></Field>
+        <Field name="salinityMaxPpt" label="Độ mặn đến"><DecimalInput sm unit="‰" value={f.salinityMaxPpt} disabled={disabled} onChange={set('salinityMaxPpt')} /></Field>
       </div>
-      {save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
+      <ErrorNote error={save.error} />
       {state.canConfigure && (
         <div className="op-formfoot">
           {complete && !ordered && <span className="op-warn" style={{ fontSize: 14, marginRight: 'auto' }}>Số “từ” phải nhỏ hơn số “đến”</span>}
           <OpBtn type="submit" variant="ghost" disabled={!complete || !ordered || save.isPending}><Save size={15} /> {save.isPending ? 'Đang lưu…' : 'Lưu khoảng'}</OpBtn>
         </div>
       )}
-    </form>
+    </FormErrors></form>
   )
 }
 

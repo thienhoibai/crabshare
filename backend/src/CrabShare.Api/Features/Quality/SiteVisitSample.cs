@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Quality;
 
 /// <summary>Các hộp QC phải kiểm trong một lần thăm trại; Recheck là phần phải kiểm lại vì lần trước không thấy cua.</summary>
-public sealed record SiteVisitBoxes(IReadOnlyList<string> Required, IReadOnlyList<string> Recheck);
+public sealed record SiteVisitBoxes(IReadOnlyList<string> Required, IReadOnlyList<string> Recheck, int EligibleLiveBoxCount);
 
 /// <summary>
 /// Chọn hộp cho QC thăm trại giữa vụ: 20% số hộp đang nuôi, tối thiểu 5 hộp, lô ít hơn thì kiểm hết. Hộp do hệ thống bốc theo
@@ -56,12 +56,13 @@ public static class SiteVisitSample
             join s in db.PhysicalSlots.AsNoTracking() on a.SlotId equals s.SlotId
             select new { a.SlotId, a.CrabUnitId, s.SlotCode }).ToListAsync(ct);
         var missingCrabs = await MissingCrabsOfLastVisitAsync(db, batchId, ct);
+        var occupiedSlotIds = occupied.Select(x => x.SlotId).ToHashSet();
         var recheck = occupied.Where(x => missingCrabs.Contains(x.CrabUnitId)).Select(x => x.SlotId).ToHashSet();
-        var required = Pick(seed, occupied.Select(x => x.SlotId).ToHashSet(), recheck).ToHashSet();
+        var required = Pick(seed, occupiedSlotIds, recheck).ToHashSet();
 
         string[] CodesOf(HashSet<long> slotIds) =>
             [.. occupied.Where(x => slotIds.Contains(x.SlotId)).Select(x => x.SlotCode).Distinct().Order(StringComparer.Ordinal)];
-        return new SiteVisitBoxes(CodesOf(required), CodesOf(recheck));
+        return new SiteVisitBoxes(CodesOf(required), CodesOf(recheck), occupiedSlotIds.Count);
     }
 
     /// <summary>Cua nằm trong các hộp lần thăm gần nhất không thấy cua. Biên bản không ghi rõ hộp nào thì tính mọi hộp của biên bản đó.</summary>

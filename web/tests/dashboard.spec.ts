@@ -9,7 +9,7 @@ import { TOKEN, dateFromNow, daysFromNow, expect, file, paged, reply, signIn, te
 import { CODE, alerts, batch, batchRaising, dashboard, fact, farm, mockOperator, more, noDevReload, panel, vnDay } from './support/operator'
 import { LEGAL_NOTICE, PDF } from './support/investor'
 import { requestedTranche, requestedTranche2 } from './support/admin'
-import { claimListReply, settlementListReply, trancheListReply } from './support/lists'
+import { claimListReply, contractListReply, settlementListReply, trancheListReply, withGroup } from './support/lists'
 
 const fitsPhone = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)
 
@@ -108,11 +108,11 @@ test.describe('tổng quan của người nuôi', () => {
   })
 
   test('nhà đầu tư ký hợp đồng trước: trang chủ báo tên và chỉ còn chữ ký của tôi; ký xong là đủ chữ ký', async ({ page, api }) => {
-    const summary = (id: number, status: string, investorName: string, amount: number, fullySignedAt: string | null = null): ContractSummary => ({
+    const summary = (id: number, status: string, investorName: string, amount: number, fullySignedAt: string | null = null): ContractSummary => withGroup({
       contractId: id, contractNo: `HD20261206-0000${id}`, status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
       investorName, amount, contributionStatus: status === 'FullySigned' ? 'Confirmed' : 'Reserved',
-      nextSigner: status === 'InvestorSigned' ? 'Operator' : status === 'OperatorSigned' ? 'Investor' : null, createdAt: daysFromNow(-1), fullySignedAt,
-    })
+      nextSigner: status === 'InvestorSigned' ? 'Operator' : status === 'OperatorSigned' ? 'Investor' : null, createdAt: daysFromNow(-1), fullySignedAt, awaitingPayment: false,
+    }, 'Operator')
     const investorSignedAt = daysFromNow(0)
     const detail = (status: 'InvestorSigned' | 'FullySigned'): ContractResponse => ({
       contractId: 41, contractNo: 'HD20261206-000041', status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
@@ -123,7 +123,7 @@ test.describe('tổng quan của người nuôi', () => {
         ...(status === 'FullySigned' ? [{ role: 'Operator', order: 1, signerName: 'Nguyễn Văn Năm', signedAt: daysFromNow(0), signedHash: 'c3'.repeat(32), providerReference: 'SIM-CA-Operator-1' }] : []),
         { role: 'Investor', order: 2, signerName: 'Lê Minh Khôi', signedAt: investorSignedAt, signedHash: 'b2'.repeat(32), providerReference: 'SIM-CA-Investor-1' },
       ],
-      nextSigner: status === 'InvestorSigned' ? 'Operator' : null, canSign: status === 'InvestorSigned', legalNotice: LEGAL_NOTICE,
+      nextSigner: status === 'InvestorSigned' ? 'Operator' : null, canSign: status === 'InvestorSigned', awaitingPayment: false, operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE,
     })
     let current = detail('InvestorSigned')
     api.get('/api/operator/contracts', () => [
@@ -155,6 +155,46 @@ test.describe('tổng quan của người nuôi', () => {
     await expect(page.getByText(`Nhà đầu tư Lê Minh Khôi đã ký hợp đồng góp ${vnd(10_000_000)}. Hợp đồng đủ chữ ký hai Bên.`)).toBeVisible()
     await expect(page.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
     expect(api.writes()).toEqual(['POST /api/contracts/41/sign'])
+  })
+
+  test('Lô mới: chưa tới lượt người nuôi ký thì không đếm là việc của tôi, danh sách ghi đang chờ gì ở nhà đầu tư', async ({ page, api }) => {
+    const row = (id: number, status: string, investorName: string, awaitingPayment: boolean): ContractSummary => withGroup({
+      contractId: id, contractNo: `HD20261206-0000${id}`, status, signingMethod: 'DigitalSignature', batchCode: CODE, batchTitle: batch.title,
+      investorName, amount: 10_000_000, contributionStatus: 'Reserved', nextSigner: status === 'Draft' ? 'Investor' : 'Operator',
+      awaitingPayment, createdAt: daysFromNow(-1), fullySignedAt: null,
+    }, 'Operator')
+    const rows = [row(51, 'Draft', 'Trần Thị Mai', false), row(52, 'InvestorSigned', 'Lê Minh Khôi', true)]
+    // Hết giờ giữ chỗ, và bản quét đang chờ Admin: máy chủ xếp ở nhóm chờ bên kia nên trang chủ cũng không tính là việc của tôi.
+    api.get('/api/operator/contracts', [
+      ...rows, { ...rows[1], contractId: 53, awaitingPayment: false }, { ...rows[1], contractId: 54, awaitingPayment: false, signingMethod: 'OfflineUpload', nextSigner: null },
+    ])
+    api.get('/api/operator/contracts/paged', contractListReply(rows, 'Operator'))
+    api.get('/api/contracts/52', {
+      ...rows[1], operatorName: farm.legalName, contributionId: 952, templateVersion: 'CT-2026-07', draftHash: 'a1'.repeat(32),
+      currentHash: 'b2'.repeat(32), finalHash: null, canSign: false, legalNotice: LEGAL_NOTICE,
+      signatures: [{ role: 'Investor', order: 2, signerName: 'Lê Minh Khôi', signedAt: daysFromNow(0), signedHash: 'b2'.repeat(32), providerReference: 'SIM-CA-Investor-2' }],
+    } satisfies ContractResponse & ContractSummary)
+    api.get('/api/contracts/52/file', PDF)
+
+    await page.goto('/operator')
+    await expect(page.getByRole('heading', { name: `Chào ${farm.legalName}`, level: 1 })).toBeVisible()
+    await expect(panel(page, 'Cần xử lý')).toBeVisible()
+    await expect(page.getByText(/hợp đồng (mới )?chờ ký/)).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Ký ngay' })).toHaveCount(0)
+
+    await page.goto('/operator/contract')
+    await expect(page.getByRole('tab', { name: /^Chờ tôi ký/ })).toHaveText('Chờ tôi ký')
+    await expect(page.getByRole('tab', { name: /Chờ nhà đầu tư\s*2/ })).toBeVisible()
+    await expect(page.getByRole('row').filter({ hasText: 'Trần Thị Mai' })).toContainText('Chờ nhà đầu tư ký')
+    const awaiting = page.getByRole('row').filter({ hasText: 'Lê Minh Khôi' })
+    await expect(awaiting).toContainText('Chờ nhà đầu tư chuyển tiền')
+    await expect(awaiting).not.toContainText('chờ bạn ký')
+    await page.getByRole('tab', { name: /Chờ nhà đầu tư/ }).click()
+    await expect(page.getByRole('row').filter({ hasText: 'HD20261206' })).toHaveCount(2)
+    await awaiting.getByRole('button', { name: 'Xem' }).click()
+    await expect(page.getByText('Nhà đầu tư chưa chuyển tiền. Bạn ký được khi tiền đã về.')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Ký số hợp đồng' })).toHaveCount(0)
+    await expect(page.getByText('Chủ hộ nuôi mới ký được.')).toHaveCount(0)
   })
 })
 

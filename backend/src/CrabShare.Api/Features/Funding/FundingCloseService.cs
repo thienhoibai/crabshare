@@ -1,8 +1,11 @@
 using System.Data;
+using System.Globalization;
+using CrabShare.Api.Common.Alerts;
 using CrabShare.Api.Common.Auditing;
 using CrabShare.Api.Common.Auth;
 using CrabShare.Api.Common.Errors;
 using CrabShare.SettlementEngine;
+using CrabShare.Api.Features.Alerts;
 using CrabShare.Api.Features.Contracts;
 using CrabShare.Api.Features.Payments;
 using CrabShare.Api.Infrastructure.Email;
@@ -20,50 +23,89 @@ namespace CrabShare.Api.Features.Funding;
 ///    - vốn đã xác nhận ≥ <c>min_viable_capital</c> → chụp <c>capital_share</c> từng nhà đầu tư, ghi <c>total_confirmed_capital</c> + <c>capital_closed_at</c>
 ///      (lô vẫn ở <c>Funding</c> tới khi thả giống, xem <c>Batches/FundingReadiness</c>);
 ///    - thiếu → lô <c>Cancelled</c>, lập lệnh hoàn 100% từng khoản <c>Confirmed</c> qua <see cref="RefundService"/>, huỷ mã VietQR góp vốn còn chờ.
+/// Khoản đã trả tiền mà hết hiệu lực ở bước nào thì nhà đầu tư được báo đúng một lần, sau khi bước đó đã lưu; Lô mở thì Admin có một cảnh báo hoàn tiền.
 /// Mỗi bước chạy trong transaction có khoá chuỗi audit. Webhook tiền về cũng khoá chuỗi audit trước, nên job và webhook chạy lần lượt:
 /// một khoản giữ chỗ chỉ đi tới đúng một trạng thái cuối (TL-17 §7).
 /// </summary>
 public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimeProvider clock, RefundService refunds,
     CrabShare.Api.Common.Parameters.PlatformParameters parameters, CrabShare.Api.Features.Batches.IBatchLifecycleHooks hooks,
     CrabShare.Api.Features.Parties.PartyDirectory parties, CrabShare.Api.Features.Sourcing.AutoProcurementOrderService autoOrders,
-    IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null)
+    ILogger<FundingCloseService> log, IWorkflowEmailNotifier? emailNotifier = null, ICurrentUser? me = null, IAlertRaiser? alerts = null)
 {
     public const string OutcomeCapitalClosed = "CapitalClosed";
     public const string OutcomeCancelled = "Cancelled";
 
-    /// <summary>Một lượt của job: hết hạn giữ chỗ rồi chốt các lô tới hạn. Mỗi lô một transaction riêng, lô lỗi không chặn lô khác.</summary>
+    /// <summary>Một lượt của job: chốt các lô tới hạn rồi hết hạn giữ chỗ ở các lô còn lại. Mỗi lô một transaction riêng, lô lỗi không chặn lô khác.
+    /// Chốt trước để người góp có khoản hết hạn đúng lúc đó được báo Lô đã mở hay đã huỷ.</summary>
     public async Task<FundingCloseResult> RunAsync(CancellationToken ct)
     {
-        var expired = await ExpireReservationsAsync(ct);
+        var expired = 0;
         var batches = new List<BatchCloseOutcome>();
         foreach (var batchId in await DueBatchIdsAsync(ct))
-            if (await CloseBatchAsync(batchId, ct) is { } outcome)
-                batches.Add(outcome);
+            if (await TryBatchAsync(batchId, () => CloseAndNotifyAsync(batchId, ct), ct) is { } closed)
+            {
+                batches.Add(closed.Outcome);
+                expired += closed.ExpiredHolds;
+            }
+        expired += await ExpireReservationsAsync(ct);
         return new FundingCloseResult(expired, batches);
     }
 
-    /// <summary>Khoản giữ chỗ quá hạn → Expired. Trả về số khoản vừa đổi.</summary>
-    public Task<int> ExpireReservationsAsync(CancellationToken ct) => db.InTransactionAsync(async () =>
+    /// <summary>Việc của một Lô trong lượt chạy. Lỗi thì ghi log rồi đi tiếp, lượt sau thử lại; riêng yêu cầu dừng thì dừng cả lượt.</summary>
+    private async Task<T?> TryBatchAsync<T>(long batchId, Func<Task<T>> work, CancellationToken ct)
     {
-        await audit.LockAsync(ct);
-        var now = Now();
-        var due = await db.Contributions.Where(c => c.Status == "Reserved" && c.ExpiresAt <= now).ToListAsync(ct);
-        foreach (var contribution in due)
-            await ExpireAsync(contribution, "Hết thời gian giữ chỗ", now, ct);
-
-        // Mã góp vốn còn Pending mà đã quá hạn (khoản góp đã hết hạn hoặc huỷ từ trước): đổi hẳn sang Expired
-        var stale = await db.PaymentRequests
-            .Where(r => r.Purpose == PaymentPurposes.Contribution && r.Status == "Pending" && r.ExpiresAt <= now)
-            .ToListAsync(ct);
-        foreach (var request in stale)
+        try
         {
-            request.Status = "Expired";
-            request.UpdatedAt = now;
-            await audit.WriteAsync("payment_request", request.PaymentRecordId, "expire", new { status = "Pending" },
-                new { status = "Expired", reason = "Quá hạn thanh toán", request.ReferenceCode }, now, ct);
+            return await work();
         }
-        return due.Count;
-    }, ct);
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            db.ChangeTracker.Clear();
+            log.LogError(ex, "Hết hạn giữ chỗ hoặc chốt vốn của Lô #{BatchId} lỗi, sẽ thử lại ở lượt sau", batchId);
+            return default;
+        }
+    }
+
+    /// <summary>Khoản giữ chỗ quá hạn → Expired, mỗi Lô một transaction riêng. Trả về số khoản vừa đổi.</summary>
+    public async Task<int> ExpireReservationsAsync(CancellationToken ct)
+    {
+        var now = Now();
+        var batchIds = await LapsedHolds(now).Select(c => c.BatchId).Union(LapsedRequests(now).Select(r => r.BatchAccount.BatchId)).ToListAsync(ct);
+        var count = 0;
+        foreach (var batchId in batchIds)
+            count += await TryBatchAsync(batchId, () => ExpireBatchReservationsAsync(batchId, ct), ct);
+        return count;
+    }
+
+    private IQueryable<Contribution> LapsedHolds(DateTimeOffset now) => db.Contributions.Where(c => c.Status == "Reserved" && c.ExpiresAt <= now);
+
+    private IQueryable<PaymentRequest> LapsedRequests(DateTimeOffset now) =>
+        db.PaymentRequests.Where(r => r.Purpose == PaymentPurposes.Contribution && r.Status == "Pending" && r.ExpiresAt <= now);
+
+    private async Task<int> ExpireBatchReservationsAsync(long batchId, CancellationToken ct)
+    {
+        var (count, lapsed) = await db.InTransactionAsync(async () =>
+        {
+            await audit.LockAsync(ct);
+            var now = Now();
+            var due = await LapsedHolds(now).Where(c => c.BatchId == batchId).ToListAsync(ct);
+            var paid = await ExpireAllAsync(due, _ => "Hết thời gian giữ chỗ", now, ct);
+
+            // Mã góp vốn còn Pending mà đã quá hạn (khoản góp đã hết hạn hoặc huỷ từ trước): đổi hẳn sang Expired
+            var stale = await LapsedRequests(now).Where(r => r.BatchAccount.BatchId == batchId).ToListAsync(ct);
+            foreach (var request in stale)
+            {
+                request.Status = "Expired";
+                request.UpdatedAt = now;
+                await audit.WriteAsync("payment_request", request.PaymentRecordId, "expire", new { status = "Pending" },
+                    new { status = "Expired", reason = "Quá hạn thanh toán", request.ReferenceCode }, now, ct);
+            }
+            return (due.Count, paid);
+        }, ct);
+        // Khoản đã trả tiền được giữ tới hạn gọi vốn, nên thường hết hạn lúc chốt Lô; ở đây chỉ gặp khi lần chốt vừa rồi lỗi
+        await lapsed.TellInvestorsAsync(emailNotifier, log);
+        return count;
+    }
 
     /// <summary>Lô đang gọi vốn, chưa chốt, đã tới hạn gọi vốn (BR-077: Lô mở hay không xét lúc hết hạn, vì đặt trước còn nhận tới hạn).</summary>
     public async Task<IReadOnlyList<long>> DueBatchIdsAsync(CancellationToken ct)
@@ -76,10 +118,15 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             .ToListAsync(ct);
     }
 
-    private sealed record CloseBatchNotification(BatchCloseOutcome Outcome, long BatchId, long OperatorId, int FundedQuantity, string? CancelReason);
+    /// <param name="ExpiredHolds">Số khoản giữ chỗ hết hạn lúc chốt, kể cả khoản chưa trả tiền.</param>
+    /// <param name="Lapsed">Khoản đã trả tiền hết hiệu lực lúc chốt mà nhà đầu tư cần được báo.</param>
+    private sealed record CloseBatchNotification(BatchCloseOutcome Outcome, long BatchId, long OperatorId, int FundedQuantity, string? CancelReason,
+        int ExpiredHolds, IReadOnlyList<LapsedPayment> Lapsed);
 
     /// <summary>Chốt vốn hoặc huỷ một lô. Trả null khi lô không còn cần xử lý (lượt khác đã làm, hoặc chưa tới hạn).</summary>
-    public async Task<BatchCloseOutcome?> CloseBatchAsync(long batchId, CancellationToken ct)
+    public async Task<BatchCloseOutcome?> CloseBatchAsync(long batchId, CancellationToken ct) => (await CloseAndNotifyAsync(batchId, ct))?.Outcome;
+
+    private async Task<CloseBatchNotification?> CloseAndNotifyAsync(long batchId, CancellationToken ct)
     {
         var closed = await db.InTransactionAsync<CloseBatchNotification?>(async () =>
         {
@@ -98,8 +145,10 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             if (deadline > now) return null;
 
             // Còn giữ chỗ lúc chốt thì ép hết hạn trước khi xét (TL-17 §8: không kéo dài cửa sổ đã công bố)
-            foreach (var reserved in contributions.Where(c => c.Status == "Reserved"))
-                await ExpireAsync(reserved, "Hết hạn gọi vốn", now, ct);
+            var holds = contributions.Where(c => c.Status == "Reserved").ToList();
+            var lapsed = await ExpireAllAsync(holds, c => c.ExpiresAt < deadline ? "Hết thời gian giữ chỗ" : "Hết hạn gọi vốn", now, ct);
+            // Lô huỷ: người còn khoản đã xác nhận (hoặc đã hoàn) ở Lô này đã có tin "huỷ Lô, hoàn 100% vốn góp", không gửi tin thứ hai về cùng số tiền
+            var toTellOnCancel = lapsed.Where(l => !contributions.Any(c => c.InvestorId == l.InvestorId && c.Status is "Confirmed" or "Refunded")).ToList();
 
             // BR-077, BR-080: Lô mở khi vốn đã xác nhận ≥ vốn tối thiểu khả thi và tỷ lệ đặt trước ≥ tỷ lệ tối thiểu.
             var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
@@ -113,26 +162,27 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             {
                 const string reason = "Vốn đã xác nhận thấp hơn vốn tối thiểu khả thi";
                 var outcome = await CancelUnderfundedAsync(batch, confirmed, confirmedTotal, reason, now, ct);
-                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason);
+                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason, holds.Count, toTellOnCancel);
             }
             if (ratio < minRatio)
             {
                 var reason = $"Tỷ lệ đặt trước {ratio:0.##}% thấp hơn mức tối thiểu {minRatio:0.##}%";
                 var outcome = await CancelUnderfundedAsync(batch, confirmed, confirmedTotal, reason, now, ct);
-                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason);
+                return new CloseBatchNotification(outcome, batch.BatchId, batch.OperatorId, 0, reason, holds.Count, toTellOnCancel);
             }
             var openOutcome = await OpenBatchAsync(batch, confirmed, confirmedTotal, funded, perCrab, deposited, now, ct);
-            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null);
+            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null, holds.Count, lapsed);
         }, ct);
 
         if (emailNotifier is not null && closed is not null)
         {
+            await closed.Lapsed.TellInvestorsAsync(emailNotifier, log);
             await emailNotifier.NotifyBatchFundingClosedAsync(
                 closed.BatchId, closed.Outcome.BatchCode, closed.OperatorId,
                 closed.Outcome.Outcome == OutcomeCapitalClosed, closed.Outcome.ConfirmedCapital,
                 closed.FundedQuantity, closed.CancelReason, ct);
         }
-        return closed?.Outcome;
+        return closed;
     }
 
     /// <summary>Chủ hộ nuôi hoặc Quản trị viên mở Lô sớm ngay khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu.</summary>
@@ -168,8 +218,8 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
             if (batch.TargetCapital <= 0 || confirmedTotal < batch.TargetCapital)
                 throw new BusinessRuleException("funding.not_full", "Chỉ mở Lô sớm khi vốn đã xác nhận đạt đủ 100% vốn mục tiêu.");
 
-            foreach (var reserved in contributions.Where(c => c.Status == "Reserved"))
-                await ExpireAsync(reserved, reserved.ExpiresAt <= now ? "Hết thời gian giữ chỗ" : "Mở Lô sớm khi đạt 100% vốn mục tiêu", now, ct);
+            var holds = contributions.Where(c => c.Status == "Reserved").ToList();
+            var lapsed = await ExpireAllAsync(holds, c => c.ExpiresAt <= now ? "Hết thời gian giữ chỗ" : "Mở Lô sớm khi đạt 100% vốn mục tiêu", now, ct);
 
             var perCrab = (long)(batch.StandardCostPerCrab ?? 0);
             var funded = perCrab > 0 ? (int)Math.Min(batch.SeedQuantity, (long)confirmedTotal / perCrab) : 0;
@@ -187,11 +237,12 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
                 .AddDays(Math.Max((short)1, batch.SourcingLeadDays));
 
             var openOutcome = await OpenBatchAsync(batch, confirmed, confirmedTotal, funded, perCrab, deposited, now, ct);
-            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null);
+            return new CloseBatchNotification(openOutcome, batch.BatchId, batch.OperatorId, funded, null, holds.Count, lapsed);
         }, ct, IsolationLevel.Serializable);
 
         if (emailNotifier is not null)
         {
+            await closed.Lapsed.TellInvestorsAsync(emailNotifier, log);
             await emailNotifier.NotifyBatchFundingClosedAsync(
                 closed.BatchId, closed.Outcome.BatchCode, closed.OperatorId,
                 closed.Outcome.Outcome == OutcomeCapitalClosed, closed.Outcome.ConfirmedCapital,
@@ -199,6 +250,29 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         }
         return closed.Outcome;
     }
+
+    /// <summary>
+    /// Nhà đầu tư đã chuyển tiền rút lại vì tới hạn mà hợp đồng chưa đủ chữ ký (người nuôi chưa ký, hoặc bản ký tay còn chờ Admin đối chiếu):
+    /// khoản góp hết hạn, hợp đồng huỷ, lập lệnh hoàn đủ số đã trả (Admin gửi).
+    /// Chữ ký của người nuôi cũng khoá chuỗi audit trước, nên ai tới trước thì việc đó có hiệu lực, việc sau bị từ chối.
+    /// </summary>
+    public Task WithdrawPaidAsync(long contributionId, CancellationToken ct) => db.InTransactionAsync(async () =>
+    {
+        await audit.LockAsync(ct);
+        var userId = me?.UserId ?? throw new AppException(StatusCodes.Status401Unauthorized, "auth.required", "Bạn cần đăng nhập.");
+        var contribution = await db.Contributions.Include(c => c.Batch).Include(c => c.InvestmentContract)
+                               .SingleOrDefaultAsync(c => c.ContributionId == contributionId, ct)
+                           ?? throw new NotFoundException("contribution.not_found", "Không tìm thấy khoản góp.");
+        if (contribution.InvestorId != userId)
+            throw new ForbiddenException("contribution.not_owner", "Khoản góp này không phải của bạn.");
+        var now = Now();
+        if (ContributionConfirmation.OperatorSignDueAt(contribution, contribution.Batch, now) is not { } dueAt || dueAt > now)
+            throw new BusinessRuleException("contribution.not_withdrawable", "Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.");
+        var because = contribution.InvestmentContract is { } contract && ContractService.IsScanPending(contract)
+            ? "bản ký tay chưa được đối chiếu sau 24 giờ"
+            : "người nuôi chưa ký sau 24 giờ";
+        await ExpireAsync(contribution, $"Nhà đầu tư rút lại vì {because}", now, ct, refundNote: $"Hoàn tiền góp: nhà đầu tư rút lại vì {because}");
+    }, ct);
 
     /// <summary>
     /// Lô mở (BR-080…083): chỉ mua và nuôi số con được cấp vốn; phần vốn lẻ không đủ một con hoàn cho nhà đầu tư theo tỷ lệ vốn,
@@ -312,7 +386,24 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
                 oddCapitalRefunded = oddCapital, fundedQuantity = funded, costPerCrab = perCrab, depositedPreorderCrabs = deposited,
                 shares = shares.Select(s => new { s.InvestorId, confirmedAmount = (long)s.ConfirmedAmount }),
             }, now, ct);
+        await AlertContributionRefundsAsync(batch, now, ct);
         return new BatchCloseOutcome(batch.BatchCode, OutcomeCapitalClosed, retained, shares.Count, refundCount);
+    }
+
+    /// <summary>Lô mở mà còn khoản góp đã trả tiền nhưng chưa đủ chữ ký: Admin phải tự gửi lệnh hoàn, nên có một cảnh báo ghi số khoản và tổng tiền.
+    /// Đếm theo lệnh hoàn lập từ hạn gọi vốn để tính cả khoản đã hết hạn ở một lượt chốt bị lỗi trước đó, không tính khoản nhà đầu tư tự rút trước hạn.
+    /// Nhà đầu tư của Lô cũng đọc được cảnh báo, nên không ghi tên người góp.</summary>
+    private async Task AlertContributionRefundsAsync(Batch batch, DateTimeOffset now, CancellationToken ct)
+    {
+        if (alerts is null) return;
+        var since = batch.FundingDeadline is { } deadline && deadline < now ? deadline : now;
+        var amounts = await db.PaymentInstructions
+            .Where(i => i.InstructionType == "Refund" && i.CreatedAt >= since && i.Contribution!.BatchId == batch.BatchId && i.Contribution.Status == "Expired")
+            .Select(i => i.Amount).ToListAsync(ct);
+        if (amounts.Count == 0) return;
+        await alerts.RaiseAsync(batch.BatchId, AlertType.MilestoneDelay, AlertSeverity.High,
+            $"{AlertService.ContributionRefunds}{amounts.Count} khoản đã trả tiền nhưng hợp đồng chưa đủ chữ ký khi Lô mở, " +
+            $"tổng {amounts.Sum().ToString("N0", CultureInfo.GetCultureInfo("vi-VN"))} đ. Admin cần gửi lệnh hoàn.", TimeSpan.FromHours(1), ct);
     }
 
     private async Task<BatchCloseOutcome> CancelUnderfundedAsync(Batch batch, List<Contribution> confirmed, decimal total, string reason,
@@ -370,8 +461,19 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         return new BatchCloseOutcome(batch.BatchCode, OutcomeCancelled, (long)total, confirmed.Select(c => c.InvestorId).Distinct().Count(), refundCount);
     }
 
-    /// <summary>Giữ chỗ → Expired, kèm các mã VietQR còn chờ của nó. Chỉ gọi khi khoản đang Reserved (đã khoá chuỗi audit).</summary>
-    private async Task ExpireAsync(Contribution contribution, string reason, DateTimeOffset now, CancellationToken ct)
+    /// <summary><see cref="ExpireAsync"/> cho nhiều khoản. Trả về các khoản đã trả tiền, để báo nhà đầu tư sau khi transaction lưu xong.</summary>
+    private async Task<List<LapsedPayment>> ExpireAllAsync(IEnumerable<Contribution> holds, Func<Contribution, string> reason, DateTimeOffset now, CancellationToken ct)
+    {
+        var lapsed = new List<LapsedPayment>();
+        foreach (var hold in holds)
+            if (await ExpireAsync(hold, reason(hold), now, ct) is > 0 and var refunded)
+                lapsed.Add(new LapsedPayment(hold.ContributionId, hold.InvestorId, refunded));
+        return lapsed;
+    }
+
+    /// <summary>Giữ chỗ → Expired, kèm các mã VietQR còn chờ của nó. Chỉ gọi khi khoản đang Reserved (đã khoá chuỗi audit). Trả về số tiền vừa lập lệnh hoàn.</summary>
+    /// <param name="refundNote">Ghi chú lệnh hoàn; để trống thì ghi là hợp đồng chưa đủ chữ ký khi hết hạn.</param>
+    private async Task<decimal> ExpireAsync(Contribution contribution, string reason, DateTimeOffset now, CancellationToken ct, string? refundNote = null)
     {
         contribution.Status = "Expired";
         contribution.UpdatedAt = now;
@@ -388,10 +490,13 @@ public sealed class FundingCloseService(AppDbContext db, IAuditLog audit, TimePr
         {
             status = "Expired", reason, contribution.ExpiresAt, expiredPaymentRequests = requests.Select(r => r.ReferenceCode),
         }, now, ct);
-        await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct);
+        // Lô ký trước trả sau: bản giấy Admin đã nhận mà tiền không về thì cũng huỷ, để không có hợp đồng đủ chữ ký mà không có tiền
+        var unpaidSignFirst = contribution.PaidAt is null
+            && await db.Batches.AnyAsync(b => b.BatchId == contribution.BatchId && b.FundingPolicyVersion != null, ct);
+        await ContractVoiding.VoidUnsignedAsync(db, audit, [contribution.ContributionId], reason, now, ct, includeFullySigned: unpaidSignFirst);
 
         // BR-073: khoản đã trả tiền nhưng tới hạn vẫn chưa đủ chữ ký thì không tính vào vốn và được hoàn phần đã trả
-        await refunds.RefundPaidContributionAsync(contribution, $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
+        return await refunds.RefundPaidContributionAsync(contribution, refundNote ?? $"Hoàn tiền góp: hợp đồng chưa đủ chữ ký khi hết hạn ({reason})", now, ct);
     }
 
     private DateTimeOffset Now() => AuditChain.Timestamp(clock.GetUtcNow());

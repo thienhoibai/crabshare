@@ -51,7 +51,7 @@ public sealed class BoxListQuery
 /// <summary>Các trạng thái nuôi của một hộp trên sơ đồ.</summary>
 public static class BoxPhases
 {
-    public const string Pattern = "^(Empty|Unnumbered|Growing|Graded|Dead|Harvested|Maintenance)$";
+    public const string Pattern = "^(Empty|Unnumbered|Growing|Graded|Allocated|Dead|Harvested|Maintenance)$";
 }
 
 public sealed class BoxRackIndexQuery

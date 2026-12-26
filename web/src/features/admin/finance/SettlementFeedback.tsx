@@ -27,7 +27,7 @@ function AnswerDialog({ feedback, onClose }: { feedback: SettlementFeedbackRespo
       onConfirm={() => answer.mutate({ response: text, unresolved })}
     >
       <p className="ab-quote">{feedback.content}</p>
-      <Field label="Câu trả lời" required hint="Nêu căn cứ: dữ liệu, giao dịch, chứng từ.">
+      <Field name="response" label="Câu trả lời" required hint="Nêu căn cứ: dữ liệu, giao dịch, chứng từ.">
         <TextArea rows={4} maxLength={1000} value={response} onChange={(e) => setResponse(e.target.value)} />
       </Field>
       <Checkbox checked={unresolved} onChange={setUnresolved}>Hai bên chưa thống nhất (bảng vẫn duyệt được)</Checkbox>

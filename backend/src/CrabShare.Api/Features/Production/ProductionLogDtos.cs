@@ -6,10 +6,17 @@ namespace CrabShare.Api.Features.Production;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 public sealed class ProductionLogRequest : IValidatableObject
 {
-    [Required, Range(typeof(decimal), "0", "14")] public decimal? Ph { get; set; }
-    [Required, Range(typeof(decimal), "-273.1", "999.9")] public decimal? WaterTempC { get; set; }
-    [Required, Range(typeof(decimal), "0", "999.9")] public decimal? SalinityPpt { get; set; }
-    [Required, Range(typeof(decimal), "0", "999999999.999")] public decimal? FeedKg { get; set; }
+    [Range(typeof(decimal), "0", "14")] public decimal? Ph { get; set; }
+    [Range(typeof(decimal), "-273.1", "999.9")] public decimal? WaterTempC { get; set; }
+    [Range(typeof(decimal), "0", "999.9")] public decimal? SalinityPpt { get; set; }
+    [Range(typeof(decimal), "0", "999999999.999")] public decimal? FeedKg { get; set; }
+    /// <summary>Plan: xác nhận đã cho ăn theo định mức ngày; Actual (mặc định khi bỏ trống): nhập lượng thực tế.</summary>
+    [RegularExpression("^(Plan|Actual)$", ErrorMessage = "Chế độ thức ăn phải là Plan hoặc Actual.")]
+    public string? FeedMode { get; set; }
+    /// <summary>Mã bản tin cảm biến từ preview để phát hiện số đo thay đổi trước khi lưu.</summary>
+    public long? PhReadingId { get; set; }
+    public long? WaterTempReadingId { get; set; }
+    public long? SalinityReadingId { get; set; }
     [StringLength(500)] public string? Note { get; set; }
     /// <summary>Null = hôm nay. Ngày quá khứ chỉ được ghi bù khi có cảnh báo thiếu nhật ký chưa đóng.</summary>
     public DateOnly? LogDate { get; set; }
@@ -54,6 +61,11 @@ public sealed class ProductionLogFilter : IValidatableObject
 public sealed record ProductionThresholdResponse(long Id, int VersionNo, decimal PhMin, decimal PhMax,
     decimal WaterTempMinC, decimal WaterTempMaxC, decimal SalinityMinPpt, decimal SalinityMaxPpt, long CreatedBy, DateTimeOffset CreatedAt);
 public sealed record ProductionThresholdState(DateOnly BusinessDate, bool CanConfigure, bool CanRecord, ProductionThresholdResponse? Current);
+public sealed record WaterMetricPreview(decimal? Value, bool Locked, long? ReadingId, DateTimeOffset? MeasuredAt,
+    string? DeviceCode, string? DeviceSource, string? Quality, string? MissingReason);
+public sealed record ProductionLogPreviewResponse(string BatchCode, DateOnly LogDate, bool CanRecord, bool AlreadyLogged,
+    ProductionLogResponse? ExistingLog, decimal? PlannedFeedKg, string? FeedPhase, string? FeedPlanNote,
+    WaterMetricPreview Ph, WaterMetricPreview WaterTempC, WaterMetricPreview SalinityPpt);
 public sealed record ProductionLogResponse(long Id, string BatchCode, DateOnly LogDate, decimal? Ph, decimal? WaterTempC,
     decimal? SalinityPpt, decimal? FeedKg, string? Note, string Source, string PlausibilityFlag, long? RecordedBy,
     DateTimeOffset CreatedAt, int? ThresholdVersion, ProductionThresholdResponse? ThresholdsApplied);

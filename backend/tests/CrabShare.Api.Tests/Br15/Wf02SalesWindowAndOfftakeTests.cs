@@ -52,7 +52,8 @@ public sealed class Wf02SalesWindowAndOfftakeTests(Br15Fixture f) : IClassFixtur
         Assert.Equal(50m, known.Max);
         Assert.True(ParamKeys.Known.ContainsKey(ParamKeys.ShortageReplyHours));
         Assert.True(ParamKeys.Known.ContainsKey(ParamKeys.WholesaleMaxReceiveHours));
-        Assert.True(ParamKeys.Known.ContainsKey(ParamKeys.SurplusAdminReviewHours));
+        Assert.True(ParamKeys.Known.ContainsKey(ParamKeys.SurplusVoteHours));
+        Assert.True(ParamKeys.Known.ContainsKey(ParamKeys.SurplusDiscountPct));
 
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
@@ -80,16 +81,27 @@ public sealed class Wf02SalesWindowAndOfftakeTests(Br15Fixture f) : IClassFixtur
         Assert.False(SellingPolicy.IsWholesaleOpen(batch, close.Value));
         Assert.True(SellingPolicy.IsSalesWindowExpired(batch, close.Value));
 
-        var permsOpen = SellingPolicy.Describe(batch, close.Value.AddSeconds(-1), false, false);
+        var permsOpen = SellingPolicy.Describe(batch, close.Value.AddSeconds(-1));
         Assert.True(permsOpen.CanWholesale);
-        Assert.False(permsOpen.CanDirectOffPlatformSale);
+        Assert.Null(permsOpen.DiscountEndsAt);
 
-        var permsExpired = SellingPolicy.Describe(batch, close.Value, false, false);
+        var permsExpired = SellingPolicy.Describe(batch, close.Value);
         Assert.False(permsExpired.CanWholesale);
-        Assert.False(permsExpired.CanDirectOffPlatformSale);
 
-        var permsPassed = SellingPolicy.Describe(batch, close.Value, true, false);
-        Assert.True(permsPassed.CanDirectOffPlatformSale);
+        // Nhà đầu tư chọn giảm giá: trang sỉ mở thêm đúng đợt giảm giá tính từ hạn bán gốc, rồi đóng hẳn.
+        var discount = new DiscountRound(close.Value, close.Value.AddDays(7), 20m, 20);
+        var permsDiscount = SellingPolicy.Describe(batch, close.Value, discount);
+        Assert.True(permsDiscount.CanWholesale);
+        Assert.Equal(close.Value.AddDays(7), permsDiscount.DiscountEndsAt);
+        Assert.Equal(20m, permsDiscount.DiscountPct);
+        Assert.Equal(close.Value.AddDays(7), SellingPolicy.OrderDeadline(batch, close.Value, discount));
+        Assert.False(SellingPolicy.IsWholesaleOpen(batch, close.Value.AddDays(7), discount));
+        // Trước hạn bán gốc vẫn giá gốc: chưa có đợt giảm giá nào đang chạy.
+        Assert.Null(SellingPolicy.Describe(batch, close.Value.AddSeconds(-1), discount).DiscountEndsAt);
+
+        // Lô có bên thu mua cuối Lô vẫn bán cua dư trên web.
+        batch.OfftakeBuyerPartyId = 99;
+        Assert.True(SellingPolicy.IsWholesaleOpen(batch, close.Value.AddSeconds(-1)));
 
         var placedAt = new DateTimeOffset(2026, 12, 10, 8, 0, 0, TimeSpan.Zero);
         Assert.Equal(placedAt.AddHours(48), SellingPolicy.MaxWholesaleReceiveAtFrom(placedAt));

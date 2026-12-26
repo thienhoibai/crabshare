@@ -5,7 +5,8 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import 'portfolio_repository.dart' show requireInvestor;
 
-/// Hợp đồng của một khoản góp của tôi. Hai Bên ký số, bên nào ký trước cũng được.
+/// Hợp đồng của một khoản góp của tôi. Lô ký trước trả sau: tôi ký, chuyển khoản, rồi người nuôi ký.
+/// Lô cũ: bên nào ký trước cũng được.
 class ContractSummary {
   const ContractSummary({
     required this.id,
@@ -14,16 +15,32 @@ class ContractSummary {
     required this.batchCode,
     required this.batchTitle,
     required this.amount,
+    this.signingMethod = '',
+    this.group,
     this.nextSigner,
+    this.awaitingPayment = false,
     this.fullySignedAt,
   });
   final int id, amount;
-  final String contractNo, status, batchCode, batchTitle;
+  final String contractNo, status, signingMethod, batchCode, batchTitle;
+
+  /// Nhóm do máy chủ chia: AwaitingMe (tới lượt tôi ký hoặc chuyển khoản), AwaitingOther, Done.
+  /// null (không thuộc nhóm nào) thì tôi không có việc gì.
+  final String? group;
   final String? nextSigner;
+
+  /// Lô ký trước trả sau: tôi đã ký, việc tiếp theo là chuyển khoản.
+  final bool awaitingPayment;
   final DateTime? fullySignedAt;
 
-  /// Tôi chưa ký: chưa ai ký (Draft) hoặc người nuôi đã ký, chờ tôi.
-  bool get waitsForMe => status == 'Draft' || (nextSigner == 'Investor' && status != 'Void');
+  /// Tới lượt tôi ký.
+  bool get waitsForMe => group == 'AwaitingMe' && !awaitingPayment;
+
+  /// Tới lượt tôi ký ở Lô ký trước trả sau. Ở Lô cũ, bản chưa ai ký không ghi người ký tiếp theo.
+  bool get signsBeforePaying => waitsForMe && status == 'Draft' && nextSigner == 'Investor';
+
+  /// Bản ký tay đang chờ Admin đối chiếu.
+  bool get scanPending => signingMethod == 'OfflineUpload' && status != 'FullySigned' && status != 'Void';
 
   factory ContractSummary.fromJson(Json j) => ContractSummary(
     id: intOf(j, 'contractId'),
@@ -32,7 +49,10 @@ class ContractSummary {
     batchCode: str(j, 'batchCode'),
     batchTitle: str(j, 'batchTitle'),
     amount: intOf(j, 'amount'),
+    signingMethod: str(j, 'signingMethod'),
+    group: strOrNull(j, 'group'),
     nextSigner: strOrNull(j, 'nextSigner'),
+    awaitingPayment: boolOf(j, 'awaitingPayment'),
     fullySignedAt: dateOrNull(j, 'fullySignedAt'),
   );
 }

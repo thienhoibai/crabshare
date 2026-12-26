@@ -41,7 +41,7 @@ function VerdictDialog({ id, verdict, onClose }: { id: number; verdict: Verdict;
       onClose={onClose}
       onConfirm={() => send.mutate({ verdict, note: note.trim() })}
     >
-      <Field label="Ghi chú thẩm định" required hint="Nêu căn cứ. Người nuôi đọc được.">
+      <Field name="note" label="Ghi chú thẩm định" required hint="Nêu căn cứ. Người nuôi đọc được.">
         <TextArea rows={4} maxLength={500} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

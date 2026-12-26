@@ -47,6 +47,7 @@ public static class FeatureRegistry
         services.AddSingleton<RiskDisclosureDocuments>();
         services.AddOptions<FundingOptions>().BindConfiguration("Funding");
         services.AddScoped<FundingCloseService>();    // TH-07 hết hạn giữ chỗ, chốt vốn hoặc huỷ lô + hoàn tiền
+        services.AddScoped<OperatorSignReminderService>(); // nhắc người nuôi ký khi tiền góp đã về
         services.AddScoped<FundingAdminService>();    // TH-07 bảng vốn vào theo lô (AdminFinance)
         services.AddHostedService<FundingCloseJob>(); // chạy mỗi phút; tắt bằng Funding:CloseJob:Enabled = false
         services.AddScoped<ContractService>();        // Features/Contracts — TH-08 sinh từ mẫu + ký số theo thứ tự
@@ -177,6 +178,8 @@ public static class FeatureRegistry
         services.AddScoped<CrabShare.Api.Features.Delivery.OrderTraceService>();
         services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.DirectSalePaymentHandler>();
         services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.PreorderBalanceHandler>();
+        services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.DistributionTopUpHandler>();
+        services.AddScoped<IPaymentPurposeHandler, CrabShare.Api.Features.Delivery.DistributionCompensationHandler>();
         // G7 mốc giải ngân có cổng bằng chứng, thăm trại, sáu điều kiện chờ quyết toán, quyết toán P/T/A, thanh lý sớm, biểu quyết, ba số tiền
         services.AddScoped<CrabShare.Api.Features.Quality.SiteVisitService>();
         services.AddScoped<CrabShare.Api.Features.Quality.QcNotices>();

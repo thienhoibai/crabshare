@@ -4,7 +4,7 @@ import { useState } from 'react'
 import { Plus, Save, Trash2 } from '../../shared/ui/icons'
 import type { BatchResponse, CostItemRequest, CostPlanRequest } from '../../shared/api/api.gen'
 import {
-  DecimalInput, Input, Money, MoneyInput, OpBtn, OpFacts, OpNote, OpPanel, Select, errorMessage, formatVnd, options, useSend,
+  ErrorNote, DecimalInput, Input, Money, MoneyInput, OpBtn, OpFacts, OpNote, OpPanel, Select, formatVnd, options, useSend,
 } from '../../shared/ui/console'
 import { COST_BEARER_OPTIONS } from './adminPartA'
 
@@ -133,7 +133,7 @@ export default function AdminBatchCostEditor({ batch }: { batch: BatchResponse }
         { label: `Mỗi con (${batch.plannedQuantity} con)`, value: formatVnd(perCrab) },
       ]} />
       {message && <OpNote tone="danger">{message}</OpNote>}
-      {!message && save.isError && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
+      {!message && <ErrorNote error={save.error} />}
       <div className="op-formfoot">
         <OpBtn variant="primary" onClick={submit} disabled={save.isPending}><Save size={17} /> {save.isPending ? 'Đang lưu…' : 'Lưu kế hoạch chi phí'}</OpBtn>
       </div>

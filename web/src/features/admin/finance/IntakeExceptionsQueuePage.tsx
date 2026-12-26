@@ -45,7 +45,7 @@ function ReviewExceptionDialog({ item, decision, onClose }: {
         { label: 'Người gửi & Lý do', value: `${item.submittedByName}: ${item.reason}` },
       ]} />
       <AuthImage path={`/api/operators/me/evidence/${item.evidenceId}/image`} alt={`Ảnh ngoại lệ ${shortCode(item.crabCode)}`} square />
-      <Field label={needsNote ? 'Lý do từ chối' : 'Ghi chú duyệt'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
+      <Field name="note" label={needsNote ? 'Lý do từ chối' : 'Ghi chú duyệt'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
         <TextArea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

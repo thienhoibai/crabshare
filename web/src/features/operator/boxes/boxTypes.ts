@@ -5,6 +5,7 @@ export type BoxPhase =
   | 'Unnumbered'
   | 'Growing'
   | 'Graded'
+  | 'Allocated'
   | 'Dead'
   | 'Harvested'
   | 'Maintenance'

@@ -8,11 +8,11 @@ import type {
   BoxStateResponse, CrabEventRequest, CrabUnitResponse, CreateIntakeExceptionRequest, DeviceImageResponse, IntakeExceptionResponse, MoveRequest,
 } from '../../../../shared/api/api.gen'
 import {
-  AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, TextArea, formatDate,
+  ErrorNote, FormErrors, AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, TextArea, formatDate,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../../shared/ui/console'
 import {
-  RECORDABLE_EVENTS, actionError, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
+  RECORDABLE_EVENTS, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
   usePhotoUpload, type RecordableEvent,
 } from '../../opA'
 import BoxPhotoForm from '../../BoxPhotoForm'
@@ -47,7 +47,7 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
   }, { success: 'Đã ghi sự kiện.', onSuccess: onBack })
 
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); record.mutate() }}>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); record.mutate() }}><FormErrors error={record.error}>
       <RadioCards<RecordableEvent> value={eventType} onChange={setEventType} options={RECORDABLE_EVENTS.map((o) => ({ ...o }))} />
       {needsPhoto && (
         <OpPhoto
@@ -56,17 +56,17 @@ function EventForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: () => voi
           label={crab.currentSlotCode ? `Chụp hộp ${crab.currentSlotCode}` : 'Chụp con cua chết (chưa xếp hộp)'}
         />
       )}
-      <Field label="Ghi chú">
+      <Field name="note" label="Ghi chú">
         <Input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} />
       </Field>
-      {record.isError && <OpNote tone="danger">{actionError(record.error)}</OpNote>}
+      <ErrorNote error={record.error} />
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn type="submit" variant={needsPhoto ? 'danger' : 'primary'} disabled={record.isPending || (needsPhoto && !photo)}>
           {record.isPending ? 'Đang gửi…' : needsPhoto ? 'Ghi cua chết' : 'Ghi sự kiện'}
         </OpBtn>
       </div>
-    </form>
+    </FormErrors></form>
   )
 }
 
@@ -89,7 +89,7 @@ function IntakeExceptionForm({ crab, onBack }: { crab: CrabUnitResponse; onBack:
   }, { success: 'Đã gửi hồ sơ ngoại lệ lên Admin xét duyệt.', onSuccess: onBack })
 
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}><FormErrors error={submit.error}>
       <OpNote tone="info">
         Hồ sơ dành cho cua chết sau kiểm đầu vào nhưng trước khi kịp thả vào hộp và chụp ảnh mở mốc 1. Sau khi Admin duyệt, con cua này được tính vào điều kiện hoàn thành kiểm đầu vào.
       </OpNote>
@@ -98,10 +98,10 @@ function IntakeExceptionForm({ crab, onBack }: { crab: CrabUnitResponse; onBack:
       ) : (
         <OpPhoto value={photo} onChange={setPhoto} label="Ảnh minh chứng con cua chết (bắt buộc)" />
       )}
-      <Field label="Lý do / mô tả sự cố" required hint="Từ 5 đến 500 ký tự">
+      <Field name="reason" label="Lý do / mô tả sự cố" required hint="Từ 5 đến 500 ký tự">
         <TextArea rows={3} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      {submit.isError && <OpNote tone="danger">{actionError(submit.error)}</OpNote>}
+      <ErrorNote error={submit.error} />
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn
@@ -112,7 +112,7 @@ function IntakeExceptionForm({ crab, onBack }: { crab: CrabUnitResponse; onBack:
           {submit.isPending ? 'Đang gửi…' : 'Gửi hồ sơ ngoại lệ'}
         </OpBtn>
       </div>
-    </form>
+    </FormErrors></form>
   )
 }
 
@@ -124,19 +124,19 @@ function MoveForm({ crab, boxes, onBack }: { crab: CrabUnitResponse; boxes: BoxS
   const move = useSend<CrabUnitResponse, MoveRequest>('post', `/api/crab-units/${encodeURIComponent(crab.crabCode)}/move`, { success: rebox ? 'Đã nhận lại cua vào hộp.' : 'Đã chuyển hộp.', onSuccess: onBack, quietError: true })
   const ready = !!slot && (!rebox || !!reason.trim())
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) move.mutate({ slotCode: slot.slotCode, reason: reason.trim() || null }) }}>
-      <Field label={rebox ? 'Nhận lại vào hộp' : `Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) move.mutate({ slotCode: slot.slotCode, reason: reason.trim() || null }) }}><FormErrors error={move.error}>
+      <Field name="slotCode" label={rebox ? 'Nhận lại vào hộp' : `Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
         <BoxGridPicker batchCode={crab.batchCode} boxes={boxes} value={slot} onChange={setSlot} excludeSlotCode={crab.currentSlotCode} />
       </Field>
-      <Field label="Lý do" required={rebox}>
+      <Field name="reason" label="Lý do" required={rebox}>
         <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={rebox ? 'Khách trả lại, đã kiểm còn sống' : 'Hộp rò nước, cần bảo trì'} />
       </Field>
-      {move.isError && <OpNote tone="danger">{actionError(move.error)}</OpNote>}
+      <ErrorNote error={move.error} />
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn type="submit" disabled={!ready || move.isPending}>{move.isPending ? 'Đang gửi…' : rebox ? 'Nhận lại vào hộp' : 'Chuyển hộp'}</OpBtn>
       </div>
-    </form>
+    </FormErrors></form>
   )
 }
 
@@ -158,7 +158,7 @@ function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: (
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); submit.mutate() }}>
       <OpNote tone="info">Bổ sung ảnh thả cua trực tiếp cho con {shortCode(crab.crabCode)} tại hộp {crab.currentSlotCode ?? '—'}.</OpNote>
       <OpPhoto value={photo} onChange={setPhoto} label={`Ảnh hộp ${crab.currentSlotCode ?? ''}`} />
-      {submit.isError && <OpNote tone="danger">{actionError(submit.error)}</OpNote>}
+      <ErrorNote error={submit.error} />
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onBack}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn type="submit" disabled={submit.isPending || !photo}>
@@ -171,9 +171,14 @@ function StockingPhotoForm({ crab, onBack }: { crab: CrabUnitResponse; onBack: (
 
 function DailyPhotoForm({ crab, slotCode, onBack }: { crab: CrabUnitResponse; slotCode: string; onBack: () => void }) {
   const current = crab.boxes.find((b) => !b.leftAt)
+  const postGrading = AWAITING_DISPATCH.includes(crab.inventoryStatus)
   return (
     <div className="op-stack">
-      <OpNote tone="info">Chụp con {shortCode(crab.crabCode)} tại hộp {slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.</OpNote>
+      <OpNote tone="info">
+        {postGrading
+          ? `Chụp con ${shortCode(crab.crabCode)} tại hộp ${slotCode} để tiếp tục giám sát trong thời gian chờ bán / chờ giao.`
+          : `Chụp con ${shortCode(crab.crabCode)} tại hộp ${slotCode}. Mốc giải ngân giữa vụ cần mỗi hộp đang nuôi có ảnh hợp lệ trong 7 ngày gần nhất.`}
+      </OpNote>
       <BoxPhotoForm batchCode={crab.batchCode} slotCode={slotCode} notBefore={current && { at: current.assignedAt, why: 'cua vào hộp' }} onClose={onBack} />
     </div>
   )

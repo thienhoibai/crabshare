@@ -206,7 +206,7 @@ const Map<String, Map<String, (String, Tone)>> _maps = {
   },
   'decisionKind': {
     'EarlyLiquidation': ('Thanh lý sớm', Tone.danger),
-    'SurplusSale': ('Bán phần dư', Tone.info),
+    'SurplusSale': ('Cua chưa bán hết', Tone.info),
   },
   'verification': {
     'Unverified': ('Chưa xác minh', Tone.mute),

@@ -747,7 +747,7 @@ export default function OperatorBoxes() {
           onClose={() => setRenameTarget(null)}
           onConfirm={() => void submitRenameRack()}
         >
-          <Field label="Tên kệ mới" required>
+          <Field name="name" label="Tên kệ mới" required>
             <Input
               value={renameTarget.name}
               maxLength={60}

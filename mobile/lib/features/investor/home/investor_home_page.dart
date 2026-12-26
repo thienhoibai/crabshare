@@ -108,6 +108,7 @@ class _Todos extends ConsumerWidget {
   static IconData _icon(TodoKind kind) => switch (kind) {
     TodoKind.kyc => Icons.verified_user_outlined,
     TodoKind.payment => Icons.qr_code_2_rounded,
+    TodoKind.hold => Icons.savings_outlined,
     TodoKind.contract => Icons.draw_outlined,
     TodoKind.vote => Icons.how_to_vote_outlined,
     TodoKind.settlement => Icons.receipt_long_outlined,
@@ -117,7 +118,7 @@ class _Todos extends ConsumerWidget {
     switch (todo.kind) {
       case TodoKind.kyc:
         context.push(Routes.kyc);
-      case TodoKind.payment:
+      case TodoKind.payment || TodoKind.hold:
         context.push(Routes.investorContribute(todo.batchCode!));
       case TodoKind.contract:
         context.push(InvestorRoutes.contracts);

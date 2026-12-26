@@ -98,13 +98,13 @@ function PaymentReviewDialog({ item, decision, onClose }: {
             type="button"
             sm
             variant="ghost"
-            onClick={() => openProofDownload(item.documentUrl!, `${item.paymentNo}.jpg`).catch((e) => toast(errorMessage(e)))}
+            onClick={() => openProofDownload(item.documentUrl!, `${item.paymentNo}.jpg`).catch((e) => toast(errorMessage(e), 'danger'))}
           >
             <Download size={14} /> Tải chứng từ
           </OpBtn>
         </div>
       )}
-      <Field label={needsNote ? 'Lý do từ chối' : 'Ghi chú kiểm tra'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
+      <Field name="note" label={needsNote ? 'Lý do từ chối' : 'Ghi chú kiểm tra'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
         <TextArea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>
@@ -154,13 +154,13 @@ function AdjustmentReviewDialog({ item, decision, onClose }: {
             type="button"
             sm
             variant="ghost"
-            onClick={() => openProofDownload(item.documentUrl!, `${item.adjustmentNo}.jpg`).catch((e) => toast(errorMessage(e)))}
+            onClick={() => openProofDownload(item.documentUrl!, `${item.adjustmentNo}.jpg`).catch((e) => toast(errorMessage(e), 'danger'))}
           >
             <Download size={14} /> Tải tệp
           </OpBtn>
         </div>
       )}
-      <Field label={needsNote ? 'Lý do từ chối' : 'Ghi chú duyệt'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
+      <Field name="note" label={needsNote ? 'Lý do từ chối' : 'Ghi chú duyệt'} required={needsNote} hint={needsNote ? 'Ít nhất 5 ký tự' : undefined}>
         <TextArea rows={2} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

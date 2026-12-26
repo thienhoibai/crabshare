@@ -15,22 +15,26 @@ namespace CrabShare.Api.Tests.Br15;
 [Trait("Category", "Database")]
 public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 {
-    private async Task<(Br15Scenario.BatchHandle Batch, List<string> CrabCodes, long InvestorId, HttpClient Farmer, HttpClient Admin)> SeedSellingPBatchAsync(bool expired14d, int crabCount = 4)
+    private async Task<(Br15Scenario.BatchHandle Batch, List<string> CrabCodes, long InvestorId, HttpClient Farmer, HttpClient Admin)> SeedSellingPBatchAsync(bool expired14d, int crabCount = 4, int? startedDaysAgo = null, bool equalCapital = false)
     {
         var batch = await Br15Scenario.FundingBatchAsync(f, zeroPreorderRatio: true);
         var investor = await Br15Scenario.CustomerAsync(f);
         await Br15Scenario.ConfirmedContributionAsync(f, batch.BatchId, 100 * Br15Scenario.CostPerCrab);
         await Br15Scenario.InvestAsync(f, batch.Code, investor.UserId);
+        // Các Lô thử ở đây chỉ có vài con: để một đơn tối thiểu là 1 con cho vẫn đủ để biểu quyết và giảm giá.
+        await SetMinOrderCrabsAsync(1);
         var codes = new List<string>();
         await using (var db = f.OpenDb())
         {
             var now = DateTimeOffset.UtcNow;
-            var started = expired14d ? now.AddDays(-15) : now.AddDays(-2);
+            var started = startedDaysAgo is { } ago ? now.AddDays(-ago) : expired14d ? now.AddDays(-15) : now.AddDays(-2);
             await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u
                 .SetProperty(b => b.Status, "Selling")
                 .SetProperty(b => b.SellingStartedAt, started)
                 .SetProperty(b => b.CapitalClosedAt, started.AddDays(-20))
                 .SetProperty(b => b.OfftakeBuyerPartyId, (long?)null));
+            if (equalCapital)
+                await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed").ExecuteUpdateAsync(u => u.SetProperty(c => c.Amount, 1_000_000m));
             var contribs = await db.Contributions.Where(c => c.BatchId == batch.BatchId && c.Status == "Confirmed")
                 .GroupBy(c => c.InvestorId).Select(g => new { InvestorId = g.Key, Amount = g.Sum(x => x.Amount) }).ToListAsync();
             foreach (var c in contribs)
@@ -61,137 +65,138 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : 
         return (batch, codes, investor.UserId, batch.Farmer.Client(f), f.Admin());
     }
 
-    [Fact]
-    public async Task ID15_ID16_SurplusVote_auto_opens_once_and_rejection_opens_24h_admin_case()
+    private async Task SetMinOrderCrabsAsync(int crabs)
     {
-        var (batch, codes, _, farmer, admin) = await SeedSellingPBatchAsync(expired14d: false, crabCount: 2);
-        // Trước hạn 14 ngày không mở biểu quyết bán phần dư
-        var tooEarly = await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/decisions",
-            new { kind = "SurplusSale", proposal = "Đề nghị mở bán phần dư sớm hơn hạn 14 ngày.", votingHours = 24 });
-        Assert.Equal("decision.sales_window_open", await Br15Fixture.ErrorCode(tooEarly));
-
-        // Quá 14 ngày: AutoOpenSurplusVotesAsync mở đúng 1 biểu quyết với decision_crab_scope
-        await using (var db = f.OpenDb())
-            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-16)));
-        using (var scope = f.Factory.Services.CreateScope())
-        {
-            var svc = scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>();
-            Assert.Equal(1, await svc.AutoOpenSurplusVotesAsync(default));
-            Assert.Equal(0, await svc.AutoOpenSurplusVotesAsync(default));
-        }
-
-        await using (var db = f.OpenDb())
-        {
-            var dec = await db.CollectiveDecisions.SingleAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == "SurplusSale");
-            Assert.Equal(2, await db.DecisionCrabScopes.CountAsync(s => s.DecisionId == dec.BatchRecordId && s.ScopeStatus == "Eligible"));
-            Assert.NotNull(dec.ScopeSummaryJson);
-            // Trang biểu quyết phải cho biết còn bao nhiêu cua, Lô có bao nhiêu nhà đầu tư và vốn.
-            var view = (await farmer.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/batches/{batch.Code}/decisions")).EnumerateArray()
-                .Single(d => d.GetProperty("kind").GetString() == "SurplusSale").GetProperty("facts");
-            Assert.Equal(2, view.GetProperty("unsold").EnumerateArray().Sum(g => g.GetProperty("crabs").GetInt32()));
-            Assert.Equal(await db.CrabUnits.CountAsync(c => c.BatchId == batch.BatchId), view.GetProperty("totalCrabs").GetInt32());
-            Assert.Equal(await db.CapitalShares.CountAsync(s => s.BatchId == batch.BatchId), view.GetProperty("investorCount").GetInt32());
-            Assert.True(view.GetProperty("totalCapital").GetInt64() > 0);
-            dec.OpenedAt = DateTimeOffset.UtcNow.AddHours(-10);
-            dec.ClosesAt = DateTimeOffset.UtcNow.AddMinutes(-1); // 0 phiếu -> Rejected
-            await db.SaveChangesAsync();
-        }
-        using (var scope = f.Factory.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().CloseExpiredAsync(default);
-
-        await using (var db = f.OpenDb())
-        {
-            var b = await db.Batches.SingleAsync(x => x.BatchId == batch.BatchId);
-            Assert.Equal("PendingReview", b.SurplusAdminCaseStatus);
-            b.SurplusAdminDueAt = DateTimeOffset.UtcNow.AddMinutes(-1);
-            await db.SaveChangesAsync();
-        }
-        using (var scope = f.Factory.Services.CreateScope())
-            Assert.Equal(1, await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().EscalateOverdueSurplusCasesAsync(default));
-
-        var resolved = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/surplus-cases/{batch.Code}/resolve",
-            new { note = "Admin đã ghi nhận hướng xử lý ngoài." }));
-        Assert.Equal("Resolved", resolved.GetProperty("caseStatus").GetString());
+        await using var db = f.OpenDb();
+        await db.Database.ExecuteSqlAsync($"INSERT INTO dbo.platform_parameter (param_key, value, effective_from, note) VALUES ('MinOrderCrabs', {crabs}, SYSDATETIMEOFFSET(), N'Test')");
     }
 
     [Fact]
-    public async Task ID20_ID24_Multi_invoice_direct_sale_requires_evidence_before_revenue_and_flags_mismatch()
+    public async Task A_leftover_smaller_than_one_order_is_split_at_the_deadline_without_a_vote_or_discount()
     {
-        var (batch, codes, _, farmer, admin) = await SeedSellingPBatchAsync(expired14d: true, crabCount: 2);
+        var (batch, codes, _, _, _) = await SeedSellingPBatchAsync(expired14d: false, crabCount: 2, startedDaysAgo: 13);
+        await SetMinOrderCrabsAsync(3);
+        await AutoOpenAsync();
+        Assert.Empty(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal(0, await SplitDueAsync()); // còn hạn bán
+
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-14).AddMinutes(-1)));
+        await AutoOpenAsync();
+        Assert.Empty(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal(1, await SplitDueAsync());
+        await using var check = f.OpenDb();
+        var orders = await check.SalesOrders.Where(o => o.BatchId == batch.BatchId && o.OrderType == Distribution.OrderType).Select(o => o.OrderId).ToListAsync();
+        Assert.Equal(codes.Count, await check.InventoryAllocations.CountAsync(a => orders.Contains(a.OrderId) && a.ReleasedAt == null));
+    }
+
+    private async Task AutoOpenAsync()
+    {
+        using var scope = f.Factory.Services.CreateScope();
+        await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().AutoOpenSurplusVotesAsync(default);
+    }
+
+    private async Task<List<CollectiveDecision>> SurplusVotesAsync(long batchId)
+    {
+        await using var db = f.OpenDb();
+        return await db.CollectiveDecisions.AsNoTracking().Where(d => d.BatchId == batchId && d.DecisionKind == "SurplusSale").OrderBy(d => d.BatchRecordId).ToListAsync();
+    }
+
+    private async Task<System.Text.Json.JsonElement?> WholesaleLotAsync(HttpClient client, string code)
+        => (await Br15Fixture.Body(await client.GetAsync("/api/wholesale"))).EnumerateArray()
+            .Where(l => l.GetProperty("batchCode").GetString() == code).Select(l => (System.Text.Json.JsonElement?)l).SingleOrDefault();
+
+    [Fact]
+    public async Task Surplus_vote_opens_only_in_the_last_two_days_and_no_votes_start_a_discount_round_closed_to_the_lots_investors()
+    {
+        var (batch, codes, investorId, farmer, _) = await SeedSellingPBatchAsync(expired14d: false, crabCount: 2);
+        // Không ai tự mở biểu quyết cua còn lại; hệ thống mở ở 2 ngày cuối hạn bán.
+        Assert.Equal("decision.surplus_auto_only", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/decisions",
+            new { kind = "SurplusSale", proposal = "Đề nghị biểu quyết sớm.", votingHours = 24 })));
+        await AutoOpenAsync();
+        Assert.Empty(await SurplusVotesAsync(batch.BatchId)); // còn 12 ngày bán
+
+        // Còn 1 ngày: mở đúng một phiếu, đóng đúng hạn bán; trong lúc biểu quyết vẫn bán giá gốc.
+        var close = DateTimeOffset.UtcNow.AddDays(1);
+        await using (var db = f.OpenDb())
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, close.AddDays(-14)));
+        await AutoOpenAsync();
+        await AutoOpenAsync();
+        var vote = Assert.Single(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal("Open", vote.Status);
+        Assert.True(Math.Abs((vote.ClosesAt - close).TotalSeconds) < 2);
+        await using (var db = f.OpenDb())
+            Assert.Equal(2, await db.DecisionCrabScopes.CountAsync(s => s.DecisionId == vote.BatchRecordId && s.ScopeStatus == "Eligible"));
+        var view = (await farmer.GetFromJsonAsync<System.Text.Json.JsonElement>($"/api/batches/{batch.Code}/decisions")).EnumerateArray()
+            .Single(d => d.GetProperty("kind").GetString() == "SurplusSale").GetProperty("facts");
+        Assert.Equal(2, view.GetProperty("unsold").EnumerateArray().Sum(g => g.GetProperty("crabs").GetInt32()));
+        var customer = await Br15Scenario.CustomerAsync(f);
+        using var buyer = customer.Client(f, investor: false);
+        var before = Assert.NotNull(await WholesaleLotAsync(buyer, batch.Code));
+        var original = before.GetProperty("items")[0].GetProperty("pricePerKg").GetInt64();
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, before.GetProperty("discountPct").ValueKind);
+
+        // Hết hạn bán, không ai bỏ phiếu: giảm giá (mặc định), bán thêm 7 ngày, trả trước 100 %.
+        await using (var db = f.OpenDb())
+        {
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-14).AddMinutes(-1)));
+            await db.CollectiveDecisions.Where(d => d.BatchRecordId == vote.BatchRecordId)
+                .ExecuteUpdateAsync(u => u.SetProperty(d => d.OpenedAt, DateTimeOffset.UtcNow.AddHours(-48)).SetProperty(d => d.ClosesAt, DateTimeOffset.UtcNow.AddMinutes(-1)));
+        }
         using (var scope = f.Factory.Services.CreateScope())
-            await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().AutoOpenSurplusVotesAsync(default);
-        long decId;
+            await scope.ServiceProvider.GetRequiredService<CollectiveDecisionService>().CloseExpiredAsync(default);
+        vote = Assert.Single(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal("Passed", vote.Status);
+        Assert.Equal("NoVotes", vote.CloseReason);
+        var lot = Assert.NotNull(await WholesaleLotAsync(buyer, batch.Code));
+        Assert.Equal(20m, lot.GetProperty("discountPct").GetDecimal());
+        Assert.Equal(100m, lot.GetProperty("depositRatePct").GetDecimal());
+        Assert.Equal(SurplusRound.DiscountedPrice(original, 20m), lot.GetProperty("items")[0].GetProperty("pricePerKg").GetInt64());
+        var endsAt = lot.GetProperty("discountEndsAt").GetDateTimeOffset();
+        Assert.True(Math.Abs((endsAt - DateTimeOffset.UtcNow.AddDays(7)).TotalMinutes) < 5);
+
+        // Nhà đầu tư của Lô không mua trong đợt giảm giá của chính Lô mình.
+        using var investor = f.Client(investorId, Roles.Customer);
+        Assert.Equal("wholesale.discount_investor", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(investor, "/api/wholesale/orders", new
+        {
+            batchCode = batch.Code, deliverySiteId = customer.SiteId, receiveAt = DateTimeOffset.UtcNow.AddDays(1),
+            lines = new[] { new { specCode = "FAT-L-G1", crabs = 2 } },
+        })));
+    }
+
+    [Fact]
+    public async Task Sold_out_cancels_the_vote_and_crabs_that_come_back_after_the_deadline_get_the_default_discount()
+    {
+        var (batch, codes, _, _, _) = await SeedSellingPBatchAsync(expired14d: false, crabCount: 2, startedDaysAgo: 13);
+        await AutoOpenAsync();
+        Assert.Equal("Open", Assert.Single(await SurplusVotesAsync(batch.BatchId)).Status);
+
+        // Bán hết giữa lúc biểu quyết: không còn gì để giảm giá hay chia.
+        await using (var db = f.OpenDb())
+            await db.CrabUnits.Where(c => c.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(c => c.InventoryStatus, "Sold"));
+        await AutoOpenAsync();
+        var cancelled = Assert.Single(await SurplusVotesAsync(batch.BatchId));
+        Assert.Equal(("Cancelled", "SoldOut"), (cancelled.Status, cancelled.CloseReason));
+
+        // Qua hạn bán thì một con khách trả về: không có kết quả nào nên áp dụng mặc định giảm giá, đủ 7 ngày tính từ lúc áp dụng.
         await using (var db = f.OpenDb())
         {
-            var dec = await db.CollectiveDecisions.SingleAsync(d => d.BatchId == batch.BatchId && d.DecisionKind == "SurplusSale");
-            decId = dec.BatchRecordId;
-            dec.Status = "Passed"; dec.DecidedAt = DateTimeOffset.UtcNow;
-            await db.SaveChangesAsync();
+            await db.Batches.Where(b => b.BatchId == batch.BatchId).ExecuteUpdateAsync(u => u.SetProperty(b => b.SellingStartedAt, DateTimeOffset.UtcNow.AddDays(-15)));
+            await db.CrabUnits.Where(c => c.CrabCode == codes[0]).ExecuteUpdateAsync(u => u.SetProperty(c => c.InventoryStatus, "Returned"));
         }
-
-        // Hoá đơn 1: 1 con đầu, giá thương lái A
-        var inv1 = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/invoiced-sales",
-            new { saleReason = "Surplus", buyerName = "Thương lái A", crabCodes = new[] { codes[0] }, pricePerKg = 350_000 }));
-        var orderNo1 = inv1.GetProperty("orderNo").GetString()!;
-        Assert.Equal(decId, inv1.GetProperty("decisionId").GetInt64());
-
-        // Không được bán trùng cùng 1 con cua
-        var dup = await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/invoiced-sales",
-            new { saleReason = "Surplus", buyerName = "Thương lái B", crabCodes = new[] { codes[0] }, pricePerKg = 360_000 });
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, dup.StatusCode);
-
-        // Thanh toán đúng tiền nhưng chưa có bằng chứng bàn giao -> PaidPendingEvidence, chưa ghi doanh thu
-        var ref1 = inv1.GetProperty("payment").GetProperty("referenceCode").GetString()!;
-        await Br15Scenario.PayAsync(f, ref1);
+        await AutoOpenAsync();
+        await AutoOpenAsync();
+        var votes = await SurplusVotesAsync(batch.BatchId);
+        Assert.Equal(2, votes.Count);
+        Assert.Equal(("Passed", "NoResult"), (votes[1].Status, votes[1].CloseReason));
         await using (var db = f.OpenDb())
         {
-            var o1 = await db.SalesOrders.SingleAsync(o => o.OrderNo == orderNo1);
-            Assert.Equal("PaidPendingEvidence", o1.ReconciliationStatus);
-            Assert.Equal(0, await db.RevenueLines.CountAsync(r => r.OrderId == o1.OrderId));
-        }
-
-        // Bổ sung bằng chứng bàn giao -> Reconciled, Completed, cua Sold, doanh thu ghi đúng 1 lần
-        long evId;
-        await using (var db = f.OpenDb())
-        {
-            var ev = new Evidence { MediaType = "Photo", FileUri = "test/handover.jpg", Sha256 = new string('a', 64), Source = "InAppCapture", CapturedAt = DateTimeOffset.UtcNow, ReceivedAt = DateTimeOffset.UtcNow, CreatedAt = DateTimeOffset.UtcNow, BatchId = batch.BatchId };
-            db.Evidences.Add(ev);
-            await db.SaveChangesAsync();
-            evId = ev.EvidenceRecordId;
-        }
-        var done1 = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/direct-sales/{orderNo1}/delivery-evidence", new { deliveryEvidenceId = evId }));
-        Assert.Equal("Completed", done1.GetProperty("status").GetString());
-        Assert.Equal("Reconciled", done1.GetProperty("reconciliationStatus").GetString());
-        await using (var db = f.OpenDb())
-        {
-            var o1 = await db.SalesOrders.SingleAsync(o => o.OrderNo == orderNo1);
-            Assert.Equal(1, await db.RevenueLines.CountAsync(r => r.OrderId == o1.OrderId));
-        }
-
-        // Hoá đơn 2: con thứ 2, tiền bị lệch -> PendingAdminReview -> Admin duyệt khớp
-        var inv2 = await Br15Fixture.Body(await Br15Fixture.PostJson(farmer, $"/api/batches/{batch.Code}/invoiced-sales",
-            new { saleReason = "Surplus", buyerName = "Thương lái B", crabCodes = new[] { codes[1] }, pricePerKg = 300_000 }));
-        var orderNo2 = inv2.GetProperty("orderNo").GetString()!;
-        await using (var db = f.OpenDb())
-        {
-            var o2 = await db.SalesOrders.SingleAsync(o => o.OrderNo == orderNo2);
-            var pr = await db.PaymentRequests.SingleAsync(p => p.OrderId == o2.OrderId);
-            pr.Amount = o2.TotalAmount - 10_000;
-            await db.SaveChangesAsync();
             using var scope = f.Factory.Services.CreateScope();
-            var scopedDb = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Infrastructure.Persistence.AppDbContext>();
-            var scopedAudit = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Common.Auditing.IAuditLog>();
-            var handler = scope.ServiceProvider.GetServices<IPaymentPurposeHandler>().OfType<DirectSalePaymentHandler>().Single();
-            await scopedDb.InTransactionAsync(async () =>
-            {
-                await scopedAudit.LockAsync(default);
-                await handler.OnPaidAsync(pr, DateTimeOffset.UtcNow, default);
-            }, default);
+            var parameters = scope.ServiceProvider.GetRequiredService<CrabShare.Api.Common.Parameters.PlatformParameters>();
+            var round = Assert.IsType<DiscountRound>(await SurplusRound.DiscountAsync(db, parameters, await db.Batches.SingleAsync(b => b.BatchId == batch.BatchId), default));
+            Assert.True(round.IsActive(DateTimeOffset.UtcNow));
+            Assert.True(Math.Abs((round.EndsAt - DateTimeOffset.UtcNow.AddDays(7)).TotalMinutes) < 5);
         }
-        var reconciled2 = await Br15Fixture.Body(await Br15Fixture.PostJson(admin, $"/api/admin/direct-sales/{orderNo2}/reconcile",
-            new { action = "ApproveReconciled", note = "Admin đối soát phần lệch 10k." }));
-        Assert.Equal("Completed", reconciled2.GetProperty("status").GetString());
-        Assert.Equal("Reconciled", reconciled2.GetProperty("reconciliationStatus").GetString());
     }
 
     [Fact]
@@ -243,6 +248,8 @@ public sealed partial class EarlyLiquidationAndDirectSaleTests(Br15Fixture f) : 
             var b = await db.Batches.SingleAsync(x => x.BatchId == batch.BatchId);
             var d = await db.CollectiveDecisions.SingleAsync(x => x.DecisionNo == decNo);
             Assert.Equal("Liquidating", b.Status);
+            // Không còn con cua trống vẫn phải ghi mốc QC xong, nếu không cua quay về sau này sẽ kẹt.
+            Assert.NotNull(await db.CollectiveDecisions.Where(d => d.BatchRecordId == b.LiquidationDecisionId).Select(d => d.ScopeLockedAt).SingleAsync());
             Assert.Equal("Sourcing", b.LiquidationPreviousStatus);
             Assert.Equal(d.BatchRecordId, b.LiquidationDecisionId);
             Assert.Equal("Cancelled", await db.ProcurementOrders.Where(p => p.SupplyRecordId == poId).Select(p => p.Status).SingleAsync());

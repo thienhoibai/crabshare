@@ -223,15 +223,16 @@ test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (x
     boxOf('1', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 1, batchCode: CODE }),
     boxOf('2', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 2 }),
     boxOf('3', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: 3 }),
-    boxOf('4', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 1 }),
-    boxOf('5', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 2 }),
+    boxOf('4', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 1, batchCode: CODE }),
+    boxOf('5', 'Occupied', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 2, batchCode: CODE }),
     boxOf('6', 'Available', { rowCode: 'A', rackNo: 1, tierNo: 2, columnNo: 3 }),
   ]
   mockBoxFarm(api, () => farmSlots)
-  api.get(`/api/batches/${CODE}/boxes`, [{
-    slotCode: '1', slotStatus: 'Occupied', rowCode: 'A', rackNo: 1,
-    tierNo: 1, columnNo: 1, crabCode: 'CUGG01', crabCondition: 'Healthy', assignedAt: '2026-12-06T05:00:00Z',
-  }])
+  const crabInBox = (slotCode: string, tierNo: number, columnNo: number, crabStatus: string) => ({
+    slotCode, slotStatus: 'Occupied', rowCode: 'A', rackNo: 1, tierNo, columnNo,
+    crabCode: `CUGG0${slotCode}`, crabCondition: 'Healthy', crabStatus, assignedAt: '2026-12-06T05:00:00Z',
+  })
+  api.get(`/api/batches/${CODE}/boxes`, [crabInBox('1', 1, 1, 'Holding'), crabInBox('4', 2, 1, 'Graded'), crabInBox('5', 2, 2, 'Allocated')])
 
   await page.goto(`/operator/batches/${CODE}/holding`)
   await page.getByRole('button', { name: 'Danh sách hộp' }).click()
@@ -242,6 +243,9 @@ test('tab Lưu nuôi hiển thị đủ 6 hộp cùng dàn theo trạng thái (x
   await expect(box1).toHaveClass(/is-occupied/)
   await expect(box2).toHaveClass(/is-empty/)
   await expect(box6).toHaveClass(/is-empty/)
+  // Cua đã phân hạng vẫn ở trong hộp: phân biệt con chờ bán với con đã có đơn.
+  await expect(page.getByRole('button', { name: '4 Chờ bán' })).toHaveClass(/is-occupied/)
+  await expect(page.getByRole('button', { name: '5 Chờ giao' })).toHaveClass(/is-occupied/)
 
   await box2.click()
   const assignment = page.getByRole('dialog', { name: 'Xếp cua vào hộp' })

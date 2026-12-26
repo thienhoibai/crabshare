@@ -22,6 +22,8 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   PlatformFeeRatePct: { group: 'Góp vốn', name: 'Phí nền tảng', unit: '%', min: 0, max: 20, help: 'Tính trên doanh thu thực thu của Lô P.' }, // BR-188
   MinContributionVnd: { group: 'Góp vốn', name: 'Mức góp tối thiểu', unit: 'đ', min: 1, max: 10_000_000_000, help: 'Số tiền nhỏ nhất của một khoản góp.' }, // BR-059
   ContributionHoldMinutes: { group: 'Góp vốn', name: 'Giữ chỗ góp vốn', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ nhà đầu tư chuyển khoản.' }, // BR-060
+  MaxInvestorsPerBatch: { group: 'Góp vốn', name: 'Số người góp tối đa mỗi Lô', unit: 'người', min: 2, max: 100, integer: true, help: 'Quyết định mức góp thấp nhất của Lô. Lô đã duyệt giữ mức cũ.' },
+  MaxInvestorPct: { group: 'Góp vốn', name: 'Mức góp tối đa mỗi người (% vốn mục tiêu)', unit: '%', min: 10, max: 50, help: 'Cũng không quá một nửa vốn tối thiểu mở Lô. Lô đã duyệt giữ mức cũ.' },
   MinPreorderRatioPct: { group: 'Góp vốn', name: 'Tỷ lệ đặt trước tối thiểu để mở Lô', unit: '%', min: 0, max: 100, help: 'Số con đã đặt cọc trên số con được cấp vốn.' }, // BR-077
   OrderHoldMinutes: { group: 'Đặt trước', name: 'Giữ đơn chờ cọc', unit: 'phút', min: 1, max: 1440, help: 'Thời gian chờ khách đặt cọc.' }, // BR-090
   WholesaleHoldMinutes: { group: 'Đặt trước', name: 'Giữ cua chờ cọc khi mua sỉ', unit: 'phút', min: 1, max: 1440, help: 'Quá thời gian này mà chưa cọc, đơn tự huỷ và cua được bán lại.' },
@@ -35,9 +37,10 @@ export const PARAMETER_META: Record<string, ParameterMeta> = {
   DispatchMaxEarlyHours: { group: 'Đặt trước', name: 'Xuất hàng sớm nhất trước giờ hẹn', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Trại chỉ xuất được hàng trong số giờ này trước giờ khách hẹn nhận. Muốn sớm hơn phải đề nghị đổi lịch và khách đồng ý (mặc định 12 giờ).' },
   HandoverPaymentMinutes: { group: 'Đặt trước', name: 'Thời gian trả tiền khi nhận hàng', unit: 'phút', min: 5, max: 240, integer: true, help: 'Tính từ lúc trại đồng ý số cân. Khách trả đủ thì trại mới giao cua. Quá hạn, trại chọn chờ thêm hoặc mang cua về.' },
   WholesaleMaxDeliveries: { group: 'Đặt trước', name: 'Số đợt giao tối đa khi mua sỉ', unit: 'đợt', min: 1, max: 2, integer: true, help: 'Khách chia đợt ngay lúc đặt, mỗi đợt đủ số con tối thiểu của một đơn. Đặt 1 thì mọi đơn chỉ giao một đợt.' },
+  WholesaleLastPackCrabs: { group: 'Đặt trước', name: 'Mức thành gói cuối khi mua sỉ', unit: 'con', min: 1, max: 100_000, integer: true, help: 'Lô còn từ số con này trở xuống thì khách mua nguyên gói. Áp dụng ngay cho Lô đang bán.' },
   WholesaleMaxReceiveHours: { group: 'Đặt trước', name: 'Hạn tối đa nhận hàng sỉ', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Giờ nhận hàng sỉ không vượt quá mốc này tính từ lúc đặt đơn (mặc định 48 giờ).' },
   SurplusAdminReviewHours: { group: 'Góp vốn', name: 'Hạn Admin xử lý hồ sơ phần dư', unit: 'giờ', min: 1, max: 168, integer: true, help: 'Khi biểu quyết bán phần dư không thông qua, Admin có thời gian này để xử lý trước khi leo thang (mặc định 24 giờ).' },
-  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Dùng cho hoá đơn bán ngoài web, đơn cũ còn nợ và khi hệ thống tự chốt số cân vì một bên không trả lời.' }, // BR-168
+  BalancePaymentHours: { group: 'Đặt trước', name: 'Hạn trả phần còn lại', unit: 'giờ', min: 1, max: 720, help: 'Dùng cho đơn cũ còn nợ và khi hệ thống tự chốt số cân vì một bên không trả lời.' }, // BR-168
   ReturnWindowHours: { group: 'Khiếu nại', name: 'Hạn đổi trả', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc giao hàng.' }, // BR-172
   ClaimResponseHours: { group: 'Khiếu nại', name: 'Hạn người nuôi xử lý khiếu nại', unit: 'giờ', min: 1, max: 720, help: 'Tính từ lúc khách gửi khiếu nại.' }, // BR-172
   SettlementFeedbackDays: { group: 'Khiếu nại', name: 'Hạn góp ý quyết toán', unit: 'ngày', min: 1, max: 60, help: 'Tính từ lúc công bố bảng quyết toán.' }, // BR-202

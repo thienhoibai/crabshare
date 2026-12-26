@@ -155,6 +155,37 @@ test.describe('trình duyệt chưa cho trang biết vị trí', () => {
     await expect(submit).toBeEnabled()
     expect(api.writes()).toEqual([])
   })
+
+  test('trong môi trường dev/demo có thể dùng tọa độ trại để lập biên bản khi không lấy được vị trí', async ({ page, api }) => {
+    api.post(REPORT, () => reply(201, { ...report, latitude: 8.6015, longitude: 104.9575, distanceToFarmM: 0 }))
+    await page.goto(PAGE)
+    const main = page.getByRole('main')
+    const blocked = main.getByText('Trình duyệt đang chặn vị trí. Mở quyền Vị trí cho trang này rồi bấm Lấy lại.')
+    await expect(blocked).toBeVisible()
+
+    await main.getByRole('button', { name: 'R02-T1-01' }).click()
+    await main.getByRole('button', { name: 'R02-T1-03' }).click()
+    await fillFindings(main)
+    const submit = submitOf(main)
+    await expect(submit).toHaveText('Còn thiếu: vị trí')
+    await expect(submit).toBeDisabled()
+
+    await main.getByRole('button', { name: 'Dùng tọa độ trại (Demo)' }).click()
+    await expect(main.getByText('Đang dùng tọa độ trại (Demo)')).toBeVisible()
+    await expect(blocked).toHaveCount(0)
+    await expect(submit).toHaveText('Lập biên bản')
+    await expect(submit).toBeEnabled()
+
+    await submit.click()
+    const dialog = page.getByRole('dialog', { name: 'Gửi biên bản thăm trại' })
+    await dialog.getByRole('button', { name: 'Gửi biên bản' }).click()
+    await expect(page.getByRole('status').filter({ hasText: `Đã lập biên bản ${shortCode(report.reportNo)}.` })).toBeVisible()
+    const [sent] = api.sent('POST', REPORT)
+    expect(sent.multipart).toBe(true)
+    expect(sent.body).toEqual({
+      Latitude: '8.601500', Longitude: '104.957500', BoxCodes: 'R02-T1-01,R02-T1-03', CrabsSeen: '37', Findings: report.findings, Photo: 'file:trai.png',
+    })
+  })
 })
 
 test('máy chủ không nhận biên bản lập xa trại: lý do hiện trong hộp gửi, không dẫn số quy tắc, form giữ nguyên', async ({ page, api }) => {
@@ -215,7 +246,7 @@ test('hệ thống giao hộp: phải ghi có cua hay không cho từng hộp, s
   api.post(REPORT, () => reply(201, { ...report, boxCodes: sampled.requiredBoxCodes ?? [], crabsSeen: 4, visitOutcome: 'Anomaly', missingBoxCodes: ['R02-T1-02'] } satisfies SiteVisitReportResponse))
   await page.goto(PAGE)
   const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 0/5', level: 2 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Đã kiểm 0/5 hộp', level: 2 })).toBeVisible()
   await expect(boxOf(main, 'R02-T1-05').getByText('Kiểm lại')).toBeVisible()
   await expect(main.getByText('Kiểm lại')).toHaveCount(1)
   // Hộp ngoài danh sách không hiện, số cua không gõ tay.
@@ -225,7 +256,7 @@ test('hệ thống giao hộp: phải ghi có cua hay không cho từng hộp, s
   await main.getByLabel('Nhận xét').fill(report.findings)
   await main.getByLabel('Chụp ảnh').setInputFiles(photo('trai.png'))
   for (const code of ['R02-T1-01', 'R02-T1-02', 'R02-T1-03']) await boxOf(main, code).getByRole('button', { name: 'Có cua' }).click()
-  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 3/5', level: 2 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Đã kiểm 3/5 hộp', level: 2 })).toBeVisible()
   const submit = submitOf(main)
   await expect(submit).toHaveText('Còn thiếu: 2 hộp chưa ghi')
   await expect(submit).toBeDisabled()
@@ -265,9 +296,22 @@ test('hộp vừa đổi trong lúc kiểm: máy chủ báo thiếu hộp thì d
   await expect(dialog.getByText('Chưa kiểm đủ các hộp hệ thống giao. Còn 1 hộp: R02-T1-06.')).toBeVisible()
   await dialog.getByText('Đóng', { exact: true }).click()
 
-  await expect(main.getByRole('heading', { name: 'Hộp phải kiểm · 4/5', level: 2 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'Đã kiểm 4/5 hộp', level: 2 })).toBeVisible()
   await expect(boxOf(main, 'R02-T1-05')).toHaveCount(0)
   await expect(submitOf(main)).toHaveText('Còn thiếu: 1 hộp chưa ghi')
+})
+
+test('thăm trại hiện quy tắc 20% theo số hộp đang nuôi và chặn lập biên bản khi không còn hộp đủ điều kiện', async ({ page, api }) => {
+  api.get('/api/qc/tasks', [{ ...sampled, eligibleLiveBoxCount: 29 }])
+  await page.goto(PAGE)
+  const main = page.getByRole('main')
+  await expect(main.getByText('Lô có 29 hộp đang nuôi cua sống. Hệ thống chọn 20%, làm tròn lên, tối thiểu 5 hộp. Nếu có dưới 5 hộp thì kiểm hết.')).toBeVisible()
+
+  api.get('/api/qc/tasks', [{ ...sampled, requiredBoxCodes: [], recheckBoxCodes: [], eligibleLiveBoxCount: 0 }])
+  await page.reload()
+  await expect(main.getByText('Không còn hộp đang nuôi đủ điều kiện kiểm. Liên hệ Admin để xử lý ngoại lệ.')).toBeVisible()
+  await expect(main.getByLabel('Số cua đã thấy')).toHaveCount(0)
+  await expect(submitOf(main)).toBeDisabled()
 })
 
 for (const [what, id] of [['việc không có trong danh sách của tôi', 999], ['việc thuộc loại khác', taskGrading.assignmentId]] as const) {

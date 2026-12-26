@@ -5,7 +5,7 @@ import { useEffect, useState } from 'react'
 import { Download, FileText, FileUp, Trash2 } from '../ui/icons'
 import type { PartyDocumentResponse, PartyResponse } from '../api/api.gen'
 import {
-  AuthImage, Field, Input, OpBtn, OpConfirm, OpNote, OpPanel, QueryView, Select, errorMessage, formatDate, label, openFile, options, useGet, useSend,
+  ErrorNote, FormErrors, AuthImage, Field, Input, OpBtn, OpConfirm, OpNote, OpPanel, QueryView, Select, formatDate, label, openFile, options, useGet, useSend,
 } from '../ui/console'
 
 type UploadBody = { DocType: string; Note: string; File: File }
@@ -145,24 +145,24 @@ export function PartyDocuments({ party, title, draft }: {
       {locked ? (
         <small className="rd-muted">Hồ sơ đã được xác minh. Giấy tờ đã gửi được giữ làm căn cứ.</small>
       ) : (
-        <form className="op-form" onSubmit={(e) => { e.preventDefault(); void submit() }}>
+        <form className="op-form" onSubmit={(e) => { e.preventDefault(); void submit() }}><FormErrors error={submitError}>
           <div className="op-form__row">
-            <Field label="Loại giấy tờ">
+            <Field name="docType" label="Loại giấy tờ">
               <Select value={docType} onChange={(e) => setDocType(e.target.value)}>
                 {options('partyDocument').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
               </Select>
             </Field>
-            <Field label="Ghi chú">
+            <Field name="note" label="Ghi chú">
               <Input value={note} maxLength={200} placeholder="Ví dụ: bản cập nhật tháng 10" onChange={(e) => setNote(e.target.value)} />
             </Field>
           </div>
           <PartyDocumentPicker file={file} onChange={setFile} title={title} />
-          {submitError != null && <OpNote tone="danger">{errorMessage(submitError)}</OpNote>}
+          <ErrorNote error={submitError} />
           {draft && !draft.canSave && !submitting && <p>Điền tên pháp lý và người đại diện để gửi giấy tờ.</p>}
           <div className="op-formfoot">
             <OpBtn type="submit" disabled={!file || submitting || (draft && !draft.canSave)}><FileUp size={16} /> {submitting ? 'Đang gửi…' : draft ? 'Lưu hồ sơ và gửi giấy tờ' : 'Gửi giấy tờ'}</OpBtn>
           </div>
-        </form>
+        </FormErrors></form>
       )}
 
       {removing && (

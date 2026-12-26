@@ -5,7 +5,8 @@ import type {
   ReserveContributionRequest, RiskAcknowledgementResponse, RiskDisclosureResponse,
 } from '../src/shared/api/api.gen'
 import { dateFromNow, daysFromNow, expect, reply, signIn, test, vnd, vndPattern, type Api, type Page } from './support/app'
-import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
+import { LEGAL_NOTICE, NEW, PDF, REFERENCE, fundingNew, investor, kycVerified, panel, paymentFor, reserved, riskDisclosure } from './support/investor'
+import { withGroup } from './support/lists'
 
 const URL = `/investor/contribute/${NEW}`
 const CONTRACT_NO = 'HD-2611-0905'
@@ -37,7 +38,7 @@ const contractAt = (stage: Stage, c: ContributionResponse): ContractResponse => 
   finalHash: stage === 'FullySigned' ? HASH.FullySigned : null, fullySignedAt: stage === 'FullySigned' ? daysFromNow(0) : null, createdAt: daysFromNow(0),
   signatures: { Draft: [], OperatorSigned: [operatorSignature], InvestorSigned: [investorSignature], FullySigned: [operatorSignature, investorSignature] }[stage],
   nextSigner: stage === 'OperatorSigned' ? 'Investor' : stage === 'InvestorSigned' ? 'Operator' : null,
-  canSign: stage === 'Draft' || stage === 'OperatorSigned', legalNotice: LEGAL_NOTICE,
+  canSign: stage === 'Draft' || stage === 'OperatorSigned', awaitingPayment: false, operatorSignDueAt: null, canWithdraw: false, legalNotice: LEGAL_NOTICE,
 })
 
 /** Đường cũ: nhà đầu tư đã tải lên file đã ký trước khi bỏ bước Admin duyệt; hợp đồng còn chờ Admin. */
@@ -47,10 +48,10 @@ const uploaded = (c: ContractResponse): ContractResponse => ({
 /** Ô đồng ý phải đánh dấu trước khi bấm Xác nhận ký (như app ngân hàng). */
 const AGREE = 'Tôi đã đọc và đồng ý toàn bộ nội dung hợp đồng.'
 
-const summaryOf = (c: ContractResponse): ContractSummary => ({
+const summaryOf = (c: ContractResponse): ContractSummary => withGroup({
   contractId: c.contractId, contractNo: c.contractNo, status: c.status, signingMethod: c.signingMethod, batchCode: c.batchCode, batchTitle: c.batchTitle,
-  investorName: c.investorName, amount: c.amount, contributionStatus: c.contributionStatus, nextSigner: c.nextSigner, createdAt: c.createdAt, fullySignedAt: c.fullySignedAt,
-})
+  investorName: c.investorName, amount: c.amount, contributionStatus: c.contributionStatus, nextSigner: c.nextSigner, awaitingPayment: c.awaitingPayment, createdAt: c.createdAt, fullySignedAt: c.fullySignedAt,
+}, 'Investor')
 
 const confirmed = (c: ContributionResponse): ContributionResponse => ({ ...c, status: 'Confirmed', confirmedAt: daysFromNow(0) })
 
@@ -122,6 +123,7 @@ function serve(api: Api, start: Partial<Server> = {}): Server {
     if (s.payment) s.payment = { ...s.payment, status: 'Cancelled', qrContent: null }
     return reply(204)
   })
+  api.get('/api/me/sites', [{ siteId: 1 }])
   api.get('/api/me/contracts', () => (s.contract ? [summaryOf(s.contract)] : []))
   api.get(`/api/investor/portfolio/${NEW}`, () => detailOf(s) ?? reply(404, { status: 404, detail: 'Không tìm thấy lô trong danh mục của bạn.' }))
   api.post('/api/contributions/905/contract', () => reply(201, (s.contract ??= contractAt('Draft', s.mine.find((c) => c.contributionId === 905)!))))
@@ -460,7 +462,7 @@ test('quay lại khi đang giữ chỗ: lấy đúng một mã QR; huỷ giữ c
   await page.getByText('Tuỳ chọn khác').click()
   await page.getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
   const cancel = page.getByRole('dialog', { name: 'Huỷ giữ chỗ' })
-  await expect(cancel).toContainText(`${vnd(10_000_000)} ở Lô ${NEW}`)
+  await expect(cancel).toContainText(`${vnd(10_000_000)} ở Lô ${fundingNew.title}`)
   await expect(cancel).toContainText('Đừng chuyển tiền theo mã cũ.')
   expect(api.sent('DELETE', '/api/contributions/905')).toEqual([])
   await cancel.getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
@@ -708,4 +710,631 @@ test('trang kết quả VNPay mở không kèm tham số thì nói rõ và khôn
   await page.goto('/payments/vnpay')
   await expect(page.getByText('Không có kết quả thanh toán nào để hiển thị')).toBeVisible()
   expect(api.calls).toEqual([])
+})
+
+/* ---------- Lô ký trước trả sau (signFirst) ---------- */
+
+/** Lô mới: đã xác nhận rủi ro, mỗi người góp 3 đến 48 triệu. */
+const fundingSignFirst: FundingBatchResponse = {
+  ...fundingNew, signFirst: true, maxPerInvestor: 48_000_000, myMin: 3_000_000, myMax: 48_000_000, fundingDeadline: daysFromNow(10),
+}
+
+const PAID_AT = daysFromNow(0)
+const DUE_AT = daysFromNow(1)
+const viTime = (iso: string) => new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(iso))
+
+type Spot = 'unsigned' | 'signed' | 'paid'
+
+/** Hợp đồng ở Lô mới: chưa ký thì tới lượt nhà đầu tư; ký rồi mà chưa trả thì người nuôi chờ tiền. */
+const newContract = (spot: Spot, c: ContributionResponse): ContractResponse => (spot === 'unsigned'
+  ? { ...contractAt('Draft', c), nextSigner: 'Investor' }
+  : { ...contractAt('InvestorSigned', c), awaitingPayment: spot === 'signed' })
+
+const spotAt = (spot: Spot, extra: Partial<ContributionResponse> = {}) => reserved({
+  ...(spot === 'unsigned' ? {} : { investorSigned: true }),
+  ...(spot === 'paid' ? { paid: true, paidAt: PAID_AT, operatorSignDueAt: DUE_AT, expiresAt: FUNDING_DEADLINE } : {}),
+  ...extra,
+})
+
+/** Máy chủ giả lập của Lô mới: ký đổi investorSigned, tiền về đổi paid. */
+function serveNew(api: Api, spot: Spot | null = null, extra: Partial<ContributionResponse> = {}, funding: Partial<FundingBatchResponse> = {}): Server {
+  const mine = spot ? spotAt(spot, extra) : null
+  const server = serve(api, {
+    funding: { ...fundingSignFirst, myActiveReservation: mine, ...funding },
+    mine: mine ? [mine] : [], risk: riskDisclosure, contract: mine ? newContract(spot!, mine) : null,
+  })
+  const hold = (change: Partial<ContributionResponse>) => {
+    const next = { ...server.funding.myActiveReservation!, ...change }
+    server.mine = server.mine.map((c) => (c.contributionId === next.contributionId ? next : c))
+    server.funding = { ...server.funding, myActiveReservation: next }
+  }
+  api.post('/api/contributions/905/contract', () => (server.funding.myActiveReservation
+    ? reply(201, (server.contract ??= newContract('unsigned', server.mine[0])))
+    : reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' })))
+  api.post('/api/contracts/4905/sign', () => {
+    hold({ investorSigned: true })
+    return (server.contract = newContract('signed', server.mine[0]))
+  })
+  api.post('/api/dev/payments/simulate', () => {
+    server.payment = { ...server.payment!, status: 'Paid', qrContent: null }
+    hold({ paid: true, paidAt: PAID_AT, operatorSignDueAt: DUE_AT, expiresAt: FUNDING_DEADLINE })
+    server.contract = newContract('paid', server.mine[0])
+    return { outcome: 'Matched', transactionId: 77, referenceCode: REFERENCE, paymentRequestId: 6001, purpose: 'Contribution', refundInstructionId: null }
+  })
+  return server
+}
+
+const newStep = (page: Page, n: number) => page.getByText(`Bước ${n}/5: ${['Xác minh danh tính', 'Công bố rủi ro', 'Số tiền góp', 'Hợp đồng', 'Chuyển khoản'][n - 1]}`, { exact: true })
+const qr = (page: Page) => page.getByRole('img', { name: /Mã VietQR chuyển/ })
+
+async function signContract(page: Page) {
+  const contract = panel(page, 'Hợp đồng')
+  await contract.getByRole('checkbox', { name: AGREE }).check()
+  await contract.getByRole('button', { name: 'Xác nhận ký' }).click()
+  const dialog = page.getByRole('dialog', { name: `Ký hợp đồng ${CONTRACT_NO}` })
+  await expect(dialog.getByText('Ký xong thì bạn chuyển khoản, người nuôi ký sau khi tiền về. Đã ký thì không sửa được nội dung.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
+}
+
+test('Lô mới: giữ chỗ vào thẳng hợp đồng, ký xong mới có mã chuyển khoản, trả xong chờ người nuôi ký', { tag: '@smoke' }, async ({ page, api }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  serveNew(api)
+  await page.goto(URL)
+  await expect(newStep(page, 3)).toBeVisible()
+  await page.getByRole('button', { name: vnd(10_000_000), exact: true }).click()
+  await page.getByRole('button', { name: 'Giữ chỗ 15 phút' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Giữ chỗ', exact: true }).click()
+
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(panel(page, 'Hợp đồng').getByRole('button', { name: 'Xác nhận ký' })).toBeVisible()
+  await expect(page.getByText(/song song/)).toHaveCount(0)
+  await expect(page.getByRole('group', { name: 'Thanh toán và hợp đồng' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Về bước chuyển khoản' })).toHaveCount(0)
+  expect(api.sent('POST', '/api/contributions/905/payment-requests')).toEqual([])
+
+  await signContract(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã ký hợp đồng. Bước tiếp theo là chuyển khoản.' })).toBeVisible()
+  await expect(newStep(page, 5)).toBeVisible()
+  await expect(qr(page)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Xem hợp đồng' })).toHaveCount(0)
+  await expect(page.getByText(/Lô đóng lúc/)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Giả lập đã chuyển khoản' }).click()
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Chờ người nuôi ký trước ${viTime(DUE_AT)}.`)).toBeVisible()
+  await expect(panel(page, 'Hợp đồng').getByText('Bạn đã ký. Chờ người nuôi ký là hợp đồng đủ chữ ký, hệ thống đã báo cho người nuôi.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toHaveCount(0)
+  expect(api.sent('POST', '/api/contributions/905/payment-requests')).toHaveLength(1)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('Lô mới: tải lại trang thì vào đúng bước theo dữ liệu máy chủ, kể cả từ liên kết ?step=contract', async ({ page, api }) => {
+  serveNew(api, 'unsigned')
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  expect(api.writes()).toEqual([])
+
+  serveNew(api, 'signed')
+  await page.goto(`${URL}?step=contract`)
+  await expect(newStep(page, 5)).toBeVisible()
+  await expect(qr(page)).toBeVisible()
+
+  serveNew(api, 'paid')
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(page.getByText('Đã nhận tiền', { exact: true })).toBeVisible()
+  await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`)).toBeVisible()
+  expect(api.writes()).toEqual(['POST /api/contributions/905/payment-requests'])
+})
+
+test('Lô mới: người nuôi quá hạn thì rút lại được, hộp xác nhận nêu số tiền và trả chỗ', async ({ page, api }) => {
+  const server = serveNew(api, 'paid', { operatorSignDueAt: daysFromNow(-1), canWithdraw: true })
+  api.post('/api/contributions/905/withdraw', () => {
+    server.mine = []
+    server.contract = null
+    server.funding = { ...fundingSignFirst }
+    return reply(204)
+  })
+  await page.goto(URL)
+  await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Hợp đồng chưa đủ chữ ký sau 24 giờ. Bạn rút lại được và được hoàn đủ 100%.`, { exact: false })).toBeVisible()
+  await page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rút lại khoản góp' })
+  await expect(dialog).toContainText(`Bạn rút lại ${vnd(10_000_000)} ở Lô ${fundingNew.title}. Chỗ của bạn được trả lại và khoản này được hoàn đủ 100%.`)
+  await expect(dialog).not.toContainText(NEW)
+  await expect(dialog.getByText(fundingNew.title)).toHaveCount(1)
+  expect(api.writes()).toEqual([])
+  await dialog.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
+
+  await expect(page.getByText(`Đã ghi nhận hoàn ${vnd(10_000_000)}. Admin sẽ chuyển khoản hoàn cho bạn.`)).toBeVisible()
+  await expect(newStep(page, 3)).toBeVisible()
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toHaveCount(0)
+  expect(api.writes()).toEqual(['POST /api/contributions/905/withdraw'])
+})
+
+test('Lô mới: ký đúng lúc hết giờ giữ chỗ thì về bước số tiền, không hiện mã chuyển khoản', async ({ page, api }) => {
+  test.slow() // chờ đồng hồ giữ chỗ về 0
+  const server = serveNew(api, 'unsigned', { expiresAt: new Date(Date.now() + 8_000).toISOString() })
+  api.post('/api/contracts/4905/sign', () => {
+    server.mine = []
+    server.contract = null
+    server.funding = { ...fundingSignFirst }
+    return reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' })
+  })
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  // Đồng hồ giữ chỗ về 0 mà máy chủ vẫn còn thấy giữ chỗ (đồng hồ máy chủ chậm hơn), nên vẫn bấm ký được.
+  await page.waitForTimeout(8_000)
+  await signContract(page)
+
+  await expect(newStep(page, 3)).toBeVisible({ timeout: 12_000 })
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+  await expect(qr(page)).toHaveCount(0)
+  expect(api.sent('POST', '/api/contributions/905/payment-requests')).toEqual([])
+})
+
+test('Lô mới: máy chủ báo khoản giữ chỗ không còn khi đang ký thì về bước số tiền', async ({ page, api }) => {
+  const server = serveNew(api, 'unsigned')
+  api.post('/api/contracts/4905/sign', () => {
+    server.mine = []
+    server.contract = null
+    server.funding = { ...fundingSignFirst }
+    return reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' })
+  })
+  await page.goto(URL)
+  await signContract(page)
+  await expect(newStep(page, 3)).toBeVisible()
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+  await expect(qr(page)).toHaveCount(0)
+})
+
+test('Lô mới: huỷ giữ chỗ khi chưa ký', async ({ page, api }) => {
+  serveNew(api, 'unsigned')
+  await page.goto(URL)
+  await page.getByText('Tuỳ chọn khác').click()
+  await page.getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
+  await page.getByRole('dialog', { name: 'Huỷ giữ chỗ' }).getByRole('button', { name: 'Huỷ giữ chỗ' }).click()
+  await expect(newStep(page, 3)).toBeVisible()
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toHaveCount(0)
+})
+
+test('Lô mới còn dưới 24 giờ: màn chuyển khoản báo giờ đóng Lô và cam kết hoàn', async ({ page, api }) => {
+  const deadline = daysFromNow(0.5)
+  serveNew(api, 'signed', {}, { fundingDeadline: deadline })
+  await page.goto(URL)
+  await expect(page.getByText(`Lô đóng lúc ${viTime(deadline)}. Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.`)).toBeVisible()
+})
+
+test('Lô mới: không góp được thì mỗi lý do có một câu như máy chủ', async ({ page, api }) => {
+  const blocked = { myMin: 0, myMax: 0 }
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'WaitingForHolds', waitUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Phần còn trống của lô đang được người khác giữ chỗ. Thử lại sau 09:31 ngày 05/03/2099.')).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
+
+  // Người góp trước đã trả tiền: chỗ chỉ trống khi người nuôi không ký kịp, không phải khi hết giờ giữ chỗ.
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'WaitingForSignatures', waitUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước. Xem lại sau 09:31 ngày 05/03/2099.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: /^Số tiền/ })).toHaveCount(0)
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'WaitingForSignatures', reserveBlockedUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Phần còn trống của lô đang chờ người nuôi ký hợp đồng với người góp trước.', { exact: true })).toBeVisible()
+  await expect(page.getByText('Bạn giữ chỗ lại được sau 09:31 ngày 05/03/2099.')).toBeVisible()
+
+  serveNew(api, null, {}, { ...blocked, amountBlock: 'Full' })
+  await page.goto(URL)
+  await expect(page.getByText('Lô đã nhận đủ vốn tối đa.')).toBeVisible()
+
+  const server = serveNew(api, null, {}, { ...blocked, amountBlock: 'InvestorLimit' })
+  server.mine = [confirmed(reserved({ amount: 46_000_000 }))]
+  await page.goto(URL)
+  await expect(page.getByText(`Mỗi nhà đầu tư góp tối đa ${vnd(48_000_000)} ở lô này. Bạn còn được góp ${vnd(2_000_000)}, thấp hơn mức góp ít nhất của lô.`)).toBeVisible()
+})
+
+test('Lô mới: chỉ góp được đúng một số tiền thì ô điền sẵn và khoá', async ({ page, api }) => {
+  serveNew(api, null, {}, { myMin: 2_500_000, myMax: 2_500_000 })
+  await page.goto(URL)
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  await expect(amount).toHaveValue('2.500.000')
+  await expect(amount).toBeDisabled()
+  await expect(page.getByRole('textbox', { name: /^Tỷ lệ vốn mục tiêu/ })).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeEnabled()
+})
+
+test('Lô mới: không áp luật phần lẻ và nút góp hết phần còn lại của Lô cũ', async ({ page, api }) => {
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
+  const quick = page.getByRole('button', { name: /^[\d.]+\s*đ$/ })
+  // Lô còn nhận 50 triệu, tôi góp được 3 đến 48 triệu: góp 48 triệu để lại 2 triệu vẫn được, không có nút 50 triệu vượt trần của tôi.
+  serveNew(api, null, {}, { minContribution: 3_000_000, remainingCapacity: 50_000_000 })
+  await page.goto(URL)
+  await expect(amount).toHaveAccessibleName(new RegExp(`Từ ${vndPattern(3_000_000)} đến ${vndPattern(48_000_000)}`))
+  await expect(quick).toHaveText([3_000_000, 5_000_000, 10_000_000, 20_000_000].map((v) => vnd(v)))
+  await amount.fill('48000000')
+  await expect(reserve).toBeEnabled()
+
+  // Lô còn 22 triệu: góp 20 triệu để lại 2 triệu, người góp cuối được lấy phần lẻ đó.
+  serveNew(api, null, {}, { minContribution: 3_000_000, remainingCapacity: 22_000_000, myMax: 22_000_000 })
+  await page.goto(URL)
+  await expect(quick).toHaveText([3_000_000, 5_000_000, 10_000_000, 20_000_000].map((v) => vnd(v)))
+  await page.getByRole('button', { name: vnd(20_000_000), exact: true }).click()
+  await expect(reserve).toBeEnabled()
+  expect(api.writes()).toEqual([])
+})
+
+test('Lô mới: giữ chỗ rồi bỏ nhiều lần thì trang báo giờ được giữ lại trước khi thử, như câu máy chủ từ chối', async ({ page, api }) => {
+  const wait = page.getByText('Bạn giữ chỗ lại được sau 09:31 ngày 05/03/2099.')
+  serveNew(api, null, {}, { reserveBlockedUntil: '2099-03-05T02:30:01Z' })
+  await page.goto(URL)
+  await expect(wait).toBeVisible()
+  await page.getByRole('textbox', { name: /^Số tiền/ }).fill('5000000')
+  await expect(page.getByRole('button', { name: 'Giữ chỗ 15 phút' })).toBeDisabled()
+
+  // Phần trống cũng đang được người khác giữ: giờ hết giữ chỗ của họ chưa phải giờ tôi được giữ chỗ.
+  serveNew(api, null, {}, { reserveBlockedUntil: '2099-03-05T02:30:01Z', myMin: 0, myMax: 0, amountBlock: 'WaitingForHolds', waitUntil: '2099-03-04T02:30:01Z' })
+  await page.goto(URL)
+  await expect(page.getByText('Thử lại sau 09:31 ngày 04/03/2099.')).toBeVisible()
+  await expect(wait).toBeVisible()
+  expect(api.writes()).toEqual([])
+})
+
+test('Lô mới: tới giờ được giữ chỗ lại thì nút tự mở, không cần tải lại trang', async ({ page, api }) => {
+  const server = serveNew(api, null, {}, { reserveBlockedUntil: soon(4_000) })
+  await page.goto(URL)
+  const reserve = page.getByRole('button', { name: 'Giữ chỗ 15 phút' })
+  await page.getByRole('textbox', { name: /^Số tiền/ }).fill('5000000')
+  await expect(reserve).toBeDisabled()
+  server.funding = { ...server.funding, reserveBlockedUntil: null }
+  await expect(reserve).toBeEnabled({ timeout: 15_000 })
+})
+
+test('Lô mới: tỷ lệ quy đổi lệch 1 đồng so với mức cho phép vẫn giữ chỗ được', async ({ page, api }) => {
+  serveNew(api, null, {}, { targetCapital: 100_000_001, myMin: 10_000_001, myMax: 40_000_000 })
+  await page.goto(URL)
+  await page.getByRole('textbox', { name: /^Tỷ lệ vốn mục tiêu/ }).fill('10')
+  await page.getByRole('button', { name: 'Giữ chỗ 15 phút' }).click()
+  await page.getByRole('dialog', { name: `Giữ chỗ ${vnd(10_000_001)}` }).getByRole('button', { name: 'Giữ chỗ', exact: true }).click()
+  await expect.poll(() => api.sent('POST', `/api/batches/${NEW}/contributions`).map((c) => c.body)).toEqual([{ pct: 10 }])
+})
+
+test('Lô mới: đã xác minh trước đây mà chưa có số CCCD thì được mời xác minh lại', async ({ page, api }) => {
+  serveNew(api, null, {}, { me: { kycVerified: false, riskAcknowledged: true } })
+  api.get('/api/me/kyc', { ...kycVerified, needsIdNumber: true })
+  await page.goto(URL)
+  await expect(page.getByText('Cần xác minh lại một lần để góp vốn vào Lô mới.')).toBeVisible()
+  await expect(page.getByText('Bạn chưa xác minh danh tính.')).toHaveCount(0)
+})
+
+/** Máy chủ trả chỗ vì hết giờ: không còn giữ chỗ, khoản góp sang Expired. Bản hợp đồng Draft cũ có thể vẫn còn trong danh sách. */
+function lapse(server: Server) {
+  server.mine = server.mine.map((c) => ({ ...c, status: 'Expired' }))
+  server.funding = { ...fundingSignFirst }
+}
+const soon = (ms: number) => new Date(Date.now() + ms).toISOString()
+const fundingCalls = (api: Api) => api.sent('GET', `/api/funding/batches/${NEW}`).length
+
+for (const old of ['unsigned', 'signed'] as const) {
+  test(`Lô mới: giữ chỗ lại ngay sau khi hết giờ thì ký hợp đồng của khoản mới, không lấy bản ${old === 'signed' ? 'đã ký' : 'chưa ký'} của khoản cũ`, async ({ page, api }) => {
+    const held = spotAt('unsigned', { contributionId: 906 })
+    const server = serveNew(api, null, {}, { myActiveReservation: held })
+    server.mine = [held]
+    // Job đóng gọi vốn chạy mỗi phút: trong lúc đó bản cũ vẫn ghi khoản của nó là Reserved.
+    const dead = newContract(old, reserved())
+    const fresh: ContractResponse = { ...newContract('unsigned', held), contractId: 4906, contractNo: 'HD-2611-0906' }
+    let made = false
+    api.get('/api/me/contracts', () => [summaryOf(dead), ...(made ? [summaryOf(fresh)] : [])])
+    api.get('/api/contracts/4905', dead)
+    api.post('/api/contributions/906/contract', () => { made = true; return reply(201, fresh) })
+    api.get('/api/contracts/4906', fresh)
+    api.get('/api/contracts/4906/file', PDF)
+    await page.goto(URL)
+
+    const contract = panel(page, 'Hợp đồng')
+    await expect(contract.getByRole('button', { name: 'Xác nhận ký' })).toBeVisible()
+    await expect(contract.getByText('HD-2611-0906').first()).toBeVisible()
+    await expect(contract.getByText(CONTRACT_NO)).toHaveCount(0)
+    await expect(contract.getByText('Bạn đã ký. Chờ người nuôi ký', { exact: false })).toHaveCount(0)
+    expect(api.sent('POST', '/api/contributions/906/contract')).toHaveLength(1)
+  })
+}
+
+test('Lô mới: đồng hồ máy nhanh hơn máy chủ thì bước chuyển khoản hỏi lại tới khi chỗ được trả', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const server = serveNew(api, 'signed', { expiresAt: soon(3_000) })
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  lapse(server)
+  await expect(newStep(page, 3)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+})
+
+test('Lô mới: đồng hồ máy nhanh thì nút rút lại vẫn hiện, không cần tải lại trang', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const server = serveNew(api, 'paid', { operatorSignDueAt: soon(3_000) })
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, canWithdraw: true } }
+  await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toBeVisible({ timeout: 15_000 })
+})
+
+test('Lô mới: mã hết hạn mà trang còn nhớ giữ chỗ cũ thì Giữ chỗ lại tải lại Lô', async ({ page, api }) => {
+  const server = serveNew(api, 'signed')
+  await page.goto(URL)
+  await expect(qr(page)).toBeVisible()
+  const before = fundingCalls(api)
+  server.payment = { ...server.payment!, status: 'Expired', qrContent: null }
+  const again = page.getByRole('button', { name: 'Giữ chỗ lại' })
+  await expect(again).toBeVisible({ timeout: 10_000 })
+  await expect.poll(() => fundingCalls(api)).toBeGreaterThan(before)
+  lapse(server)
+  await again.click()
+  await expect(newStep(page, 3)).toBeVisible()
+})
+
+test('Lô mới: hết giờ giữ chỗ ở bước chuyển khoản thì về bước số tiền, tải lại số liệu không làm mất số đang gõ', async ({ page, api }) => {
+  await page.clock.install()
+  const server = serveNew(api, 'signed', { expiresAt: soon(4_000) })
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  await page.waitForTimeout(3_000)
+  lapse(server)
+  await expect(newStep(page, 3)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+  await expect(qr(page)).toHaveCount(0)
+
+  const amount = page.getByRole('textbox', { name: /^Số tiền/ })
+  await amount.fill('7000000')
+  // Số liệu đã cũ quá staleTime thì có mạng lại là tải lại.
+  await page.clock.fastForward('00:31')
+  const before = api.sent('GET', '/api/me/contributions').length
+  await page.evaluate(() => { window.dispatchEvent(new Event('offline')); window.dispatchEvent(new Event('online')) })
+  await expect.poll(() => api.sent('GET', '/api/me/contributions').length).toBeGreaterThan(before)
+  await expect(amount).toHaveValue('7.000.000')
+  await expect(newStep(page, 3)).toBeVisible()
+})
+
+test('Lô mới: tạo mã lỗi sau khi ký thì có nút Thử lại', async ({ page, api }) => {
+  const server = serveNew(api, 'signed')
+  let calls = 0
+  api.post('/api/contributions/905/payment-requests', () => (++calls === 1
+    ? reply(503, { status: 503, detail: 'Cổng thanh toán đang bận.' })
+    : (server.payment ??= paymentFor(server.funding.myActiveReservation!))))
+  await page.goto(URL)
+  await expect(page.getByText('Cổng thanh toán đang bận.')).toBeVisible()
+  await page.getByRole('button', { name: 'Thử lại' }).click()
+  await expect(qr(page)).toBeVisible()
+  expect(calls).toBe(2)
+})
+
+for (const when of ['sau khi trang đã thấy hợp đồng chờ ký', 'trước khi trang tải xong hợp đồng'] as const) {
+  test(`Lô mới: người nuôi ký lúc trang đang mở, ${when}, thì thấy hợp đồng đủ chữ ký`, async ({ page, api }) => {
+    const server = serveNew(api, 'paid')
+    const contract = panel(page, 'Hợp đồng')
+    let signed = () => {}
+    if (when === 'trước khi trang tải xong hợp đồng') {
+      const signing = new Promise<void>((resolve) => { signed = resolve })
+      api.get('/api/contracts/4905', async () => { await signing; return server.contract })
+    }
+    await page.goto(URL)
+    await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`, { exact: false })).toBeVisible()
+    if (when === 'trước khi trang tải xong hợp đồng') await expect.poll(() => api.sent('GET', '/api/contracts/4905').length).toBeGreaterThan(0)
+    else await expect(contract.getByText('Bạn đã ký. Chờ người nuôi ký', { exact: false })).toBeVisible()
+    const done = confirmed(server.mine[0])
+    server.mine = [done]
+    server.funding = { ...fundingSignFirst }
+    server.contract = contractAt('FullySigned', done)
+    signed()
+    await expect(contract.getByText(/^Hợp đồng đủ chữ ký hai Bên/)).toBeVisible({ timeout: 12_000 })
+    await expect(contract.getByRole('link', { name: 'Xem Lô đã góp' })).toBeVisible()
+    await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toHaveCount(0)
+    await expect(page.getByText(/đang được hoàn/)).toHaveCount(0)
+  })
+}
+
+test('Lô mới: máy chủ từ chối rút lại thì báo lý do và tải lại', async ({ page, api }) => {
+  const server = serveNew(api, 'paid', { operatorSignDueAt: daysFromNow(-1), canWithdraw: true })
+  api.post('/api/contributions/905/withdraw', () => {
+    server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, operatorSignDueAt: DUE_AT, canWithdraw: false } }
+    return reply(422, { status: 422, code: 'contribution.not_withdrawable', detail: 'Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.' })
+  })
+  await page.goto(URL)
+  await page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Rút lại khoản góp' })
+  await dialog.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' }).click()
+  await expect(dialog).toContainText('Chỉ rút lại được khoản đã chuyển tiền mà hợp đồng chưa đủ chữ ký sau 24 giờ.')
+  await page.keyboard.press('Escape')
+  await expect(page.getByText(`Chờ người nuôi ký trước ${viTime(DUE_AT)}.`, { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toHaveCount(0)
+  await expect(page.getByText(/Đã ghi nhận hoàn/)).toHaveCount(0)
+})
+
+test('Lô mới: đã trả tiền thì nói giờ đóng Lô; đóng Lô mà chưa đủ chữ ký thì nói khoản đang được hoàn, hoàn xong thì thôi', async ({ page, api }) => {
+  const server = serveNew(api, 'paid')
+  await page.goto(URL)
+  await expect(page.getByText(`Lô đóng lúc ${viTime(server.funding.fundingDeadline!)}. Người nuôi chưa ký trước giờ đó thì bạn được hoàn đủ.`, { exact: false })).toBeVisible()
+
+  const refunding = `Khoản ${vnd(10_000_000)} bạn đã chuyển đang được hoàn. Quản trị viên gửi lệnh hoàn tiền.`
+  server.mine = [{ ...server.mine[0], status: 'Expired', operatorSignDueAt: null }]
+  server.funding = { ...fundingSignFirst, isOpen: false }
+  server.contract = null
+  await page.goto(URL)
+  await expect(page.getByText(refunding)).toBeVisible()
+
+  // Lô huỷ thì hệ thống tự hoàn, không chờ Quản trị viên.
+  server.funding = { ...server.funding, status: 'Cancelled' }
+  await page.goto(URL)
+  await expect(page.getByText(`Khoản ${vnd(10_000_000)} bạn đã chuyển đang được hoàn. Hệ thống tự hoàn tiền về tài khoản của bạn.`)).toBeVisible()
+
+  server.mine = [{ ...server.mine[0], status: 'Refunded' }]
+  await page.goto(URL)
+  await expect(page.getByText('Lô đã hết hạn hoặc đã chốt vốn.')).toBeVisible()
+  await expect(page.getByText(refunding)).toHaveCount(0)
+})
+
+test('Lô mới: đã trả tiền mà bản ký tay đang chờ Admin thì không nói là chờ người nuôi ký', async ({ page, api }) => {
+  const server = serveNew(api, 'paid')
+  server.contract = uploaded(server.contract!)
+  await page.goto(URL)
+  await expect(page.getByText(`Đã nhận ${vnd(10_000_000)}. Bản ký tay đang chờ Admin đối chiếu. Lô đóng lúc ${viTime(server.funding.fundingDeadline!)}. ` +
+    'Hợp đồng chưa đủ chữ ký trước giờ đó thì bạn được hoàn đủ.')).toBeVisible()
+  await expect(page.getByText(/người nuôi (chưa )?ký/i)).toHaveCount(0)
+})
+
+test('Lô mới: ký xong mà chỗ vừa hết giờ thì nói đúng như vậy, không nói đã báo người nuôi', async ({ page, api }) => {
+  const server = serveNew(api, 'unsigned')
+  api.post('/api/contracts/4905/sign', () => {
+    // Máy chủ nhận chữ ký, nhưng giờ giữ chỗ vừa qua: không còn chờ chuyển khoản, người nuôi không được báo.
+    const signed = contractAt('InvestorSigned', server.mine[0])
+    lapse(server)
+    server.contract = null
+    return signed
+  })
+  await page.goto(URL)
+  await signContract(page)
+  await expect(page.getByRole('status').filter({ hasText: 'Đã hết thời gian giữ chỗ trong lúc ký. Giữ chỗ lại nếu bạn vẫn muốn góp.' })).toBeVisible()
+  await expect(page.getByText(/báo người nuôi/)).toHaveCount(0)
+  await expect(newStep(page, 3)).toBeVisible()
+})
+
+test('Lô mới: chưa tải được khoản góp thì không nêu số còn được góp', async ({ page, api }) => {
+  serveNew(api, null, {}, { myMin: 0, myMax: 0, amountBlock: 'InvestorLimit' })
+  api.get('/api/me/contributions', () => reply(500, { status: 500, detail: 'Lỗi máy chủ.' }))
+  await page.goto(URL)
+  await expect(page.getByText(`Mỗi nhà đầu tư góp tối đa ${vnd(48_000_000)} ở lô này.`, { exact: true })).toBeVisible()
+  await expect(page.getByText(/Bạn còn được góp/)).toHaveCount(0)
+})
+
+test('Lô cũ: ký bị từ chối thì chỉ báo lỗi, không tải lại trang', async ({ page, api }) => {
+  serve(api, holdingSpot())
+  api.post('/api/contracts/4905/sign', () => reply(422, { status: 422, code: 'contract.contribution_inactive', detail: 'Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.' }))
+  await page.goto(`${URL}?step=contract`)
+  const contract = panel(page, 'Hợp đồng')
+  await contract.getByRole('checkbox', { name: AGREE }).check()
+  const before = fundingCalls(api)
+  await contract.getByRole('button', { name: 'Xác nhận ký' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Ký hợp đồng', exact: true }).click()
+  await expect(page.getByText('Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.').first()).toBeVisible()
+  await page.waitForTimeout(1_000)
+  expect(fundingCalls(api)).toBe(before)
+})
+
+test('Lô cũ: đồng hồ máy nhanh hơn máy chủ thì không hỏi lại liên tục', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const spot = reserved({ expiresAt: soon(3_000) })
+  serve(api, { ...holdingSpot(), mine: [spot], funding: { ...fundingNew, myActiveReservation: spot } })
+  await page.goto(URL)
+  await expect(step(page, 4)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  const calls = () => [fundingCalls(api), api.sent('GET', '/api/me/contributions').length]
+  const before = calls()
+  await page.waitForTimeout(9_000)
+  expect(calls()).toEqual(before)
+})
+
+test('Lô mới: tải khoản góp lỗi đúng lúc hết giữ chỗ thì trang tự hỏi lại cho tới khi được', async ({ page, api }) => {
+  const server = serveNew(api, 'signed', { expiresAt: soon(4_000) })
+  let down = false
+  api.get('/api/me/contributions', () => (down ? reply(500, { status: 500, detail: 'Lỗi máy chủ.' }) : server.mine))
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  down = true
+  lapse(server)
+  await expect(newStep(page, 4)).toBeVisible({ timeout: 15_000 })
+  await page.waitForTimeout(5_000)
+  down = false
+  await expect(newStep(page, 3)).toBeVisible({ timeout: 15_000 })
+  await expect(page.getByText('Đã hết thời gian giữ chỗ.')).toBeVisible()
+})
+
+test('Lô mới: một lần hỏi lại bị 503 thì vẫn giữ trang và hỏi tiếp', async ({ page, api }) => {
+  await page.clock.install({ time: Date.now() + 4_000 })
+  const server = serveNew(api, 'paid', { operatorSignDueAt: soon(5_000) })
+  let failNext = false
+  api.get(`/api/funding/batches/${NEW}`, () => {
+    if (!failNext) return server.funding
+    failNext = false
+    return reply(503, { status: 503, detail: 'Máy chủ đang bận.' })
+  })
+  await page.goto(URL)
+  await expect(newStep(page, 4)).toBeVisible()
+  await page.waitForTimeout(2_000)
+  failNext = true
+  await expect.poll(() => failNext, { timeout: 10_000 }).toBe(false)
+  await page.waitForTimeout(500)
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(page.getByText('Không tải được dữ liệu')).toHaveCount(0)
+  server.funding = { ...server.funding, myActiveReservation: { ...server.funding.myActiveReservation!, canWithdraw: true } }
+  await expect(page.getByRole('button', { name: 'Rút lại, hoàn đủ 100%' })).toBeVisible({ timeout: 10_000 })
+})
+
+/** Lần hỏi Lô kế tiếp sau khi gọi hàm trả về thì bị 503. */
+function failNextBatch(api: Api, server: Server) {
+  let fail = false
+  api.get(`/api/funding/batches/${NEW}`, () => {
+    if (!fail) return server.funding
+    fail = false
+    return reply(503, { status: 503, detail: 'Máy chủ đang bận.' })
+  })
+  return () => { fail = true }
+}
+
+async function holdTenMillion(page: Page, beforeConfirm: () => void) {
+  await page.getByRole('button', { name: vnd(10_000_000), exact: true }).click()
+  await page.getByRole('button', { name: 'Giữ chỗ 15 phút' }).click()
+  beforeConfirm()
+  await page.getByRole('dialog').getByRole('button', { name: 'Giữ chỗ', exact: true }).click()
+}
+
+test('Lô mới: giữ chỗ xong mà lần tải lại Lô bị 503 thì trang tự hỏi lại rồi sang hợp đồng', async ({ page, api }) => {
+  const server = serveNew(api)
+  const failNext = failNextBatch(api, server)
+  await page.goto(URL)
+  await holdTenMillion(page, failNext)
+  await expect(newStep(page, 4)).toBeVisible()
+  await expect(panel(page, 'Hợp đồng').getByRole('button', { name: 'Xác nhận ký' })).toBeVisible()
+})
+
+test('Lô cũ: giữ chỗ xong mà lần tải lại Lô bị 503 thì hiện màn hình lỗi có nút Thử lại', async ({ page, api }) => {
+  const server = serve(api, { funding: { ...fundingNew, me: { kycVerified: true, riskAcknowledged: true } }, risk: riskDisclosure })
+  const failNext = failNextBatch(api, server)
+  await page.goto(URL)
+  await holdTenMillion(page, failNext)
+  await expect(page.getByText('Không tải được dữ liệu')).toBeVisible()
+  await page.getByRole('button', { name: 'Thử lại' }).click()
+  await expect(step(page, 4)).toBeVisible()
+})
+
+test('Lô mới: máy chủ trả lời chậm hơn nhịp hỏi lại thì hết giữ chỗ vẫn về được bước số tiền', async ({ page, api }) => {
+  await page.clock.install()
+  const server = serveNew(api, 'signed', { expiresAt: soon(60_000) })
+  let slow = false
+  const waiting: (() => void)[] = []
+  api.get(`/api/funding/batches/${NEW}`, async () => {
+    if (slow) await new Promise<void>((answer) => waiting.push(answer))
+    return server.funding
+  })
+  await page.goto(URL)
+  await expect(newStep(page, 5)).toBeVisible()
+  lapse(server)
+  slow = true
+  await page.clock.fastForward('01:05')
+  await expect.poll(() => waiting.length).toBeGreaterThan(0)
+  // Mỗi câu trả lời tới sau khi hỏi 5 giây theo đồng hồ của trang, lâu hơn nhịp 4 giây.
+  for (let i = 0; i < 4; i++) {
+    await page.clock.runFor(5_000)
+    waiting.shift()?.()
+  }
+  await expect(newStep(page, 3)).toBeVisible()
+  slow = false
+  waiting.splice(0).forEach((answer) => answer())
+})
+
+test('chưa khai địa chỉ thì được nhắc trước khi giữ chỗ, vì hợp đồng in địa chỉ của Bên B', async ({ page, api }) => {
+  serve(api, { funding: fundingNew, risk: riskDisclosure })
+  api.get('/api/me/sites', [])
+  await page.goto(URL)
+  await expect(page.getByText('Hợp đồng cần địa chỉ của bạn nhưng bạn chưa khai.')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Thêm địa chỉ' })).toHaveAttribute('href', '/investor/sites')
 })

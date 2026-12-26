@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Download, FileSignature, Undo2 } from '../ui/icons'
-import type { ContractResponse } from '../api/api.gen'
+import type { CapitalConfirmationResponse, ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { Checkbox, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'
 import { OpBadge, OpBtn, OpMore, OpNote } from '../ui/console/ui'
@@ -22,7 +22,7 @@ export type SignActions = {
 type StepState = 'done' | 'now' | 'todo'
 
 /**
- * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, ai đã ký (bên nào ký trước cũng được), file PDF hiện hành.
+ * Xem hợp đồng góp vốn: ghi chú pháp lý của bản demo, ai đã ký, file PDF hiện hành. Người ký qua khung này là nhà đầu tư.
  * Không có khung bao: đặt trong OpPanel hoặc OpModal của trang gọi.
  * Có `signer` (người xem là một bên ký) thì chia hai bước: 1 xem hợp đồng, 2 đánh dấu đồng ý rồi bấm "Xác nhận ký" (như app ngân hàng;
  * hệ thống ký số từ xa bằng chứng thư cấp cho tài khoản). Ký trước thì chờ bên kia (hệ thống đã báo họ); ký sau là đủ chữ ký,
@@ -51,11 +51,11 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
     { role: 'Operator', label: 'Người nuôi', name: contract.operatorName },
     { role: 'Investor', label: 'Nhà đầu tư', name: contract.investorName },
   ]
-  // Bên nào ký trước cũng được: bên chưa ký của hợp đồng ký số còn mở đều đang chờ ký.
+  // Bên chưa ký của hợp đồng ký số còn mở đang chờ ký; có nextSigner thì chỉ bên đó.
   const open = !offline && (contract.status === 'Draft' || contract.status === 'OperatorSigned' || contract.status === 'InvestorSigned')
   const signers: FlowStep[] = parties.map((p) => {
     const signed = contract.signatures.find((s) => s.role === p.role)
-    const waiting = !signed && open
+    const waiting = !signed && open && (contract.nextSigner === null || contract.nextSigner === p.role)
     return {
       title: `${p.label}: ${p.name}`,
       sub: signed
@@ -66,9 +66,12 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       state: signed || contract.status === 'FullySigned' ? 'done' : contract.status === 'Void' ? 'bad' : waiting || waitingScan ? 'now' : 'todo',
     }
   })
-  /** Người xem đã ký, còn chờ bên kia (bên kia là nextSigner; người xem mà là nextSigner thì canSign đã bật). */
-  const waitingOther = !contract.canSign && open && contract.nextSigner !== null
-  const otherLabel = contract.nextSigner === 'Operator' ? 'người nuôi' : 'nhà đầu tư'
+  /** Người xem (nhà đầu tư) đã ký, hợp đồng còn mở. Không suy từ canSign: hết giờ giữ chỗ thì canSign cũng tắt dù chưa ký. */
+  const waitingOther = open && contract.signatures.some((s) => s.role === 'Investor')
+  /** Chưa ký mà không ký được nữa: khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền. */
+  const lapsed = open && !contract.canSign && !waitingOther
+  /** Lô ký trước trả sau, chưa ai ký. */
+  const signsFirst = contract.status === 'Draft' && contract.nextSigner === 'Investor'
   /** Bên kia đã ký trước: chữ ký của người xem là chữ ký cuối. */
   const completes = contract.signatures.length > 0
 
@@ -79,8 +82,15 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
         { label: 'Lô', value: <span><LotName code={contract.batchCode} /></span> },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
-        { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
+        {
+          label: 'Trạng thái',
+          value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge>
+            // Việc kế tiếp là của chính nhà đầu tư: người nuôi chỉ ký được khi tiền đã về.
+            : signer && contract.awaitingPayment ? <OpBadge tone="warn">Chờ bạn chuyển khoản</OpBadge>
+              : <StatusBadge kind="contract" value={contract.status} />,
+        },
       ]} />
+      {contract.capitalConfirmation && <CapitalAnnex c={contract.capitalConfirmation} />}
     </>
   )
 
@@ -149,8 +159,11 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
           </>
         )}
         {waitingOther && (
-          <OpNote tone="info">Bạn đã ký. Chờ {otherLabel} ký là hợp đồng đủ chữ ký, hệ thống đã báo cho {otherLabel}.</OpNote>
+          <OpNote tone="info">{contract.awaitingPayment
+            ? 'Bạn đã ký hợp đồng này. Bước tiếp theo là chuyển khoản.'
+            : 'Bạn đã ký. Chờ người nuôi ký là hợp đồng đủ chữ ký, hệ thống đã báo cho người nuôi.'}</OpNote>
         )}
+        {lapsed && !waitingScan && <OpNote tone="danger">Khoản góp đã hết hạn giữ chỗ hoặc đã hoàn tiền nên không ký tiếp được.</OpNote>}
         {signer.error && !confirming && <OpNote tone="danger">{signer.error}</OpNote>}
         {/* Như app ngân hàng: đánh dấu đồng ý rồi bấm xác nhận; hệ thống ký bằng chứng thư số cấp cho tài khoản (ký số từ xa), không cần USB token. */}
         {contract.canSign && (
@@ -187,11 +200,31 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         >
           <p className="rd-muted">{completes
             ? 'Ký xong là hợp đồng đủ chữ ký hai Bên và không sửa được nội dung.'
-            : 'Ký xong thì hệ thống báo bên kia ký tiếp. Đã ký thì không sửa được nội dung.'}</p>
+            : signsFirst ? 'Ký xong thì bạn chuyển khoản, người nuôi ký sau khi tiền về. Đã ký thì không sửa được nội dung.'
+              : 'Ký xong thì hệ thống báo bên kia ký tiếp. Đã ký thì không sửa được nội dung.'}</p>
           {signer.error && <OpNote tone="danger">{signer.error}</OpNote>}
         </OpConfirm>
       )}
     </div>
+  )
+}
+
+/** Phụ lục 3 của hợp đồng: file đã ký để trống bảng này vì lúc ký Lô chưa đóng gọi vốn, nên số liệu hiện ở đây. */
+function CapitalAnnex({ c }: { c: CapitalConfirmationResponse }) {
+  return (
+    <section className="ct-annex" aria-label="Phụ lục 3. Xác nhận chốt vốn">
+      <h3 className="ct-annex__title">Phụ lục 3. Xác nhận chốt vốn</h3>
+      <OpKv items={[
+        { label: 'Đóng gọi vốn lúc', value: formatDateTime(c.closedAt) },
+        { label: 'Vốn đã xác nhận của Lô', value: formatVnd(c.confirmedCapital) },
+        { label: 'Vốn góp của Bên B', value: formatVnd(c.amount) },
+        { label: 'Tỷ lệ vốn của Bên B', value: `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 }).format(c.sharePct)}%` },
+        ...(c.fundedQuantity === null ? [] : [{ label: 'Số con được cấp vốn', value: `${new Intl.NumberFormat('vi-VN').format(c.fundedQuantity)} con` }]),
+        { label: 'Phần vốn lẻ hoàn cho Bên B', value: formatVnd(c.oddRefund) },
+        { label: 'Kết quả', value: 'Lô mở' },
+      ]} />
+      <p className="rd-muted">Tính theo Điều 4 và Điều 5 của hợp đồng, không thay đổi điều khoản đã ký.</p>
+    </section>
   )
 }
 

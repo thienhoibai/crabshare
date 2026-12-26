@@ -5,7 +5,7 @@ import { useRef } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import axios from 'axios'
 import type { BatchResponse, EvidenceResponse, PartySiteResponse } from '../../shared/api/api.gen'
-import { errorMessage, http, toFormData, toast, type Tone } from '../../shared/ui/console'
+import { LocalError, http, toFormData, toast, type Tone } from '../../shared/ui/console'
 
 /** BR-121: trần thả bù dự kiến từ kế hoạch chi phí đã khóa trước khi có đợt lưu nuôi. Lô CreditA1 trả 0 (không thả bù). */
 export function plannedMaxRestock(
@@ -166,12 +166,6 @@ export const boxPlace = (b: { rackNo: number | null; tierNo: number | null; colu
   [b.rackNo ? `Dàn ${b.rackNo}` : '', b.tierNo ? `tầng ${b.tierNo}` : '', b.columnNo ? `cột ${b.columnNo}` : ''].filter(Boolean).join(' · ')
 
 /* ---------- ảnh chụp tại hộp ---------- */
-
-/** Lỗi phát sinh ở trình duyệt (chưa bật định vị, chưa chọn ảnh), có câu thông báo riêng. */
-export class LocalError extends Error {}
-
-/** Câu báo lỗi cho cả lỗi của API và lỗi ở trình duyệt. */
-export const actionError = (error: unknown) => (error instanceof LocalError ? error.message : errorMessage(error))
 
 async function farmSitePosition(): Promise<{ latitude: number; longitude: number } | null> {
   try {

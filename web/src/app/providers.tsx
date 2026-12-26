@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { shouldRetry } from '../shared/api/errors'
 import { useAuthStore } from '../shared/auth/authStore'
 
 /**
@@ -8,7 +9,7 @@ import { useAuthStore } from '../shared/auth/authStore'
  */
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, retry: 1, refetchOnWindowFocus: false },
+    queries: { staleTime: 30_000, retry: shouldRetry, refetchOnWindowFocus: false },
   },
 })
 

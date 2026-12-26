@@ -7,7 +7,7 @@ import type {
   SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
-import { CLOSE_NOTE, NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, percent } from '../../../../shared/batch/survival'
+import { NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, closeNote, percent } from '../../../../shared/batch/survival'
 import { UnpaidDebtNote } from '../../../../shared/batch/UnpaidDebtNote'
 import {
   Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
@@ -171,7 +171,7 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
           Lúc mở: {aliveText(d.survival.baseCount, d.survival.deadAtOpen)}. {d.status === 'Open' ? 'Hiện tại' : 'Lúc chốt'}: {aliveText(d.survival.baseCount, d.survival.deadLatest)}.
         </small>
       )}
-      {d.closeReason && CLOSE_NOTE[d.closeReason] && <small className="rd-muted">{CLOSE_NOTE[d.closeReason]}</small>}
+      {closeNote(d.kind, d.closeReason) && <small className="rd-muted">{closeNote(d.kind, d.closeReason)}</small>}
       {scope && (
         <small className="rd-muted">
           Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} con loại 2 và ngoài cỡ` : ''})
@@ -189,7 +189,8 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
 function ProposeDialog({ code, status, survival, last, onClose }: {
   code: string; status: string; survival: SurvivalStatusResponse | undefined; last: DecisionResponse | undefined; onClose: () => void
 }) {
-  const [kind, setKind] = useState<'EarlyLiquidation' | 'SurplusSale' | null>(null)
+  // Phiếu cua còn lại do hệ thống tự mở ở 2 ngày cuối hạn bán; người nuôi chỉ đề nghị thanh lý sớm.
+  const [kind, setKind] = useState<'EarlyLiquidation' | null>(null)
   const [proposal, setProposal] = useState('')
   const [hours, setHours] = useState<number | null>(72)
   const [incident, setIncident] = useState<string | null>(null)
@@ -231,7 +232,6 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
         onChange={setKind}
         options={[
           { value: 'EarlyLiquidation', label: 'Thanh lý sớm', hint: canLiquidate ? 'Dừng các mốc, bán hết cua còn lại' : survival?.proposeBlockedReason ?? 'Lô không còn ở giai đoạn thanh lý sớm.', disabled: !canLiquidate },
-          { value: 'SurplusSale', label: 'Bán phần dư', hint: 'Khi bán cua dư dưới giá sàn, hoặc bên cam kết không mua' },
         ]}
       />
       {liquidation && survival && survival.baseCount !== null && survival.alive !== null && survival.survivalPct !== null && (
@@ -251,11 +251,11 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
           />
         </Field>
       ) : <OpNote tone="warn">{NO_NEW_RISK}</OpNote>)}
-      <Field label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">
+      <Field name="proposal" label="Nội dung đề xuất" required hint="Ít nhất 10 ký tự">
         <TextArea rows={4} value={proposal} onChange={(e) => setProposal(e.target.value)} maxLength={1000} required />
       </Field>
       <OpMore label="Tuỳ chọn thêm">
-        <Field label="Thời gian biểu quyết">
+        <Field name="votingHours" label="Thời gian biểu quyết">
           <NumberInput value={hours} onChange={setHours} unit="giờ" max={336} />
         </Field>
       </OpMore>

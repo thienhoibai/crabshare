@@ -5,7 +5,7 @@ import type { GradeDecisionResponse, GradeRuleSetResponse } from '../../shared/a
 import { ruleSizeRange } from '../../shared/lib/weightRange'
 import { fmtC } from '../../shared/harvest/quality'
 import { ConditionFormulaLink, GradingSource } from '../../shared/ui/GradingSource'
-import { OpBtn, OpKv, OpMore, OpNote, StatusBadge, errorMessage, formatDateTime, label } from '../../shared/ui/console'
+import { ErrorNote, OpBtn, OpKv, OpMore, OpNote, StatusBadge, formatDateTime, label } from '../../shared/ui/console'
 import { Check, PauseCircle, RefreshCw, Ruler, Trash2 } from '../../shared/ui/icons'
 import { ApproveFields, useApproveForm } from './ApproveForm'
 import { DecisionDialog } from './DecisionDialogs'
@@ -85,7 +85,7 @@ export function ManualReviewCard({ decision: d, crabType, ruleSet, reloadRules, 
       </OpMore>
 
       <SendNote send={form.send} />
-      {form.send.error != null && <div role="alert"><OpNote tone="danger">{errorMessage(form.send.error)}</OpNote></div>}
+      <ErrorNote error={form.send.error} />
 
       <div className="qc-acts qc-acts--main">
         {needCaliper

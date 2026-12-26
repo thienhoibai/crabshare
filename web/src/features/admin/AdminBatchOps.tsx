@@ -6,6 +6,7 @@ import AdminProcurementCases from './AdminProcurementCases'
 import type { BatchProgressResponse, BatchResponse, DirectSaleResponse, MoneySummaryResponse, SettlementReadinessResponse, SurplusAdminCaseResponse } from '../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../shared/batch/BatchLifecycleFlow'
 import { UnpaidDebtNote } from '../../shared/batch/UnpaidDebtNote'
+import { AdminDistributions } from '../../shared/distribution/DistributionPanel'
 import { OpBadge, OpBtn, OpFacts, OpFlow, OpKv, OpMore, OpNote, OpPanel, OpTable, QueryView, formatDateTime, formatVnd, useGet, useSend, type FlowStep } from '../../shared/ui/console'
 import { shortCode } from '../../shared/lib/shortCode'
 
@@ -35,6 +36,7 @@ export default function AdminBatchOps({
 
   return (
     <>
+      <AdminDistributions code={code} />
       {mySurplusCase && (
         <OpPanel accent={mySurplusCase.caseStatus !== 'Resolved'} title="Hồ sơ Admin xử lý phần dư (sau biểu quyết không thông qua)"
           action={<OpBadge tone={mySurplusCase.caseStatus === 'Escalated' ? 'danger' : mySurplusCase.caseStatus === 'Resolved' ? 'ok' : 'warn'}>{SURPLUS_CASE[mySurplusCase.caseStatus ?? ''] ?? mySurplusCase.caseStatus}</OpBadge>}>

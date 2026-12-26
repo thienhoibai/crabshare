@@ -30,7 +30,7 @@ export default function FreeBoxFields({ batchCode, label, emptyLabel, required, 
           </Select>
         </Field>
       )}
-      <Field label={label} required={required}>
+      <Field name="slotCode" label={label} required={required}>
         <Select value={value} onChange={(e) => onChange(e.target.value)}>
           <option value="">{index.isLoading || (rack && !cells) ? 'Đang tải hộp trống…' : index.isSuccess && racks.length === 0 ? 'Trại không còn hộp trống' : emptyLabel}</option>
           {free.map((s) => (

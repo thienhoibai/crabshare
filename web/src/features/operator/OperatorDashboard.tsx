@@ -8,7 +8,7 @@ import {
   AuthImage, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
   errorMessage, formatDate, formatDateTime, formatVnd, http, useGet,
 } from '../../shared/ui/console'
-import { awaitsSignature } from '../../shared/contracts/contractsApi'
+import { awaitsMySignature } from '../../shared/contracts/contractsApi'
 import { isEnded, num, type OperatorTrancheBrief } from './opA'
 import SuspendedOperatorBanner from './SuspendedOperatorBanner'
 import CareLogDialog from './CareLogDialog'
@@ -74,7 +74,7 @@ export default function OperatorDashboard() {
   const missingLogs = new Map<string, string>()
   for (const code of new Set([...orderedAlerts.map((alert) => alert.batchCode), ...evidence.map((item) => item.batchCode)])) {
     const forBatch = orderedAlerts.filter((alert) => alert.batchCode === code)
-    const daily = forBatch.filter((alert) => alert.type === 'MissingCareLog' && alert.severity !== 'Critical')
+    const daily = forBatch.filter((alert) => (alert.type === 'MissingCareLog' || alert.type === 'DataSilence') && alert.severity !== 'Critical')
     const urgent = forBatch.filter((alert) => !daily.includes(alert))
     const count = evidence.filter((item) => item.batchCode === code).length
     if (urgent.length || count) attention.set(code, { alerts: urgent, evidence: count })
@@ -157,10 +157,11 @@ export default function OperatorDashboard() {
     action: 'Xin giải ngân',
   })
 
-  // Hợp đồng góp vốn: bên nào ký trước cũng được. Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
+  // Hợp đồng góp vốn: chỉ tính việc người nuôi ký được ngay (Lô ký trước trả sau chờ nhà đầu tư ký và chuyển tiền thì chưa).
+  // Nhà đầu tư đã ký thì báo tên và chỉ còn chữ ký của chủ hộ nuôi;
   // chưa ai ký thì gom một dòng; nhà đầu tư vừa ký cho đủ chữ ký (7 ngày gần đây) thì báo tin.
   const contractRows = contracts.data ?? []
-  const waitingMine = contractRows.filter((c) => awaitsSignature(c, 'Operator'))
+  const waitingMine = contractRows.filter(awaitsMySignature)
   const investorFirst = waitingMine.filter((c) => c.status === 'InvestorSigned')
   const fresh = waitingMine.filter((c) => c.status === 'Draft')
   const contractTasks: DashboardTask[] = investorFirst.map((c) => ({

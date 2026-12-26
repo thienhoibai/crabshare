@@ -12,8 +12,8 @@ import { logSourceLabel, num, plausibilityLabel } from './opA'
 import { LotName } from '../../shared/lots/lots'
 
 const PAGE_SIZE = 20
-/** API chỉ nhận nhật ký của Lô đang lưu nuôi hoặc đang thu hoạch (và đã đủ điều kiện ghi). */
-const recordable = (b: ProductionBatchResponse) => b.canRecord && (b.status === 'InProduction' || b.status === 'Harvesting')
+/** API quyết định Lô nào còn được ghi nhật ký (đang nuôi, đang thu hoạch, hoặc còn cua trong hộp chờ bán). */
+const recordable = (b: ProductionBatchResponse) => b.canRecord
 
 export default function OperatorDailyLog() {
   const [from, setFrom] = useState('')

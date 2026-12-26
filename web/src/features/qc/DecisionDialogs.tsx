@@ -79,7 +79,7 @@ function HoldDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProp
       onConfirm={() => send.run({ reason: reason.trim() })}
       onClose={closeOrRecheck(send, onClose)}
     >
-      <Field label="Lý do" required>
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={3} maxLength={300} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
       <SendNote send={send} />
@@ -140,11 +140,11 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
-      <Field label="Lý do" required>
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán trên trang mua sỉ với giá loại 2.</OpNote>}
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label="Ảnh con cua" required>
+      <Field name="photo" label="Ảnh con cua" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
       <SendNote send={send} />
@@ -219,7 +219,7 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
           </Select>
         </Group>
       )}
-      <Field label="Hạng">
+      <Field name="finalGrade" label="Hạng">
         <Select value={picked} onChange={(e) => setGrade(e.target.value)}>
           {allowed.map((g) => <option key={g} value={g}>{label('gradeCode', g)}</option>)}
         </Select>
@@ -227,19 +227,19 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
       <OpNote>Khoảng cân tính từ số gram ({num(weight ?? d.weightG, 1)} g). Muốn đổi khoảng thì cân lại con cua.</OpNote>
       <OpMore label="Cân lại">
         <div className="op-form__row">
-          <Field label="Khối lượng cân lại" error={errors.weightG}>
+          <Field name="weightG" label="Khối lượng cân lại" error={errors.weightG}>
             <DecimalInput value={weight} onChange={setWeight} unit="g" />
           </Field>
-          <Field label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
+          <Field name="carapaceLengthCm" label="Dài mai đo lại" hint="bỏ trống: dùng số đã đo" error={errors.lengthCm}>
             <DecimalInput value={length} onChange={setLength} unit="cm" />
           </Field>
         </div>
       </OpMore>
       {!same && isSubstandard(reweighed ? null : d.finalSize, picked) && <OpNote>Cua dưới chuẩn, rời quy cách đặt trước.</OpNote>}
-      <Field label="Lý do" required>
+      <Field name="reason" label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
-      <Field label="Ảnh căn cứ" required>
+      <Field name="photo" label="Ảnh căn cứ" required>
         <OpPhoto value={photo} onChange={setPhoto} />
       </Field>
     </OpConfirm>
@@ -286,16 +286,16 @@ export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRe
         : { carapaceLengthCm: length, carapaceWidthCm: width, edgeBandMm: band, ...versionKeys(d) })}
       onClose={onClose}
     >
-      <Field label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
+      <Field name="carapaceLengthCm" label="Dài mai (CL)" hint="3 đến 20 cm" error={errors.lengthCm}>
         <DecimalInput value={length} onChange={setLength} unit="cm" autoFocus />
       </Field>
       {supplement ? <OpNote>Khối lượng và lý do giữ lại được giữ nguyên.</OpNote> : (
         <OpMore label="Tuỳ chọn thêm">
           <div className="op-form__row">
-            <Field label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
+            <Field name="carapaceWidthCm" label="Rộng mai (CW)" hint="4 đến 28 cm, lớn hơn chiều dài" error={errors.widthCm}>
               <DecimalInput value={width} onChange={setWidth} unit="cm" />
             </Field>
-            <Field label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
+            <Field name="edgeBandMm" label="Dải mép soi đỏ" hint="0 đến 20 mm" error={errors.bandMm}>
               <DecimalInput value={band} onChange={setBand} unit="mm" />
             </Field>
           </div>

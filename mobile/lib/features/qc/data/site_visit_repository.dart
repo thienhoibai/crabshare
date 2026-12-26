@@ -89,9 +89,6 @@ abstract final class VisitDecisions {
   static const accept = 'Accept';
   static const decline = 'Decline';
 
-  /// Báo bận sau khi đã nhận lịch.
-  static const withdraw = 'Withdraw';
-
   /// Phạm vi từ chối: chỉ khung này, hoặc cả lần thăm.
   static const scopeSlot = 'Slot';
   static const scopeVisit = 'Visit';

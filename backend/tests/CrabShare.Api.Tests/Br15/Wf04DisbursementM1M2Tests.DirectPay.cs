@@ -303,7 +303,7 @@ public sealed partial class Wf04DisbursementM1M2Tests
     [Fact]
     public async Task DP06_ContractTellsTheInvestorThatCrabMoneyGoesStraightToTheSupplier()
     {
-        ResetClock(day: 24);
+        ResetClock(day: 26);
         await OpenDirectBatchAsync(beforeSubmit: async (farmer, code, supplierId) =>
         {
             using var client = farmer.Client(f);

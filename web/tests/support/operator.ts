@@ -628,6 +628,27 @@ export function mockOperator(api: Api): void {
   // Nhật ký chăm sóc.
   api.get(/^\/api\/batches\/[^/]+\/production-thresholds$/, thresholdState)
   api.get(/^\/api\/batches\/[^/]+\/production-logs$/, (call) => paged(careLogs.filter((l) => l.batchCode === codeIn(call)), 20))
+  api.get(/^\/api\/batches\/[^/]+\/production-logs\/preview$/, (call) => {
+    const code = codeIn(call)
+    const logDate = call.query.logDate ?? BUSINESS_DATE
+    const latest = waterReadings.at(-1)
+    const lock = (value: number | null | undefined, readingId: number) => (value === null || value === undefined
+      ? { value: null, locked: false, readingId: null, measuredAt: null, deviceCode: null, deviceSource: null, quality: null, missingReason: 'Chưa có số đo cảm biến hợp lệ trong ngày.' }
+      : { value: Math.round(value * 10) / 10, locked: true, readingId, measuredAt: latest!.measuredAt, deviceCode: latest!.deviceCode ?? null, deviceSource: latest!.source ?? 'Live', quality: latest!.quality ?? 'Calibrated', missingReason: null })
+    return {
+      batchCode: code,
+      logDate,
+      canRecord: true,
+      alreadyLogged: false,
+      existingLog: null,
+      plannedFeedKg: 0.4,
+      feedPhase: 'Raising',
+      feedPlanNote: 'Định mức theo số cua đang nuôi.',
+      ph: lock(latest?.ph, 101),
+      waterTempC: lock(latest?.temperatureC, 102),
+      salinityPpt: lock(latest?.salinityPpt, 103),
+    }
+  })
   api.get(/^\/api\/batches\/[^/]+\/water-readings$/, waterReadings)
   api.get(/^\/api\/batches\/[^/]+\/timeline$/, timeline)
   api.get('/api/operators/me/production-batches', paged(productionBatches, 100))

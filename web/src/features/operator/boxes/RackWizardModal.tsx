@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Check, ChevronDown, ChevronRight, RefreshCw, Sparkles } from '../../../shared/ui/icons'
 import {
-  Field, Input, NumberInput, OpBtn, OpModal, OpNote, Select, errorMessage, useSend,
+  ErrorNote, FormErrors, Field, Input, NumberInput, OpBtn, OpModal, OpNote, Select, errorMessage, useSend,
 } from '../../../shared/ui/console'
 import type {
   BoxRackIndex, HorizontalDir, NumberOrder, ResizeRackRequest, VerticalDir,
@@ -257,7 +257,8 @@ export default function RackWizardModal({
     >
       <div className="op-wiz-split">
         <div className="op-wiz-form">
-          <Field label="Tên kệ" hint={`Mặc định "Kệ ${nextRackNo}", có thể đổi theo tên gọi ngoài trại`}>
+          <FormErrors error={activeMutation.error}>
+          <Field name={isEdit ? 'rackName' : 'rows[0].rackName'} label="Tên kệ" hint={`Mặc định "Kệ ${nextRackNo}", có thể đổi theo tên gọi ngoài trại`}>
             <Input
               value={rackName}
               maxLength={60}
@@ -267,7 +268,7 @@ export default function RackWizardModal({
           </Field>
 
           <div className="op-form__row">
-            <Field
+            <Field name={isEdit ? 'columnsPerTier' : 'rows[0].columnsPerTier'}
               label="Số hộp theo chiều ngang"
               required
               hint={`Tối đa ${MAX_COLUMNS} hộp/tầng`}
@@ -281,7 +282,7 @@ export default function RackWizardModal({
                 placeholder="VD: 10"
               />
             </Field>
-            <Field
+            <Field name={isEdit ? 'tiersPerRack' : 'rows[0].tiersPerRack'}
               label="Số tầng (chiều cao)"
               required
               hint={`Tối đa ${MAX_TIERS} tầng/kệ`}
@@ -318,7 +319,7 @@ export default function RackWizardModal({
           </div>
 
           {!isEdit && autoNumberEnabled && (
-            <Field
+            <Field name="startFrom"
               label="Bắt đầu từ số"
               hint={hasExisting ? 'Tự nối tiếp từ số lớn nhất trong trại + 1' : 'Trại trống bắt đầu từ số 1'}
               error={showStartError ? 'Nhập số bắt đầu từ 1 trở lên.' : undefined}
@@ -386,13 +387,13 @@ export default function RackWizardModal({
                 {autoNumberEnabled && (
                   <>
                     <div className="op-form__row">
-                      <Field label="Hướng ngang">
+                      <Field name="horizontal" label="Hướng ngang">
                         <Select value={horizontal} onChange={(e) => setHorizontal(e.target.value as HorizontalDir)}>
                           <option value="LeftToRight">Trái → Phải</option>
                           <option value="RightToLeft">Phải → Trái</option>
                         </Select>
                       </Field>
-                      <Field label="Hướng tầng">
+                      <Field name="vertical" label="Hướng tầng">
                         <Select value={vertical} onChange={(e) => setVertical(e.target.value as VerticalDir)}>
                           <option value="TopToBottom">Tầng trên xuống dưới</option>
                           <option value="BottomToTop">Tầng dưới lên trên</option>
@@ -401,13 +402,13 @@ export default function RackWizardModal({
                     </div>
 
                     <div className="op-form__row">
-                      <Field label="Thứ tự điền">
+                      <Field name="order" label="Thứ tự điền">
                         <Select value={order} onChange={(e) => setOrder(e.target.value as NumberOrder)}>
                           <option value="RowFirst">Hết hàng ngang rồi đổi tầng</option>
                           <option value="ColFirst">Hết cột dọc rồi sang cột kế</option>
                         </Select>
                       </Field>
-                      <Field label="Định dạng số">
+                      <Field name="width" label="Định dạng số">
                         <Select value={String(width)} onChange={(e) => setWidth(Number(e.target.value))}>
                           <option value="1">Số tự nhiên (1, 2, 3…)</option>
                           <option value="3">3 chữ số (001, 002…)</option>
@@ -416,7 +417,7 @@ export default function RackWizardModal({
                       </Field>
                     </div>
 
-                    <Field label="Tiền tố (tuỳ chọn)" hint="VD: P- sẽ tạo P-001, P-002…">
+                    <Field name="prefix" label="Tiền tố (tuỳ chọn)" hint="VD: P- sẽ tạo P-001, P-002…">
                       <Input
                         value={prefix}
                         maxLength={10}
@@ -431,8 +432,7 @@ export default function RackWizardModal({
           </div>
 
           {Boolean(activeMutation.error) && (
-            <OpNote tone="danger">
-              <div>{errorMessage(activeMutation.error)}</div>
+            <ErrorNote error={activeMutation.error}>
               {suggestedFromError && !isEdit && (
                 <div style={{ marginTop: 8 }}>
                   <OpBtn
@@ -449,8 +449,9 @@ export default function RackWizardModal({
                   </OpBtn>
                 </div>
               )}
-            </OpNote>
+            </ErrorNote>
           )}
+          </FormErrors>
         </div>
 
         <WizardLivePreview

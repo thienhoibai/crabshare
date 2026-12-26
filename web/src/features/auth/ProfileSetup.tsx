@@ -15,7 +15,7 @@ import {
   composeVnAddress, findVnProvince, isVnAddressComplete, parseVnAddress, useVnProvinces, VnAddressPicker, type VnAddressValue,
 } from '../../shared/party/VnAddressPicker'
 import {
-  AccountAvatarMenu, Field, Input, OpBtn, OpLoading, OpNote, OpSkeleton, QueryView, errorMessage, http, toFormData, toast, useGet, useSend,
+  ErrorNote, FormErrors, AccountAvatarMenu, Field, Input, OpBtn, OpLoading, OpNote, OpSkeleton, QueryView, http, toFormData, toast, useGet, useSend,
 } from '../../shared/ui/console'
 import { Logo, Shell } from '../../shared/ui/kit/kit'
 import KycVerification from '../accounts/KycVerification'
@@ -82,7 +82,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
   )
   const [createdSiteId, setCreatedSiteId] = useState<number | null>(existingSite?.siteId ?? null)
   const [attempted, setAttempted] = useState(false)
-  const [submitError, setSubmitError] = useState('')
+  const [submitError, setSubmitError] = useState<unknown>(null)
   const [sending, setSending] = useState(false)
   const existingCert = latestCertificate(useGet<PartyDocumentResponse[]>('/api/me/party/documents', undefined, { retry: false }).data)
   const detectedType = partyTypeOfTaxCode(taxCode)
@@ -124,7 +124,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
 
   async function handleComplete(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    setSubmitError('')
+    setSubmitError(null)
     const firstInvalid = (Object.keys(CUSTOMER_FIELD_IDS) as (keyof typeof errors)[]).find((key) => errors[key])
     if (firstInvalid || !pin || !detectedType) {
       setAttempted(true)
@@ -181,7 +181,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
       toast('Đã gửi hồ sơ mua sỉ. Admin sẽ kiểm tra và duyệt.')
       navigate('/customer/direct-sales', { replace: true })
     } catch (err) {
-      setSubmitError(errorMessage(err))
+      setSubmitError(err)
     } finally {
       setSending(false)
     }
@@ -198,8 +198,8 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
           <OpNote tone="danger">Hồ sơ bị từ chối{party.rejectReason ? `: ${party.rejectReason}` : ''}. Sửa lại rồi gửi để Admin duyệt tiếp.</OpNote>
         )}
 
-        <form className="op-form" onSubmit={(e) => void handleComplete(e)} onKeyDown={searchAddressOnEnter} noValidate>
-          <Field
+        <form className="op-form" onSubmit={(e) => void handleComplete(e)} onKeyDown={searchAddressOnEnter} noValidate><FormErrors error={submitError}>
+          <Field name="legalName"
             label="Tên hộ kinh doanh / doanh nghiệp"
             required
             htmlFor="customer-legal-name"
@@ -217,7 +217,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
             />
           </Field>
 
-          <Field
+          <Field name="registrationNo"
             label="Mã số thuế hoặc số CCCD chủ hộ"
             required
             htmlFor="customer-tax-code"
@@ -241,7 +241,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
           </Field>
 
           <div className="op-form__row">
-            <Field
+            <Field name="representative"
               label="Chủ hộ / Người đại diện"
               required
               htmlFor="customer-representative"
@@ -259,7 +259,7 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
               />
             </Field>
 
-            <Field
+            <Field name="phone"
               label="Số điện thoại liên hệ"
               required
               htmlFor="customer-phone"
@@ -337,12 +337,12 @@ function CustomerWizard({ party }: { party: PartyResponse }) {
             />
           </div>
 
-          {submitError && <div role="alert"><OpNote tone="danger">{submitError}</OpNote></div>}
+          <ErrorNote error={submitError} />
 
           <div className="setup-actions">
             <OpBtn type="submit" disabled={sending || certProcessing}>{sending ? 'Đang gửi…' : 'Gửi hồ sơ duyệt'}</OpBtn>
           </div>
-        </form>
+        </FormErrors></form>
       </section>
 
       <aside className="setup-card setup-party-guide">
@@ -463,12 +463,12 @@ function InvestorWizard({
                 )}
 
                 {active && i === 0 && (
-                  <form className="op-form" onSubmit={(e) => void savePersonalStep(e)} noValidate>
+                  <form className="op-form" onSubmit={(e) => void savePersonalStep(e)} noValidate><FormErrors error={save.error}>
                     <div className="setup-field">
                       <FieldHelp title="Nhà đầu tư cá nhân">
                         <p>CrabShare chỉ hỗ trợ Nhà đầu tư cá nhân. Họ và tên cần khớp chính xác thẻ CCCD và tên chủ tài khoản ngân hàng nhận quyết toán.</p>
                       </FieldHelp>
-                      <Field
+                      <Field name="legalName"
                         label="Họ và tên theo CCCD"
                         required
                         htmlFor="investor-legal-name"
@@ -490,7 +490,7 @@ function InvestorWizard({
                       <Field label="Email tài khoản" htmlFor="investor-email">
                         <Input id="investor-email" value={user.email} readOnly />
                       </Field>
-                      <Field
+                      <Field name="phone"
                         label="Số điện thoại liên hệ"
                         required
                         htmlFor="investor-phone"
@@ -511,11 +511,11 @@ function InvestorWizard({
                         />
                       </Field>
                     </div>
-                    {save.isError && <div role="alert"><OpNote tone="danger">{errorMessage(save.error)}</OpNote></div>}
+                    <ErrorNote error={save.error} />
                     <div className="setup-actions">
                       <OpBtn type="submit" disabled={save.isPending}>{save.isPending ? 'Đang lưu…' : 'Lưu & tiếp tục'}</OpBtn>
                     </div>
-                  </form>
+                  </FormErrors></form>
                 )}
 
                 {active && i === 1 && (

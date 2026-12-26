@@ -17,7 +17,7 @@ import '../../account/sites_page.dart';
 import '../data/customer_models.dart';
 import '../data/customer_providers.dart';
 
-/// Tab "Mua cua": cua mất cọc bán lại giảm 20% (`/c/resales`) theo V078 (`CustomerResalesController`).
+/// Tab "Mua cua": cua mất cọc bán lại đúng giá gốc (`/c/resales`) theo V078 (`CustomerResalesController`).
 class CustomerResalesPage extends ConsumerStatefulWidget {
   const CustomerResalesPage({super.key});
 
@@ -107,7 +107,7 @@ class _CustomerResalesPageState extends ConsumerState<CustomerResalesPage> {
             children: [
               Text('Cua đang bán', style: Theme.of(context).textTheme.headlineMedium),
               const SizedBox(height: 2),
-              Text('Cua khách trước bỏ cọc, bán lại giảm 20%.', style: Theme.of(context).textTheme.bodySmall),
+              Text('Cua khách trước bỏ cọc, bán lại đúng giá gốc.', style: Theme.of(context).textTheme.bodySmall),
               const SizedBox(height: 10),
               PillTabs(
                 items: [
@@ -191,27 +191,15 @@ class _ResaleGroupCard extends StatelessWidget {
     final first = packs.first;
     final totalCrabs = packs.fold<int>(0, (sum, p) => sum + p.count);
     final totalKg = packs.fold<double>(0, (sum, p) => sum + p.kg);
-    final totalOriginal = packs.fold<int>(0, (sum, p) => sum + p.original);
-    final totalDiscounted = packs.fold<int>(0, (sum, p) => sum + p.total);
+    final totalPrice = packs.fold<int>(0, (sum, p) => sum + p.total);
 
     return AppCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  first.title.isEmpty ? 'Lô ${first.batchCode}' : first.title,
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-              ),
-              InfoChip(
-                label: 'Giảm 20%',
-                background: palette.accentSoft,
-                foreground: palette.accentText,
-              ),
-            ],
+          Text(
+            first.title.isEmpty ? 'Lô ${first.batchCode}' : first.title,
+            style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 4),
           Text(
@@ -248,28 +236,14 @@ class _ResaleGroupCard extends StatelessWidget {
                       crabsAndKg(totalCrabs, totalKg),
                       style: Theme.of(context).textTheme.bodySmall,
                     ),
-                    Wrap(
-                      spacing: 8,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: [
-                        Text(
-                          formatVnd(totalDiscounted),
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.w800,
-                            color: palette.accentText,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        Text(
-                          formatVnd(totalOriginal),
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: palette.inkMuted,
-                            decoration: TextDecoration.lineThrough,
-                          ),
-                        ),
-                      ],
+                    Text(
+                      formatVnd(totalPrice),
+                      style: TextStyle(
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                        color: palette.accentText,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ],
                 ),
@@ -495,7 +469,7 @@ class _BuyResaleSheetState extends ConsumerState<_BuyResaleSheet> {
                   style: const TextStyle(fontWeight: FontWeight.w600),
                 ),
                 subtitle: Text(
-                  '${formatVnd(p.total)} (giá gốc ${formatVnd(p.original)})'
+                  '${formatVnd(p.total)}'
                   '${p.earliestDispatchDate != null ? ' · Xuất từ ${formatDate(p.earliestDispatchDate!)}' : ''}',
                 ),
               ),

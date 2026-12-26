@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { Send, Undo2 } from '../../shared/ui/icons'
 import type { EvidenceResponse } from '../../shared/api/api.gen'
-import { OpBtn, OpNote, OpPhoto, StatusBadge, formatDateTime } from '../../shared/ui/console'
-import { actionError, uploadBoxPhoto, useAction } from './opA'
+import { ErrorNote, OpBtn, OpNote, OpPhoto, StatusBadge, formatDateTime } from '../../shared/ui/console'
+import { uploadBoxPhoto, useAction } from './opA'
 
 /** Cùng điều kiện với máy chủ. Lô đang giao bán hay thanh lý chỉ nhận ảnh của hộp còn cua (quyết định 4A). */
 export const acceptsBoxPhoto = (batchStatus: string | null | undefined) => ['Stocked', 'InProduction', 'Harvesting', 'Selling', 'Liquidating'].includes(batchStatus ?? '')
@@ -64,7 +64,7 @@ export default function BoxPhotoForm({ batchCode, slotCode, replaces, notBefore,
     <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (photo && !stale) send.mutate() }}>
       <OpPhoto value={photo} onChange={(file) => { send.reset(); setPhoto(file) }} label={`Chụp hộp ${slotCode}`} hint="Thấy rõ con cua và số hộp" />
       {stale && <OpNote tone="danger">{stale}</OpNote>}
-      {send.isError && <OpNote tone="danger">{actionError(send.error)}</OpNote>}
+      <ErrorNote error={send.error} />
       <div className="op-modal__foot">
         <OpBtn type="button" variant="ghost" onClick={onClose}><Undo2 size={15} /> Quay lại</OpBtn>
         <OpBtn type="submit" disabled={!photo || !!stale || send.isPending}><Send size={15} /> {send.isPending ? 'Đang gửi…' : 'Gửi ảnh'}</OpBtn>

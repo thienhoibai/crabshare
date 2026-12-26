@@ -127,7 +127,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
           </OpNote>
           {picksSlot && (
             <>
-              <Field label="Ngày thăm" required>
+              <Field name="scheduledDate" label="Ngày thăm" required>
                 <DateInput value={date} min={firstDay} onChange={(next) => { setPickedDate(next); setSlotCode(null) }} aria-label="Ngày thăm" />
               </Field>
               <div className="op-field" role="group" aria-label="Khung giờ">
@@ -141,7 +141,7 @@ export default function VisitActionDialog({ batchCode, action, onClose }: VisitT
                 )}
               </div>
               {slot && slot.qcs.length > 0 && (
-                <Field label="QC thăm trại" required={!slot.available} error={named && !named.available && 'Người này không nhận được khung đang chọn.'}>
+                <Field name="qcUserId" label="QC thăm trại" required={!slot.available} error={named && !named.available && 'Người này không nhận được khung đang chọn.'}>
                   <Select value={named ? qcUserId : ''} onChange={(e) => setQcUserId(e.target.value)}>
                     <option value="">{slot.available ? 'Hệ thống bốc ngẫu nhiên' : 'Chọn một QC'}</option>
                     {slot.qcs.map((q) => (

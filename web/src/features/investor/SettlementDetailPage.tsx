@@ -51,6 +51,11 @@ export default function SettlementDetailPage() {
                 { label: 'Vốn hoàn', value: formatVnd(mine.capitalReturn) },
                 { label: 'Phần chia', value: formatVnd(mine.profitShare), tone: mine.profitShare < 0 ? 'danger' : undefined },
                 ...(mine.debtOffset ? [{ label: 'Trừ tiền cua bạn còn nợ', value: formatVnd(-mine.debtOffset), tone: 'danger' as const }] : []),
+                ...(mine.inKindKg ? [{ label: 'Cua bạn được chia', value: `${mine.inKindKg.toLocaleString('vi-VN')} kg` }] : []),
+                ...(mine.distributionOffset ? [{
+                  label: mine.distributionOffset > 0 ? 'Bù vì nhận ít cua hơn phần vốn' : 'Trừ vì nhận nhiều cua hơn phần vốn',
+                  value: formatVnd(mine.distributionOffset), tone: mine.distributionOffset < 0 ? 'danger' as const : undefined,
+                }] : []),
                 { label: paid ? 'Tôi thực nhận' : approved ? 'Số được nhận đã duyệt' : 'Phần của tôi theo bảng', value: formatVnd(mine.netPayout), tone: paid ? 'ok' : undefined },
                 { label: 'Chi trả', value: mine.payoutStatus ? label('instruction', mine.payoutStatus) : 'Chưa chi' },
               ]} />
@@ -81,7 +86,7 @@ export default function SettlementDetailPage() {
                 onClose={() => setWriting(false)}
                 wide
               >
-                <Field label="Nội dung" required hint="Từ 10 ký tự, nêu rõ căn cứ.">
+                <Field name="content" label="Nội dung" required hint="Từ 10 ký tự, nêu rõ căn cứ.">
                   <TextArea rows={5} maxLength={1000} value={content} onChange={(e) => setContent(e.target.value)} />
                 </Field>
                 <p className="rd-muted">Bảng chưa được duyệt và chưa chi trả cho tới khi góp ý được trả lời.</p>

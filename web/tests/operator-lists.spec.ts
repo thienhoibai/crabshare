@@ -217,14 +217,17 @@ test.describe('Giao hàng ở mọi Lô', () => {
     expect(api.writes()).toEqual([])
   })
 
-  test('gộp đợt giao của các Lô đã mở, mở sẵn mục đang có việc', async ({ page, api }) => {
+  test('gộp mọi đợt giao của các Lô đã mở, đợt còn việc ở trên, đợt đã giao xong vẫn thấy ngay', async ({ page, api }) => {
     await page.goto(URL)
     await expect(page.getByRole('heading', { name: 'Giao hàng', level: 1 })).toBeVisible()
     const filter = page.getByRole('tablist', { name: 'Lọc đợt giao' })
-    await expect(filter.getByRole('tab')).toHaveText(['Cần lập chuyến1', 'Chờ xuất1', 'Đang giao', 'Đã nghiệm thu1', 'Tất cả3'])
-    await expect(filter.getByRole('tab', { name: /^Cần lập chuyến/ })).toHaveAttribute('aria-selected', 'true')
+    await expect(filter.getByRole('tab')).toHaveText(['Tất cả3', 'Cần lập chuyến1', 'Chờ xuất1', 'Đang giao', 'Đã nghiệm thu1'])
+    await expect(filter.getByRole('tab', { name: /^Tất cả/ })).toHaveAttribute('aria-selected', 'true')
+    // Đợt còn việc xếp theo hẹn gần nhất, đợt đã giao xong ở dưới cùng.
+    await expect(page.locator('tbody tr')).toHaveText([new RegExp(orderScheduled.orderNo), new RegExp(orderToShip.orderNo), new RegExp(orderDone.orderNo)])
 
     const row = (orderNo: string) => page.getByRole('row').filter({ hasText: orderNo })
+    await filter.getByRole('tab', { name: /^Cần lập chuyến/ }).click()
     await expect(row(orderToShip.orderNo)).toContainText(trancheToShip.recipientName)
     await expect(row(orderToShip.orderNo).getByRole('link', { name: `Lô ${CODE}` })).toHaveAttribute('href', `/operator/batches/${CODE}/deliveries`)
     await expect(row(orderToShip.orderNo).getByRole('button', { name: 'Lập chuyến' })).toBeVisible()
@@ -237,9 +240,16 @@ test.describe('Giao hàng ở mọi Lô', () => {
     await filter.getByRole('tab', { name: /^Đang giao/ }).click()
     await expect(page.getByText('Không có chuyến nào đang giao')).toBeVisible()
 
-    // Mục "Tất cả" xếp theo hạn giao, đợt đến hạn sớm nhất ở trên.
-    await filter.getByRole('tab', { name: /^Tất cả/ }).click()
-    await expect(page.locator('tbody tr')).toHaveText([new RegExp(orderDone.orderNo), new RegExp(orderScheduled.orderNo), new RegExp(orderToShip.orderNo)])
+    // Đang ở mục khác mà gõ tìm thì vẫn ra đơn đã giao xong: theo mã chuyến, mã đơn, tên không dấu, số điện thoại không cách.
+    const search = page.getByRole('searchbox', { name: 'Tìm đợt giao' })
+    for (const text of ['SH-2611-0027', orderDone.orderNo.toLowerCase(), 'bep co ba', '0977555666']) {
+      await search.fill(text)
+      await expect(page.locator('tbody tr')).toHaveText([new RegExp(orderDone.orderNo)])
+    }
+    await search.fill('không có đơn này')
+    await expect(page.getByText('Không tìm thấy đợt giao phù hợp')).toBeVisible()
+    await search.fill('')
+    await expect(page.locator('tbody tr')).toHaveCount(3)
 
     // Chỉ hỏi đợt giao của Lô đã mở; Lô nháp không được hỏi.
     const asked = api.sent('GET', /\/delivery-tranches$/).map((c) => c.path).sort()
@@ -247,11 +257,10 @@ test.describe('Giao hàng ở mọi Lô', () => {
     expect(api.writes()).toEqual([])
   })
 
-  test('không còn đợt chờ lập chuyến thì mở mục chờ xuất', async ({ page, api }) => {
+  test('mục không có việc thì báo trống', async ({ page, api }) => {
     api.get(`/api/batches/${CODE}/delivery-tranches`, [trancheScheduled])
     await page.goto(URL)
     const filter = page.getByRole('tablist', { name: 'Lọc đợt giao' })
-    await expect(filter.getByRole('tab', { name: /^Chờ xuất/ })).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByRole('row').filter({ hasText: orderScheduled.orderNo })).toBeVisible()
     await filter.getByRole('tab', { name: /^Cần lập chuyến/ }).click()
     await expect(page.getByText('Không có đợt nào chờ lập chuyến')).toBeVisible()

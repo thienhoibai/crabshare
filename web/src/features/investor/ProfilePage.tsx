@@ -11,8 +11,8 @@ import PayoutAccountForm from '../accounts/PayoutAccountForm'
 import { AccountSecuritySection, PortalRoleSwitcher, ProfileHero } from '../accounts/ProfileShared'
 import { ProfileShell } from '../accounts/ProfileShell'
 import {
-  Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpSkeleton, QueryView, StatusBadge,
-  errorMessage, label, useGet, useSend,
+  ErrorNote, FormErrors, Field, Input, OpAside, OpBadge, OpBtn, OpConfirm, OpHeading, OpKv, OpLoading, OpMore, OpNote, OpPanel, OpSkeleton, QueryView, StatusBadge,
+  label, useGet, useSend,
 } from '../../shared/ui/console'
 
 type Tab = 'verification' | 'payout' | 'party' | 'security'
@@ -69,16 +69,16 @@ function PartyForm({ party }: { party: PartyResponse }) {
       </div>
       {party.rejectReason && <OpNote tone="danger">Hồ sơ bị từ chối: {party.rejectReason}</OpNote>}
 
-      <form className="op-form" onSubmit={submit}>
-        <Field label="Họ và tên pháp lý (theo CCCD)" required>
+      <form className="op-form" onSubmit={submit}><FormErrors error={save.error}>
+        <Field name="legalName" label="Họ và tên pháp lý (theo CCCD)" required>
           <Input value={legalName} maxLength={200} onChange={(e) => setLegalName(e.target.value)} />
         </Field>
         <OpMore label="Tuỳ chọn thêm">
           <div className="op-form__row">
-            <Field label="Số điện thoại">
+            <Field name="phone" label="Số điện thoại">
               <Input value={phone} maxLength={15} inputMode="tel" autoComplete="tel" onChange={(e) => setPhone(e.target.value)} />
             </Field>
-            <Field label="Số CCCD / Mã số thuế cá nhân" hint="12 chữ số định danh cá nhân (tùy chọn).">
+            <Field name="registrationNo" label="Số CCCD / Mã số thuế cá nhân" hint="12 chữ số định danh cá nhân (tùy chọn).">
               <Input value={registrationNo} maxLength={12} inputMode="numeric" onChange={(e) => setRegistrationNo(e.target.value)} />
             </Field>
           </div>
@@ -87,11 +87,11 @@ function PartyForm({ party }: { party: PartyResponse }) {
             { label: 'Mã đối tác', value: <span className="op-mono">{party.partyCode}</span> },
           ]} />
         </OpMore>
-        {save.isError && !confirming && <OpNote tone="danger">{errorMessage(save.error)}</OpNote>}
+        {!confirming && <ErrorNote error={save.error} />}
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!valid || save.isPending}>{save.isPending ? 'Đang lưu…' : 'Lưu hồ sơ'}</OpBtn>
         </div>
-      </form>
+      </FormErrors></form>
 
       {confirming && (
         <OpConfirm

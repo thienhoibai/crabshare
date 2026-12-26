@@ -70,7 +70,7 @@ public class MixedAuditDatabaseTests(KycDatabaseFixture fixture) : IClassFixture
         (await admin.PostAsJsonAsync($"/api/admin/users/{userId}/unlock", new { reason = "Audit test" })).EnsureSuccessStatusCode();
         var rejectedId = await fixture.CreateInvestorAsync("Rejected");
         var checkId = await Db(async db => { var now = DateTimeOffset.UtcNow; var check = new KycCheck { UserId = rejectedId, CheckType = "EkycIdFace", Result = "Failed", ConsentAt = now, CheckedAt = now, CreatedAt = now }; db.KycChecks.Add(check); await db.SaveChangesAsync(); return check.UserRecordId; });
-        (await admin.PostAsJsonAsync($"/api/admin/kyc-checks/{checkId}/approve-exception", new { reason = "Audit test" })).EnsureSuccessStatusCode();
+        (await admin.PostAsJsonAsync($"/api/admin/kyc-checks/{checkId}/approve-exception", new { idNumber = "001099001234", reason = "Audit test" })).EnsureSuccessStatusCode();
         (await admin.PostAsJsonAsync($"/api/admin/operators/{setup.OperatorId}/approve", new { approvedSlotCapacity = 10 })).EnsureSuccessStatusCode();
         Assert.Equal(before + 7, await AssertChain(setup.OperatorId));
     }

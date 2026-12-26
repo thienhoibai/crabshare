@@ -16,7 +16,9 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/admin/kyc-checks` | Result, CheckType, From, To, Q, Page, PageSize |  | PagedResultOfAdminKycResponse | Liệt kê hồ sơ xác minh danh tính |
 | GET | `/api/admin/users/{id}` |  |  | AdminUserDetailResponse | Xem chi tiết tài khoản |
 | GET | `/api/admin/users` | Role, Status, Q, Page, PageSize |  | PagedResultOfAdminUserResponse | Liệt kê tài khoản người dùng |
-| POST | `/api/admin/kyc-checks/{id}/approve-exception` |  | AdminAccountDecisionRequest | AdminKycResponse | Phê duyệt ngoại lệ cho hồ sơ xác minh |
+| POST | `/api/admin/investors/find-by-id-number` |  | AdminIdNumberRequest | AdminUserResponse | Tìm tài khoản nhà đầu tư đang giữ một số CCCD |
+| POST | `/api/admin/investors/{id}/release-id-number` |  | AdminAccountDecisionRequest | AdminUserResponse | Gỡ số CCCD khỏi một tài khoản nhà đầu tư |
+| POST | `/api/admin/kyc-checks/{id}/approve-exception` |  | ApproveKycExceptionRequest | AdminKycResponse | Phê duyệt ngoại lệ cho hồ sơ xác minh |
 | POST | `/api/admin/users/{id}/lock` |  | AdminAccountDecisionRequest | AdminUserResponse | Khóa tài khoản |
 | POST | `/api/admin/users/{id}/unlock` |  | AdminAccountDecisionRequest | AdminUserResponse | Mở khóa tài khoản |
 
@@ -244,7 +246,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/contracts/{id}/offline-upload` |  | Record<string, unknown> [form] | ContractResponse | UC15 — Tải bản hợp đồng đã ký ngoài hệ thống (PDF ≤ 10 MB, confirmedBothSigned = true) → FullySigned, OfflineUpload |
 | POST | `/api/contracts/{id}/scan/approve` |  | ApproveScanRequest | ContractResponse | Admin duyệt bản ký tay sau khi đối chiếu đủ chữ ký hai Bên (confirmedBothSigned = true) → FullySigned |
 | POST | `/api/contracts/{id}/scan` |  | { file?: IFormFile } [form] | ContractResponse | Ký tay: nhà đầu tư hoặc chủ hộ nuôi tải bản quét PDF (≤ 10 MB); chờ Admin đối chiếu đủ chữ ký hai Bên rồi mới đủ chữ ký |
-| POST | `/api/contracts/{id}/sign` |  |  | ContractResponse | UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư, bên nào ký trước cũng được; đủ hai chữ ký → FullySigned |
+| POST | `/api/contracts/{id}/sign` |  |  | ContractResponse | UC14 — Ký phần của tôi: chủ hộ nuôi hoặc nhà đầu tư; đủ hai chữ ký → FullySigned. Lô ký trước trả sau: chủ hộ nuôi ký khi tiền đã về |
 | POST | `/api/contributions/{id}/contract` |  |  | ContractResponse | UC14 — Lập hợp đồng từ mẫu đang hiệu lực cho khoản góp của tôi (201); đã có thì trả lại đúng hợp đồng đó (200) |
 
 ## CustomerResales
@@ -337,13 +339,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/direct-sales` |  |  | DirectSaleResponse[] | Xem các đơn bán trực tiếp của lô |
 | GET | `/api/batches/{code}/sellable-crabs` |  |  | SellableCrab[] | Cua đã duyệt hạng còn trong tồn, chưa phân bổ |
-| GET | `/api/batches/{code}/selling-permissions` |  |  | SellingPermissionSummary | Quyền mở bán hiện tại của Lô (bao tiêu / sỉ / bán ngoài sàn) |
+| GET | `/api/batches/{code}/selling-permissions` |  |  | SellingPermissionSummary | Quyền mở bán hiện tại của Lô (bao tiêu / sỉ) |
 | GET | `/api/direct-sales/{orderNo}` |  |  | DirectSaleResponse | Xem chi tiết đơn bán trực tiếp |
+| POST | `/api/admin/direct-sales/{orderNo}/cancel` |  | CancelDirectSaleRequest | DirectSaleResponse | Admin đóng đơn bán trực tiếp cũ còn chưa thu tiền |
 | POST | `/api/admin/direct-sales/{orderNo}/reconcile` |  | AdminReconcileDirectSaleRequest | DirectSaleResponse | Admin đối soát hoá đơn bán ngoài bị lệch tiền hoặc chờ kiểm chứng |
-| POST | `/api/batches/{code}/final-order` |  | FinalOrderRequest | DirectSaleResponse | Đơn hàng cuối cho bên cam kết thu mua, đơn giá không dưới giá sàn (BR-179 – BR-181) |
-| POST | `/api/batches/{code}/invoiced-sales` |  | InvoicedSaleRequest | DirectSaleResponse | Đơn có hoá đơn: dưới chuẩn, bán lại do mất cọc, phần dư (BR-169, BR-177, BR-182) |
-| POST | `/api/direct-sales/{orderNo}/cancel` |  | CancelDirectSaleRequest | DirectSaleResponse | Huỷ đơn chưa thu tiền; với đơn hàng cuối là ghi bên cam kết không mua (BR-182) |
-| POST | `/api/direct-sales/{orderNo}/delivery-evidence` |  | RecordDeliveryEvidenceRequest | DirectSaleResponse | Bổ sung bằng chứng bàn giao/cân cho hoá đơn bán ngoài |
 
 ## Disbursements
 
@@ -355,6 +354,25 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/tranches/{id}/need-explanation` |  | TrancheDecisionRequest | TrancheResponse | Yêu cầu người nuôi giải trình trong 72 giờ (TL-03 §6.4) |
 | POST | `/api/admin/tranches/{id}/release` |  |  | TrancheResponse | Duyệt giải ngân → lệnh chi Disbursement (Created) tới tài khoản nhận tiền của hộ nuôi |
 | POST | `/api/batches/{code}/tranches/{no}/request` |  | TrancheRequestPayload | null | TrancheResponse | UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible |
+
+## Distributions
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/batches/{batchCode}/distributions` |  |  | DistributionResponse[] | Cua còn lại đã chia cho nhà đầu tư của Lô (trại, Admin) |
+| GET | `/api/distributions/{orderNo}/photos/{which}` |  |  |  | Ảnh tại điểm giao: handover, missed-1, missed-2 |
+| GET | `/api/me/distributions` |  |  | DistributionResponse[] | Phần cua được chia của nhà đầu tư đang đăng nhập |
+| POST | `/api/admin/distributions/{orderNo}/confirm-received` |  |  | DistributionResponse | Admin xác nhận nhà đầu tư đã nhận phần cua đang bị báo chưa nhận |
+| POST | `/api/admin/distributions/{orderNo}/uphold-not-received` |  |  | DistributionResponse | Admin kết luận nhà đầu tư chưa nhận được: trại đền bằng tiền |
+| POST | `/api/distributions/{orderNo}/compensation` |  |  | DistributionResponse | Trại lấy mã chuyển khoản đền mới khi mã cũ hết hạn |
+| POST | `/api/distributions/{orderNo}/hand-over` |  | { Photo?: IFormFile } | DistributionResponse | Trại ghi đã giao phần cua được chia, kèm ảnh tại điểm giao |
+| POST | `/api/distributions/{orderNo}/method` |  | DistributionMethodRequest | DistributionResponse | Nhà đầu tư chọn cách nhận cua được chia: tới trại, giao tận nơi hoặc người khác lấy thay |
+| POST | `/api/distributions/{orderNo}/missed` |  | { Photo?: IFormFile } | DistributionResponse | Trại tới điểm giao mà không ai nhận, kèm ảnh tại chỗ |
+| POST | `/api/distributions/{orderNo}/not-received` |  | DistributionNotReceivedRequest | DistributionResponse | Nhà đầu tư báo chưa nhận được phần cua (trong hạn) |
+| POST | `/api/distributions/{orderNo}/propose` |  | DistributionTimeRequest | DistributionResponse | Trại báo giờ giao phần cua được chia |
+| POST | `/api/distributions/{orderNo}/received` |  |  | DistributionResponse | Nhà đầu tư xác nhận đã nhận phần cua được chia |
+| POST | `/api/distributions/{orderNo}/reschedule` |  | DistributionTimeRequest | DistributionResponse | Nhà đầu tư đổi giờ nhận cua được chia (một lần) |
+| POST | `/api/distributions/{orderNo}/top-up` |  |  | DistributionResponse | Nhà đầu tư lấy mã mới cho khoản trả thêm đã hết hạn |
 
 ## Evidence
 
@@ -397,6 +415,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | GET | `/api/risk-disclosures/active` |  |  | RiskDisclosureResponse | UC11 — Bản công bố rủi ro đang hiệu lực (kèm thời điểm tôi đã xác nhận, nếu có) |
 | POST | `/api/batches/{code}/contributions` |  | ReserveContributionRequest | ContributionResponse | UC10 — Giữ chỗ góp vốn: cần đã eKYC + đã xác nhận rủi ro; không vượt max_capital |
 | POST | `/api/contributions/{id}/payment-requests` |  |  | PaymentRequestResponse | UC12 — Mã VietQR cho khoản đang giữ chỗ; gọi lại khi mã còn hạn thì trả đúng mã đó (200), không sinh mã mới |
+| POST | `/api/contributions/{id}/withdraw` |  |  |  | Rút lại khoản đã chuyển tiền mà người nuôi chưa ký sau 24 giờ; lập lệnh hoàn đủ 100% |
 | POST | `/api/risk-acknowledgements` |  | AcknowledgeRiskRequest | RiskAcknowledgementResponse | UC11 — Xác nhận đã đọc hết bản công bố rủi ro (scrolledToEnd phải là true) |
 
 ## FundingAdmin
@@ -666,6 +685,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/batches/{code}/production-logs/preview` | logDate |  | ProductionLogPreviewResponse | Xem trước dữ liệu ghi nhật ký chăm sóc của lô theo ngày |
 | GET | `/api/batches/{code}/production-logs` | From, To, Page, PageSize |  | PagedResultOfProductionLogResponse | Tra cứu nhật ký sản xuất theo lô |
 | GET | `/api/batches/{code}/production-thresholds` |  |  | ProductionThresholdState | Xem ngưỡng theo dõi sản xuất của lô |
 | GET | `/api/operators/me/production-batches` | Page, PageSize |  | PagedResultOfProductionBatchResponse | Liệt kê lô sản xuất của hộ nuôi |

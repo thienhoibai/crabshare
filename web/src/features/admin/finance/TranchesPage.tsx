@@ -89,7 +89,7 @@ function DecisionDialog({ tranche, action, onClose }: { tranche: DisbursementTra
         </OpNote>
       )}
       {spec.field && (
-        <Field label={spec.field} required hint="Từ 5 ký tự.">
+        <Field name="reason" label={spec.field} required hint="Từ 5 ký tự.">
           <TextArea rows={3} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
       )}

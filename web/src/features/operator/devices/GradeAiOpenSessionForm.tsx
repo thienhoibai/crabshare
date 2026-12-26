@@ -4,8 +4,8 @@ import type {
   BatchResponse, CrabUnitResponse, GradeAiLabelsRequest, GradeAiLabelsResponse,
   OpenSessionRequest, SessionResponse,
 } from '../../../shared/api/api.gen'
-import { http, errorMessage } from '../../../shared/api/http'
-import { Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
+import { http } from '../../../shared/api/http'
+import { ErrorNote, Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
 import { stockQuery, waitingStock } from '../../qc/manualGrading'
 import { LotName } from '../../../shared/lots/lots'
 
@@ -51,6 +51,7 @@ export function GradeAiOpenSessionForm({
     onSuccess: () => { void crabs.refetch() },
   })
   const open = useSend<SessionResponse, OpenSessionRequest>('post', '/api/measurement-sessions', {
+    quietError: true,
     onSuccess: (result) => {
       void crabs.refetch()
       onOpened(result.sessionNo)
@@ -269,7 +270,7 @@ export function GradeAiOpenSessionForm({
           </button>
         )}
       </div>
-      {!!(assign.error || open.error || jumpError) && <OpNote tone="danger">{errorMessage(jumpError ?? assign.error ?? open.error)}</OpNote>}
+      <ErrorNote error={jumpError ?? assign.error ?? open.error} />
     </div>
   )
 }

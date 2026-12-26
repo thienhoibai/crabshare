@@ -54,7 +54,7 @@ function ResolveDialog({ alert, onClose }: { alert: AlertResponse; onClose: () =
           />
         </div>
       )}
-      <Field label="Kết quả xử lý" required>
+      <Field name="note" label="Kết quả xử lý" required>
         <TextArea rows={3} maxLength={300} value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
     </OpConfirm>

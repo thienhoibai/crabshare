@@ -91,8 +91,8 @@ function VisitDialog({ mode, view: v, onClose }: { mode: 'replace' | 'reschedule
       )}
       {mode === 'reschedule' && (
         <>
-          <Field label="Ngày mới" required><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label="Khung giờ">
+          <Field name="date" label="Ngày mới" required><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field name="slotCode" label="Khung giờ">
             <Select value={slot} onChange={(e) => setSlot(e.target.value)}>
               <option value="">Điều phối khẩn, không theo khung</option>
               {SLOTS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
@@ -101,14 +101,14 @@ function VisitDialog({ mode, view: v, onClose }: { mode: 'replace' | 'reschedule
         </>
       )}
       {mode !== 'pause' && (
-        <Field label="Người kiểm">
+        <Field name="qcUserId" label="Người kiểm">
           <Select value={qc} onChange={(e) => setQc(e.target.value)}>
             <option value="">Hệ thống chọn người phù hợp</option>
             {(pool.data ?? []).map((q) => <option key={q.userId} value={q.userId}>{q.fullName}</option>)}
           </Select>
         </Field>
       )}
-      <Field label="Lý do" required><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
+      <Field name={mode === 'pause' ? 'note' : 'reason'} label="Lý do" required><TextArea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
     </OpConfirm>
   )
 }

@@ -48,7 +48,7 @@ export default function QuickAddPartnerDialog({ endpoint, roleType, title, confi
       })}
     >
       {note && <OpNote tone="info">{note}</OpNote>}
-      <Field label="Tên pháp lý" required>
+      <Field name="legalName" label="Tên pháp lý" required>
         <Input
           value={legalName}
           maxLength={200}
@@ -57,21 +57,21 @@ export default function QuickAddPartnerDialog({ endpoint, roleType, title, confi
           placeholder={isBuyer ? 'Vựa thu mua hải sản Minh Hải' : 'Vựa cua giống Rạch Gốc'}
         />
       </Field>
-      <Field label="Điện thoại" required>
+      <Field name="phone" label="Điện thoại" required>
         <Input type="tel" inputMode="tel" value={phone} maxLength={15} onChange={(e) => setPhone(e.target.value)} placeholder="09…" />
       </Field>
       <OpMore label="Tuỳ chọn thêm">
         <div className="op-form__row">
-          <Field label="Loại đối tác">
+          <Field name="partyType" label="Loại đối tác">
             <Select value={partyType} onChange={(e) => setPartyType(e.target.value)}>
               {options('partyType').map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </Select>
           </Field>
-          <Field label="Số đăng ký">
+          <Field name="registrationNo" label="Số đăng ký">
             <Input value={registrationNo} maxLength={30} onChange={(e) => setRegistrationNo(e.target.value)} />
           </Field>
         </div>
-        <Field label="Người đại diện">
+        <Field name="representative" label="Người đại diện">
           <Input value={representative} maxLength={150} onChange={(e) => setRepresentative(e.target.value)} />
         </Field>
       </OpMore>

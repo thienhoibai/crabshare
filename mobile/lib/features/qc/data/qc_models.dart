@@ -53,10 +53,12 @@ class QcTask {
     this.slotStartsAt,
     this.slotEndsAt,
     this.canRespond = false,
+    this.canDecline = false,
     this.canWithdraw = false,
     this.canSubmitReport = true,
     this.lateReasonRequired = false,
     this.blockedReason,
+    this.eligibleLiveBoxCount,
   });
   final int assignmentId;
   final String kind;
@@ -100,8 +102,9 @@ class QcTask {
   final DateTime? slotStartsAt;
   final DateTime? slotEndsAt;
 
-  /// Việc máy chủ đang cho làm với lần thăm trại: trả lời lời mời, báo bận, lập biên bản.
+  /// Việc máy chủ đang cho làm với lần thăm trại: trả lời lời mời, từ chối, báo bận, lập biên bản.
   final bool canRespond;
+  final bool canDecline;
   final bool canWithdraw;
   final bool canSubmitReport;
 
@@ -110,6 +113,9 @@ class QcTask {
 
   /// Vì sao chưa lập được biên bản hoặc không trả lời được nữa.
   final String? blockedReason;
+
+  /// Số hộp đang nuôi cua sống đủ điều kiện bốc mẫu thăm trại.
+  final int? eligibleLiveBoxCount;
 
   /// Lần thăm trại đã có ngày và khung; việc cũ giao tay không có.
   bool get isScheduledVisit => kind == QcKinds.visit && (scheduledDate ?? '').isNotEmpty && slotStartsAt != null;
@@ -122,10 +128,12 @@ class QcTask {
     slotStartsAt: dateOrNull(j, 'slotStartsAt'),
     slotEndsAt: dateOrNull(j, 'slotEndsAt'),
     canRespond: boolOf(j, 'canRespond'),
+    canDecline: boolOf(j, 'canDecline'),
     canWithdraw: boolOf(j, 'canWithdraw'),
     canSubmitReport: boolOf(j, 'canSubmit', true),
     lateReasonRequired: boolOf(j, 'lateReasonRequired'),
     blockedReason: strOrNull(j, 'blockedReason'),
+    eligibleLiveBoxCount: intOrNull(j, 'eligibleLiveBoxCount'),
     assignmentId: intOf(j, 'assignmentId'),
     kind: str(j, 'kind'),
     batchCode: str(j, 'batchCode'),

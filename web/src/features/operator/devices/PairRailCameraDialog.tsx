@@ -97,7 +97,7 @@ export default function PairRailCameraDialog({
       {racks.length === 0 ? (
         <OpNote tone="warn">Trại chưa có dàn kệ hộp nào. Hãy dựng kệ hộp trước khi gắn camera.</OpNote>
       ) : (
-        <Field
+        <Field name="rackCode"
           label="Chọn dàn gắn camera"
           required
           hint={selectedRack && !selectedRack.gridReady
@@ -115,7 +115,7 @@ export default function PairRailCameraDialog({
         </Field>
       )}
 
-      <Field
+      <Field name="pairingCode"
         label="Mã ghép nối từ Admin"
         required
         hint="Nhập mã gồm 8 ký tự do Admin cung cấp (ví dụ: K7M9-P2QX)."

@@ -4,7 +4,7 @@ import { useGet, useSend } from '../../shared/api/hooks'
 import { useSpecName } from '../../shared/api/useSizeName'
 import { errorMessage, http } from '../../shared/api/http'
 import type { ShipmentLineResponse } from '../../shared/api/api.gen'
-import { DecimalInput, Field, Input, formatDateTime, label, OpBtn, OpError, OpLoading, OpNote, OpTable, Select } from '../../shared/ui/console'
+import { ErrorNote, FormErrors, DecimalInput, Field, Input, formatDateTime, label, OpBtn, OpError, OpLoading, OpNote, OpTable, Select } from '../../shared/ui/console'
 import { shortCode } from '../../shared/lib/shortCode'
 
 type WeighedCrab = { crabCode: string; lineId: number; size: string | null; grade: string | null; weightG: number | null; measuredAt: string | null; source: string }
@@ -76,18 +76,18 @@ export function WeightReport({ shipmentNo, canReweigh, lossLimitPct }: { shipmen
         { key: 'src', header: 'Nguồn cân', cell: v => v.source },
       ]}/>}
       {canReweigh && <details><summary>Ghi lần cân lại từng con</summary>
-        <form className="op-form" onSubmit={e => { e.preventDefault(); if (netG) reweigh.mutate({ crabCode, netG, source, requestId }) }}>
-          <Field label="Con cua cân lại">
+        <form className="op-form" onSubmit={e => { e.preventDefault(); if (netG) reweigh.mutate({ crabCode, netG, source, requestId }) }}><FormErrors error={reweigh.error}>
+          <Field name="crabCode" label="Con cua cân lại">
             <Select required value={crabCode} onChange={e => { setCrabCode(e.target.value); setRequestId(crypto.randomUUID()) }}>
               <option value="">Chọn con cua</option>
               {data.crabs.map(c => <option key={c.crabCode} value={c.crabCode}>{[shortCode(c.crabCode), c.weightG != null && `${quantity.format(c.weightG)} g`].filter(Boolean).join(' · ')}</option>)}
             </Select>
           </Field>
-          <Field label="Khối lượng tịnh"><DecimalInput value={netG} unit="g" onChange={v => { setNetG(v); setRequestId(crypto.randomUUID()) }} /></Field>
-          <Field label="Nguồn cân"><Input value={source} maxLength={100} placeholder="Ví dụ: cân tại nơi nhận" onChange={e => { setSource(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
-          {reweigh.isError && <OpNote tone="danger">{errorMessage(reweigh.error)}</OpNote>}
+          <Field name="netG" label="Khối lượng tịnh"><DecimalInput value={netG} unit="g" onChange={v => { setNetG(v); setRequestId(crypto.randomUUID()) }} /></Field>
+          <Field name="source" label="Nguồn cân"><Input value={source} maxLength={100} placeholder="Ví dụ: cân tại nơi nhận" onChange={e => { setSource(e.target.value); setRequestId(crypto.randomUUID()) }} /></Field>
+          <ErrorNote error={reweigh.error} />
           <div><OpBtn sm type="submit" disabled={!crabCode || !netG || !source.trim() || reweigh.isPending}>Lưu lần cân</OpBtn></div>
-        </form>
+        </FormErrors></form>
       </details>}
       {error && <OpNote tone="danger">{error}</OpNote>}
       <div><OpBtn sm variant="ghost" disabled={pending} onClick={() => void download()}><Download size={16}/>{pending ? 'Đang tải…' : 'Tải Excel'}</OpBtn></div>

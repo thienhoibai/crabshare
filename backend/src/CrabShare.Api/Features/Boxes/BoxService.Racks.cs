@@ -120,7 +120,7 @@ public sealed partial class BoxService
             var closed = closedBySlot.GetValueOrDefault(s.SlotId);
             string phase;
             if (s.Status == "Maintenance") phase = "Maintenance";
-            else if (crab is not null) phase = crab.InventoryStatus is "Graded" or "Allocated" ? "Graded" : "Growing";
+            else if (crab is not null) phase = crab.InventoryStatus is "Graded" or "Allocated" ? crab.InventoryStatus : "Growing";
             else if (dead is not null) phase = "Dead";
             else if (closed?.LeaveReason == "Harvested" && (alloc is null || alloc.BatchId == closed.BatchId)) phase = "Harvested";
             else if (s.Status == "Occupied") phase = "Growing";

@@ -82,11 +82,16 @@ void main() {
         contractJson(),
         contractJson(id: 16, nextSigner: null, status: 'Draft'),
         contractJson(id: 18, nextSigner: 'Operator', status: 'InvestorSigned'),
+        contractJson(id: 19, nextSigner: 'Operator', status: 'InvestorSigned', awaitingPayment: true),
         contractJson(id: 17, nextSigner: 'Investor', status: 'Void'),
+        // Hết giờ giữ chỗ mà job chưa huỷ hợp đồng: máy chủ xếp vào nhóm chờ bên kia.
+        contractJson(id: 20, status: 'Draft')..['group'] = 'AwaitingOther',
+        // Không có nhóm thì coi như không có việc.
+        contractJson(id: 21, status: 'Draft')..remove('group'),
       ]);
     }));
     final contracts = await repo.mine();
-    expect(contracts.map((c) => c.waitsForMe), [true, true, false, false]);
+    expect(contracts.map((c) => c.waitsForMe), [true, true, false, false, false, false, false]);
     expect(contracts.first.amount, 5000000);
     expect(contracts.first.contractNo, 'HD-15');
   });
@@ -106,7 +111,7 @@ void main() {
       ..get('/api/investor/portfolio', portfolioPage([portfolioItem(), portfolioItem(code: 'CS-F1', frozen: false)]))
       ..get('/api/batches/CS-P1/decisions', [decisionJson()])
       ..get('/api/me/kyc', {'verificationStatus': 'Verified', 'verifiedAt': null, 'lastCheck': null})
-      ..get('/api/me/contracts', [contractJson(nextSigner: 'Operator')])
+      ..get('/api/me/contracts', [contractJson(nextSigner: 'Operator', status: 'InvestorSigned')])
       ..get('/api/me/settlements', [settlementSummaryJson(feedbackOpen: false)]);
     final container = ProviderContainer(overrides: [
       sessionProvider.overrideWith(TestSession.new),
