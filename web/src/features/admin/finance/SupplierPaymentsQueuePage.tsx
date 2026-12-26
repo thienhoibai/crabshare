@@ -15,6 +15,8 @@ import {
 } from '../../../shared/ui/console'
 import { adjustmentKindLabel, paymentReviewStatusLabel, proofKindLabel } from '../../operator/opA'
 import { Cell } from '../quality/shared'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 type Tab = 'payments' | 'adjustments'
 
@@ -59,7 +61,7 @@ function PaymentReviewDialog({ item, decision, onClose }: {
       title={decision === 'Verify'
         ? (isReport ? 'Xác nhận báo trả tổng' : 'Xác nhận chứng từ trả vựa')
         : (isReport ? 'Từ chối báo trả tổng' : 'Từ chối chứng từ trả vựa')}
-      sub={`${item.paymentNo} · ${item.supplierName} · Lô ${item.batchCode}`}
+      sub={<>Chứng từ {shortCode(item.paymentNo)} · {item.supplierName} · <LotName code={item.batchCode} /></>}
       confirmLabel={decision === 'Verify' ? 'Xác nhận đã trả' : 'Từ chối'}
       variant={decision === 'Verify' ? 'primary' : 'danger'}
       pending={send.isPending}
@@ -72,8 +74,8 @@ function PaymentReviewDialog({ item, decision, onClose }: {
         {
           label: isReport ? 'Phạm vi phân bổ' : 'Mã công nợ / Phiếu nhận',
           value: isReport
-            ? `${item.allocations?.length ?? 0} phiếu nhận (${item.poNo})`
-            : `${item.payableNo} · ${item.receiptNo}`,
+            ? `${item.allocations?.length ?? 0} phiếu nhận (${shortCode(item.poNo)})`
+            : `${shortCode(item.payableNo)} · ${shortCode(item.receiptNo)}`,
         },
         { label: 'Số tiền báo trả', value: formatVnd(item.amountVnd), total: true },
         { label: 'Còn lại trước duyệt', value: formatVnd(item.payableRemainingVnd) },
@@ -84,14 +86,14 @@ function PaymentReviewDialog({ item, decision, onClose }: {
           rows={item.allocations}
           rowKey={(a) => a.paymentId}
           columns={[
-            { key: 'rc', header: 'Phiếu nhận / Mã nợ', cell: (a) => <><b className="op-mono">{a.receiptNo}</b> · <span className="op-mono">{a.payableNo}</span></> },
+            { key: 'rc', header: 'Phiếu nhận và công nợ', cell: (a) => <>Phiếu <b className="op-mono">{shortCode(a.receiptNo)}</b> · Công nợ <span className="op-mono">{shortCode(a.payableNo)}</span></> },
             { key: 'amt', header: 'Phân bổ', num: true, cell: (a) => formatVnd(a.amountVnd) },
           ]}
         />
       )}
       {item.documentUrl && (
         <div className="op-inline" style={{ gap: 10 }}>
-          <AuthImage path={item.documentUrl} alt={`Chứng từ ${item.paymentNo}`} square />
+          <AuthImage path={item.documentUrl} alt={`Chứng từ ${shortCode(item.paymentNo)}`} square />
           <OpBtn
             type="button"
             sm
@@ -130,7 +132,7 @@ function AdjustmentReviewDialog({ item, decision, onClose }: {
   return (
     <OpConfirm
       title={decision === 'Approve' ? 'Duyệt điều chỉnh công nợ' : 'Từ chối điều chỉnh công nợ'}
-      sub={`${item.adjustmentNo} · ${adjustmentKindLabel(item.adjustmentKind)}`}
+      sub={`${shortCode(item.adjustmentNo)} · ${adjustmentKindLabel(item.adjustmentKind)}`}
       confirmLabel={decision === 'Approve' ? 'Duyệt điều chỉnh' : 'Từ chối'}
       variant={decision === 'Approve' ? 'primary' : 'danger'}
       pending={send.isPending}
@@ -140,14 +142,14 @@ function AdjustmentReviewDialog({ item, decision, onClose }: {
       onConfirm={() => send.mutate({ decision, note: note.trim() || null, rowVersion: item.rowVersion })}
     >
       <OpDl items={[
-        { label: 'Lô / Nhà cung cấp', value: `${item.batchCode} · ${item.supplierName}` },
+        { label: 'Lô / Nhà cung cấp', value: <><LotName code={item.batchCode} /> · {item.supplierName}</> },
         ...(item.afterDueDate ? [{ label: 'Gia hạn đến ngày', value: formatDate(item.afterDueDate) }] : []),
         ...(item.amountVnd ? [{ label: 'Số tiền điều chỉnh', value: formatVnd(item.amountVnd), total: true }] : []),
         { label: 'Lý do của trại', value: item.reason },
       ]} />
       {item.documentUrl && (
         <div className="op-inline" style={{ gap: 10 }}>
-          <AuthImage path={item.documentUrl} alt={`Chứng từ ${item.adjustmentNo}`} square />
+          <AuthImage path={item.documentUrl} alt={`Chứng từ ${shortCode(item.adjustmentNo)}`} square />
           <OpBtn
             type="button"
             sm
@@ -232,7 +234,7 @@ export default function SupplierPaymentsQueuePage() {
                           <Cell
                             main={(
                               <>
-                                <b>{r.batchCode}</b> · <span className="op-mono">{r.itemKind === 'Report' ? r.poNo : r.payableNo}</span>
+                                <b><LotName code={r.batchCode} /></b> · {r.itemKind === 'Report' ? 'Đơn mua' : 'Công nợ'} <span className="op-mono">{shortCode(r.itemKind === 'Report' ? r.poNo : r.payableNo)}</span>
                                 {r.itemKind === 'Report' && (
                                   <> <OpBadge tone="info">Báo trả tổng · {r.allocations?.length ?? 0} phiếu</OpBadge></>
                                 )}
@@ -242,7 +244,7 @@ export default function SupplierPaymentsQueuePage() {
                           />
                         ),
                       },
-                      { key: 'pm', header: 'Chứng từ', cell: (r) => <Cell main={<><b className="op-mono">{r.paymentNo}</b> · {proofKindLabel(r.proofKind)}</>} sub={`${r.paymentReference || 'Không mã GD'} · ${formatDateTime(r.paidAt)}`} /> },
+                      { key: 'pm', header: 'Chứng từ', cell: (r) => <Cell main={<><b className="op-mono">{shortCode(r.paymentNo)}</b> · {proofKindLabel(r.proofKind)}</>} sub={`${r.paymentReference || 'Không mã GD'} · ${formatDateTime(r.paidAt)}`} /> },
                       { key: 'amt', header: 'Số tiền', num: true, cell: (r) => <><b className="rd-num">{formatVnd(r.amountVnd)}</b><br /><small className="rd-muted">Nộp bởi {r.submittedByName}</small></> },
                       { key: 'st', header: 'Trạng thái', cell: (r) => <OpBadge tone={r.reviewStatus === 'Verified' ? 'ok' : r.reviewStatus === 'Rejected' ? 'danger' : 'info'}>{paymentReviewStatusLabel(r.reviewStatus)}</OpBadge> },
                       {
@@ -268,7 +270,7 @@ export default function SupplierPaymentsQueuePage() {
       ) : (
         <>
           <div className="op-toolbar">
-            <SearchBox key="adjustments" label="Tìm điều chỉnh công nợ" placeholder="Tên vựa, tên Lô, số tiền hoặc mã công nợ" value={q} onSearch={(term) => filters.set({ q: term })} />
+            <SearchBox key="adjustments" label="Tìm điều chỉnh công nợ" placeholder="Tên vựa, tên Lô hoặc số tiền" value={q} onSearch={(term) => filters.set({ q: term })} />
             <OpBtn sm variant={status === 'PendingReview' ? 'selected' : 'outline'} onClick={() => setStatus('PendingReview')}>Chờ duyệt</OpBtn>
             <OpBtn sm variant={status === 'Approved' ? 'selected' : 'outline'} onClick={() => setStatus('Approved')}>Đã duyệt</OpBtn>
             <OpBtn sm variant={status === 'Rejected' ? 'selected' : 'outline'} onClick={() => setStatus('Rejected')}>Từ chối</OpBtn>
@@ -284,7 +286,7 @@ export default function SupplierPaymentsQueuePage() {
                   rowKey={(r) => r.adjustmentId}
                   empty={filtered ? 'Không có đề nghị nào khớp' : 'Không có đề nghị điều chỉnh công nợ nào'}
                   columns={[
-                    { key: 'no', header: 'Lô & Vựa', cell: (r) => <Cell main={<><b>{r.batchCode}</b> · <span className="op-mono">{r.payableNo}</span></>} sub={r.supplierName} /> },
+                    { key: 'no', header: 'Lô & Vựa', cell: (r) => <Cell main={<><b><LotName code={r.batchCode} /></b> · Công nợ <span className="op-mono">{shortCode(r.payableNo)}</span></>} sub={r.supplierName} /> },
                     { key: 'kind', header: 'Đề nghị', cell: (r) => <Cell main={adjustmentKindLabel(r.adjustmentKind)} sub={r.reason} /> },
                     { key: 'val', header: 'Giá trị / Hạn mới', cell: (r) => r.afterDueDate ? formatDate(r.afterDueDate) : r.amountVnd ? formatVnd(r.amountVnd) : '—' },
                     { key: 'st', header: 'Trạng thái', cell: (r) => <OpBadge tone={r.reviewStatus === 'Approved' ? 'ok' : r.reviewStatus === 'Rejected' ? 'danger' : 'info'}>{paymentReviewStatusLabel(r.reviewStatus)}</OpBadge> },

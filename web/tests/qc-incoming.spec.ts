@@ -2,6 +2,7 @@
    Mỗi con: lấy số cân hoặc nhập từ cân ngoài rồi ghi. Máy chủ kết luận; con đạt được cấp mã cua nội bộ,
    con không đạt hỏi lại một lần rồi mới ghi. Người kiểm được phân tự bấm hoàn tất phiếu (POST …/complete).
    Mã cua nội bộ chỉ là mã chữ để tra trong hệ thống, không có tem hay QR cho từng con. */
+import { shortCode } from '../src/shared/lib/shortCode'
 import type { GoodsReceiptResponse, IncomingInspectionRequest, InspectionResponse } from '../src/shared/api/api.gen'
 import { expect, PNG, reply, signIn, test, type Api } from './support/app'
 import {
@@ -77,18 +78,18 @@ test('danh sách chỉ có phiếu nhận đang chờ tôi kiểm, bấm vào th
   await page.goto('/qc/incoming')
   const main = page.getByRole('main')
   await expect(main.getByRole('heading', { name: 'Kiểm đầu vào', level: 1 })).toBeVisible()
-  const row = main.getByRole('link', { name: new RegExp(receipt.receiptNo) })
-  await expect(row).toContainText(`Lô ${batchIncoming.batchCode} · ${batchIncoming.title}`)
+  const row = main.getByRole('link', { name: new RegExp(shortCode(receipt.receiptNo)) })
+  await expect(row).toContainText(`Lô ${batchIncoming.batchCode}`)
   await expect(row).toContainText('3 / 20 con')
   await expect(row).toContainText('Loại 1')
   // Phiếu người khác đã kiểm xong và việc của loại khác (buổi đo, thăm trại) không nằm ở đây.
-  await expect(main.getByText(receiptDone.receiptNo)).toHaveCount(0)
+  await expect(main.getByText(shortCode(receiptDone.receiptNo))).toHaveCount(0)
   await expect(main.getByText(batchGrading.batchCode)).toHaveCount(0)
   expect(api.calls.filter((c) => c.path.endsWith('/grading'))).toEqual([])
 
   await row.click()
   await expect(page).toHaveURL((url) => url.pathname + url.search === PAGE)
-  await expect(page.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
+  await expect(page.getByRole('heading', { name: shortCode(receipt.receiptNo), level: 1 })).toBeVisible()
 })
 
 test('không có phiếu nào chờ kiểm thì chỉ hiện một câu', async ({ page, api }) => {
@@ -103,8 +104,8 @@ test('không có phiếu nào chờ kiểm thì chỉ hiện một câu', async 
 test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đạt kèm mã cua nội bộ', async ({ page, api }) => {
   await page.goto(PAGE)
   const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
-  await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
+  await expect(main.getByRole('heading', { name: shortCode(receipt.receiptNo), level: 1 })).toBeVisible()
+  await expect(main.getByText(`Lô ${batchIncoming.title} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(main.getByText('Đang kiểm đầu vào')).toBeVisible()
   await expect(main.getByText('Đạt 2 / 20 con')).toBeVisible()
   await expect(main.getByText('Đã kiểm 3 · Loại 1')).toBeVisible()
@@ -119,7 +120,7 @@ test('phiếu đang kiểm hiện tiến độ, lô nguồn và các con đã đ
   await source.getByText('Chi tiết').click()
   await expect(valueOf(source, 'Quy cách thoả thuận')).toHaveText(order.agreedSpec)
   await expect(valueOf(source, 'Mã lô nguồn')).toHaveText(receipt.lotCode)
-  await expect(valueOf(source, 'Đơn mua nguồn')).toHaveText(receipt.poNo)
+  await expect(valueOf(source, 'Đơn mua nguồn')).toHaveText(shortCode(receipt.poNo))
   await expect(valueOf(source, 'Khối lượng tịnh đạt')).toHaveText('0,656 kg')
 
   // Cua đã đạt của đúng lô nguồn này, con nhận sau đứng trước; cua của phiếu trước không lẫn vào.
@@ -267,7 +268,7 @@ test('Lô cua gạch: không yêu cầu giới tính, chọn độ trưởng th�
   liveReceipt(api, receipt, 'RoeCrab')
   await page.goto(PAGE)
   const main = page.getByRole('main')
-  await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua gạch`)).toBeVisible()
+  await expect(main.getByText(`Lô ${batchIncoming.title} · Cua gạch`)).toBeVisible()
   await expect(main.getByRole('group', { name: 'Giới tính' })).toHaveCount(0)
   await main.getByRole('button', { name: 'Nhập tay từ cân ngoài' }).click()
 
@@ -346,7 +347,7 @@ test('hoàn tất khi còn con chưa kiểm: hộp xác nhận cảnh báo số 
   const main = page.getByRole('main')
   await main.getByRole('button', { name: 'Hoàn tất phiếu' }).click()
   const dialog = page.getByRole('dialog', { name: 'Hoàn tất phiếu' })
-  await expect(dialog).toContainText(receipt.receiptNo)
+  await expect(dialog).toContainText(shortCode(receipt.receiptNo))
   await expect(valueOf(dialog, 'Đạt')).toHaveText('2 con')
   await expect(valueOf(dialog, 'Loại')).toHaveText('1 con')
   await expect(valueOf(dialog, 'Còn thiếu')).toHaveText('18 con')
@@ -426,7 +427,7 @@ test('phiếu phân cho người kiểm khác thì chỉ xem, không có ô nh�
 test('mở phiếu không kèm mã Lô thì trang tự tra Lô qua việc đang chờ của tôi', async ({ page, api }) => {
   await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
-  await expect(main.getByText(`Lô ${batchIncoming.batchCode} · Cua thịt vỗ béo`)).toBeVisible()
+  await expect(main.getByText(`Lô ${batchIncoming.title} · Cua thịt vỗ béo`)).toBeVisible()
   await expect(valueOf(main.getByRole('complementary'), 'Nhà cung cấp')).toHaveText(order.supplierName)
   expect(api.sent('GET', `/api/batches/${batchIncoming.batchCode}/goods-receipts`)).toHaveLength(1)
 })
@@ -435,7 +436,7 @@ test('không tra được Lô của phiếu thì vẫn kiểm được, phần l
   api.get('/api/qc/tasks', [taskGrading])
   await page.goto(`/qc/incoming/${receipt.receiptNo}`)
   const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: receipt.receiptNo, level: 1 })).toBeVisible()
+  await expect(main.getByRole('heading', { name: shortCode(receipt.receiptNo), level: 1 })).toBeVisible()
   await expect(main.getByText('Phiếu nhận hàng', { exact: true })).toBeVisible()
   await expect(valueOf(main.getByRole('complementary'), 'Nhà cung cấp')).toHaveText('—')
   await expect(valueOf(main.getByRole('complementary'), 'Vùng xuất xứ')).toHaveText(receipt.originRegion)
@@ -454,17 +455,17 @@ test('số phiếu không tồn tại thì báo lỗi của máy chủ', async (
   await expect(page.getByRole('main').getByLabel('Khối lượng')).toHaveCount(0)
 })
 
-test('lô có lưu nuôi hiện số thứ tự #1, #2 theo phiếu và nhắc khi nhiều con đạt đang chờ xếp hộp', async ({ page, api }) => {
+test('lô có lưu nuôi hiện số thứ tự con theo phiếu và nhắc khi nhiều con đạt đang chờ xếp hộp', async ({ page, api }) => {
   api.get(`/api/batches/${batchIncoming.batchCode}`, { ...batchIncoming, hasHolding: true, holdingDays: 35 })
   await page.goto(PAGE)
   const main = page.getByRole('main')
 
   await expect(main.getByText(/Đang có 2 con đạt chưa xếp vào hộp/)).toBeVisible()
-  await expect(main.getByText(/đánh số #1, #2… theo thứ tự kiểm/)).toBeVisible()
+  await expect(main.getByText(/đánh số 1, 2… theo thứ tự kiểm/)).toBeVisible()
 
   await main.getByText('Cua đã đạt').click()
   const accepted = main.getByRole('group').filter({ hasText: 'Cua đã đạt' }).getByRole('listitem')
-  await expect(accepted).toHaveText([/^#2 · CU9H3W6P.*Chờ xếp hộp.*323,5 g/, /^#1 · CU4T7N2K.*Chờ xếp hộp.*331,5 g/])
+  await expect(accepted).toHaveText([/^Con 2 · CU9H3W6P.*Chờ xếp hộp.*323,5 g/, /^Con 1 · CU4T7N2K.*Chờ xếp hộp.*331,5 g/])
 })
 
 test('Lô CreditA1: QC kiểm con đổi ngay (replacesInspectionId) và hoàn tất có uninspected bắt buộc lý do chênh lệch', async ({ page, api }) => {

@@ -1,11 +1,12 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { Check, Download, FileSignature, Undo2 } from '../ui/icons'
-import type { ContractResponse } from '../api/api.gen'
+import type { CapitalConfirmationResponse, ContractResponse } from '../api/api.gen'
 import { formatDateTime, formatVnd } from '../lib/format'
 import { Checkbox, OpConfirm, OpFlow, OpKv, OpLoading, StatusBadge, type FlowStep } from '../ui/console/parts'
 import { OpBadge, OpBtn, OpMore, OpNote } from '../ui/console/ui'
 import { scanPending, useContractPdf } from './contractsApi'
 import './contracts.css'
+import { LotName } from '../lots/lots'
 
 /**
  * Việc của người xem khi là một bên ký: ký số ngay trên hệ thống (POST /api/contracts/{id}/sign).
@@ -76,10 +77,11 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       <OpNote tone="danger">{contract.legalNotice}</OpNote>
       <OpKv items={[
         { label: 'Số hợp đồng', value: <span className="op-mono">{contract.contractNo}</span> },
-        { label: 'Lô', value: <span className="op-mono">{contract.batchCode}</span> },
+        { label: 'Lô', value: <span><LotName code={contract.batchCode} /></span> },
         { label: 'Vốn góp', value: formatVnd(contract.amount) },
         { label: 'Trạng thái', value: waitingScan ? <OpBadge tone="info">Chờ duyệt</OpBadge> : <StatusBadge kind="contract" value={contract.status} /> },
       ]} />
+      {contract.capitalConfirmation && <CapitalAnnex c={contract.capitalConfirmation} />}
     </>
   )
 
@@ -178,7 +180,7 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
       {confirming && (
         <OpConfirm
           title={`Ký hợp đồng ${contract.contractNo}`}
-          sub={`Lô ${contract.batchCode} · vốn góp ${formatVnd(contract.amount)}`}
+          sub={<><LotName code={contract.batchCode} /> · vốn góp {formatVnd(contract.amount)}</>}
           confirmLabel="Ký hợp đồng"
           pending={signer.pending}
           onConfirm={signer.onSign}
@@ -191,6 +193,25 @@ export function ContractViewer({ contract, signer, pdfHeight = 480 }: {
         </OpConfirm>
       )}
     </div>
+  )
+}
+
+/** Phụ lục 3 của hợp đồng: file đã ký để trống bảng này vì lúc ký Lô chưa đóng gọi vốn, nên số liệu hiện ở đây. */
+function CapitalAnnex({ c }: { c: CapitalConfirmationResponse }) {
+  return (
+    <section className="ct-annex" aria-label="Phụ lục 3. Xác nhận chốt vốn">
+      <h3 className="ct-annex__title">Phụ lục 3. Xác nhận chốt vốn</h3>
+      <OpKv items={[
+        { label: 'Đóng gọi vốn lúc', value: formatDateTime(c.closedAt) },
+        { label: 'Vốn đã xác nhận của Lô', value: formatVnd(c.confirmedCapital) },
+        { label: 'Vốn góp của Bên B', value: formatVnd(c.amount) },
+        { label: 'Tỷ lệ vốn của Bên B', value: `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 4 }).format(c.sharePct)}%` },
+        ...(c.fundedQuantity === null ? [] : [{ label: 'Số con được cấp vốn', value: `${new Intl.NumberFormat('vi-VN').format(c.fundedQuantity)} con` }]),
+        { label: 'Phần vốn lẻ hoàn cho Bên B', value: formatVnd(c.oddRefund) },
+        { label: 'Kết quả', value: 'Lô mở' },
+      ]} />
+      <p className="rd-muted">Tính theo Điều 4 và Điều 5 của hợp đồng, không thay đổi điều khoản đã ký.</p>
+    </section>
   )
 }
 

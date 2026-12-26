@@ -9,6 +9,7 @@ import { usePaymentRequest } from '../../../shared/payments/paymentsApi'
 import { SimulatePaymentButton } from '../../../shared/payments/SimulatePaymentButton'
 import { VietQrBox } from '../../../shared/payments/VietQrBox'
 import { OpBtn, OpConfirm, OpLoading, OpMore, OpNote, OpPanel, errorMessage, formatVnd, toast, useSend } from '../../../shared/ui/console'
+import { LotName } from '../../../shared/lots/lots'
 
 export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPaid, onContract, onReserveAgain }: {
   reservation: ContributionResponse | null
@@ -99,7 +100,7 @@ export function PaymentStep({ reservation, paymentId, onPayment, onExpire, onPai
       {cancelling && reservation && (
         <OpConfirm
           title="Huỷ giữ chỗ"
-          sub={`${formatVnd(reservation.amount)} ở Lô ${reservation.batchCode}`}
+          sub={<>{formatVnd(reservation.amount)} ở <LotName code={reservation.batchCode} /></>}
           confirmLabel="Huỷ giữ chỗ"
           variant="danger"
           pending={cancel.isPending}

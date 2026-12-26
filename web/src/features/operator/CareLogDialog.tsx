@@ -7,6 +7,7 @@
 import { useState } from 'react'
 import type { ProductionLogPreviewResponse, ProductionLogRequest, ProductionLogResponse, WaterMetricPreview } from '../../shared/api/api.gen'
 import { DecimalInput, Field, OpBadge, OpConfirm, OpLoading, OpNote, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../shared/ui/console'
+import { LotName } from '../../shared/lots/lots'
 
 const fmtNum = (v: number | null | undefined, digits = 1) =>
   v === null || v === undefined ? '—' : v.toLocaleString('vi-VN', { minimumFractionDigits: digits, maximumFractionDigits: digits })
@@ -52,7 +53,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
     { retry: false },
   )
   const record = useSend<ProductionLogResponse, ProductionLogRequest>('post', `${api}/production-logs`, {
-    success: `Đã xác nhận chăm sóc Lô ${batchCode}.`,
+    success: 'Đã xác nhận chăm sóc của Lô.',
     onSuccess: onClose,
     quietError: true,
   })
@@ -89,7 +90,7 @@ export default function CareLogDialog({ batchCode, batchTitle, logDate, onClose 
   return (
     <OpConfirm
       title={logDate ? `Ghi bù nhật ký ${formatDate(logDate)}` : 'Nhật ký hôm nay'}
-      sub={batchTitle ?? batchCode}
+      sub={<LotName code={batchCode} title={batchTitle} />}
       confirmLabel="Xác nhận chăm sóc"
       pending={record.isPending}
       error={record.error ?? preview.error}

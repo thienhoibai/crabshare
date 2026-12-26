@@ -21,7 +21,7 @@ function serveBatch(api: Api, start: AdminBatch) {
 }
 
 const main = (page: Page) => page.getByRole('main')
-const row = (page: Page, batchCode: string) => page.getByRole('row').filter({ hasText: batchCode })
+const row = (page: Page, title: string) => page.getByRole('row').filter({ hasText: title })
 
 test.beforeEach(async ({ page, api }) => {
   mockAdmin(api)
@@ -34,7 +34,7 @@ test.describe('danh sách Lô', () => {
     await expect(page.getByRole('heading', { name: 'Duyệt và tạo Lô', level: 1 })).toBeVisible()
     await expect(page.getByRole('link', { name: 'Tạo Lô T hoặc A' })).toHaveAttribute('href', '/admin/batches/new')
 
-    const pending = row(page, code)
+    const pending = row(page, pendingBatch.title)
     await expect(pending).toContainText(pendingBatch.title)
     await expect(pending).toContainText('Cua gạch · HTX Đầm Dơi')
     await expect(pending.getByText('Lô P · góp vốn')).toBeVisible()
@@ -43,12 +43,12 @@ test.describe('danh sách Lô', () => {
     await expect(pending).toContainText(vnd(200_000_000))
 
     // Lô T không gọi vốn nên không có số vốn mục tiêu.
-    const trading = row(page, pendingTDetail.batch.batchCode)
+    const trading = row(page, pendingTDetail.batch.title)
     await expect(trading.getByText('Lô T · thương mại')).toBeVisible()
     await expect(trading).toContainText('400 con')
     await expect(trading).not.toContainText(/\d đ/)
 
-    const funding = row(page, fundingDetail.batch.batchCode)
+    const funding = row(page, fundingDetail.batch.title)
     await expect(funding.getByText('Đang gọi vốn', { exact: true })).toBeVisible()
     await expect(funding).toContainText(await shownDate(page, fundingDetail.batch.fundingDeadline!))
 
@@ -66,13 +66,13 @@ test.describe('danh sách Lô', () => {
 
     await page.getByLabel('Trạng thái').selectOption({ label: 'Chờ duyệt' })
     await expect(page).toHaveURL(/status=PendingApproval/)
-    await expect(row(page, fundingDetail.batch.batchCode)).toHaveCount(0)
+    await expect(row(page, fundingDetail.batch.title)).toHaveCount(0)
     await expect(page.getByRole('row')).toHaveCount(3)
 
     await page.getByLabel('Phương thức').selectOption({ label: 'Lô T · thương mại' })
     await expect(page).toHaveURL(/batchMode=T/)
     await expect(page.getByRole('row')).toHaveCount(2)
-    await expect(row(page, pendingTDetail.batch.batchCode)).toBeVisible()
+    await expect(row(page, pendingTDetail.batch.title)).toBeVisible()
     expect(api.sent('GET', '/api/admin/batches').at(-1)!.query).toEqual({ status: 'PendingApproval', batchMode: 'T', page: '1', pageSize: '20' })
 
     // Đang lọc thêm theo phương thức nên câu trống nói về bộ lọc, không nói hết Lô chờ duyệt.
@@ -113,7 +113,7 @@ test.describe('danh sách Lô', () => {
 
     down = false
     await page.getByRole('button', { name: 'Thử lại' }).click()
-    await expect(row(page, code)).toBeVisible()
+    await expect(row(page, pendingBatch.title)).toBeVisible()
     await expect(page.getByRole('alert')).toHaveCount(0)
   })
 })
@@ -122,7 +122,7 @@ test.describe('trang xét duyệt một Lô', () => {
   test('Lô P chờ duyệt: tóm tắt, điều khoản, chào giá, chi phí và mốc giải ngân dự tính', async ({ page, api }) => {
     await page.goto(`/admin/batches/${code}`)
     await expect(page.getByRole('heading', { name: pendingBatch.title, level: 1 })).toBeVisible()
-    await expect(page.getByText(`${code} · Cua gạch · HTX Đầm Dơi`)).toBeVisible()
+    await expect(page.getByText('Cua gạch · HTX Đầm Dơi')).toBeVisible()
     await expect(main(page).getByText('Lô P · góp vốn')).toBeVisible()
     await expect(main(page).getByText('Chờ duyệt', { exact: true })).toBeVisible()
 
@@ -191,7 +191,7 @@ test.describe('trang xét duyệt một Lô', () => {
     await page.goto(`/admin/batches/${code}`)
     await page.getByRole('button', { name: 'Duyệt', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Duyệt Lô' })
-    await expect(dialog).toContainText(`${code} · ${pendingBatch.title}`)
+    await expect(dialog).toContainText(pendingBatch.title)
     await expect(dialog).toContainText('Duyệt xong, chi phí, sản lượng, chào giá và giá sàn bị khoá.')
     const submit = dialog.getByRole('button', { name: 'Duyệt', exact: true })
 

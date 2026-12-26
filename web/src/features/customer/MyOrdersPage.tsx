@@ -8,6 +8,7 @@ import {
 import { useSpecName } from '../../shared/api/useSizeName'
 import { CustomerTasks } from './CustomerTasks'
 import { customerOrderStatus, depositHoldExpired, depositState, resalePaymentLabel, nextTranche, orderHref, useMyOrders, useOpenOrders } from './customerData'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Filter = 'open' | 'closed' | 'all'
 const STATES = { open: 'Open', closed: 'Closed', all: '' } as const
@@ -33,14 +34,14 @@ function OrderRow({ order }: { order: PreorderResponse }) {
   // Đơn đóng sau khi đã nhận cua: cọc đã trừ vào tiền hàng, chỉ phần chưa dùng (nếu có) mới mất.
   const lost = order.status === 'Forfeited' ? order.cancellationDepositLoss ?? order.depositAmount : null
   const money = order.unpaidDebt ? { title: 'Còn nợ', value: order.unpaidDebt }
-    : lost ? { title: DEPOSIT_TITLE.Forfeited, value: lost }
+    : lost ? { title: order.isPrepaidResale || order.depositRatePct >= 100 ? 'Tiền bị trừ' : DEPOSIT_TITLE.Forfeited, value: lost }
       : { title: lost === null && deposit ? DEPOSIT_TITLE[deposit] : 'Tiền cọc', value: order.depositAmount }
   const direct = order.isPrepaidResale
   const customStatus = expired ? 'Hết hạn đặt cọc' : customerOrderStatus(order)
   const status = customStatus ?? label('order', order.status)
   return (
     <li>
-      <a className="customer-order-row" href={orderHref(order.orderNo)} aria-label={`Xem đơn ${order.orderNo}, ${status}`}>
+      <a className="customer-order-row" href={orderHref(order.orderNo)} aria-label={`Xem đơn ${shortCode(order.orderNo)}, ${status}`}>
         {/* Dòng đầu là hàng khách mua và số lượng; dưới là tên Lô và nơi giao (không hiện mã Lô); một nhãn trạng thái, mã đơn để nhỏ cạnh nhãn. */}
         <div className="customer-order-row__head">
           {order.lines.length > 0 ? (
@@ -52,11 +53,11 @@ function OrderRow({ order }: { order: PreorderResponse }) {
           {order.deliveryAddress && <small><span>Giao tới</span> {order.deliveryAddress}</small>}
           <div className="customer-order-row__state">
             {customStatus ? <OpBadge tone={order.unpaidDebt ? 'danger' : direct && order.status === 'Confirmed' ? 'info' : 'mute'}>{status}</OpBadge> : <StatusBadge kind="order" value={order.status} />}
-            <small>{direct ? 'Mua trực tiếp' : order.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Mã đơn {order.orderNo}</small>
+            <small>{direct ? 'Mua trực tiếp' : order.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Mã đơn {shortCode(order.orderNo)}</small>
           </div>
         </div>
         <dl className="customer-order-row__facts">
-          <div><dt>{direct ? 'Giá sau giảm 20%' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
+          <div><dt>{direct ? 'Tổng tiền' : 'Tạm tính'}</dt><dd><Money value={order.estimatedValue} /></dd></div>
           {direct ? (
             <div><dt>Thanh toán</dt><dd>{resalePaymentLabel(order)}</dd></div>
           ) : (
@@ -111,7 +112,7 @@ export function OrdersBoard({ empty, batchCode }: { empty: ReactNode; batchCode?
               />
               {!batchCode && (
                 <div className="op-toolbar">
-                  <SearchBox label="Tìm đơn" placeholder="Tên Lô, tên trại hoặc mã đơn" value={q} onSearch={(term) => filters.set({ q: term })} />
+                  <SearchBox label="Tìm đơn" placeholder="Tên Lô, tên trại" value={q} onSearch={(term) => filters.set({ q: term })} />
                   <DateRange label="Ngày đặt" from={from} to={to} onChange={filters.set} />
                   {filtered && <OpBtn variant="ghost" sm onClick={() => filters.set({ q: null, from: null, to: null })}>Bỏ lọc</OpBtn>}
                 </div>

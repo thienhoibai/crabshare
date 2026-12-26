@@ -577,10 +577,10 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                 if (visits.BlockingAnomaly is { } anomaly)
                 {
                     var anomMsg = anomaly.Expected is { } exp && anomaly.CrabsSeen > 0
-                        ? $"QC ghi nhận {anomaly.CrabsSeen}/{exp} hộp có cua ({anomaly.ReportNo}), cần xác minh {exp - anomaly.CrabsSeen} hộp."
+                        ? $"QC ghi nhận {anomaly.CrabsSeen}/{exp} hộp có cua, cần xác minh {exp - anomaly.CrabsSeen} hộp."
                         : visits.ValidVisitAt is null
-                            ? $"Biên bản thăm trại gần nhất ({anomaly.ReportNo}) ghi nhận bất thường (0 con); cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ."
-                            : $"Biên bản thăm trại gần nhất ({anomaly.ReportNo}) ghi nhận bất thường; cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
+                            ? "Biên bản thăm trại gần nhất ghi nhận bất thường (0 con); cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ."
+                            : "Biên bản thăm trại gần nhất ghi nhận bất thường; cần kiểm tra và lập lại biên bản đạt trước khi mở mốc giữa vụ.";
                     return new GateResult("tranche.site_visit_anomaly", anomMsg, "Qc", Payables: payables, M1InstructionStatus: m1Status);
                 }
                 if (visits.ValidVisitAt is null)

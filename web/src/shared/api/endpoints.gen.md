@@ -153,6 +153,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/capital-policies` | crabType |  |  | Chính sách giải ngân và định mức theo từng loại cua (BR-218, V091) |
 | GET | `/api/batches/cost-norms` |  |  | CostNormConfigResponse | Định mức chi phí sản xuất (thức ăn, điện nước RAS) và ngưỡng cảnh báo hiện hành (BR-217) |
+| GET | `/api/batches/names` |  |  | LotNameResponse[] | Tên các Lô người gọi được biết, để màn hình gọi Lô bằng tên thay cho mã |
 | GET | `/api/batches/{code}/supplier-agreement-proof/{docId}/file` |  |  |  | Tải tệp chứng từ thoả thuận nhà cung cấp (chỉ hộ nuôi và Admin) |
 | GET | `/api/batches/{code}` |  |  |  | Xem thông tin lô theo mã |
 | GET | `/api/batches` | Scope, CrabType, BatchMode, Latitude, Longitude, Q, Page, PageSize |  | PagedResultOfExploreBatchResponse | WF-03/04 — Lô đang gọi vốn hoặc nhận đặt trước (BR-056, BR-084) |
@@ -331,13 +332,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 |---|---|---|---|---|---|
 | GET | `/api/batches/{code}/direct-sales` |  |  | DirectSaleResponse[] | Xem các đơn bán trực tiếp của lô |
 | GET | `/api/batches/{code}/sellable-crabs` |  |  | SellableCrab[] | Cua đã duyệt hạng còn trong tồn, chưa phân bổ |
-| GET | `/api/batches/{code}/selling-permissions` |  |  | SellingPermissionSummary | Quyền mở bán hiện tại của Lô (bao tiêu / sỉ / bán ngoài sàn) |
+| GET | `/api/batches/{code}/selling-permissions` |  |  | SellingPermissionSummary | Quyền mở bán hiện tại của Lô (bao tiêu / sỉ) |
 | GET | `/api/direct-sales/{orderNo}` |  |  | DirectSaleResponse | Xem chi tiết đơn bán trực tiếp |
+| POST | `/api/admin/direct-sales/{orderNo}/cancel` |  | CancelDirectSaleRequest | DirectSaleResponse | Admin đóng đơn bán trực tiếp cũ còn chưa thu tiền |
 | POST | `/api/admin/direct-sales/{orderNo}/reconcile` |  | AdminReconcileDirectSaleRequest | DirectSaleResponse | Admin đối soát hoá đơn bán ngoài bị lệch tiền hoặc chờ kiểm chứng |
-| POST | `/api/batches/{code}/final-order` |  | FinalOrderRequest | DirectSaleResponse | Đơn hàng cuối cho bên cam kết thu mua, đơn giá không dưới giá sàn (BR-179 – BR-181) |
-| POST | `/api/batches/{code}/invoiced-sales` |  | InvoicedSaleRequest | DirectSaleResponse | Đơn có hoá đơn: dưới chuẩn, bán lại do mất cọc, phần dư (BR-169, BR-177, BR-182) |
-| POST | `/api/direct-sales/{orderNo}/cancel` |  | CancelDirectSaleRequest | DirectSaleResponse | Huỷ đơn chưa thu tiền; với đơn hàng cuối là ghi bên cam kết không mua (BR-182) |
-| POST | `/api/direct-sales/{orderNo}/delivery-evidence` |  | RecordDeliveryEvidenceRequest | DirectSaleResponse | Bổ sung bằng chứng bàn giao/cân cho hoá đơn bán ngoài |
 
 ## Disbursements
 
@@ -349,6 +347,25 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/admin/tranches/{id}/need-explanation` |  | TrancheDecisionRequest | TrancheResponse | Yêu cầu người nuôi giải trình trong 72 giờ (TL-03 §6.4) |
 | POST | `/api/admin/tranches/{id}/release` |  |  | TrancheResponse | Duyệt giải ngân → lệnh chi Disbursement (Created) tới tài khoản nhận tiền của hộ nuôi |
 | POST | `/api/batches/{code}/tranches/{no}/request` |  | TrancheRequestPayload | null | TrancheResponse | UC18 — Chủ hộ nuôi xin giải ngân đợt no; điều kiện mốc chưa đạt → 422 tranche.not_eligible |
+
+## Distributions
+
+| Method | Path | Query | Body | Trả về | Ghi chú |
+|---|---|---|---|---|---|
+| GET | `/api/batches/{batchCode}/distributions` |  |  | DistributionResponse[] | Cua còn lại đã chia cho nhà đầu tư của Lô (trại, Admin) |
+| GET | `/api/distributions/{orderNo}/photos/{which}` |  |  |  | Ảnh tại điểm giao: handover, missed-1, missed-2 |
+| GET | `/api/me/distributions` |  |  | DistributionResponse[] | Phần cua được chia của nhà đầu tư đang đăng nhập |
+| POST | `/api/admin/distributions/{orderNo}/confirm-received` |  |  | DistributionResponse | Admin xác nhận nhà đầu tư đã nhận phần cua đang bị báo chưa nhận |
+| POST | `/api/admin/distributions/{orderNo}/uphold-not-received` |  |  | DistributionResponse | Admin kết luận nhà đầu tư chưa nhận được: trại đền bằng tiền |
+| POST | `/api/distributions/{orderNo}/compensation` |  |  | DistributionResponse | Trại lấy mã chuyển khoản đền mới khi mã cũ hết hạn |
+| POST | `/api/distributions/{orderNo}/hand-over` |  | { Photo?: IFormFile } | DistributionResponse | Trại ghi đã giao phần cua được chia, kèm ảnh tại điểm giao |
+| POST | `/api/distributions/{orderNo}/method` |  | DistributionMethodRequest | DistributionResponse | Nhà đầu tư chọn cách nhận cua được chia: tới trại, giao tận nơi hoặc người khác lấy thay |
+| POST | `/api/distributions/{orderNo}/missed` |  | { Photo?: IFormFile } | DistributionResponse | Trại tới điểm giao mà không ai nhận, kèm ảnh tại chỗ |
+| POST | `/api/distributions/{orderNo}/not-received` |  | DistributionNotReceivedRequest | DistributionResponse | Nhà đầu tư báo chưa nhận được phần cua (trong hạn) |
+| POST | `/api/distributions/{orderNo}/propose` |  | DistributionTimeRequest | DistributionResponse | Trại báo giờ giao phần cua được chia |
+| POST | `/api/distributions/{orderNo}/received` |  |  | DistributionResponse | Nhà đầu tư xác nhận đã nhận phần cua được chia |
+| POST | `/api/distributions/{orderNo}/reschedule` |  | DistributionTimeRequest | DistributionResponse | Nhà đầu tư đổi giờ nhận cua được chia (một lần) |
+| POST | `/api/distributions/{orderNo}/top-up` |  |  | DistributionResponse | Nhà đầu tư lấy mã mới cho khoản trả thêm đã hết hạn |
 
 ## Evidence
 

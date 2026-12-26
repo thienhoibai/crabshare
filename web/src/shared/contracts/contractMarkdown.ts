@@ -43,6 +43,7 @@ const FIELD_LABELS: Record<string, string> = {
   'operator.tax_code': 'Mã số thuế',
   'operator.farm_address': 'Địa chỉ trại nuôi',
   'operator.representative': 'Người đại diện',
+  'operator.phone': 'Điện thoại trại nuôi',
   'operator.payout_account': 'Tài khoản nhận giải ngân',
   'batch.batch_code': 'Mã Lô',
   'batch.title': 'Tên Lô',

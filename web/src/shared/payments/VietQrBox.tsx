@@ -9,6 +9,7 @@ import { formatDateTime, formatVnd } from '../lib/format'
 import { useCountdown } from '../ui/kit/kit'
 import { usePaymentMethods, useVnPayCheckout, type PaymentStatus } from './paymentsApi'
 import './vietqr.css'
+import { LotName } from '../lots/lots'
 
 /** Vừa với cả PaymentRequest (API thanh toán) lẫn OrderPayment của trang xác nhận đơn hàng. */
 export interface VietQrInfo {
@@ -137,7 +138,7 @@ function ManualTransfer({ payment, label = 'Không quét được mã? Chuyển 
         </p>
         <dl className="vq-manual__list">
           {payment.providerName && <><dt>Đơn vị giữ tài khoản</dt><dd>{payment.providerName}</dd></>}
-          {payment.batchCode && <><dt>Tài khoản của</dt><dd>Lô {payment.batchCode}</dd></>}
+          {payment.batchCode && <><dt>Tài khoản của</dt><dd><LotName code={payment.batchCode} /></dd></>}
           <dt>Số tài khoản</dt><dd><CopyText value={payment.accountNo} label="số tài khoản" /></dd>
           <dt>Số tiền</dt><dd><CopyText value={String(payment.amount)} display={formatVnd(payment.amount)} label="số tiền" /></dd>
           <dt>Nội dung</dt><dd><CopyText value={payment.referenceCode} label="nội dung chuyển khoản" /></dd>

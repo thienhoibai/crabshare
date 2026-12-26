@@ -18,6 +18,8 @@ import { Group, QcLocationCard } from './parts'
 import { IncomingGradeAiHistory, type IncomingAssessments } from './IncomingGradeAiPanel'
 import { num, useBatchHead, useIncomingReceipts, useMyId, useQcTasks } from './qc'
 import { crabReceiptOrder } from '../../shared/lib/crabOrder'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 /** Năm điều kiện của DTO, mặc định đạt. ok: chữ khi đạt, bad: chữ khi không đạt. */
 const CHECKS = [
@@ -258,14 +260,14 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
           <div className="op-stack qc-intake-page">
             <OpHeading
               crumb={<OpBack href="/qc/incoming"><ArrowLeft size={16} /> Kiểm đầu vào</OpBack>}
-              eyebrow={[batchCode && `Lô ${batchCode}`, batch.data && label('crabType', batch.data.crabType)].filter(Boolean).join(' · ') || 'Phiếu nhận hàng'}
-              title={r.receiptNo}
+              eyebrow={batchCode ? <><LotName code={batchCode} title={batch.data?.title} />{batch.data && ` · ${label('crabType', batch.data.crabType)}`}</> : 'Phiếu nhận hàng'}
+              title={`Phiếu nhận hàng ${shortCode(r.receiptNo)}`}
               action={<>
                 {openOnSite && mine && !inspect.isError && last && (
                   <span className="qc-intake-last" role="status">
                     <OpBadge tone={last.conclusion === 'Accepted' ? 'ok' : 'danger'}>
                       {last.conclusion === 'Accepted'
-                        ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{last.crabCode}</b>{lastSeq ? ` (#${lastSeq})` : ''}</>
+                        ? <>Đạt · {num(last.weightG, 1)} g · <b className="op-mono">{shortCode(last.crabCode)}</b>{lastSeq ? ` (con ${lastSeq})` : ''}</>
                         : <>Loại · {num(last.weightG, 1)} g · {last.rejectReason}</>}
                     </OpBadge>
                     {hasHolding && last.conclusion === 'Accepted' && last.crabCode && (() => {
@@ -304,7 +306,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 )}
                 {openOnSite && hasHolding && waitingToBox >= 2 && (
                   <OpNote tone="info">
-                    Đang có <b>{waitingToBox} con</b> đạt chưa xếp vào hộp — nên xếp theo từng con hoặc đánh số <b>#1, #2…</b> theo thứ tự kiểm để không nhầm khi thả hộp.
+                    Đang có <b>{waitingToBox} con</b> đạt chưa xếp vào hộp — nên xếp theo từng con hoặc đánh số <b>1, 2…</b> theo thứ tự kiểm để không nhầm khi thả hộp.
                   </OpNote>
                 )}
                 {openOnSite && mine && left > 0 && (
@@ -399,8 +401,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                               >
                                 <div className="op-stack" style={{ gap: 6, flex: '1 1 240px' }}>
                                   <div className="op-inline" style={{ flexWrap: 'wrap', gap: 6 }}>
-                                    <b>#{idx + 1}</b>
-                                    {item.crabCode && <b className="op-mono">{item.crabCode}</b>}
+                                    <b>Con {idx + 1}</b>
+                                    {item.crabCode && <b className="op-mono">{shortCode(item.crabCode)}</b>}
                                     <StatusBadge kind="inspection" value={item.conclusion} />
                                     <OpBadge tone={item.hasGradeAiWeight ? 'ok' : 'info'}>
                                       {item.hasGradeAiWeight ? 'Cân GradeAI' : 'Cân ngoài'}
@@ -426,7 +428,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                                 {item.intakeEvidenceId ? (
                                   <AuthImage
                                     path={`/api/goods-receipts/${encodeURIComponent(r.receiptNo)}/evidence/${item.intakeEvidenceId}/image`}
-                                    alt={`Ảnh kiểm con #${idx + 1}`}
+                                    alt={`Ảnh kiểm con ${idx + 1}`}
                                     square
                                   />
                                 ) : null}
@@ -514,7 +516,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                         const seq = orderByCode.get(c.crabCode)
                         return (
                           <li key={c.crabCode}>
-                            <span>{seq ? <b>#{seq} · </b> : null}<b className="op-mono">{c.crabCode}</b></span>
+                            <span>{seq ? <b>Con {seq} · </b> : null}<b className="op-mono">{shortCode(c.crabCode)}</b></span>
                             <span className="qc-lines__end">
                               {hasHolding && (c.currentSlotCode
                                 ? <OpBadge tone="ok">Hộp {c.currentSlotCode}</OpBadge>
@@ -560,8 +562,8 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 <OpMore label="Chi tiết">
                   <OpKv items={[
                     ...(po?.agreedSpec ? [{ label: 'Quy cách thoả thuận', value: po.agreedSpec }] : []),
-                    { label: 'Mã lô nguồn', value: <span className="op-mono">{r.lotCode}</span> },
-                    { label: 'Đơn mua nguồn', value: <span className="op-mono">{r.poNo}</span> },
+                    { label: 'Mã lô nguồn', value: <span className="op-mono">{shortCode(r.lotCode)}</span> },
+                    { label: 'Đơn mua nguồn', value: <span className="op-mono">{shortCode(r.poNo)}</span> },
                     { label: 'Nhận lúc', value: formatDateTime(r.receivedAt) },
                     { label: 'Kiểm xong lúc', value: formatDateTime(r.completedAt) },
                     { label: 'Khối lượng tịnh đạt', value: `${num(((r.acceptedWeightExactG && r.acceptedWeightExactG > 0 ? r.acceptedWeightExactG : r.acceptedWeightG) ?? 0) / 1000, 3)} kg` },
@@ -593,7 +595,7 @@ function IncomingReceipt({ receiptNo }: { receiptNo: string }) {
                 {completing && (
               <OpConfirm
                 title="Hoàn tất phiếu"
-                sub={r.receiptNo}
+                sub={shortCode(r.receiptNo)}
                 confirmLabel={batch.data?.sourcingPolicy === 'CreditA1' && r.acceptedCount > 0 && left > 0 ? `Hoàn tất ${r.acceptedCount} con để nhận sau` : 'Hoàn tất'}
                 pending={complete.isPending}
                 error={complete.error}

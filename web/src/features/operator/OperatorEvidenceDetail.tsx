@@ -10,6 +10,7 @@ import {
 } from '../../shared/ui/console'
 import BoxPhotoForm from './BoxPhotoForm'
 import { verdictLabel } from './opA'
+import { LotName } from '../../shared/lots/lots'
 
 function ExplanationForm({ item }: { item: OperatorEvidenceItem }) {
   const [text, setText] = useState(item.explanation ?? '')
@@ -60,7 +61,7 @@ export default function OperatorEvidenceDetail() {
     <>
       <OpHeading
         crumb={<OpBack href="/operator/evidence"><ArrowLeft size={16} /> Bằng chứng</OpBack>}
-        title={evidence.data ? `Hộp ${evidence.data.slotCode ?? '—'} · Lô ${evidence.data.batchCode}` : 'Ảnh bằng chứng'}
+        title={evidence.data ? <>Hộp {evidence.data.slotCode ?? '—'} · <LotName code={evidence.data.batchCode} /></> : 'Ảnh bằng chứng'}
         action={evidence.data ? <StatusBadge kind="evidence" value={evidence.data.reviewStatus} /> : undefined}
       />
       {!valid ? <OpNote tone="danger">Đường dẫn không đúng.</OpNote> : (
@@ -69,7 +70,7 @@ export default function OperatorEvidenceDetail() {
             <div className="op-split">
               <div>
                 <OpPanel>
-                  <AuthImage path={`/api/operators/me/evidence/${e.id}/image`} alt={`Ảnh hộp ${e.slotCode ?? ''} của Lô ${e.batchCode}`} />
+                  <AuthImage path={`/api/operators/me/evidence/${e.id}/image`} alt={`Ảnh hộp ${e.slotCode ?? ''}`} />
                   <OpMore label="Thông tin ảnh">
                     <OpKv items={[
                       { label: 'Giờ chụp', value: formatDateTime(e.capturedAt) },

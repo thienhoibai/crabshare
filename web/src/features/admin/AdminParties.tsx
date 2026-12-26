@@ -97,7 +97,6 @@ export default function AdminParties() {
                 empty="Không có đối tác nào khớp bộ lọc"
                 onRowClick={(p) => navigate(`/admin/parties/${p.partyId}`)}
                 columns={[
-                  { key: 'code', header: 'Mã đối tác', cell: (p) => <span className="op-mono">{p.partyCode}</span> },
                   { key: 'name', header: 'Tên pháp lý', cell: (p) => <><b>{p.legalName}</b><br /><small className="rd-muted">{label('partyType', p.partyType)}</small></> },
                   { key: 'verify', header: 'Xác minh', cell: (p) => <StatusBadge kind="verification" value={p.verificationStatus} /> },
                   {

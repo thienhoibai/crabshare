@@ -38,7 +38,6 @@ import {
   type KvItem,
 } from '../../../../shared/ui/console'
 import { settlementBasisLabel } from '../../opA'
-import { useDirectSale } from '../../sales/useDirectSale'
 import FarmVisitCard from '../../../../shared/qc/FarmVisitCard'
 import type { BatchTabProps } from '../types'
 
@@ -106,7 +105,6 @@ function nextStep(b: BatchResponse): Next {
         stage: 4,
         links: [
           { tab: 'deliveries', text: 'Giao hàng' },
-          { tab: 'sales', text: 'Bán có hoá đơn' },
         ],
       }
     case 'ClosingNoStock':
@@ -160,10 +158,7 @@ export default function OverviewTab({ code, batch: b }: BatchTabProps) {
   })
   const p = progress.data
   const plan = b.costPlan
-  const step = nextStep(b)
-  // Nút "Bán có hoá đơn" chỉ hiện khi Lô có lý do lập đơn; bình thường khách tự đặt trên trang mua sỉ.
-  const direct = useDirectSale(code, b, step.links.some((l) => l.tab === 'sales'))
-  const next = { ...step, links: step.links.filter((l) => l.tab !== 'sales' || direct.canInvoice || direct.canFinal) }
+  const next = nextStep(b)
   const problem =
     b.status === 'Cancelled'
       ? b.cancelReason

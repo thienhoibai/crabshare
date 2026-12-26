@@ -5,7 +5,7 @@
 ## Bảng
 | Bảng | Cột / trạng thái cần nhớ |
 |---|---|
-| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V071 là `CT-2026-03` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-03.md`); `CT-2026-01`, `CT-2026-02` chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
+| `contract_record` (`record_type = Template`, V048) | mẫu đang `Active`: từ V122 là `CT-2026-09` (24 điều, 4 phụ lục, nội dung `database/reference/contract-template-CT-2026-09.md`); các mẫu trước chuyển `Retired`, hợp đồng cũ vẫn đọc được mẫu của mình |
 | `investment_contract` | một hợp đồng cho một `contribution` (unique) · `status`: `Draft` → `OperatorSigned` hoặc `InvestorSigned` (V075) → `FullySigned`; `Void` · `signing_method`: `DigitalSignature`, `OfflineUpload` · `draft_hash`, `final_hash`, `final_file_uri` |
 | `contract_signature` | bên nào ký trước cũng được; `signing_order` là ô ký (`Operator` = 1, `Investor` = 2), thứ tự ký thật xem `signed_at` · `signed_hash` = mã băm file sau chữ ký đó, file hiện hành là chữ ký mới nhất |
 
@@ -38,6 +38,11 @@ Cách làm:
 | GET | `/api/admin/batches/{code}/contracts` | PlatformAdmin | Kho hợp đồng của một lô |
 
 Test `ContractDatabaseTests.Admin_uploads_offline_signed_scan_and_investor_sees_only_own_contracts`.
+
+## CT-2026-09 (V122)
+- Bên B in thêm địa chỉ liên hệ (địa điểm mặc định trong sổ địa chỉ của nhà đầu tư), điện thoại, 4 số cuối giấy tờ trong hồ sơ đối tác. Chưa khai địa chỉ thì bước Số tiền góp nhắc trước khi giữ chỗ.
+- Phụ lục 3 trong PDF để trống vì lúc ký chưa đóng gọi vốn. Lô mở rồi thì `ContractResponse.capitalConfirmation` trả số liệu và `ContractViewer` hiện bảng; file đã ký không đổi.
+- Căn cứ pháp lý và bản Word để trình bày: `docs/reference/can-cu-hop-dong.md`.
 
 ## Quy tắc phải giữ
 - Bên nào ký trước cũng được; một bên không ký hai lần (409 `contract.already_signed`, index `ux_signature_role`).

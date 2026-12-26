@@ -21,8 +21,13 @@ import { InvoiceTable, ShipmentCard } from './OrderShipments'
 import { PayBox } from './PayBox'
 import { HarvestNoticeNote } from '../../shared/harvest/HarvestNotice'
 import { TrancheEditor, earliestDeliveryDate, splitProblem, toTrancheRequests, type SplitLine, type TrancheDraft } from './TrancheEditor'
+import { LotName } from '../../shared/lots/lots'
+import { shortCode } from '../../shared/lib/shortCode'
 
 type Tab = 'order' | 'ship' | 'invoice' | 'after'
+
+/** Đơn trả trước 100% (đợt giảm giá, mua lại cua mất cọc): đổi ý chỉ mất một phần, phần còn lại được hoàn. */
+const prepaid = (o: PreorderResponse) => o.isPrepaidResale || o.depositRatePct >= 100
 
 /** Hậu quả của việc huỷ đơn theo trạng thái, hiện trong hộp xác nhận. */
 function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 'danger'; confirm: string } {
@@ -32,6 +37,9 @@ function cancelConsequence(o: PreorderResponse): { text: string; tone: 'info' | 
   }
   const loss = o.cancellationDepositLoss ?? o.depositAmount
   if (loss === 0) return { tone: 'info', confirm: 'Huỷ đơn', text: 'Đơn không còn tiền cọc để khấu trừ.' }
+  if (prepaid(o)) {
+    return { tone: 'danger', confirm: 'Huỷ đơn và nhận lại phần còn lại', text: `Trại đã giữ cua cho đơn này. Huỷ đơn thì bạn mất ${formatVnd(loss)}, phần tiền còn lại được hoàn.` }
+  }
   if (loss !== o.depositAmount) return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `Huỷ đơn sẽ mất phần cọc còn lại ${formatVnd(loss)}.` }
   return { tone: 'danger', confirm: 'Huỷ đơn và chịu mất cọc', text: `${o.isWholesale ? 'Trại đã giữ cua cho đơn này' : 'Lô đã mở'}. Huỷ đơn là mất toàn bộ tiền cọc ${formatVnd(o.depositAmount)}.` }
 }
@@ -42,6 +50,7 @@ function forfeitText(o: PreorderResponse, unpaid: number, debtPaid: boolean, off
   if (unpaid > 0) return `Đã quá hạn trả. Bạn còn nợ ${formatVnd(unpaid)}.${lost ? ` Bạn cũng mất phần cọc còn lại${lost}.` : ''}`
   if (debtPaid && offset > 0) return `Bạn quá hạn trả tiền cua nên ${formatVnd(offset)} còn nợ đã được trừ vào tiền chia của bạn ở Lô này.${lost ? ` Phần cọc còn lại${lost} không được hoàn.` : ''}`
   if (debtPaid) return `Bạn đã trả đủ tiền của phần cua đã nhận. Đơn vẫn đóng vì trả quá hạn.${lost ? ` Phần cọc còn lại${lost} không được hoàn.` : ''}`
+  if (prepaid(o)) return `Đơn đã huỷ. Bạn mất${lost || ' một phần tiền đã trả'}, phần còn lại được hoàn.${o.cancelReason ? ` ${o.cancelReason}` : ''}`
   return `Đơn đã mất cọc${lost}.${o.cancelReason ? ` ${o.cancelReason}` : ''}`
 }
 
@@ -153,7 +162,7 @@ export default function OrderDetailPage() {
 
   const cancel = useSend<PreorderResponse, CancelPreorderRequest>('post', `${path}/cancel`, {
     success: (result) => result.status === 'Forfeited'
-      ? `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
+      ? prepaid(result) ? `Đã huỷ đơn. Bạn mất ${formatVnd(result.cancellationDepositLoss ?? 0)}, phần còn lại đang chờ hoàn.` : `Đã huỷ đơn. Tiền cọc đã mất: ${formatVnd(result.cancellationDepositLoss ?? result.depositAmount)}.`
       : result.status === 'Refunded' ? `Đã huỷ đơn. Tiền cọc ${formatVnd(result.depositAmount)} đang chờ hoàn lại cho bạn.`
         : 'Đã ghi nhận huỷ đơn.', quietError: true, onSuccess: () => setCancelling(false),
   })
@@ -202,7 +211,7 @@ export default function OrderDetailPage() {
 
   const facts: Fact[] = [
     { label: 'Số lượng', value: `${o.convertedCrabs} con` },
-    { label: o.isPrepaidResale ? 'Giá sau giảm 20%' : 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
+    { label: o.isPrepaidResale ? 'Tổng tiền' : 'Giá trị ước tính', value: formatVnd(o.estimatedValue) },
     ...(o.isPrepaidResale ? [{ label: 'Thanh toán', value: resalePaymentLabel(o) }] : [{ label: `Tiền cọc ${o.depositRatePct}%`, value: formatVnd(o.depositAmount) }]),
     ...(refundPending > 0 ? [{ label: 'Tiền chờ hoàn', value: formatVnd(refundPending) }] : []),
     ...(refundPaid > 0 ? [{ label: 'Tiền đã hoàn', value: formatVnd(refundPaid) }] : []),
@@ -218,9 +227,9 @@ export default function OrderDetailPage() {
   return (
     <>
       <OpHeading
-        crumb={<OpBack href={inInvestorPortal() ? `/investor/portfolio/${encodeURIComponent(o.batchCode)}?tab=offtake` : ordersHref()}><ArrowLeft size={16} /> {inInvestorPortal() ? `Lô ${o.batchCode}` : ordersTitle()}</OpBack>}
-        eyebrow={`${o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · Lô ${o.batchCode}${batch.data?.title ? ` · ${batch.data.title}` : ''}`}
-        title={`Đơn ${o.orderNo}`}
+        crumb={<OpBack href={inInvestorPortal() ? `/investor/portfolio/${encodeURIComponent(o.batchCode)}?tab=offtake` : ordersHref()}><ArrowLeft size={16} /> {inInvestorPortal() ? <LotName code={o.batchCode} title={batch.data?.title} /> : ordersTitle()}</OpBack>}
+        eyebrow={<>{o.isPrepaidResale ? 'Mua trực tiếp' : o.isWholesale ? 'Mua sỉ' : 'Bao tiêu'} · <LotName code={o.batchCode} title={batch.data?.title} /></>}
+        title={`Đơn ${shortCode(o.orderNo)}`}
         action={o.status === 'Refunded' && d?.refundPending ? <OpBadge tone="warn">Chờ hoàn tiền</OpBadge> :
           depositHoldExpired(o) ? <OpBadge>Hết hạn đặt cọc</OpBadge> : customerOrderStatus(o) ? <OpBadge tone={o.unpaidDebt ? 'danger' : undefined}>{customerOrderStatus(o)}</OpBadge> : <StatusBadge kind="order" value={o.status} />}
       />
@@ -274,7 +283,7 @@ export default function OrderDetailPage() {
           <PageTransition key={tab}>
             {tab === 'order' && (
               <>
-                <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá gói mua trực tiếp đã giảm 20%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
+                <OpPanel className="customer-order-detail-table" title="Quy cách đã đặt" subtitle={o.isPrepaidResale ? "Giá trọn gói, đã trả trước 100%." : "Giá trị là ước tính. Tiền hàng thật tính theo kg nghiệm thu của từng đợt."}>
                   <OpTable
                     rows={o.lines}
                     rowKey={(l) => l.lineId}
@@ -334,11 +343,11 @@ export default function OrderDetailPage() {
           ]} />
           {traceUrl && (
             <a className="op-tile" href={`/trace/${encodeURIComponent(d?.traceCode ?? '')}`}>
-              <QRCodeSVG value={traceUrl} size={72} level="M" marginSize={1} title={`Mã QR truy xuất của đơn ${o.orderNo}`} />
+              <QRCodeSVG value={traceUrl} size={72} level="M" marginSize={1} title={`Mã QR truy xuất của đơn ${shortCode(o.orderNo)}`} />
               <span><b>QR truy xuất của đơn</b><small>Mở trang truy xuất</small></span>
             </a>
           )}
-          <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem Lô {o.batchCode}</a>
+          <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem <LotName code={o.batchCode} /></a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
             <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>
@@ -347,7 +356,7 @@ export default function OrderDetailPage() {
       </div>
 
       {cancelling && (
-        <OpConfirm title={`Huỷ đơn ${o.orderNo}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
+        <OpConfirm title={`Huỷ đơn ${shortCode(o.orderNo)}`} confirmLabel={consequence.confirm} variant="danger" pending={cancel.isPending} error={cancel.error}
           disabled={cancellationClosed} onConfirm={() => { if (cutoff === null || Date.now() < cutoff) cancel.mutate({ reason: reason.trim() || null }) }} onClose={() => setCancelling(false)}>
           <OpNote tone={cancellationClosed ? 'danger' : consequence.tone}>{cancellationClosed ? cutoffText : consequence.text}</OpNote>
           <Field label="Lý do huỷ (không bắt buộc)">

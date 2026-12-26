@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
 import { Camera, ChevronRight, Handshake, NotebookPen, Plus } from '../../shared/ui/icons'
 import type {
-  AlertResponse, ContractSummary, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem, PartyResponse,
+  AlertResponse, ContractSummary, DeviceResponse, GoodsReceiptResponse, OperatorDashboardResponse, OperatorResponse, PagedResultOfBatchResponse, PagedResultOfOperatorEvidenceItem,
 } from '../../shared/api/api.gen'
 import {
   AuthImage, OpEmpty, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, QueryView, StatusBadge,
@@ -17,6 +17,7 @@ import TaskList, { type DashboardTask } from './dashboard/TaskList'
 import BatchCard from './dashboard/BatchCard'
 import { farmDay, farmDayLabel } from './dashboard/dates'
 import './dashboard/dashboard.css'
+import { lotLabel, useLotNames } from '../../shared/lots/lots'
 
 const LocationMap = lazy(() => import('../../shared/party/LeafletLocationMap'))
 
@@ -42,7 +43,6 @@ export default function OperatorDashboard() {
     refetchInterval: (query) => (query.state.data?.status === 'Submitted' ? 8_000 : false),
   })
   const canOperate = operator.data?.status === 'Approved' || operator.data?.status === 'Suspended'
-  const party = useGet<PartyResponse>('/api/me/party', undefined, { retry: false, enabled: operator.data?.status === 'Submitted' })
   const dash = useGet<OperatorDashboardResponse>('/api/operators/me/dashboard', undefined, { retry: false, enabled: canOperate })
   const batches = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 }, { enabled: canOperate })
   const alerts = useGet<AlertResponse[]>('/api/operators/me/alerts', undefined, { retry: false, enabled: canOperate })
@@ -61,6 +61,7 @@ export default function OperatorDashboard() {
     }),
   })
 
+  const lots = useLotNames()
   const d = dash.data
   const openAlerts = (alerts.data ?? []).filter((a) => a.status === 'Open' || a.status === 'Escalated')
   const evidence = (flagged.data?.items ?? []).filter((e) => e.canExplain && !e.explanation)
@@ -88,7 +89,7 @@ export default function OperatorDashboard() {
     const isCritical = item.alerts.some((entry) => entry.severity === 'Critical')
     return {
       key: code,
-      title: active.find((batch) => batch.batchCode === code)?.title ?? code,
+      title: active.find((batch) => batch.batchCode === code)?.title ?? lots.name(code),
       detail: details.join(' — '),
       kind: alert ? 'urgent' : 'evidence',
       badge: isCritical ? 'Khẩn' : alert ? 'Cảnh báo' : 'Giải trình',
@@ -110,7 +111,7 @@ export default function OperatorDashboard() {
   for (const [code, description] of missingLogs) {
     if (!dueBatches.some((batch) => batch.batchCode === code)) dailyTasks.push({
       key: `log-${code}`,
-      title: active.find((batch) => batch.batchCode === code)?.title ?? code,
+      title: active.find((batch) => batch.batchCode === code)?.title ?? lots.name(code),
       detail: description,
       kind: 'log',
       href: '/operator/alerts',
@@ -138,7 +139,7 @@ export default function OperatorDashboard() {
     const waiting = (receipts[i]?.data ?? []).filter((r) => r.status === 'Inspecting').length
     if (waiting) dailyTasks.push({
       key: `receipt-${b.batchCode}`,
-      title: `${b.batchCode}: ${waiting} phiếu nhận chờ kiểm đầu vào`,
+      title: `${lotLabel(b.title)}: ${waiting} phiếu nhận chờ kiểm đầu vào`,
       detail: 'Xem kết quả kiểm phẩm đầu vào',
       kind: 'info',
       badge: 'Nhận hàng',
@@ -149,7 +150,7 @@ export default function OperatorDashboard() {
   if (reachable.length) dailyTasks.push({
     key: 'tranche',
     title: `${reachable.length} mốc có thể xin giải ngân`,
-    detail: reachable.map((t) => `${t.batchCode} mốc ${t.trancheNo}`).join(', '),
+    detail: reachable.map((t) => `${lots.lot(t.batchCode)}, mốc ${t.trancheNo}`).join(', '),
     kind: 'info',
     badge: 'Giải ngân',
     href: '/operator/disbursements',
@@ -165,7 +166,7 @@ export default function OperatorDashboard() {
   const contractTasks: DashboardTask[] = investorFirst.map((c) => ({
     key: `contract-${c.contractId}`,
     title: `Nhà đầu tư ${c.investorName} đã ký hợp đồng`,
-    detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Chỉ còn chữ ký của bạn.`,
+    detail: `Góp ${formatVnd(c.amount)} cho ${lotLabel(c.batchTitle)}. Chỉ còn chữ ký của bạn.`,
     kind: 'info',
     badge: 'Chờ bạn ký',
     href: `/operator/contract?id=${c.contractId}`,
@@ -188,7 +189,7 @@ export default function OperatorDashboard() {
     .map((c) => ({
       key: `contract-done-${c.contractId}`,
       title: `Nhà đầu tư ${c.investorName} đã ký hợp đồng góp vốn`,
-      detail: `Góp ${formatVnd(c.amount)} cho Lô ${c.batchCode}. Đủ chữ ký lúc ${formatDateTime(c.fullySignedAt)}.`,
+      detail: `Góp ${formatVnd(c.amount)} cho ${lotLabel(c.batchTitle)}. Đủ chữ ký lúc ${formatDateTime(c.fullySignedAt)}.`,
       kind: 'info',
       badge: 'Đã ký',
       href: `/operator/contract?id=${c.contractId}`,
@@ -206,7 +207,7 @@ export default function OperatorDashboard() {
       return (
         <>
           <OpHeading
-            eyebrow={party.data?.partyCode ? `Mã đối tác: ${party.data.partyCode}` : 'Cổng người nuôi'}
+            eyebrow="Cổng người nuôi"
             title={op.legalName}
             action={<StatusBadge kind="operator" value={op.status} />}
           />

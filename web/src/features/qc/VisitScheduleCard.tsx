@@ -7,6 +7,7 @@ import type { QcTaskResponse, SiteVisitDecisionRequest, SiteVisitDecisionRespons
 import {
   Field, OpBadge, OpBtn, OpConfirm, OpNote, RadioCards, StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, useSend,
 } from '../../shared/ui/console'
+import { lotLabel } from '../../shared/lots/lots'
 import { useBatchHead, useTaskClock } from './qc'
 
 type DeclineScope = 'Slot' | 'Visit'
@@ -14,6 +15,7 @@ type DeclineScope = 'Slot' | 'Visit'
 export default function VisitScheduleCard({ task, showReportLink = true }: { task: QcTaskResponse; showReportLink?: boolean }) {
   const queryClient = useQueryClient()
   const head = useBatchHead(task.batchCode)
+  const lot = lotLabel(head.data?.title ?? task.batchCode)
   const nowMs = useTaskClock(task.responseDueAt, task.slotStartsAt, task.slotEndsAt)
   const [declining, setDeclining] = useState(false)
   const [scope, setScope] = useState<DeclineScope>('Slot')
@@ -22,7 +24,7 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
   const close = () => { setDeclining(false); setReason(''); setScope('Slot'); send.reset() }
   const send = useSend<SiteVisitDecisionResponse, SiteVisitDecisionRequest>('post', `/api/qc/site-visits/${task.assignmentId}/response`, {
     quietError: true,
-    success: (_, body) => (body.decision === 'Accept' ? `Đã nhận lịch thăm trại Lô ${task.batchCode}.` : `Đã từ chối lịch thăm trại Lô ${task.batchCode}.`),
+    success: (_, body) => (body.decision === 'Accept' ? `Đã nhận lịch thăm trại ${lot}.` : `Đã từ chối lịch thăm trại ${lot}.`),
     onSuccess: () => { close(); reload() },
   })
   const answer = (body: Omit<SiteVisitDecisionRequest, 'scheduleVersion'>) => send.mutate({ ...body, scheduleVersion: task.scheduleVersion ?? null }, { onError: reload })
@@ -34,14 +36,13 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
   const place = [task.location?.siteName, task.location?.address].filter(Boolean).join(' · ')
 
   return (
-    <article className="op-panel" aria-label={`Lịch thăm trại Lô ${task.batchCode}`}>
+    <article className="op-panel" aria-label={`Lịch thăm trại ${lot}`}>
       <div className="op-stack" style={{ gap: 6 }}>
         <div className="op-inline">
-          <b className="op-mono">{task.batchCode}</b>
+          <b>{lot}</b>
           <StatusBadge kind="qcScheduleState" value={accepted ? 'Accepted' : 'Pending'} />
           {!accepted && (task.attemptNo ?? 1) > 1 && <OpBadge tone="info">Phân lại</OpBadge>}
         </div>
-        {head.data && <span>{head.data.title}</span>}
         <b>{slot}</b>
         {place && <small className="rd-muted">{place}</small>}
         {!accepted && task.responseDueAt && <small className={expired ? 'op-danger' : 'rd-muted'}>Hạn trả lời {formatDateTime(task.responseDueAt)}</small>}
@@ -64,7 +65,7 @@ export default function VisitScheduleCard({ task, showReportLink = true }: { tas
       {declining && (
         <OpConfirm
           title="Từ chối lịch thăm trại"
-          sub={`Lô ${task.batchCode} · ${slot}`}
+          sub={`${lot} · ${slot}`}
           confirmLabel="Từ chối"
           variant="danger"
           pending={send.isPending}

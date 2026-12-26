@@ -4,7 +4,7 @@ import type { AdminVisitActionRequest, AdminVisitResponse, QcTaskResponse, SiteV
 import { formatDateTime } from '../src/shared/lib/format'
 import { dateFromNow, daysFromNow, expect, expectFlatDialog, photo, reply, signIn, test } from './support/app'
 import { fundingDetail, mockAdmin } from './support/admin'
-import { ME, mockQc, taskVisit, valueOf, vnDate } from './support/qc'
+import { ME, batchVisit, mockQc, taskVisit, valueOf, vnDate } from './support/qc'
 import {
   acceptedTask, bell, early, farmVisit, gradingItem, item, mockQcSchedule, namedQcs, noSlot, poItem, poNeedsQc, schedule, slot, totals, urgent, visitItem, visitOf, visitTask, vnTime,
 } from './support/qcSchedule'
@@ -79,20 +79,23 @@ test.describe('Admin · Lịch QC', () => {
       await main.getByLabel(name).selectOption(value)
       await expect(main.getByLabel(name)).toHaveValue(value)
     }
-    await main.getByLabel('Mã Lô').fill(' CS-2611 ')
+    await main.getByLabel('Tên Lô').fill(' CS-2611 ')
     await main.getByLabel('Tên trại').fill('Tư Bền')
     await main.getByLabel('Tên trại').press('Enter')
     await expect.poll(() => last()).toMatchObject({ qcUserId: '202', kind: 'IncomingInspection', state: 'Pending', batch: 'CS-2611', site: 'Tư Bền' })
     await expect(page).toHaveURL(/batch=CS-2611/)
     await main.getByRole('button', { name: 'Bỏ lọc' }).click()
     await expect(page).not.toHaveURL(/batch=|site=|qc=\d|kind=|state=/)
-    await expect(main.getByLabel('Mã Lô')).toHaveValue('')
+    await expect(main.getByLabel('Tên Lô')).toHaveValue('')
   })
 
-  test('mở từ thông báo của một Lô: xem khoảng rộng quanh hôm nay và đưa sự việc của Lô đó lên đầu', async ({ page, api }) => {
+  test('mở từ thông báo của một Lô: xem khoảng rộng quanh hôm nay và đưa sự việc của Lô đó lên đầu, gọi Lô bằng tên', async ({ page, api }) => {
+    api.get('/api/batches/names', [{ code: early.batchCode, title: 'Cua gạch Rạch Gốc đợt 4' }])
     await page.goto(`/admin/qc-schedule?batch=${early.batchCode}`)
     const main = page.getByRole('main')
-    await expect(main.getByRole('region', { name: 'Cần xử lý' }).getByRole('listitem').first()).toContainText(early.batchCode)
+    await expect(main.getByRole('region', { name: 'Cần xử lý' }).getByRole('listitem').first()).toContainText('Lô Cua gạch Rạch Gốc đợt 4')
+    await expect(main.getByLabel('Tên Lô')).toHaveValue('Cua gạch Rạch Gốc đợt 4')
+    await expect(main.getByText(early.batchCode)).toHaveCount(0)
     const query = api.sent('GET', LIST).find((c) => c.query.batch)!.query
     expect(query.batch).toBe(early.batchCode)
     expect(query.from < dateFromNow(-20) && query.to > dateFromNow(20)).toBe(true)
@@ -353,7 +356,7 @@ test.describe('QC · lịch thăm trại', () => {
     api.post(RESPONSE, () => { task = acceptedTask(); return decided(task, 'Accepted') })
     await page.goto('/qc/site-visits')
     const main = page.getByRole('main')
-    const card = main.getByRole('article').filter({ hasText: task.batchCode })
+    const card = main.getByRole('article').filter({ hasText: batchVisit.title })
     await expect(card).toContainText(vnDate(vnTime(1, '08:00')))
     await expect(card).toContainText('08:00–10:00')
     await expect(card).toContainText('Trại HTX Rạch Gốc')
@@ -372,7 +375,7 @@ test.describe('QC · lịch thăm trại', () => {
   test('chỉ có một lô trong ngày: không hiện nút Từ chối', async ({ page, api }) => {
     api.get('/api/qc/tasks', [visitTask({ canDecline: false })])
     await page.goto('/qc/site-visits')
-    const card = page.getByRole('main').getByRole('article').filter({ hasText: taskVisit.batchCode })
+    const card = page.getByRole('main').getByRole('article').filter({ hasText: batchVisit.title })
     await expect(card.getByRole('button', { name: 'Nhận lịch' })).toBeVisible()
     await expect(card.getByRole('button', { name: 'Từ chối' })).toHaveCount(0)
   })
@@ -400,7 +403,7 @@ test.describe('QC · lịch thăm trại', () => {
     let task = acceptedTask()
     api.get('/api/qc/tasks', () => [task])
     await page.goto('/qc/site-visits')
-    const card = page.getByRole('main').getByRole('article').filter({ hasText: task.batchCode })
+    const card = page.getByRole('main').getByRole('article').filter({ hasText: batchVisit.title })
     await expect(card.getByRole('button', { name: 'Báo bận' })).toHaveCount(0)
     await expect(card).toContainText('Nếu có sự cố, liên hệ Admin để điều phối.')
 
@@ -463,7 +466,7 @@ test.describe('QC · lịch thăm trại', () => {
 
   test('việc thăm trại cũ chưa có khung giờ vẫn mở biên bản như trước', async ({ page }) => {
     await page.goto('/qc/site-visits')
-    await expect(page.getByRole('main').getByRole('link', { name: new RegExp(taskVisit.batchCode) })).toHaveAttribute('href', `/qc/site-visits/${taskVisit.assignmentId}`)
+    await expect(page.getByRole('main').getByRole('link', { name: new RegExp(batchVisit.title) })).toHaveAttribute('href', `/qc/site-visits/${taskVisit.assignmentId}`)
   })
 })
 

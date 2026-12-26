@@ -31,7 +31,7 @@ test('mỗi Lô đang nuôi một dòng: ngày nuôi, bản ghi gần nhất, đ
   await expect(page.locator('.op-heading').getByText('1 Lô chưa ghi hôm nay')).toBeVisible()
 
   const due = dueRow(page, batch.title)
-  await expect(due).toContainText(`${CODE} · ngày nuôi 30/30`)
+  await expect(due).toContainText('Ngày nuôi 30/30')
   await expect(due).toContainText(`${vnDay(dateFromNow(-1))}: 3,5 kg thức ăn · pH 8,1 · 28,5 °C · 20 ‰`)
   await expect(due).toContainText('Ghi hôm nay')
   const done = doneRow(page, batchRaising.title)
@@ -81,7 +81,7 @@ test('xác nhận chăm sóc một lần trong lúc chờ máy chủ, xong thì 
   expect(api.sent('POST', LOGS)).toHaveLength(1)
   finish()
 
-  await expect(page.getByRole('status').filter({ hasText: `Đã xác nhận chăm sóc Lô ${CODE}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã xác nhận chăm sóc của Lô.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([{
     feedMode: 'Actual', feedKg: 1.234, ph: 7.4, waterTempC: 28.5, salinityPpt: 15, note: 'Kiểm tra nước buổi sáng',
@@ -94,7 +94,7 @@ test('xác nhận chăm sóc một lần trong lúc chờ máy chủ, xong thì 
   await expect(page.getByText(/Lô chưa ghi hôm nay/)).toHaveCount(0)
   await more(page, 'Các bản đã ghi').click()
   const saved = page.getByRole('row').filter({ hasText: 'Kiểm tra nước buổi sáng' })
-  await expect(saved.getByRole('cell')).toHaveText([new RegExp(`${vnDay(BUSINESS_DATE)} · ${CODE}`), '1,234 kg', '7,4', '28,5 °C', '15 ‰'])
+  await expect(saved.getByRole('cell')).toHaveText([new RegExp(`${vnDay(BUSINESS_DATE)} · Lô ${CODE}`), '1,234 kg', '7,4', '28,5 °C', '15 ‰'])
 })
 
 test('Lô đã có nhật ký hôm nay: máy chủ báo trùng, hộp thoại giữ nguyên ghi chú đã nhập', async ({ page, api }) => {

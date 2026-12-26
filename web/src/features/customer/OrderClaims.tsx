@@ -15,6 +15,7 @@ import {
   TextArea, errorMessage, formatDateTime, formatVnd, http, label, options, useSend,
 } from '../../shared/ui/console'
 import { fmtKg, inReturnWindow, rememberClaim, rememberRating, rememberedClaims, rememberedRating } from './customerData'
+import { shortCode } from '../../shared/lib/shortCode'
 
 const claimUrl = (claimNo: string) => `/api/claims/${encodeURIComponent(claimNo)}`
 
@@ -78,7 +79,7 @@ function ClaimForm({ orderNo, shipments, specName, weakWaived, prepaid = false, 
             {shipments.length > 1 && (
               <Field label="Chuyến giao">
                 <Select value={shipmentNo} onChange={(e) => { setShipmentNo(e.target.value); setSpecCode('') }}>
-                  {shipments.map((s) => <option key={s.shipmentNo} value={s.shipmentNo}>{s.shipmentNo} · đợt {s.trancheSeq}</option>)}
+                  {shipments.map((s) => <option key={s.shipmentNo} value={s.shipmentNo}>Chuyến {shortCode(s.shipmentNo)} · đợt {s.trancheSeq}</option>)}
                 </Select>
               </Field>
             )}
@@ -143,7 +144,7 @@ function ClaimCard({ claim }: { claim: ClaimResponse }) {
           <StatusBadge kind="claim" value={claim.status} />
         </div>
         <div className="is-wide" style={{ display: 'grid', gridTemplateColumns: 'minmax(96px, 160px) minmax(0, 1fr)', gap: 14, alignItems: 'start' }}>
-          <AuthImage path={`${claimUrl(claim.claimNo)}/photo`} alt={`Ảnh bằng chứng của khiếu nại ${claim.claimNo}`} />
+          <AuthImage path={`${claimUrl(claim.claimNo)}/photo`} alt={`Ảnh bằng chứng của khiếu nại ${shortCode(claim.claimNo)}`} />
           <div className="op-stack" style={{ gap: 8 }}>
             <p>{claim.description}</p>
             {claim.operatorResponse && <p><b>Người nuôi:</b> {claim.operatorResponse}</p>}
@@ -163,7 +164,7 @@ function ClaimCard({ claim }: { claim: ClaimResponse }) {
             <OpKv items={[
               { label: 'Mã khiếu nại', value: <span className="op-mono">{claim.claimNo}</span> },
               { label: 'Loại', value: label('claimType', claim.claimType) },
-              { label: 'Chuyến giao', value: claim.shipmentNo },
+              { label: 'Chuyến giao', value: shortCode(claim.shipmentNo) },
               { label: 'Gửi lúc', value: formatDateTime(claim.createdAt) },
               { label: 'Người nuôi phản hồi', value: formatDateTime(claim.operatorRespondedAt) },
               { label: 'Chốt lúc', value: formatDateTime(claim.decidedAt) },
@@ -247,7 +248,7 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
     setLookup({ busy: true, error: '' })
     try {
       const claim = (await http.get<ClaimResponse>(claimUrl(claimNo))).data
-      if (claim.orderNo !== order.orderNo) return setLookup({ busy: false, error: `Khiếu nại ${claimNo} thuộc đơn ${claim.orderNo}.` })
+      if (claim.orderNo !== order.orderNo) return setLookup({ busy: false, error: `Khiếu nại ${claimNo} thuộc đơn ${shortCode(claim.orderNo)}.` })
       remember(claim.claimNo)
       setCode('')
       setLookup({ busy: false, error: '' })

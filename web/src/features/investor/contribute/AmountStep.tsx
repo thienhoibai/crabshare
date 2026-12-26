@@ -3,12 +3,13 @@
    Góp xong thì Lô phải vừa đủ vốn hoặc còn ít nhất bằng mức góp tối thiểu. Giữ chỗ nhiều lần mà không chuyển khoản thì phải chờ mới giữ lại được.
    Hợp đồng mẫu của Lô xem được ngay ở bước này, trước khi giữ chỗ. */
 import { useState } from 'react'
-import type { ContributionResponse, FundingBatchResponse, ReserveContributionRequest } from '../../../shared/api/api.gen'
+import type { ContributionResponse, FundingBatchResponse, PartySiteResponse, ReserveContributionRequest } from '../../../shared/api/api.gen'
 import {
-  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, openFile, useSend,
+  DecimalInput, Field, MoneyInput, OpBtn, OpConfirm, OpDl, OpFacts, OpFundingMeter, OpNote, OpPanel, formatDateTime, formatVnd, moneyToWords, openFile, useGet, useSend,
 } from '../../../shared/ui/console'
 import { enc } from '../investorShared'
 import '../investorPages.css'
+import { LotName } from '../../../shared/lots/lots'
 
 export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
   f: FundingBatchResponse
@@ -26,6 +27,9 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
     quietError: true,
     onSuccess: () => { setConfirming(false); onReserved() },
   })
+
+  /** Hợp đồng in địa chỉ liên hệ của Bên B lấy từ sổ địa chỉ; chưa có thì nhắc trước khi giữ chỗ, vì file đã lập không sửa được. */
+  const sites = useGet<PartySiteResponse[]>('/api/me/sites', { siteType: 'DeliveryAddress' })
 
   const room = f.remainingCapacity
   const pctOk = pct === null || Math.round(pct * 100) / 100 === pct
@@ -93,6 +97,9 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
             {quick.map((q) => <OpBtn key={q} type="button" variant={amount === q ? 'selected' : 'ghost'} sm onClick={() => typeAmount(q)}>{formatVnd(q)}</OpBtn>)}
           </div>
         )}
+        {sites.data?.length === 0 && (
+          <OpNote tone="warn">Hợp đồng cần địa chỉ của bạn nhưng bạn chưa khai. <a className="op-link" href="/investor/sites">Thêm địa chỉ</a> trước khi giữ chỗ.</OpNote>
+        )}
         {blockedUntil && (
           <OpNote tone="warn">Bạn đã giữ chỗ nhiều lần ở Lô này mà chưa chuyển khoản. Bạn giữ chỗ lại được sau {formatDateTime(blockedUntil)}.</OpNote>
         )}
@@ -106,7 +113,7 @@ export function AmountStep({ f, hasConfirmed, onReserved, onContract }: {
       {confirming && amount && (
         <OpConfirm
           title={`Giữ chỗ ${formatVnd(amount)}`}
-          sub={`Lô ${f.batchCode}`}
+          sub={<LotName code={f.batchCode} />}
           confirmLabel="Giữ chỗ"
           pending={reserve.isPending}
           error={reserve.error}

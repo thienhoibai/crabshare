@@ -31,6 +31,16 @@ public sealed class BatchAccess(AppDbContext db, ICurrentUser me)
             throw new ForbiddenException("batch.not_operator", "Bạn không vận hành Lô này.");
     }
 
+    /// <summary>Tên các Lô người gọi được biết: Lô đã duyệt thì ai cũng xem được, bản nháp chỉ hộ nuôi của Lô và Admin.</summary>
+    public async Task<IReadOnlyList<LotNameResponse>> NamesAsync(CancellationToken ct)
+    {
+        var userId = me.UserId;
+        var all = me.IsInRole(Roles.PlatformAdmin);
+        return await db.Batches.AsNoTracking()
+            .Where(b => all || b.ApprovedAt != null || db.OperatorMembers.Any(m => m.UserId == userId && m.OperatorId == b.OperatorId))
+            .OrderByDescending(b => b.BatchId).Select(b => new LotNameResponse(b.BatchCode, b.Title)).ToListAsync(ct);
+    }
+
     /// <summary>Đọc dữ liệu vận hành: hộ nuôi của Lô hoặc Admin.</summary>
     public async Task RequireOperatorOrAdminReadAsync(Batch batch, CancellationToken ct)
     {

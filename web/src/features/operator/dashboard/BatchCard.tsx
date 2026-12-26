@@ -72,7 +72,6 @@ export default function BatchCard({
 
   const nearHarvest = batch.status === 'InProduction' && remaining !== null && remaining <= 3
   const metaText = [
-    batch.batchCode,
     `Lô ${batch.batchMode}`,
     label('crabType', batch.crabType),
     num(batch.fundedQuantity ?? batch.plannedQuantity, ' con'),

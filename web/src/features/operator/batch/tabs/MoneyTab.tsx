@@ -7,7 +7,7 @@ import type {
   SurvivalStatusResponse,
 } from '../../../../shared/api/api.gen'
 import { BatchLifecycleFlow, isSettlementStage } from '../../../../shared/batch/BatchLifecycleFlow'
-import { CLOSE_NOTE, NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, percent } from '../../../../shared/batch/survival'
+import { NO_NEW_RISK, SurvivalSummary, aliveText, choiceLabels, closeNote, percent } from '../../../../shared/batch/survival'
 import { UnpaidDebtNote } from '../../../../shared/batch/UnpaidDebtNote'
 import {
   Field, NumberInput, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpKv, OpLoading, OpMeter, OpMore, OpNote, OpPanel, OpTable, RadioCards, StatusBadge, TextArea,
@@ -19,6 +19,8 @@ import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
 import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import '../../sales/sales.css'
 import type { BatchTabProps } from '../types'
+import { shortCode } from '../../../../shared/lib/shortCode'
+import { LotName } from '../../../../shared/lots/lots'
 
 const LIQUIDATION_STAGES = ['Sourcing', 'InProduction', 'Harvesting', 'Selling']
 /** Giai đoạn mà sáu điều kiện chờ quyết toán là việc cần theo dõi. */
@@ -117,7 +119,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
             rows={visits.data ?? []}
             rowKey={(v) => v.reportNo}
             columns={[
-              { key: 'no', header: 'Biên bản', cell: (v) => <><b>{formatDateTime(v.visitedAt)}</b><span className="os-sub op-mono">{v.reportNo}{v.distanceToFarmM === null ? '' : ` · cách trại ${fmtNum(v.distanceToFarmM)} m`}</span></> },
+              { key: 'no', header: 'Biên bản', cell: (v) => <><b>{formatDateTime(v.visitedAt)}</b><span className="os-sub op-mono">{shortCode(v.reportNo)}{v.distanceToFarmM === null ? '' : ` · cách trại ${fmtNum(v.distanceToFarmM)} m`}</span></> },
               { key: 'boxes', header: 'Hộp đã xem', cell: (v) => <span className="op-mono">{v.boxCodes.join(', ')}</span> },
               { key: 'seen', header: 'Số cua', num: true, cell: (v) => v.crabsSeen },
               { key: 'findings', header: 'Ghi nhận', cell: (v) => v.findings },
@@ -169,7 +171,7 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
           Lúc mở: {aliveText(d.survival.baseCount, d.survival.deadAtOpen)}. {d.status === 'Open' ? 'Hiện tại' : 'Lúc chốt'}: {aliveText(d.survival.baseCount, d.survival.deadLatest)}.
         </small>
       )}
-      {d.closeReason && CLOSE_NOTE[d.closeReason] && <small className="rd-muted">{CLOSE_NOTE[d.closeReason]}</small>}
+      {closeNote(d.kind, d.closeReason) && <small className="rd-muted">{closeNote(d.kind, d.closeReason)}</small>}
       {scope && (
         <small className="rd-muted">
           Phạm vi v{d.scopeVersion ?? 1}: <b>{scope.totalCrabs ?? 0} con</b> ({scope.totalKg ?? 0} kg{scope.substandardCrabs ? `, ${scope.substandardCrabs} con loại 2 và ngoài cỡ` : ''})
@@ -187,7 +189,8 @@ function DecisionCard({ d }: { d: DecisionResponse }) {
 function ProposeDialog({ code, status, survival, last, onClose }: {
   code: string; status: string; survival: SurvivalStatusResponse | undefined; last: DecisionResponse | undefined; onClose: () => void
 }) {
-  const [kind, setKind] = useState<'EarlyLiquidation' | 'SurplusSale' | null>(null)
+  // Phiếu cua còn lại do hệ thống tự mở ở 2 ngày cuối hạn bán; người nuôi chỉ đề nghị thanh lý sớm.
+  const [kind, setKind] = useState<'EarlyLiquidation' | null>(null)
   const [proposal, setProposal] = useState('')
   const [hours, setHours] = useState<number | null>(72)
   const [incident, setIncident] = useState<string | null>(null)
@@ -195,7 +198,7 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
   const [idempotencyKey] = useState(() => crypto.randomUUID())
   const [openedAt] = useState(() => new Date().toISOString())
   const send = useSend<DecisionResponse, ProposeDecisionRequest>('post', `/api/batches/${enc(code)}/decisions`, {
-    success: (d) => `Đã mở biểu quyết ${d.decisionNo}.`,
+    success: (d) => `Đã mở biểu quyết ${shortCode(d.decisionNo)}.`,
     quietError: true,
     onSuccess: onClose,
   })
@@ -215,7 +218,7 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
   return (
     <OpConfirm
       title="Mở biểu quyết"
-      sub={`Lô ${code}`}
+      sub={<LotName code={code} />}
       confirmLabel="Mở biểu quyết"
       variant={kind === 'EarlyLiquidation' ? 'danger' : 'primary'}
       pending={send.isPending}
@@ -229,14 +232,13 @@ function ProposeDialog({ code, status, survival, last, onClose }: {
         onChange={setKind}
         options={[
           { value: 'EarlyLiquidation', label: 'Thanh lý sớm', hint: canLiquidate ? 'Dừng các mốc, bán hết cua còn lại' : survival?.proposeBlockedReason ?? 'Lô không còn ở giai đoạn thanh lý sớm.', disabled: !canLiquidate },
-          { value: 'SurplusSale', label: 'Bán phần dư', hint: 'Khi bán cua dư dưới giá sàn, hoặc bên cam kết không mua' },
         ]}
       />
       {liquidation && survival && survival.baseCount !== null && survival.alive !== null && survival.survivalPct !== null && (
         <OpKv items={[
           { label: 'Còn sống', value: `${survival.alive}/${survival.baseCount} con (${percent(survival.survivalPct)}%)` },
           ...(deadAtClose != null && survival.dead !== null ? [{ label: 'Chết thêm từ lần chốt trước', value: `${Math.max(0, survival.dead - deadAtClose)} con` }] : []),
-          ...(last ? [{ label: 'Lần biểu quyết trước', value: `${last.decisionNo}, ${label('decision', last.status)}, ${formatDateTime(last.decidedAt ?? last.closesAt)}` }] : []),
+          ...(last ? [{ label: 'Lần biểu quyết trước', value: `${shortCode(last.decisionNo)}, ${label('decision', last.status)}, ${formatDateTime(last.decidedAt ?? last.closesAt)}` }] : []),
           { label: 'Thời điểm đề nghị', value: formatDateTime(openedAt) },
         ]} />
       )}

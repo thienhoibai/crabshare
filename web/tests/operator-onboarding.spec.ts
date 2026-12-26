@@ -310,7 +310,7 @@ test('đăng ký hộ nuôi: tạo nháp tự làm mới phiên, gửi xét duy�
   expect(api.sent('PUT', '/api/me/payout-account').map((c) => [c.query.ownerType, c.body])).toEqual([['Operator', { ...BANK_INPUT, accountHolderName: draftApp.legalName }]])
   expect(api.sent('POST', '/api/operators/me/submit')).toHaveLength(1)
   await expect(page.getByText('Đang chờ Admin xét duyệt')).toBeVisible()
-  await expect(page.getByText(party.partyCode)).toBeVisible()
+  await expect(page.getByText(party.partyCode)).toHaveCount(0)
 
   await expect(page.getByText(/Nếu có thêm cơ sở nuôi khác, bạn có thể thêm sau/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Thêm', exact: true })).toHaveCount(0)

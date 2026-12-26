@@ -40,8 +40,9 @@ export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDeta
   const revenue: Row[] = [
     { kind: 'head', label: 'Doanh thu' },
     { kind: 'sub', detail: 'preorders', label: 'Đơn đặt trước đã nghiệm thu', amount: b.preOrderRevenue },
-    { kind: 'sub', detail: 'invoices', label: 'Đơn có hoá đơn', amount: b.invoicedSaleRevenue },
-    { kind: 'sub', detail: 'finalOrders', label: 'Đơn hàng cuối', amount: b.finalOrderRevenue },
+    // Chỉ bán qua web: hai dòng này chỉ còn ở Lô cũ đã có đơn bán ngoài web.
+    ...(b.invoicedSaleRevenue ? [{ kind: 'sub', detail: 'invoices', label: 'Đơn có hoá đơn (Lô cũ)', amount: b.invoicedSaleRevenue } as Row] : []),
+    ...(b.finalOrderRevenue ? [{ kind: 'sub', detail: 'finalOrders', label: 'Đơn hàng cuối (Lô cũ)', amount: b.finalOrderRevenue } as Row] : []),
     { kind: 'sub', detail: 'deposits', label: 'Cọc bị mất', amount: b.forfeitedDeposits },
     { kind: 'total', detail: 'revenue', label: 'Doanh thu thực thu', amount: s.actualRevenue },
   ]
@@ -114,6 +115,7 @@ export function SettlementSheet({ s, onDetail }: { s: SettlementResponse; onDeta
 export function InvestorLines({ s }: { s: SettlementResponse }) {
   const paying = s.lines.some((l) => l.payoutStatus)
   const debtTotal = sum(s.lines.map((l) => l.debtOffset ?? 0))
+  const shared = s.lines.some((l) => l.inKindKg || l.distributionOffset)
   return (
     <OpPanel title={`${s.investorCount} nhà đầu tư`} subtitle={s.taxNotice}>
       {s.reconciliationDifference !== 0 && (
@@ -128,6 +130,8 @@ export function InvestorLines({ s }: { s: SettlementResponse }) {
           { key: 'capital', header: 'Vốn đã chốt', num: true, cell: (l) => <Money value={l.capitalReturn} /> },
           { key: 'share', header: 'Phần chia', num: true, cell: (l) => <span className={l.profitShare < 0 ? 'op-danger' : undefined}><Money value={l.profitShare} /></span> },
           ...(debtTotal > 0 ? [{ key: 'debt', header: 'Trừ tiền cua còn nợ', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.debtOffset ? -l.debtOffset : 0} /> }] : []),
+          ...(shared ? [{ key: 'kind', header: 'Cua được chia', num: true, cell: (l: SettlementResponse['lines'][number]) => (l.inKindKg ? `${formatNumber(l.inKindKg)} kg` : '—') },
+            { key: 'even', header: 'Bù chênh lệch chia cua', num: true, cell: (l: SettlementResponse['lines'][number]) => <Money value={l.distributionOffset ?? 0} /> }] : []),
           { key: 'net', header: 'Thực nhận', num: true, cell: (l) => <b><Money value={l.netPayout} /></b> },
           ...(paying ? [{ key: 'pay', header: 'Chi trả', cell: (l: SettlementResponse['lines'][number]) => (l.payoutStatus ? <StatusBadge kind="instruction" value={l.payoutStatus} /> : '—') }] : []),
         ]}
@@ -137,6 +141,7 @@ export function InvestorLines({ s }: { s: SettlementResponse }) {
             <td className="is-num"><Money value={s.totalCapital} /></td>
             <td className="is-num"><Money value={sum(s.lines.map((l) => l.profitShare))} /></td>
             {debtTotal > 0 && <td className="is-num"><Money value={-debtTotal} /></td>}
+            {shared && <><td /><td className="is-num"><Money value={sum(s.lines.map((l) => l.distributionOffset ?? 0))} /></td></>}
             <td className="is-num"><b><Money value={s.totalNetPayout} /></b></td>
             {paying && <td />}
           </tr>

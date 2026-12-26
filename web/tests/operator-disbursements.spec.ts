@@ -41,3 +41,10 @@ test('mốc 2 chỉ hiện đủ điều kiện khi máy chủ cho phép xin', a
   await expect(page.getByText('Đủ điều kiện xin giải ngân')).toBeVisible()
   await expect(page.getByRole('link', { name: /Xử lý bằng chứng|Thêm ảnh hộp ở tab/ })).toHaveCount(0)
 })
+
+test('gọi Lô bằng tên, không hiện mã Lô', async ({ page, api }) => {
+  api.get(TRANCHES, [released, milestone({ canRequest: true })])
+  await page.goto('/operator/disbursements')
+  await expect(page.getByRole('main').getByRole('heading', { name: released.batchTitle })).toBeVisible()
+  await expect(page.getByRole('main')).not.toContainText(released.batchCode)
+})

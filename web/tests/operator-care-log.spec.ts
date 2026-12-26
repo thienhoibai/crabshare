@@ -53,7 +53,7 @@ test('ghi nhật ký hôm nay: cảm biến khóa chỉ đọc, mặc định x�
 
   await dialog.getByRole('button', { name: 'Xác nhận chăm sóc' }).click()
 
-  await expect(page.getByRole('status').filter({ hasText: `Đã xác nhận chăm sóc Lô ${CODE}.` })).toBeVisible()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã xác nhận chăm sóc của Lô.' })).toBeVisible()
   await expect(dialog).toHaveCount(0)
   expect(api.sent('POST', LOGS).map((c) => c.body)).toEqual([{
     feedMode: 'Plan', phReadingId: 101, waterTempReadingId: 102, salinityReadingId: 103, note: null,

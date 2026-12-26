@@ -111,8 +111,10 @@ function parseMultipart(buffer: Buffer | null): Record<string, string | string[]
   return fields
 }
 
+const LOT_NAMES = '/api/batches/names'
+
 export class Api {
-  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông: chuông có ở mọi trang nên không thuộc trang nào. */
+  /** Mọi lời gọi /api/** của trang theo thứ tự gửi, trừ nhịp hỏi của chuông và bảng tên Lô: hai thứ này có ở mọi trang nên không thuộc trang nào. */
   readonly calls: Call[] = []
   private readonly bellCalls: Call[] = []
   /** Lời gọi không có dữ liệu giả lập: "GET /api/…". Test hỏng nếu danh sách này khác rỗng. */
@@ -125,6 +127,11 @@ export class Api {
     // Chuông của khung cổng hỏi máy chủ ở mọi trang; mặc định chưa có thông báo nào.
     this.get('/api/me/inbox/pulse', { latestId: 0, unread: 0 })
     this.get('/api/me/inbox', { items: [], hasMore: false })
+    // Cua còn lại chia cho nhà đầu tư: hiện ở trang giao hàng của Lô và trang Lô của nhà đầu tư; mặc định chưa có phần chia nào.
+    this.get('/api/me/distributions', [])
+    this.get(/^\/api\/batches\/[^/]+\/distributions$/, [])
+    // Tên Lô cũng được hỏi ở mọi trang; mặc định chưa biết tên nào nên màn hình hiện tạm mã.
+    this.get(LOT_NAMES, [])
     await this.page.route((url) => url.pathname.startsWith('/api/'), (route) => this.handle(route))
   }
 
@@ -167,9 +174,10 @@ export class Api {
       auth: request.headers()['authorization'],
       multipart,
     }
-    if (call.method === 'GET' && call.path.startsWith('/api/me/inbox')) this.bellCalls.push(call)
+    if (call.method === 'GET' && (call.path.startsWith('/api/me/inbox') || call.path === LOT_NAMES)) this.bellCalls.push(call)
     else this.calls.push(call)
-    const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path))
+    // Mẫu /api/batches/:mã của các bộ dữ liệu cũng khớp "names"; chỉ nhận dữ liệu khai đúng đường dẫn này.
+    const found = this.routes.find((r) => r.method === call.method && matches(r.pattern, call.path) && (call.path !== LOT_NAMES || r.pattern === LOT_NAMES))
     if (!found) {
       this.unmocked.push(`${call.method} ${call.path}`)
       return route.fulfill({ status: 404, json: { status: 404, detail: `Chưa giả lập ${call.method} ${call.path}` } })

@@ -47,7 +47,7 @@ function Checkout({ lot, wanted, sites, blocked }: { lot: WholesaleLot; wanted: 
   const problem = !wanted.length ? 'Bạn chưa chọn số con.'
     : known.length < wanted.length ? 'Lô đã thay đổi, hãy chọn lại số con.'
     : short ? `${nameOf(short.item)} chỉ còn ${short.item.available} con.`
-    : quantityProblem(crabs, lot.available, lot.minOrderCrabs)
+    : quantityProblem(crabs, lot)
   const address = useDeliveryAddress({ id: 'wholesale-' + lot.batchCode, batchCode: lot.batchCode, sites, enabled: !problem })
   const earliest = Date.parse(lot.earliestReceiveAt)
   const latest = lot.maxReceiveAt ? Date.parse(lot.maxReceiveAt) : null
@@ -77,7 +77,7 @@ function Checkout({ lot, wanted, sites, blocked }: { lot: WholesaleLot; wanted: 
 
   return <>
     <OpPanel title="Đơn của bạn">
-      <h3>{lot.title}</h3><small>Lô {lot.batchCode}</small>
+      <h3>{lot.title}</h3>
       {known.map(l => <div key={l.item.specCode} className="resale-row">
         <div><b>{nameOf(l.item)}</b> {l.item.isGrade2 && <OpBadge tone="warn">Loại 2</OpBadge>}
           <p><small>{formatVnd(l.item.pricePerKg)}/kg · khoảng {l.item.averageWeightG} g mỗi con</small></p></div>

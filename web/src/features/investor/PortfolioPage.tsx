@@ -63,7 +63,7 @@ export default function PortfolioPage() {
                       href={portfolioHref(p.batch.code)}
                       media={crabImg(p.batch.crabType)}
                       title={p.batch.title}
-                      sub={`${p.batch.code}, ${p.batch.operatorName}`}
+                      sub={p.batch.operatorName}
                       mid={
                         <>
                           <span className="op-inline">

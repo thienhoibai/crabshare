@@ -3,6 +3,8 @@ import { Scale } from '../../../shared/ui/icons'
 import type { BatchResponse, DeviceResponse } from '../../../shared/api/api.gen'
 import { label, OpBtn, OpPanel, QueryView, useGet, useSend } from '../../../shared/ui/console'
 import type { RuntimeResponse } from './StationRuntime'
+import { LotName } from '../../../shared/lots/lots'
+import { shortCode } from '../../../shared/lib/shortCode'
 
 type Mode = 'Intake' | 'Grading'
 export type StationWork = { id: string | null; mode: Mode | null; reference: string | null; busy?: boolean }
@@ -54,7 +56,7 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
       <div key={b.batchCode} className="ga-batch-item">
         <div><div className="ga-batch-meta"><span className="ga-tag ga-tag--good">{label('batch', b.status)}</span>
           <small>{label('crabType', b.crabType)}</small></div>
-          <h3>{b.batchCode}</h3><p>{b.title}</p></div>
+          <h3>{b.title}</h3></div>
         <div className="ga-batch-meta"><small>Quy mô: <b>{b.plannedQuantity}</b> con</small>
           <button type="button" className="ga-btn-grad" disabled={change.isPending} onClick={() => start('Grading', b.batchCode)}>
             <Scale size={14} /> Chọn lô &amp; vào trạm cân →
@@ -63,7 +65,7 @@ export function StationWorkPicker({ station, url, current, batches, onChanged }:
     {!batches.length && <p>Chưa có lô thử nghiệm. Tạo trong mục Công cụ tại trạm bên dưới.</p>}</>}
     {mode === 'Intake' && <><h3>Chọn phiếu nhập cua</h3>
       <QueryView query={receipts}>{items => items.length ? <div className="ga-batch-grid">{items.map(r =>
-        <div key={r.receiptNo} className="ga-batch-item"><h3>Lô {r.batchCode}</h3><p>Phiếu nhập {r.receiptNo}</p>
+        <div key={r.receiptNo} className="ga-batch-item"><h3><LotName code={r.batchCode} /></h3><p>Phiếu nhập {shortCode(r.receiptNo)}</p>
           <OpBtn disabled={change.isPending} onClick={() => start('Intake', r.receiptNo)}>Cân nhập theo phiếu</OpBtn></div>)}</div>
         : <p>Chưa có phiếu nhập đang kiểm tại trạm này.</p>}</QueryView></>}
   </article>

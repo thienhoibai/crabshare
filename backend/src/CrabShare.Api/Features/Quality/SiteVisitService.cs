@@ -164,7 +164,7 @@ public sealed class SiteVisitService(AppDbContext db, ICurrentUser me, TimeProvi
             var invalidBoxes = operatorSlots.Where(s => !activeSlotIds.Contains(s.SlotId)).Select(s => s.SlotCode).ToList();
             if (invalidBoxes.Count > 0)
                 throw new BusinessRuleException("sitevisit.box_not_in_batch",
-                    $"Hộp {string.Join(", ", invalidBoxes)} không thuộc các hộp đang nuôi của Lô {batch.BatchCode}.");
+                    $"Hộp {string.Join(", ", invalidBoxes)} không thuộc các hộp đang nuôi của {LotNames.Call(batch.Title)}.");
 
             expectedOccupiedCount = operatorSlots.Count(s => activeSlotIds.Contains(s.SlotId));
             if (req.CrabsSeen > codes.Count)

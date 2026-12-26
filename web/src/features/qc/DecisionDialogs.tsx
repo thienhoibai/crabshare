@@ -18,6 +18,7 @@ import {
   FOOD_SAFETY, LIVE_STATUS, ROE_ASSESSMENTS, gradesAllowed, isSubstandard, num, requiresRoeAssessment, showsRoeAssessment,
 } from './qc'
 import { useSizeName } from '../../shared/api/useSizeName'
+import { shortCode } from '../../shared/lib/shortCode'
 
 export type DialogKind = 'approve' | 'hold' | 'confirm' | 'reject' | 'revise'
 
@@ -39,12 +40,12 @@ function ApproveDialog({ decision: d, crabType, onClose, onCommitted, onRefused 
   const sizeName = useSizeName(crabType)
   const form = useApproveForm({
     decision: d, crabType, onRefused,
-    success: (res) => `Đã duyệt ${res.crabCode}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
+    success: (res) => `Đã duyệt ${shortCode(res.crabCode)}: ${[sizeName(res.finalSize), res.finalGrade && label('gradeCode', res.finalGrade)].filter(Boolean).join(' · ')}.${res.boxCode ? ` Trả cua về hộp ${res.boxCode}.` : ''}`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
   })
   return (
     <OpConfirm
-      title={`Duyệt ${d.crabCode}`}
+      title={`Duyệt ${shortCode(d.crabCode)}`}
       sub={sizeName(d.proposedSize)}
       confirmLabel="Duyệt hạng"
       pending={form.send.busy}
@@ -68,7 +69,7 @@ function HoldDialog({ decision: d, onClose, onCommitted, onRefused }: DialogProp
   })
   return (
     <OpConfirm
-      title={`Giữ lại ${d.crabCode}`}
+      title={`Giữ lại ${shortCode(d.crabCode)}`}
       sub="Người kiểm thứ hai sẽ quyết định con này."
       confirmLabel="Giữ lại"
       variant="primary"
@@ -94,7 +95,7 @@ function ConfirmHoldDialog({ decision: d, onClose }: DialogProps) {
   })
   return (
     <OpConfirm
-      title={`Xác nhận giữ ${d.crabCode}`}
+      title={`Xác nhận giữ ${shortCode(d.crabCode)}`}
       sub="Sau đó bạn duyệt hoặc loại con này."
       confirmLabel="Xác nhận giữ"
       pending={send.isPending}
@@ -115,13 +116,13 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
   const healthy = live === 'Alive' && safety === 'Pass'
   const send = useDecisionSend<{ LiveStatus: string; FoodSafety: string; Reason: string; Photo: File }>(d, 'reject', {
     form: true,
-    success: (res) => `Đã loại bỏ ${res.crabCode}.`,
+    success: (res) => `Đã loại bỏ ${shortCode(res.crabCode)}.`,
     onCommitted: (res) => { onCommitted?.(res); onClose() },
     onRefused,
   })
   return (
     <OpConfirm
-      title={`Loại bỏ ${d.crabCode}`}
+      title={`Loại bỏ ${shortCode(d.crabCode)}`}
       sub="Cua bị loại sẽ tiêu huỷ, không hoàn lại được."
       confirmLabel="Loại bỏ"
       variant="danger"
@@ -139,7 +140,7 @@ function RejectDialog({ decision: d, onClose, onCommitted, onRefused }: DialogPr
       <Group title="An toàn thực phẩm" required>
         <RadioCards<string> value={safety} onChange={setSafety} options={['Fail', 'Pass'].map((v) => ({ value: v, label: FOOD_SAFETY[v] }))} />
       </Group>
-      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán qua mục Bán có hoá đơn.</OpNote>}
+      {healthy && <OpNote>Cua còn sống, khoẻ và an toàn thì không loại. Nếu chỉ kém chất lượng, hãy Duyệt hạng Chưa đạt để bán trên trang mua sỉ với giá loại 2.</OpNote>}
       <Field label="Lý do" required>
         <TextArea rows={2} maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
       </Field>
@@ -184,12 +185,12 @@ function ReviseDialog({ decision: d, crabType, onClose }: DialogProps) {
   const send = useSend<GradeDecisionResponse, Record<string, string | File>>('post', url(d, 'revise'), {
     form: true,
     quietError: true,
-    success: (res) => `Đã đổi ${res.crabCode} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
+    success: (res) => `Đã đổi ${shortCode(res.crabCode)} thành ${gradeText(res.finalSize, res.finalGrade)}.`,
     onSuccess: onClose,
   })
   return (
     <OpConfirm
-      title={`Đổi hạng ${d.crabCode}`}
+      title={`Đổi hạng ${shortCode(d.crabCode)}`}
       sub={`Hiện tại: ${gradeText(d.finalSize, d.finalGrade)}${d.roeAssessment ? ` · ${label('roeAssessment', d.roeAssessment)}` : ''}`}
       confirmLabel="Lưu"
       variant="primary"
@@ -274,7 +275,7 @@ export function CaliperDialog({ decision: d, latest, onClose, onViewLatest, onRe
   const conflicted = refused || (changed && !send.isPending && !send.isSuccess)
   return (
     <OpConfirm
-      title={supplement ? `Bổ sung chiều dài mai · ${d.crabCode}` : `Thước kẹp ${d.crabCode}`}
+      title={supplement ? `Bổ sung chiều dài mai · ${shortCode(d.crabCode)}` : `Thước kẹp ${shortCode(d.crabCode)}`}
       confirmLabel="Ghi số đo"
       variant="primary"
       pending={send.isPending}

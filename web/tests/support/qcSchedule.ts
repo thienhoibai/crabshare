@@ -52,7 +52,7 @@ export const early = attentionRow({
   responseDueAt: vnTime(0, '17:00'), message: 'Đang chờ Hồ Văn Tính trả lời; hệ thống vẫn tự tìm người thay.', roundKey: 'MC-18-1', allowedActions: ['Reschedule', 'Revoke'],
 })
 export const poNeedsQc = attentionRow({
-  kind: 'IncomingNeedsQc', level: 'Normal', batchCode: 'CS-2611-T3', assignmentKind: 'IncomingInspection', targetCode: 'PO-2611-T3-02', message: 'Đơn PO-2611-T3-02 chưa có QC.',
+  kind: 'IncomingNeedsQc', level: 'Normal', batchCode: 'CS-2611-T3', assignmentKind: 'IncomingInspection', targetCode: 'PO-2611-T3-02', message: 'Đơn mua chưa có QC.',
 })
 export const noSlot = attentionRow({
   kind: 'NoSlot', level: 'Normal', batchCode: 'CS-2611-P1', assignmentKind: 'GradingSession', assignmentId: 903, qcName: 'Lý Thu Ngân', siteName: 'Trạm Ngọc Hiển',
