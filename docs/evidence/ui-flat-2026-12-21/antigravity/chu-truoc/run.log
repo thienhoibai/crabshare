@@ -1,0 +1,429 @@
+
+Error: http://127.0.0.1:5175 is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.
+
+
+ unmocked=[] errors=[] boundary=0
+·FFFSEVEN disbursements unmocked=[] errors=[] boundary=0
+···SEVEN settlement unmocked=[] errors=[] boundary=0
+·····SEVEN offtake/P-2611-01 unmocked=[] errors=[]
+··SEVEN offtake unmocked=[] errors=[]
+···SEVEN deliveries unmocked=[] errors=[]
+················································F·········
+························································F·······················
+··········F·····································································
+························F·······················································
+················F·········F··············F······································
+················°°······························································
+················································································
+················································································
+···································F·············F········
+
+  1) tests\_tmp-seven.spec.ts:29:3 › operator claims ───────────────────────────────────────────────
+
+    Error: browserContext.close: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-0\traces\b5241f948b3294122de1-7d3c1353130abb333b35-recording4.trace'
+
+    Error: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-0\b3b511bcd83aee2e3d622566b12b3146.zip'
+
+    Error Context: test-results\_tmp-seven-operator-claims\error-context.md
+
+  2) tests\admin-accounts.spec.ts:70:3 › Quản trị › khoá rồi mở khoá tài khoản: bắt buộc lý do, trạng thái hiện theo máy chủ 
+
+    Error: browserContext.close: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-1\traces\965438e98c0706714125-7fa841d2506142ab22e2-recording4.trace'
+
+    Error: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-1\4980990e9b3d304e1772c24fab2943c5.zip'
+
+    Error Context: test-results\admin-accounts-Quản-trị-kh-14569-rạng-thái-hiện-theo-máy-chủ\error-context.md
+
+  3) tests\admin-funding.spec.ts:45:1 › chạy chốt vốn ngay: phải xác nhận, gửi close-due, rồi hiện kết quả của lượt chốt 
+
+    Error: browserContext.close: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-2\traces\c8ba7129acd29f9a6f5f-3f978b7b7699582afbb1-recording4.trace'
+
+    Error: ENOENT: no such file or directory, open 'D:\crabshare-ui\web\test-results\.playwright-artifacts-2\76f6a8915747ef99b86084ca6450b0e9.zip'
+
+    Error Context: test-results\admin-funding-chạy-chốt-vố-5fc9c--hiện-kết-quả-của-lượt-chốt\error-context.md
+
+  4) tests\audit-log.spec.ts:166:3 › Investor không vào được nhật ký kiểm toán và trang không gọi API 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 23
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "auth": "Bearer test-token",
+    +     "body": null,
+    +     "method": "GET",
+    +     "multipart": false,
+    +     "path": "/api/public/farms",
+    +     "query": Object {},
+    +   },
+    +   Object {
+    +     "auth": "Bearer test-token",
+    +     "body": null,
+    +     "method": "GET",
+    +     "multipart": false,
+    +     "path": "/api/batches",
+    +     "query": Object {
+    +       "batchMode": "P",
+    +       "page": "1",
+    +       "pageSize": "100",
+    +       "scope": "all",
+    +     },
+    +   },
+    + ]
+
+      167 |     await signIn(page, role)
+      168 |     await expectTurnedAway(page, '/admin/audit-log')
+    > 169 |     expect(api.calls).toEqual([])
+          |                       ^
+      170 |   })
+      171 | }
+      172 |
+        at D:\crabshare-ui\web\tests\audit-log.spec.ts:169:23
+
+    Error: Trang gọi API chưa được giả lập
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "GET /api/public/farms",
+    +   "GET /api/batches",
+    + ]
+
+       at support\app.ts:258
+
+      256 |     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+      257 |     await use(api)
+    > 258 |     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
+          |                                                             ^
+      259 |     // Màn hình cuối của mọi test cũng được soát chữ cấm.
+      260 |     const words = page.isClosed() ? [] : await forbiddenWords(page).catch(() => [])
+      261 |     expect(words, 'Trang hiện chữ bị cấm').toEqual([])
+        at Object.api (D:\crabshare-ui\web\tests\support\app.ts:258:61)
+
+    Error Context: test-results\audit-log-Investor-không-v-49720-toán-và-trang-không-gọi-API\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\audit-log-Investor-không-v-49720-toán-và-trang-không-gọi-API\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\audit-log-Investor-không-v-49720-toán-và-trang-không-gọi-API\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  5) tests\auth.spec.ts:549:3 › PlatformAdmin không vào được /admin/evidence và trang đó không gọi API 
+
+    Error: expect(received).toEqual(expected) // deep equality
+
+    - Expected  -  1
+    + Received  + 23
+
+    - Array []
+    + Array [
+    +   Object {
+    +     "auth": "Bearer test-token",
+    +     "body": null,
+    +     "method": "GET",
+    +     "multipart": false,
+    +     "path": "/api/public/farms",
+    +     "query": Object {},
+    +   },
+    +   Object {
+    +     "auth": "Bearer test-token",
+    +     "body": null,
+    +     "method": "GET",
+    +     "multipart": false,
+    +     "path": "/api/batches",
+    +     "query": Object {
+    +       "batchMode": "P",
+    +       "page": "1",
+    +       "pageSize": "100",
+    +       "scope": "all",
+    +     },
+    +   },
+    + ]
+
+      551 |     await page.goto(path)
+      552 |     await expect(page).not.toHaveURL(new RegExp(`${path}$`))
+    > 553 |     expect(api.calls).toEqual([])
+          |                       ^
+      554 |   })
+      555 | }
+      556 |
+        at D:\crabshare-ui\web\tests\auth.spec.ts:553:23
+
+    Error: Trang gọi API chưa được giả lập
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 4
+
+    - Array []
+    + Array [
+    +   "GET /api/public/farms",
+    +   "GET /api/batches",
+    + ]
+
+       at support\app.ts:258
+
+      256 |     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+      257 |     await use(api)
+    > 258 |     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
+          |                                                             ^
+      259 |     // Màn hình cuối của mọi test cũng được soát chữ cấm.
+      260 |     const words = page.isClosed() ? [] : await forbiddenWords(page).catch(() => [])
+      261 |     expect(words, 'Trang hiện chữ bị cấm').toEqual([])
+        at Object.api (D:\crabshare-ui\web\tests\support\app.ts:258:61)
+
+    Error Context: test-results\auth-PlatformAdmin-không-v-ad68a-e-và-trang-đó-không-gọi-API\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\auth-PlatformAdmin-không-v-ad68a-e-và-trang-đó-không-gọi-API\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\auth-PlatformAdmin-không-v-ad68a-e-và-trang-đó-không-gọi-API\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  6) tests\auth.spec.ts:669:1 › chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-operator và đăng nhập lại vẫn nhớ vai trò chờ nộp 
+
+    Error: Trang gọi API chưa được giả lập
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "GET /api/me/party/documents",
+    + ]
+
+       at support\app.ts:258
+
+      256 |     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+      257 |     await use(api)
+    > 258 |     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
+          |                                                             ^
+      259 |     // Màn hình cuối của mọi test cũng được soát chữ cấm.
+      260 |     const words = page.isClosed() ? [] : await forbiddenWords(page).catch(() => [])
+      261 |     expect(words, 'Trang hiện chữ bị cấm').toEqual([])
+        at Object.api (D:\crabshare-ui\web\tests\support\app.ts:258:61)
+
+    Error Context: test-results\auth-chọn-Chủ-trại-nuôi-kh-6a421-lại-vẫn-nhớ-vai-trò-chờ-nộp\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\auth-chọn-Chủ-trại-nuôi-kh-6a421-lại-vẫn-nhớ-vai-trò-chờ-nộp\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\auth-chọn-Chủ-trại-nuôi-kh-6a421-lại-vẫn-nhớ-vai-trò-chờ-nộp\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  7) tests\investor-offtake.spec.ts:119:1 › cổng khách hàng không còn phần đặt trước, đường dẫn cũ chuyển sang chỗ mới 
+
+    Error: Trang gọi API chưa được giả lập
+
+    expect(received).toEqual(expected) // deep equality
+
+    - Expected  - 1
+    + Received  + 3
+
+    - Array []
+    + Array [
+    +   "GET /api/customer/resales/mine",
+    + ]
+
+       at support\app.ts:258
+
+      256 |     api.get('/api/admin/qc/regions', { inspectors: [], catalog: [] })
+      257 |     await use(api)
+    > 258 |     expect(api.unmocked, 'Trang gọi API chưa được giả lập').toEqual([])
+          |                                                             ^
+      259 |     // Màn hình cuối của mọi test cũng được soát chữ cấm.
+      260 |     const words = page.isClosed() ? [] : await forbiddenWords(page).catch(() => [])
+      261 |     expect(words, 'Trang hiện chữ bị cấm').toEqual([])
+        at Object.api (D:\crabshare-ui\web\tests\support\app.ts:258:61)
+
+    Error Context: test-results\investor-offtake-cổng-khác-ef8be--dẫn-cũ-chuyển-sang-chỗ-mới\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\investor-offtake-cổng-khác-ef8be--dẫn-cũ-chuyển-sang-chỗ-mới\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\investor-offtake-cổng-khác-ef8be--dẫn-cũ-chuyển-sang-chỗ-mới\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  8) tests\landing-media.spec.ts:32:1 › metadata alone enables configured media; reduced motion, film dialog and errors remain usable 
+
+    Error: expect(locator).toHaveCount(expected) failed
+
+    Locator:  locator('.ldm-hero__loop')
+    Expected: 1
+    Received: 0
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveCount" locator('.ldm-hero__loop') with timeout 5000ms
+      - waiting for locator('.ldm-hero__loop')
+        12 × locator resolved to 0 elements
+           - unexpected value "0"
+
+
+      45 |   const loop = page.locator('.ldm-hero__loop')
+      46 |   const film = page.locator('.ldm-film video')
+    > 47 |   await expect(loop).toHaveCount(1)
+         |                      ^
+      48 |   await expect(film).toHaveCount(1)
+      49 |   await expect(page.getByRole('button', { name: 'Phát video nền' })).toHaveCount(0)
+      50 |   await expect(page.getByRole('button', { name: 'Xem phim 1 phút' })).toHaveCount(0)
+        at D:\crabshare-ui\web\tests\landing-media.spec.ts:47:22
+
+    Error Context: test-results\landing-media-metadata-alo-c5188-og-and-errors-remain-usable\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\landing-media-metadata-alo-c5188-og-and-errors-remain-usable\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\landing-media-metadata-alo-c5188-og-and-errors-remain-usable\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  9) tests\landing-media.spec.ts:78:1 › configured capture displays in the evidence section ────────
+
+    Error: expect(locator).toBeVisible() failed
+
+    Locator: locator('#thiet-bi').getByRole('img', { name: 'Ảnh dàn hộp kiểm thử' })
+    Expected: visible
+    Timeout: 5000ms
+    Error: element(s) not found
+
+    Call log:
+      - Expect "toBeVisible" locator('#thiet-bi').getByRole('img', { name: 'Ảnh dàn hộp kiểm thử' }) with timeout 5000ms
+      - waiting for locator('#thiet-bi').getByRole('img', { name: 'Ảnh dàn hộp kiểm thử' })
+
+
+      81 |   await signIn(page, 'Investor')
+      82 |   await page.goto('/')
+    > 83 |   await expect(page.locator('#thiet-bi').getByRole('img', { name: 'Ảnh dàn hộp kiểm thử' })).toBeVisible()
+         |                                                                                              ^
+      84 | })
+      85 |
+      86 | test('missing capture never produces an empty technology section; trace lookup stays in the footer', async ({ page, api }) => {
+        at D:\crabshare-ui\web\tests\landing-media.spec.ts:83:94
+
+    Error Context: test-results\landing-media-configured-c-cc0db-ays-in-the-evidence-section\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\landing-media-configured-c-cc0db-ays-in-the-evidence-section\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\landing-media-configured-c-cc0db-ays-in-the-evidence-section\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  10) tests\landing-media.spec.ts:98:1 › role cards show configured chibi art and fall back to icons when a picture fails 
+
+    Error: expect(locator).toHaveAttribute(expected) failed
+
+    Locator:  locator('#bat-dau').locator('.ld-role--farmer img')
+    Expected: "/landing/vai/test-farmer.png"
+    Received: "/landing/vai/nguoi-nuoi.webp"
+    Timeout:  5000ms
+
+    Call log:
+      - Expect "toHaveAttribute" locator('#bat-dau').locator('.ld-role--farmer img') with timeout 5000ms
+      - waiting for locator('#bat-dau').locator('.ld-role--farmer img')
+        13 × locator resolved to <img alt="" loading="lazy" decoding="async" src="/landing/vai/nguoi-nuoi.webp"/>
+           - unexpected value "/landing/vai/nguoi-nuoi.webp"
+
+
+      103 |   const join = page.locator('#bat-dau')
+      104 |   await join.scrollIntoViewIfNeeded()
+    > 105 |   await expect(join.locator('.ld-role--farmer img')).toHaveAttribute('src', '/landing/vai/test-farmer.png')
+          |                                                      ^
+      106 |   await expect(join.locator('.ld-role--investor img')).toHaveCount(0)
+      107 |   await expect(join.locator('.ld-role--investor .ld-role__mascot')).toBeVisible()
+      108 |   await expect(join.locator('.ld-role--buyer .ld-role__mascot')).toBeVisible()
+        at D:\crabshare-ui\web\tests\landing-media.spec.ts:105:54
+
+    Error Context: test-results\landing-media-role-cards-s-0fc32--icons-when-a-picture-fails\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\landing-media-role-cards-s-0fc32--icons-when-a-picture-fails\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\landing-media-role-cards-s-0fc32--icons-when-a-picture-fails\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  11) tests\session-security.spec.ts:4:1 › an old request returning 401 preserves the replacement login session 
+
+    Error: page.evaluate: TypeError: Failed to fetch dynamically imported module: http://127.0.0.1:5175/src/shared/api/http.ts
+
+      4 | test('an old request returning 401 preserves the replacement login session', async ({ page }) => {
+      5 |   await page.goto('/login')
+    > 6 |   const result = await page.evaluate(async () => {
+        |                             ^
+      7 |     // Exercise the actual interceptor with a deferred adapter and the actual session store.
+      8 |     const load = (path: string) => import(/* @vite-ignore */ path)
+      9 |     const { http } = await load('/src/shared/api/http.ts')
+        at D:\crabshare-ui\web\tests\session-security.spec.ts:6:29
+
+    Error Context: test-results\session-security-an-old-re-b1093-e-replacement-login-session\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\session-security-an-old-re-b1093-e-replacement-login-session\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\session-security-an-old-re-b1093-e-replacement-login-session\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  12) tests\session-security.spec.ts:26:1 › a 401 for the current authenticated request clears its session @smoke 
+
+    Error: page.evaluate: TypeError: Failed to fetch dynamically imported module: http://127.0.0.1:5175/src/shared/api/http.ts
+
+      26 | test('a 401 for the current authenticated request clears its session', { tag: '@smoke' }, async ({ page }) => {
+      27 |   await page.goto('/login')
+    > 28 |   const token = await page.evaluate(async () => {
+         |                            ^
+      29 |     const load = (path: string) => import(/* @vite-ignore */ path)
+      30 |     const { http } = await load('/src/shared/api/http.ts')
+      31 |     const { useAuthStore } = await load('/src/shared/auth/authStore.ts')
+        at D:\crabshare-ui\web\tests\session-security.spec.ts:28:28
+
+    Error Context: test-results\session-security-a-401-for-c248c--request-clears-its-session\error-context.md
+
+    attachment #2: trace (application/zip) ─────────────────────────────────────────────────────────
+    test-results\session-security-a-401-for-c248c--request-clears-its-session\trace.zip
+    Usage:
+
+        npx playwright show-trace test-results\session-security-a-401-for-c248c--request-clears-its-session\trace.zip
+
+    ────────────────────────────────────────────────────────────────────────────────────────────────
+
+  12 failed
+    tests\_tmp-seven.spec.ts:29:3 › operator claims ────────────────────────────────────────────────
+    tests\admin-accounts.spec.ts:70:3 › Quản trị › khoá rồi mở khoá tài khoản: bắt buộc lý do, trạng thái hiện theo máy chủ 
+    tests\admin-funding.spec.ts:45:1 › chạy chốt vốn ngay: phải xác nhận, gửi close-due, rồi hiện kết quả của lượt chốt 
+    tests\audit-log.spec.ts:166:3 › Investor không vào được nhật ký kiểm toán và trang không gọi API 
+    tests\auth.spec.ts:549:3 › PlatformAdmin không vào được /admin/evidence và trang đó không gọi API 
+    tests\auth.spec.ts:669:1 › chọn Chủ trại nuôi khi đăng ký chuyển thẳng tới /register-operator và đăng nhập lại vẫn nhớ vai trò chờ nộp 
+    tests\investor-offtake.spec.ts:119:1 › cổng khách hàng không còn phần đặt trước, đường dẫn cũ chuyển sang chỗ mới 
+    tests\landing-media.spec.ts:32:1 › metadata alone enables configured media; reduced motion, film dialog and errors remain usable 
+    tests\landing-media.spec.ts:78:1 › configured capture displays in the evidence section ─────────
+    tests\landing-media.spec.ts:98:1 › role cards show configured chibi art and fall back to icons when a picture fails 
+    tests\session-security.spec.ts:4:1 › an old request returning 401 preserves the replacement login session 
+    tests\session-security.spec.ts:26:1 › a 401 for the current authenticated request clears its session @smoke 
+  2 skipped
+  684 passed (21.2m)
+done

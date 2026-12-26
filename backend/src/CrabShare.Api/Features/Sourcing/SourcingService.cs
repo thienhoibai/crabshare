@@ -667,7 +667,7 @@ public sealed partial class SourcingService(AppDbContext db, ICurrentUser me, Ti
                         var earliestAllowed = po.ScheduleArrivedAt is not null && slotStart is { } sStart
                             ? sStart.AddMinutes(-30)
                             : slotStart;
-                        if (earliestAllowed is { } st && now < st)
+                        if (earliestAllowed is { } st && now < st && !(po.ScheduleArrivedAt < st))
                             throw new BusinessRuleException("sourcing.receipt_before_schedule",
                                 $"Chưa đến khung giờ hẹn kiểm ({schedDate:dd/MM/yyyy} · {QcScheduleSlots.Label(po.ScheduledSlotCode)}). Trong vòng 30 phút trước ca, cần QC xác nhận có mặt tại trại để nhận sớm.");
                     }

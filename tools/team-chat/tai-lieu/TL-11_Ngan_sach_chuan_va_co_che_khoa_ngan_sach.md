@@ -1,0 +1,157 @@
+# TL-11_Ngan_sach_chuan_va_co_che_khoa_ngan_sach
+
+TL-11
+Ngân sách chuẩn và cơ chế khoá ngân sách
+Ngân sách của một lô được lập và khoá thế nào, và ai chịu rủi ro khi chi phí thực vượt dự toán
+Mục | Nội dung
+Dự án | CrabShare – Nền tảng đầu tư chia sẻ doanh thu kết hợp thương mại điện tử cho mô hình nuôi cua trong hệ thống RAS (FA26SE229)
+Loại tài liệu | Tài liệu quyết định thiết kế (Decision Record)
+Phạm vi | Chu kỳ sống của Batch: từ lập ngân sách, khoá, gọi vốn, tiêu ngân sách, đến quy đổi vốn ra quy mô nuôi
+Trạng thái | Đã chốt — làm căn cứ cho TL-12, TL-13, TL-15
+Cập nhật | 04/11/2026 – cập nhật theo Phiếu đăng ký v1.4; 05/11/2026 – sửa tổng bảng điểm và nêu lý do chọn theo phiếu; áp dụng quyết định của nhóm về điều kiện mở Lô và Standard Cost dùng không hết (đã được trưởng nhóm xác nhận)
+1. Vấn đề cần giải quyết
+Câu hỏi trung tâm của mọi mô hình góp vốn vào sản xuất là: nhà đầu tư biết được điều gì về số tiền mình bỏ ra trước khi quyết định, và ai chịu rủi ro khi chi phí thực tế vượt dự kiến? Với CrabShare, câu hỏi này có một biến thể riêng: vì nền tảng không giữ tiền và không ký hợp đồng, không có cơ chế nào để nền tảng chặn chi tiêu hay cưỡng chế ngân sách. Nếu ngân sách không được khoá từ trước, nhà đầu tư chỉ biết chi phí thật sau khi mùa vụ kết thúc — lúc đó tiền đã tiêu hết và không còn gì để kiểm soát.
+Bản PRD trước đây của nhóm quy định Operator tự lập ngân sách theo ước lượng, ghi chép chi tiêu thực tế, và quyết toán theo số chi thực tế đó. Quy tắc BR-28 cũ khi đó chỉ yêu cầu Operator “cung cấp bảng kê chi phí” mà không có ràng buộc nào về việc ngân sách phải được cố định. Cách làm này có ba hệ quả không chấp nhận được.
+Thứ nhất, nhà đầu tư không có cơ sở nào để biết trước khoản chi phí sẽ bị trừ khi quyết toán, vì chi phí là một ẩn số chỉ được xác định sau khi mùa vụ kết thúc. Thứ hai, khi chi phí thực tế cao hơn dự kiến, Revenue Pool bị bào mòn mà nhà đầu tư không có cách nào phản đối, bởi vì ngân sách ban đầu chỉ là con số tham khảo. Thứ ba, Operator có động cơ chi tiêu thoải mái vì biết rằng mọi khoản chi đều sẽ được trừ vào doanh thu chung khi quyết toán.
+Câu hỏi mà tài liệu này phải trả lời được trong một câu
+Điểm mấu chốt Làm thế nào để nhà đầu tư biết chính xác chi phí sẽ bị trừ khi quyết toán, trong khi nền tảng không nắm giữ tiền và không có quyền chặn chi tiêu?
+2. Ràng buộc chi phối lựa chọn
+Không gian lựa chọn của cơ chế ngân sách bị bó lại bởi bốn ràng buộc bên ngoài dưới đây. Chúng không phải là giả định của nhóm mà là điều kiện kiểm chứng được, và chính chúng loại bỏ phần lớn các phương án trước khi bàn tới kỹ thuật.
+Ràng buộc | Nội dung | Hệ quả đối với thiết kế
+Nền tảng không giữ tiền | Theo TL-01, CrabShare không phải là trung gian thanh toán, không giữ tiền trên tài khoản của mình. Tiền nằm trong tài khoản chuyên dùng do tổ chức được cấp phép quản lý, mở riêng cho từng lô. | Nền tảng không có cơ chế nào để từ chối một khoản chi đã nằm trong tài khoản lô. Không thể thiết kế cơ chế “chặn chi tiêu” — chỉ có thể thiết kế cơ chế “ràng buộc trước” hoặc “cảnh báo sau”.
+Chuẩn mực kế toán về giá thành sản xuất | Thông tư 200/2014/TT-BTC quy định chi phí sản xuất kinh doanh dở dang (TK 154) tập hợp chi phí nguyên vật liệu trực tiếp, nhân công trực tiếp và chi phí sản xuất chung (TK 627), phục vụ tính giá thành sản phẩm hoàn thành (cần bổ sung nguồn). | Cấu trúc ngân sách chuẩn phải phân tách được chi phí theo hạng mục, đủ để Operator đối chiếu chứng từ và để hệ thống tính tỷ lệ chứng minh.
+Cơ cấu chi phí nuôi trồng thủy sản | Các nghiên cứu về nuôi tôm thẻ chân trắng tại Việt Nam cho thấy chi phí thức ăn chiếm 59–65% tổng chi phí, con giống 10–15%, điện 6–12%, khấu hao thiết bị 3–4% (cần bổ sung nguồn). Trong nuôi cua biển, chi phí thuê lao động và kỹ thuật viên chiếm tỷ lệ lớn nhất (33,62%) (cần bổ sung nguồn). | Cấu trúc ngân sách chuẩn của CrabShare phải phản ánh đúng các hạng mục này, và phải có hạng mục “hao hụt dự kiến” vì đây là đặc thù của sản xuất nông nghiệp có sinh vật sống.
+Thực tế giá cả đầu vào biến động | Chi phí thức ăn và con giống là các yếu tố có giá biến động mạnh theo mùa vụ và thị trường. Giá thu mua cua sắp trưởng thành từ nông dân: cần số liệu thực tế từ trại đã phỏng vấn. | Ngân sách khoá cứng ở một thời điểm không thể đối phó với biến động giá trong suốt chu kỳ nuôi 2–4 tuần. Thiết kế phải có cơ chế dự phòng nằm sẵn trong ngân sách.
+3. Các phương án đã cân nhắc
+Bốn phương án dưới đây đều đã được xem xét nghiêm túc, mỗi phương án đều có tiền lệ ở các mô hình nông nghiệp hợp tác hoặc kinh doanh sản xuất. Chúng được trình bày đầy đủ kèm nhược điểm để cho thấy quyết định cuối cùng là kết quả của việc loại trừ có lý do, không phải là lựa chọn mặc định.
+Phương án A — Ngân sách ước lượng, quyết toán theo chi thực tế
+Operator lập ngân sách dự kiến cho lô, nhưng đây chỉ là con số tham khảo. Trong suốt mùa vụ, Operator ghi chép mọi khoản chi thực tế kèm chứng từ. Khi quyết toán, chi phí bị trừ vào doanh thu chính là tổng số chi thực tế đã ghi nhận. Đây là cách làm phổ biến trong các hợp tác xã nông nghiệp và tổ hợp tác truyền thống, nơi các thành viên tin tưởng lẫn nhau và việc kiểm tra chéo diễn ra trực tiếp.
+Ưu: linh hoạt cao, thích ứng được với biến động giá đầu vào và các sự cố phát sinh bất ngờ mà không cần thủ tục điều chỉnh.
+Ưu: đơn giản về vận hành, không đòi hỏi Operator phải dự phóng chính xác từ trước.
+Nhược: nhà đầu tư không biết được chi phí sẽ bị trừ là bao nhiêu khi quyết định góp vốn. Đây là điều tệ nhất có thể xảy ra với một khoản đầu tư: khoản chi phí sẽ bị trừ khi quyết toán là một biến số chưa biết.
+Nhược: Operator có toàn quyền quyết định chi tiêu vì mọi khoản chi đều được tự động trừ vào doanh thu chung. Không có cơ chế ràng buộc nào để ngăn chi tiêu lãng phí hoặc chi cho các hạng mục không cần thiết.
+Nhược: mâu thuẫn với yêu cầu của BR-03 rằng công thức quyết toán phải có đúng hai biến kiểm chứng được. Nếu chi phí là số thực tế thì nó vẫn kiểm chứng được, nhưng nó không còn là một hằng số đã biết trước — nhà đầu tư không thể tính trước được bất cứ điều gì.
+Phương án B — Ngân sách khoá cứng vĩnh viễn
+Operator lập ngân sách chi tiết theo hạng mục trước khi Batch mở gọi vốn. Ngân sách này bị khoá cứng ngay khi Batch chuyển sang trạng thái Funding và không ai được sửa, kể cả Operator lẫn Admin. Mọi chi phí phát sinh thêm trong quá trình nuôi — dù do giá tăng, do thời tiết, hay do bất kỳ lý do gì — đều không được cộng vào ngân sách. Khi quyết toán, chi phí bị trừ đúng bằng con số ngân sách đã khoá.
+Ưu: nhà đầu tư biết chính xác chi phí sẽ bị trừ trước khi góp vốn. Đây là điều kiện cần để họ ra quyết định đầu tư khi đã biết trước khoản chi phí sẽ bị trừ.
+Ưu: công thức quyết toán trở thành tất định và tái lập được từ dữ liệu gốc. BR-03 chỉ có hai biến: doanh thu thực thu và ngân sách đã khoá.
+Ưu: loại bỏ hoàn toàn động cơ chi tiêu thoải mái của Operator, vì mọi khoản vượt ngân sách đều do Operator tự chịu. Điều này buộc Operator phải lập ngân sách cẩn thận và quản lý chi tiêu chặt chẽ.
+Nhược: rủi ro biến động giá đầu vào bị dồn hết về phía Operator. Nếu giá thức ăn tăng 30% giữa vụ, Operator phải tự bù phần chênh lệch hoặc phải cắt giảm các hạng mục khác để bù.
+Nhược: ngân sách được lập ở một thời điểm không thể phản ánh chính xác mọi biến động trong tương lai. Nếu ngân sách bị khoá quá cứng mà không có hạng mục dự phòng, Operator có thể bị đẩy vào tình huống thiếu vốn cho các hoạt động thiết yếu.
+Nhược: cần có cơ chế xử lý khi ngân sách thực sự không đủ — ví dụ khi toàn bộ đàn cua chết và phải thả lại giống mới — mà không được phá vỡ tính khoá cứng.
+Phương án C — Ngân sách khoá nhưng cho phép điều chỉnh có phê duyệt
+Tương tự phương án B, nhưng có thêm cơ chế điều chỉnh. Sau khi ngân sách đã khoá và Batch đã bước vào giai đoạn nuôi, nếu Operator phát hiện ngân sách không đủ cho một hạng mục nào đó, họ có thể đề xuất điều chỉnh. Đề xuất này phải được một tỷ lệ nhà đầu tư nhất định (ví dụ đa số hoặc hai phần ba) bỏ phiếu thông qua. Nếu được thông qua, ngân sách được điều chỉnh; nếu không, ngân sách giữ nguyên.
+Ưu: có cơ chế đối phó với biến động giá thực tế mà vẫn giữ được sự kiểm soát của nhà đầu tư.
+Ưu: nhà đầu tư có tiếng nói trong quyết định chi tiêu, phù hợp với bản chất góp vốn của quan hệ đầu tư.
+Nhược: thủ tục bỏ phiếu phức tạp và mất thời gian. Với chu kỳ nuôi chỉ 2–4 tuần, một cuộc bỏ phiếu điều chỉnh ngân sách có thể mất nhiều ngày — trong khi đó cua vẫn cần ăn và vẫn có thể chết. Đây là vấn đề vận hành nghiêm trọng.
+Nhược: không giải quyết được vấn đề gốc: nhà đầu tư vẫn không biết trước chi phí sẽ bị trừ là bao nhiêu khi họ góp vốn. Ngân sách có thể bị điều chỉnh tăng sau đó, nghĩa là con số ban đầu không còn là cam kết.
+Nhược: tạo ra tình huống phân biệt đối xử giữa các nhà đầu tư: người góp vốn sớm hơn có thể bị ảnh hưởng bởi quyết định điều chỉnh của người góp sau. Ngoài ra, nếu chỉ một nhóm nhà đầu tư nắm giữ tỷ lệ lớn có thể phủ quyết, các nhà đầu tư nhỏ bị đặt vào thế yếu.
+Phương án D — Ngân sách theo dải trần-sàn
+Operator lập ngân sách dưới dạng một dải: một con số sàn (chi phí tối thiểu để vận hành lô) và một con số trần (chi phí tối đa được phép). Khi quyết toán, chi phí bị trừ nằm trong khoảng giữa sàn và trần, tùy theo chi tiêu thực tế. Nhà đầu tư biết được khoảng chi phí, chứ không biết con số chính xác.
+Ưu: cho phép Operator linh hoạt trong khoảng đã định mà nhà đầu tư vẫn có một chặn trên để bảo vệ mình.
+Ưu: tránh được tình trạng ngân sách khoá cứng bị vỡ khi có biến động nhỏ, vì có dải đệm.
+Nhược: nhà đầu tư vẫn không biết chính xác chi phí sẽ bị trừ. Họ chỉ biết khoản chi phí sẽ bị trừ nằm trong một khoảng — khó đánh giá hơn nhiều so với một con số xác định.
+Nhược: việc xác định chi phí thực tế nào là hợp lý trong dải là một quá trình đàm phán, và không có cơ chế khách quan nào để giải quyết khi Operator chi ở mức cao nhất trong dải mà nhà đầu tư cho là không cần thiết.
+Nhược: dải trần-sàn không giải quyết được vấn đề cốt lõi: khi chi phí thực tế vượt trần do biến động giá lớn, ai chịu phần vượt? Không có câu trả lời rõ ràng.
+4. So sánh theo bộ tiêu chí chung
+Năm tiêu chí dưới đây được đặt ra trước khi chấm, áp dụng như nhau cho cả bốn phương án. Thang điểm từ 1 đến 5, điểm cao là tốt. Trọng số phản ánh thứ tự ưu tiên của dự án: khả năng cho nhà đầu tư biết trước chi phí là quan trọng nhất, vì đó là điều kiện để ra quyết định đầu tư có hiểu biết.
+Tiêu chí | Trọng số | A. Ước lượng | B. Khoá cứng | C. Điều chỉnh | D. Dải trần-sàn
+Nhà đầu tư biết trước chi phí | 30% | 1 | 3 | 3 | 4
+Tính tất định của quyết toán | 25% | 1 | 3 | 5 | 3
+Khả năng đối phó biến động giá | 20% | 5 | 3 | 2 | 3
+Kiểm soát động cơ Operator | 15% | 2 | 5 | 1 | 3
+Khả thi vận hành trong 2–4 tuần | 10% | 5 | 3 | 5 | 4
+Điểm có trọng số | 100% | 2,35 | 3,30 | 3,20 | 3,40
+Tính lại từ điểm thành phần, phương án D đạt điểm cao nhất (3,40), B đứng thứ hai (3,30), C thứ ba (3,20) và A thấp nhất (2,35); các tổng ghi trước đây (2,40 / 3,70 / 3,15 / 2,90) sai và đã sửa, điểm thành phần giữ nguyên. Phương án B vẫn được chọn vì ràng buộc bắt buộc của phiếu v1.4: Chi phí chuẩn được khoá khi mở gọi vốn, cùng giá bán mỗi kg và giá sàn, và Revenue Pool trừ đúng con số đã khoá (mục 3.2 b). Phương án A (quyết toán theo chi thực tế), C (cho điều chỉnh ngân sách sau khi khoá) và D (dải trần-sàn, không có một con số khoá) đều trái ràng buộc đó nên bị loại, dù D có điểm cao hơn B. Trong bảng, B mạnh nhất ở tiêu chí kiểm soát động cơ Operator và thua A ở tiêu chí khả năng đối phó biến động giá.
+Phương án A thua ở đúng chỗ mà nó được kỳ vọng sẽ mạnh: nhà đầu tư không biết trước được gì cả. Một khoản đầu tư mà chi phí là ẩn số thì không thể gọi là đầu tư có hiểu biết. Phương án C thua vì thủ tục điều chỉnh không khả thi trong chu kỳ nuôi ngắn, và vì nó vẫn để chi phí cuối cùng là một con số không được cam kết từ đầu. Phương án D, dù điểm cao nhất, vẫn vướng ở chỗ dải trần-sàn không giải quyết được câu hỏi trung tâm: nhà đầu tư vẫn không biết con số chính xác là bao nhiêu, và phần vượt trần vẫn là một lỗ hổng chưa được xử lý.
+5. Phương án được chọn và lý do
+Quyết định
+Chọn phương án B. Ngân sách chuẩn của một Batch là một con số duy nhất, được lập chi tiết theo hạng mục, và bị khoá cứng vĩnh viễn ngay khi Batch chuyển sang trạng thái Funding, cùng lúc với giá bán mỗi kg và giá sàn (phiếu v1.4). Không ai được sửa ngân sách sau thời điểm đó — kể cả Operator, kể cả Admin. Công thức quyết toán sử dụng đúng con số ngân sách đã khoá, không co giãn theo chi tiêu thực tế. Nhu cầu dự phòng cho biến động giá được đưa vào ngân sách ngay từ đầu dưới dạng một hạng mục riêng, minh bạch và được khoá cùng với toàn bộ ngân sách.
+Lý do
+Phương án B được chọn không phải vì điểm cao nhất (mục 4) mà vì nó là phương án duy nhất khớp ràng buộc của phiếu v1.4, và cũng là phương án duy nhất thỏa đồng thời ba điều kiện cứng. Thứ nhất, nhà đầu tư biết chính xác chi phí sẽ bị trừ trước khi góp vốn — đây là điều kiện cần để họ ra quyết định đầu tư có hiểu biết, và là yêu cầu cốt lõi của BR-01. Thứ hai, công thức quyết toán trở thành tất định và tái lập được từ dữ liệu gốc — đúng yêu cầu của BR-03. Thứ ba, động cơ chi tiêu thoải mái của Operator bị loại bỏ hoàn toàn, vì mọi khoản vượt ngân sách đều do Operator tự chịu, buộc Operator phải lập ngân sách cẩn thận và quản lý chi tiêu chặt chẽ trong suốt mùa vụ.
+Ba phương án còn lại đều hở ít nhất một trong ba điều kiện này. Phương án A để chi phí là ẩn số. Phương án C để ngân sách có thể bị điều chỉnh, nghĩa là con số cam kết ban đầu không còn giá trị. Phương án D để chi phí cuối cùng là một khoảng không xác định.
+Những đánh đổi đã chấp nhận
+Chọn phương án B có nghĩa là chấp nhận ba thứ, và nhóm phải nêu rõ ở đây để không ai nói rằng rủi ro này đã bị giấu.
+Thứ nhất, toàn bộ rủi ro biến động giá đầu vào — đặc biệt là thức ăn và con giống — dồn về phía Operator. Đây là đánh đổi có chủ đích: trong mô hình góp vốn không bảo toàn, nhà đầu tư không có vai trò nào trong quyết định mua bán đầu vào, nên họ không thể được kỳ vọng sẽ chia sẻ rủi ro đó một cách công bằng. Operator là bên duy nhất kiểm soát được các quyết định mua sắm, nên cũng là bên phù hợp nhất để gánh rủi ro này. Để giảm nhẹ, ngân sách chuẩn phải có hạng mục “hao hụt dự kiến” và “dự phòng biến động giá” ngay từ khi lập, được khoá cùng với ngân sách.
+Thứ hai, ngân sách khoá cứng có thể không đủ trong những tình huống cực đoan — ví dụ khi toàn bộ đàn cua chết và phải thả lại giống mới nhiều lần. Trong trường hợp đó, BR-24 quy định Batch tiếp tục nuôi cho tới khi hết ngân sách hoặc tới hạn thu hoạch. Nếu ngân sách cạn trước khi kết thúc mùa vụ, lô có thể không có gì để thu hoạch và nhà đầu tư mất vốn. Đây là rủi ro thực, nhưng nó là rủi ro đầu tư sản xuất — đúng bản chất của hoạt động góp vốn, không phải sự cố vận hành.
+Thứ ba, cơ chế ngân sách khoá cứng không tự nó ngăn được Operator chi vượt ngân sách. Tiền của lô nằm ở tài khoản chuyên dùng do bên giữ tiền quản lý, nên nền tảng chặn được phần chi ra khỏi tài khoản đó, nhưng không chặn được việc Operator bỏ tiền túi mua thêm rồi đòi hoàn. Điều duy nhất ngân sách khoá cứng bảo đảm là con số dùng để quyết toán không đổi; phần chênh giữa chi thực và ngân sách là biến động thuộc về Operator theo mục 5, không đẩy sang nhà đầu tư.
+6. Cách làm
+6.1 Cấu trúc ngân sách chuẩn
+Ngân sách chuẩn của một Batch gồm các hạng mục dưới đây. Mỗi hạng mục có đơn giá, số lượng dự kiến, và thành tiền. Tổng thành tiền là Standard Cost của Batch — con số duy nhất được dùng trong công thức quyết toán.
+Hạng mục | Đơn vị tính | Đơn giá (dự kiến) | Số lượng dự kiến | Thành tiền
+Con giống | Đồng/con |  | Số hộp nuôi theo các hàng hộp của lô | 
+Thức ăn | Đồng/kg |  | Số kg ước tính | 
+Điện nước | Đồng/kWh hoặc tháng |  | Số tháng dự kiến | 
+Nhân công | Đồng/tháng |  | Số tháng dự kiến | 
+Khấu hao thiết bị | Đồng/kỳ |  | Kỳ dự kiến | 
+Khấu hao cơ sở | Đồng/kỳ |  | Kỳ dự kiến | 
+Hao hụt dự kiến | Đồng/tỷ lệ phần trăm của tổng |  | Hao hụt dự kiến (cua chết) | 
+Dự phòng biến động giá | Đồng/tỷ lệ phần trăm của tổng |  | Dự phòng giá đầu vào | 
+Tổng ngân sách chuẩn (Standard Cost) |  |  |  | 
+Hạng mục “hao hụt dự kiến” phản ánh đặc thù của nuôi trồng thủy sản có sinh vật sống. Các nghiên cứu về nuôi tôm thẻ chân trắng tại Việt Nam cho thấy tỷ lệ nuôi thành công bình quân chỉ dưới 40% (cần bổ sung nguồn). Với cua biển, dù tỷ lệ sống có thể cao hơn, hao hụt trong quá trình nuôi vẫn là yếu tố không thể loại bỏ. Hạng mục này được lập dựa trên dữ liệu lịch sử của Operator và được khoá cùng với ngân sách.
+Hạng mục “dự phòng biến động giá” là hạng mục riêng, được khoá cùng với ngân sách, không phải một khoản dự phòng mở có thể sử dụng tùy ý. Nó chỉ được giải ngân khi có biến động giá đầu vào được chứng minh bằng chứng từ. Đây là cơ chế xử lý câu hỏi trọng tâm của tài liệu này.
+6.1.1 Ranh giới giữa chi phí một chu kỳ và tài sản dùng nhiều vụ
+Ngân sách chuẩn là chi phí của MỘT CHU KỲ NUÔI, không phải chi phí để bắt đầu kinh doanh nuôi cua. Nó không được chứa khoản mua tài sản dùng cho nhiều vụ — hộp nuôi, hệ thống lọc, máy sục, kho lạnh — mà chỉ chứa phần KHẤU HAO phân bổ cho chu kỳ đó. Nếu gộp giá mua thiết bị vào lô đầu tiên thì nhà đầu tư lô đó trả toàn bộ tài sản mà hàng chục lô sau dùng miễn phí: lô một gần như chắc chắn lỗ dù nuôi thành công, lô hai trở đi lãi đẹp bất thường.
+Hệ quả là điều kiện mở lô: người nuôi phải có QUYỀN SỬ DỤNG thiết bị trong suốt chu kỳ, dù là sở hữu hay thuê. Tiền thuê thiết bị là chi phí của đúng chu kỳ đó nên nằm gọn trong ngân sách như tiền thức ăn; giá mua thì không. Lý do phạm vi và căn cứ pháp lý của ranh giới này nằm ở mục 6.3 của TL-05 và mục 6.2 của TL-01, không nhắc lại ở đây.
+Khấu hao có một đặc điểm phải nhớ khi lập lịch chi: nó KHÔNG phải dòng tiền phải chi ra để nuôi con cua, vì không ai dùng khoản khấu hao để mua thức ăn. Nó là một hạng mục của Standard Cost đã khoá, nên đã nằm trong số trừ của công thức quyết toán và không bị trừ thêm lần nữa; phần tiền tương ứng được chi cho người nuôi khi quyết toán, cùng lúc với thù lao (TL-12 mục 6.1). Lịch chi ở mục 6.1 của TL-03.
+Chống thổi giá trị thiết bị để ăn khấu hao Nhà đầu tư không kiểm chứng được giá một hệ thống lọc, nên khấu hao là chỗ dễ khai khống. Ba biện pháp: đặt trần khấu hao theo tỷ lệ phần trăm của ngân sách chuẩn; bắt công khai danh mục thiết bị kèm giá trị và số vụ phân bổ trước khi gọi vốn; và hiển thị khấu hao thành một dòng riêng để nhà đầu tư so được giữa các lô cùng quy mô, lô nào lệch hẳn thì lộ ra ngay.
+6.2 Thời điểm khoá ngân sách
+Ngân sách chuẩn được lập ở trạng thái Draft (nháp). Operator có thể sửa trong giai đoạn này. Khi Batch chuyển sang trạng thái Funding — nghĩa là bắt đầu mở gọi vốn — ngân sách chuyển sang trạng thái Locked (đã khoá); theo phiếu v1.4, giá bán mỗi kg và giá sàn được khoá cùng lúc, còn ngưỡng tỷ lệ sống và các bậc thù lao đã được quản trị viên duyệt cùng lô. Từ thời điểm này:
+Operator không thể sửa bất kỳ dòng nào trong ngân sách.
+Admin cũng không thể sửa. Không có ngoại lệ.
+Toàn bộ ngân sách được hiển thị công khai cho tất cả nhà đầu tư tiềm năng xem trước khi họ quyết định góp vốn, cùng giá bán mỗi kg và giá sàn đã khoá; nền tảng không hiển thị lợi nhuận kỳ vọng hay lợi suất (TL-05 mục 8).
+Mã QR góp vốn được sinh ra sau khi ngân sách đã khoá và hiển thị, đảm bảo nhà đầu tư biết chính xác chi phí trước khi chuyển tiền. Mã QR đặt cọc của khách mua sỉ cũng chỉ được sinh sau thời điểm này, theo giá mỗi kg đã khoá.
+6.3 Luồng xử lý khi giá đầu vào biến động
+Khi giá thức ăn, con giống, hoặc bất kỳ đầu vào nào tăng trong quá trình nuôi, quy trình xử lý như sau:
+Bước | Nội dung
+1. Ghi nhận chứng từ | Operator mua ở mức giá cao hơn đơn giá đã khoá và gắn chứng từ vào đúng hạng mục.
+2. Tính phần vượt | Hệ thống so giá thực tế trên chứng từ với đơn giá đã khoá và tính chênh lệch.
+3. Dùng hạng mục dự phòng | Phần vượt nằm trong hạn mức dự phòng biến động giá thì trừ vào đó, ngân sách tổng không đổi.
+4. Phần vượt quá dự phòng | Operator tự chịu. Ngân sách đã khoá không tăng, và con số trừ khi quyết toán vẫn là con số đã khoá.
+5. Hiển thị công khai | Tỷ lệ tiêu ngân sách và tình trạng hạng mục dự phòng hiển thị cho nhà đầu tư theo thời gian thực.
+6.4 Trả lời câu hỏi: nếu giá thức ăn tăng 30% giữa vụ thì sao?
+Trước khi khoá, Operator phải ước tính đơn giá thức ăn theo giá kỳ vọng trong suốt chu kỳ chứ không theo giá ngày lập, và phần biến động dự kiến nằm ở hạng mục dự phòng biến động giá.
+Trong vụ, nếu giá tăng 30% mà dự phòng không đủ, Operator tự chịu phần vượt. Đây chính là cái giá của việc khoá cứng, và nó được bù lại bằng việc Operator giữ phần tiết kiệm được nếu mua rẻ hơn đơn giá đã khoá — rủi ro hiệu quả nằm ở bên duy nhất kiểm soát được hiệu quả. Câu này áp cho mọi phần tiết kiệm: cả phần DO MUA GIỎI, tức chênh lệch giữa giá mua thực và đơn giá đã khoá của một hạng mục vẫn được tiêu, lẫn phần do không phải chi, kể cả dự phòng hao hụt chưa dùng ở mục 6.5. Tất cả thuộc người nuôi, đối xứng với việc họ tự chịu phần vượt, và không phần nào cộng vào Revenue Pool (TL-12 mục 6.1).
+6.5 Hạng mục hao hụt dự kiến được đối xử khác các hạng mục còn lại
+Mọi hạng mục khác trong ngân sách đều tiêu theo lịch: thức ăn tiêu hằng ngày, nhân công trả theo kỳ, điện nước theo tháng. Riêng hao hụt thì không ai biết trước khi nào có và bao nhiêu, vì nó phát sinh theo sự kiện chứ không theo lịch. Giải ngân một cục cho một hạng mục mà nhu cầu chi chưa chắc xảy ra sẽ tạo ra một khoản tiền không có chủ nằm trong tay người nuôi.
+Vì vậy hạng mục hao hụt dự kiến nằm lại ở tài khoản chuyên dùng của lô thay vì đi theo lịch giải ngân của TL-03. Mỗi lần thả bù, người nuôi nộp ảnh sự kiện theo BR-21 và hoá đơn mua giống, và bên giữ tiền nhả đúng phần tương ứng. Ngân sách còn khoá số LƯỢNG con giống chứ không chỉ khoá tổng tiền, nên tổng số con đã thả vượt số lượng đã khoá thì phần vượt là nghĩa vụ của người nuôi, tính theo đúng đơn giá đã khoá và hiện ngay trên trang lô. Cách này không cần truy xem đồng tiền nào mua con nào — hệ thống chỉ đếm số con đã thả, mà mỗi con thả vào vốn đã phải có một tấm ảnh. Phần chưa nhả tới lúc quyết toán thuộc người nuôi và được chi cho họ khi quyết toán, không cộng vào Revenue Pool (TL-12 mục 6.1).
+Quy tắc phân định phần tiết kiệm Mọi phần tiết kiệm thuộc về người nuôi: phần do MUA GIỎI, khi họ thương lượng được giá tốt hơn, và phần do KHÔNG PHẢI CHI, kể cả dự phòng hao hụt chưa dùng. Quy tắc này đối xứng với việc người nuôi tự trả mọi khoản chi vượt Standard Cost đã khoá. Quyết toán luôn trừ đủ Standard Cost đã khoá của số hộp được cấp vốn, nên không phần tiết kiệm nào được cộng vào Revenue Pool; chỉ khi lô bị thanh lý sớm thì vốn chưa chi mới được hoàn cho nhà đầu tư (TL-03 mục 6.4). Đây là quyết định của nhóm, đã được trưởng nhóm xác nhận.
+Khi quyết toán, con số trừ vào doanh thu vẫn là ngân sách đã khoá, không phải chi phí thực tế. Hệ quả quan trọng: nhà đầu tư không cần theo dõi giá thức ăn, không cần kiểm tra chứng từ, và không có gì để tranh cãi ở cột chi phí. Ngoại lệ duy nhất là khi lô bị thanh lý sớm, lúc đó con số trừ là chi phí ĐÃ THỰC CHI chứ không phải toàn bộ ngân sách — lý do đầy đủ ở mục 6.4 của TL-03.
+6.6 Quy đổi vốn ra quy mô nuôi (BR-57)
+Theo phiếu v1.4, nhà đầu tư chọn hàng hộp khi giữ chỗ nên vốn gắn với các hộp ngay từ lúc góp, và lô chỉ mở khi vốn đã xác nhận đạt vốn tối thiểu khả thi và tỷ lệ đặt trước đạt mức tối thiểu; nếu vốn đóng ở mức giữa vốn tối thiểu khả thi và vốn mục tiêu thì chỉ các hộp được cấp vốn đưa vào nuôi. Khi Batch đóng gọi vốn, hệ thống vẫn kiểm tra vốn huy động được quy đổi đúng ra số hộp nuôi thả thực tế theo đơn giá trong Standard Cost. Công thức:
+Điểm mấu chốt Số hộp nuôi thả = Vốn huy động được ÷ Chi phí mỗi hộp
+Chi phí mỗi hộp là Standard Cost chia cho số hộp dự kiến. Phần lẻ không đủ một hộp (nếu có) được hoàn trả cho nhà đầu tư theo BR-59 (hoàn tiền thừa).
+Bất biến bắt buộc: không tồn tại phần vốn nằm trong Batch mà không được đưa vào sản xuất. Nếu vi phạm, phần vốn thừa không sinh doanh thu nhưng vẫn chia Revenue Pool, làm loãng lợi nhuận của tất cả mọi người. Nhu cầu dự phòng — bao gồm hao hụt và biến động giá — phải nằm sẵn trong Standard Cost nơi nó được khoá và minh bạch, không phải được xử lý bằng cách để lại một khoản vốn không được sử dụng.
+6.7 Chứng minh chi phí (BR-28)
+Operator phải gắn chứng từ chi phí vào từng hạng mục của Standard Cost đã khoá. Chứng từ bao gồm hóa đơn, biên lai, hoặc ảnh chụp chứng từ mua hàng. Hệ thống tính chỉ số:
+Điểm mấu chốt Tỷ lệ vốn đã chứng minh sử dụng = Chi phí có chứng từ ÷ Vốn đã nhận
+Chỉ số này không dùng để chặn tiền. Việc chặn đã nằm ở cổng bằng chứng của từng đợt giải ngân theo TL-03; chỉ số ở đây phục vụ mục đích khác là cảnh báo cho các lần gọi vốn sau của Operator và làm đầu vào điểm uy tín của Operator. Nếu tỷ lệ chứng minh thấp, cảnh báo hiển thị công khai để nhà đầu tư cân nhắc trước khi góp vào các lô sau của Operator đó.
+7. Đo lường
+Cơ chế ngân sách khoá cứng là một quyết định thiết kế, nên nó cũng phải đo được. Năm chỉ số dưới đây cho biết cơ chế đang vận hành đúng hay đang bị xói mòn trong thực tế.
+Chỉ số | Cách tính | Ngưỡng mong muốn | Ý nghĩa khi lệch
+Tỷ lệ Batch có ngân sách được khoá trước khi mở gọi vốn | Số Batch có trạng thái Locked trước khi Funding chia tổng số Batch đã mở gọi vốn | 100% | Thấp hơn 100% nghĩa là có Batch mở gọi vốn mà nhà đầu tư chưa biết chi phí sẽ bị trừ là bao nhiêu
+Tỷ lệ chứng minh chi phí bình quân | Tổng chi phí có chứng từ chia tổng vốn đã nhận, tính theo từng Batch | Trên 80% vào cuối mùa vụ | Thấp nghĩa là Operator đang chi tiêu mà không có chứng từ, hoặc đang không chi đúng ngân sách đã cam kết
+Số lần điều chỉnh ngân sách sau khi đã khoá | Số yêu cầu sửa ngân sách sau trạng thái Locked được chấp nhận | 0 | Cao hơn 0 nghĩa là cơ chế khoá cứng đã bị phá vỡ. Mỗi lần phá vỡ làm mất hiệu lực của toàn bộ cam kết với nhà đầu tư
+Tỷ lệ sử dụng hạng mục dự phòng biến động giá | Chi phí thực tế vượt đơn giá ngân sách chia hạn mức dự phòng, tính theo từng Batch | Dưới 70% | Nếu thường xuyên vượt 70%, nghĩa là hạng mục dự phòng được lập quá thấp so với biến động thực tế của thị trường
+Độ lệch giữa số hộp nuôi thả thực tế và số hộp dự kiến | Số hộp thực tế trừ số hộp dự kiến, chia số hộp dự kiến | Dưới 5% | Lệch cao nghĩa là ngân sách được lập không sát với quy mô thực tế, hoặc có vốn không được đưa vào sản xuất
+8. Điều không được làm
+Ngân sách khoá cứng chỉ có tác dụng nếu nó được giữ cả khi bất tiện. Năm điều dưới đây là những chỗ mà sức ép thực tế sẽ đẩy nhóm vượt ràng buộc, và tài liệu này nêu trước để có căn cứ từ chối.
+Không mở khoá ngân sách cho bất kỳ ai, kể cả Admin. Một lần mở khoá là một lần nhà đầu tư không còn biết chắc chi phí sẽ bị trừ là bao nhiêu. Toàn bộ lập luận ở mục 1 sụp đổ. Nếu ngân sách thực sự không đủ cho một tình huống cực đoan, Batch đi tiếp theo BR-24 cho tới khi hết ngân sách hoặc tới hạn thu hoạch rồi đóng với kết quả thực tế, hoặc vào luồng thanh lý sớm ở mục 6.4 của TL-03 nếu mốc giải ngân không đạt; không sửa ngân sách.
+Không thêm hạng mục mới vào ngân sách sau khi đã khoá. Ngân sách là một danh sách đóng. Mọi hạng mục phải được xác định trước khi Batch chuyển sang Funding. Điều này bao gồm cả các hạng mục nhỏ như công cụ, dụng cụ, hoặc chi phí hành chính.
+Không cho phép Operator tự quyết định sử dụng hạng mục dự phòng biến động giá cho mục đích khác. Hạng mục này chỉ được dùng để bù chênh lệch giá đầu vào có chứng từ. Nó không được dùng để mua thêm thiết bị, trả thù lao, hoặc chi cho bất kỳ hạng mục nào khác ngoài các hạng mục đã có trong ngân sách.
+Không dùng tỷ lệ chứng minh chi phí để xếp hạng công khai Operator. Tỷ lệ này dùng làm đầu vào điểm uy tín và cảnh báo cho các lần gọi vốn sau của Operator, nhưng không được hiển thị như một bảng xếp hạng. Khi một con số được dùng để đánh giá con người một cách công khai, dữ liệu đầu vào sẽ bắt đầu bị bóp méo và cả cơ chế mất giá trị.
+Không tính chi phí thực tế vào công thức quyết toán. Công thức BR-03 chỉ có hai biến: doanh thu thực thu và Standard Cost đã khoá của số hộp được cấp vốn. Chi thực vượt ngân sách thì phần vượt do Operator chịu; chi thực thấp hơn thì phần tiết kiệm thuộc về Operator theo mục 6.4, kể cả phần hạng mục hao hụt dự kiến chưa dùng tới (mục 6.5), và không phần nào cộng vào Revenue Pool. Chỉ khi thanh lý sớm mới dùng chi phí đã thực chi và hoàn vốn chưa chi.
+9. Giới hạn và việc cần làm tiếp
+9.1 Những điều chưa được kiểm chứng
+Các viện dẫn về chuẩn mực kế toán trong tài liệu này do nhóm tự tra cứu từ Thông tư 200/2014/TT-BTC và các tài liệu hướng dẫn liên quan, chưa qua thẩm định của người có chuyên môn kế toán. Chúng đủ để giải thích logic thiết kế, chưa đủ để làm cơ sở hạch toán khi vận hành thật.
+Cơ cấu chi phí nuôi cua biển thương phẩm được suy luận một phần từ dữ liệu nuôi tôm thẻ chân trắng, do các nghiên cứu về nuôi cua biển thương phẩm ở quy mô thương mại còn hạn chế. Các tỷ lệ trong mục 2 mang tính tham khảo, cần được hiệu chỉnh bằng dữ liệu thực tế từ các Batch thí điểm.
+Hạng mục “dự phòng biến động giá” chưa có cơ sở định lượng để xác định mức dự phòng phù hợp. Mức 15–20% được đề xuất dựa trên quan sát biến động giá đầu vào trong ngành thủy sản, nhưng chưa được kiểm chứng bằng dữ liệu của CrabShare.
+Cơ chế quy đổi vốn ra quy mô nuôi (BR-57) giả định rằng số hộp nuôi thả có thể được xác định chính xác từ vốn huy động và đơn giá trong Standard Cost. Trong thực tế, Operator có thể phải điều chỉnh mật độ nuôi vì lý do kỹ thuật, và điều này có thể làm cho số hộp thực tế khác với số tính toán.
+Vì mọi phần tiết kiệm đều thuộc người nuôi, ranh giới giữa tiết kiệm do mua giỏi và tiết kiệm do không phải chi không còn ảnh hưởng tới Revenue Pool, nhưng động cơ cắt chi thì chưa kiểm chứng bằng dữ liệu thật. Một người nuôi mua con giống rẻ hơn và nhỏ hơn đơn giá đã khoá thì phần chênh thuộc về họ theo mục 6.4, trong khi giống nhỏ có thể làm hao hụt tăng và chất lượng cua bán ra giảm. Ảnh sự kiện khó phân biệt giống loại tốt với loại xoàng. Cơ chế tự chặn hiện có là hậu quả sinh học — giống xoàng chết nhiều thì chính người nuôi trả tiền thả bù — nhưng nó không tuyệt đối. Bịt hẳn đòi hỏi thẩm định chất lượng con giống tại chỗ, vượt vai trò của một nền tảng kết nối, nên nhóm ghi nhận đây là hạn chế đã biết thay vì thêm cơ chế. Cùng lý do, người nuôi có động cơ không thả bù: dự phòng hao hụt chưa dùng thuộc người nuôi, còn tỷ lệ sống tính trên số con thả ban đầu và con chết đã được tính, nên bỏ thả bù không làm đổi bậc thù lao; người nuôi giữ tiền giống, nhà đầu tư mất phần doanh thu của con đó. Điểm này cần trưởng nhóm xem khi xác nhận quy tắc Standard Cost dùng không hết.
+9.2 Việc cần làm tiếp
+Ranh giới với tài sản cố định và cách chống thổi khấu hao nay đã trả lời ở mục 6.1.1. Cách phối hợp với TL-12 cũng đã rõ: công thức quyết toán dùng ngân sách đã khoá trong trường hợp thường và dùng chi phí đã thực chi trong trường hợp thanh lý sớm. Phần dưới là việc còn phải làm thật.
+Xây mẫu ngân sách chuẩn với đầy đủ hạng mục, gồm hao hụt dự kiến, dự phòng biến động giá và khấu hao thiết bị, kèm hướng dẫn lập cho Operator.
+Thiết kế giao diện hiển thị ngân sách đã khoá cho nhà đầu tư, gồm tỷ lệ tiêu ngân sách theo thời gian thực và tình trạng chứng từ của từng hạng mục.
+Thu thập cơ cấu chi phí thật của ít nhất ba lô nuôi để hiệu chỉnh đơn giá và xác định ngưỡng dự phòng biến động giá phù hợp, thay cho mức 15–20% hiện đang là ước lượng.
+Xác định trần khấu hao theo tỷ lệ phần trăm của ngân sách chuẩn, dựa trên giá thiết bị thực tế khảo sát được.
+Rà soát quy tắc nghiệp vụ trong PRD liên quan tới ngân sách và viết lại những quy tắc còn giả định ngân sách có thể điều chỉnh.

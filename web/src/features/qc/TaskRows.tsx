@@ -2,13 +2,14 @@
    lịch hẹn trước giao → nhận/từ chối lịch trên PO, kiểm đầu vào → phiếu nhận, duyệt phân hạng → hàng chờ Lô, thăm trại → biên bản. */
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, X } from '../../shared/ui/icons'
+import { Check, ClipboardCheck, MapPin, Ruler, ShieldCheck, TimerOff, X } from '../../shared/ui/icons'
 import type { BatchGradingSummary, QcScheduleRespondResponse, QcTaskResponse, RespondQcScheduleRequest } from '../../shared/api/api.gen'
 import {
   Field, OpBadge, OpBtn, OpConfirm, OpEmpty, OpError, OpHeading, OpLoading, OpMeter, OpNote, OpPanel, OpRow, QueryView,
   StatusBadge, TextArea, errorMessage, formatDate, formatDateTime, label, toast, useGet, http,
 } from '../../shared/ui/console'
 import { isPoScheduleTask, isScheduledVisit, newestFirst, receiptHref, useBatchHead, useIncomingReceipts, useQcTasks, useTaskClock, type ReceiptTask } from './qc'
+import { demoTools } from '../../shared/demoTools'
 import VisitScheduleCard from './VisitScheduleCard'
 import { LotName } from '../../shared/lots/lots'
 import { shortCode } from '../../shared/lib/shortCode'
@@ -42,8 +43,8 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
     },
   })
   const checkIn = useMutation({
-    mutationFn: async () =>
-      (await http.post(`/api/qc/assignments/${task.assignmentId}/check-in`)).data,
+    mutationFn: async (demo?: boolean) =>
+      (await http.post(demo ? `/api/dev/qc/assignments/${task.assignmentId}/check-in-now` : `/api/qc/assignments/${task.assignmentId}/check-in`)).data,
     onSuccess: () => {
       toast(`Đã xác nhận có mặt tại trại cho đơn ${task.poNo ?? ''}.`)
       void queryClient.invalidateQueries({ queryKey: ['/api/qc/tasks'] })
@@ -131,10 +132,15 @@ export function ScheduleRow({ task }: { task: QcTaskResponse }) {
               type="button"
               sm
               disabled={checkIn.isPending}
-              onClick={() => checkIn.mutate()}
+              onClick={() => checkIn.mutate(false)}
             >
               <MapPin size={14} /> Xác nhận có mặt tại trại
             </OpBtn>
+            {demoTools && task.checkInAvailableFrom && nowMs < new Date(task.checkInAvailableFrom).getTime() && (
+              <OpBtn type="button" sm variant="outline" disabled={checkIn.isPending} onClick={() => checkIn.mutate(true)}>
+                <TimerOff size={14} /> Có mặt ngay (demo)
+              </OpBtn>
+            )}
           </div>
         )}
       </div>

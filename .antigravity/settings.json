@@ -1,0 +1,48 @@
+{
+  "permissions": {
+    "allow": [
+      "read_file(*)",
+      "write_file(backend/*)",
+      "write_file(web/*)",
+      "write_file(mobile/*)",
+      "write_file(database/*)",
+      "write_file(docs/*)",
+      "write_file(src/*)",
+      "write_file(app/*)",
+      "write_file(tests/*)",
+      "write_file(__tests__/*)",
+      "command(regex:(npm|pnpm|yarn|bun) run (lint|typecheck|check|test.*|build.*))",
+      "command(regex:(npm|pnpm|yarn|bun) (run|test).*)",
+      "command(regex:dotnet (build|test|format).*)",
+      "command(regex:flutter (analyze|test).*)",
+      "command(regex:(pytest|go test|cargo check|cargo test).*)",
+      "command(regex:git (status|diff|log|branch|checkout -b.*|add.*|commit.*))",
+      "command(regex:gh (issue|pr) (view|list|status|diff).*)",
+      "mcp(jira/get_*)",
+      "mcp(jira/search_*)",
+      "mcp(github/get_*)",
+      "mcp(github/list_*)",
+      "mcp(github/search_*)"
+    ],
+    "ask": [
+      "command(regex:git (push|pull|merge|rebase|reset|tag).*)",
+      "command(regex:gh (pr|issue|release) (create|edit|close|merge|comment|ready).*)",
+      "mcp(jira/create_*)",
+      "mcp(jira/update_*)",
+      "mcp(jira/transition_*)",
+      "mcp(jira/add_comment)",
+      "mcp(github/create_*)",
+      "mcp(github/update_*)",
+      "mcp(github/merge_*)"
+    ],
+    "deny": [
+      "read_file(.env*)",
+      "write_file(.env*)",
+      "command(regex:rm -rf .*)",
+      "command(regex:git push .* (--force|-f).*)",
+      "command(regex:git reset --hard.*)",
+      "mcp(jira/delete_*)",
+      "mcp(github/delete_*)"
+    ]
+  }
+}

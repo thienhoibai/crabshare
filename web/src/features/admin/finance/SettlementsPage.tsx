@@ -3,13 +3,14 @@
    Bảng nháp lấy số từ dữ liệu đã ghi của Lô, không nhập tay (BR-232). Lô đủ mọi điều kiện thì tự chuyển sang chờ quyết toán (BR-183). */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { Calculator } from '../../../shared/ui/icons'
+import { Calculator, TimerOff } from '../../../shared/ui/icons'
 import type { AdminSettlementPage, AdminSettlementSummary, CalculateSettlementRequest, SettlementReadinessResponse, SettlementResponse } from '../../../shared/api/api.gen'
 import {
   Money, OpBadge, OpBtn, OpConfirm, OpFlow, OpHeading, OpModal, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, StatusBadge,
   formatDateTime, useGet, useSend, useUrlFilters,
 } from '../../../shared/ui/console'
 import { UnpaidDebtNote } from '../../../shared/batch/UnpaidDebtNote'
+import { demoTools } from '../../../shared/demoTools'
 import { Cell } from '../quality/shared'
 import { LotName } from '../../../shared/lots/lots'
 
@@ -52,6 +53,7 @@ function CalculateDialog({ row, onClose }: { row: AdminSettlementSummary; onClos
 /** Các điều kiện để Lô chuyển sang chờ quyết toán. */
 function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: () => void }) {
   const readiness = useGet<SettlementReadinessResponse>(`/api/batches/${encodeURIComponent(batchCode)}/settlement-readiness`)
+  const endReturns = useSend<SettlementReadinessResponse, void>('post', `/api/dev/batches/${encodeURIComponent(batchCode)}/end-return-window`, { success: 'Đã kết thúc hạn đổi trả.' })
   return (
     <OpModal title="Điều kiện chờ quyết toán" sub={<LotName code={batchCode} />} onClose={onClose}>
       <QueryView query={readiness}>
@@ -63,6 +65,11 @@ function ReadinessDialog({ batchCode, onClose }: { batchCode: string; onClose: (
               state: c.met ? 'done' as const : 'bad' as const,
             }))} />
             <UnpaidDebtNote debt={r.unpaidDebts} />
+            {demoTools && r.conditions.some((c) => c.code === 'returns_closed' && !c.met) && (
+              <OpBtn full variant="ghost" disabled={endReturns.isPending} onClick={() => endReturns.mutate()}>
+                <TimerOff size={17} /> Kết thúc hạn đổi trả (demo)
+              </OpBtn>
+            )}
           </>
         )}
       </QueryView>

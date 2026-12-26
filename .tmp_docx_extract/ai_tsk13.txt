@@ -1,0 +1,147 @@
+Đặc tả Tích hợp AI (TSK-13) - Bản Hoàn thiện (Tiếng Việt)
+Kiểm định Hình ảnh Bằng chứng Nuôi · Nền tảng CrabShare (FA26SE229)
+*Tài liệu kỹ thuật và giải trình kiến trúc tích hợp mô hình AI.*
+Phần 1 — Yêu cầu Phần mềm (Dành cho SRS, Report 3)
+1.1 Yêu cầu Chức năng (Functional Requirements)
+Mã
+Mô tả Yêu cầu
+**FR-AI-01**
+Khi Người nuôi (Operator) gửi ảnh bằng chứng chụp trực tiếp, hệ thống lưu với trạng thái ban đầu là `Pending` và gọi bất đồng bộ thành phần AI để phân loại xem ảnh có chứa cua hay không.
+**FR-AI-02**
+Nếu phát hiện có cua với độ tin cậy $\ge$ ngưỡng cấu hình, hệ thống chuyển trạng thái ảnh sang `Accepted` và gắn nhãn `AI-Assessed`. Trong mọi trường hợp khác (không thấy cua, độ tin cậy thấp, ảnh lỗi/đen/trắng, timeout, lỗi model), hệ thống chuyển sang `Flagged`. AI không bao giờ tự ý đặt thành `Rejected`.
+**FR-AI-03**
+Ảnh ở trạng thái `Flagged` được đẩy vào hàng đợi của Kiểm định viên (Evidence Reviewer). Kiểm định viên đưa ra kết luận duyệt đè `Accepted` hoặc bác bỏ `Rejected`, hệ thống ghi nhận ID người duyệt, thời gian và ghi chú giải trình.
+**FR-AI-04**
+Hệ thống tự động lấy mẫu ngẫu nhiên 5% các ảnh đã được AI duyệt (`AI-Assessed`) đưa vào hàng đợi của Kiểm định viên để giám sát chất lượng và hiện tượng lệch mô hình (model drift). Nếu ảnh lấy mẫu bị bác bỏ, hệ thống phát cảnh báo cho Admin và đóng băng đợt giải ngân phụ thuộc chưa chi trả.
+**FR-AI-05**
+Giao diện người dùng phải hiển thị nhãn `AI-Assessed`. Kiểm định viên phải nhìn thấy phiên bản model và điểm tin cậy đối với từng ảnh được phân tích.
+**FR-AI-06**
+Đối với mỗi lượt phân tích, hệ thống ghi nhật ký phiên bản model, điểm tin cậy, độ trễ, quyết định và mã lỗi vào CSDL. Dữ liệu ảnh được xử lý nội bộ, không gửi ra ngoài hệ thống.
+**FR-AI-07**
+Quản trị viên (Platform Admin) có quyền cập nhật phiên bản model hoạt động và ngưỡng tin cậy mà không cần biên dịch hay triển khai lại backend; mọi thay đổi đều được ghi vào nhật ký kiểm toán (audit log).
+1.2 Yêu cầu Phi chức năng (Non-Functional Requirements)
+Mã
+Mô tả Yêu cầu
+**NFR-AI-01**
+**Ưu tiên Độ chính xác (Precision):** Ngưỡng cấu hình phải đảm bảo tỷ lệ báo lỗi giả ở mức bức ảnh (FPR) dưới 2% trên tập kiểm thử độc lập (500 ảnh âm tính), ưu tiên độ chính xác cao hơn độ phủ nhằm ngăn chặn việc tự động duyệt các ô nuôi trống hoặc thả khống.
+**NFR-AI-02**
+**Chỉ số Mô hình:** Mục tiêu độ phủ (Recall) ở mức ảnh đạt $\ge$ 80%. Mục tiêu mAP50 ở mức bounding-box đạt $\ge$ 85% trên tập kiểm thử.
+**NFR-AI-03**
+**Độ trễ & Giảm tải mượt mà:** Nếu thành phần AI không phản hồi trong vòng 5000 ms hoặc gặp lỗi runtime, hệ thống tự động gán trạng thái `Flagged` và không chặn quy trình nộp dữ liệu của Người nuôi. Độ trễ suy luận thực tế trên CPU VPS: ~150–250 ms.
+**NFR-AI-04**
+**Bảo mật Dữ liệu:** Ảnh bằng chứng chỉ được xử lý nội bộ trong hạ tầng máy chủ của hệ thống. Tuyệt đối không gửi ảnh qua API đám mây công cộng của bên thứ ba.
+**NFR-AI-05**
+**SLA Hàng đợi Kiểm định:** Hàng đợi của Kiểm định viên đảm bảo thời gian xử lý ảnh bị gắn cờ trong vòng **24 giờ**. Năng lực hàng đợi đáp ứng tối thiểu 200 ảnh/ngày/kiểm định viên.
+**NFR-AI-06**
+**Ràng buộc Chi phí:** Chi phí hạ tầng AI định kỳ hàng tháng không vượt quá **$30 USD / tháng** (24 USD VPS + 5 USD lưu trữ).
+Phần 2 — Giải trình Kiến trúc (Dành cho SDD, Report 4)
+2.1 Phạm vi và Giới hạn
+Nhà đầu tư không có mặt trực tiếp tại trại nuôi; các quyết định giải ngân và quyết toán phụ thuộc vào ảnh bằng chứng do Người nuôi gửi lên. Module AI đóng vai trò như bộ lọc tự động vòng 1 nhằm phát hiện sự hiện diện của con cua trong hộp nuôi, giúp giảm tải công việc xét duyệt thủ công cho con người. AI không bao giờ tự ý đưa ra quyết định tước đoạt tiền bạc hay hủy bỏ hợp đồng.
+**Những gì AI KHÔNG LÀM:** phát hiện ảnh chụp lại từ màn hình, ảnh tải từ internet, hoặc ảnh tải lên từ thư viện; đếm số lượng cua; ước tính tỷ lệ chết. Các lỗ hổng này được ngăn chặn bởi các cơ chế khác của Hệ thống: bắt buộc chụp trực tiếp từ App (Live Capture không cho chọn thư viện), đóng dấu GPS/Thời gian máy chủ, và băm ảnh (perceptual-hash) để chống dùng lại ảnh cũ.
+2.2 Dữ liệu và Gán nhãn
+**Tập dữ liệu dự kiến:** 1.500 ảnh chụp cua trong hộp nhựa (mô hình RAS) dưới nhiều góc độ và điều kiện ánh sáng. Thu thập từ trại đối tác (Trại RAS Cà Mau) và ảnh hộp nuôi mô phỏng tự chụp.
+**Tập ảnh Âm tính (Bắt buộc):** 500 ảnh chụp ô trống, nắp đóng, ảnh mờ, chói nước, hoặc vật thể lạ. Bắt buộc phải có để đo lường thực nghiệm tỷ lệ nhận diện sai (False-positive rate).
+**Gán nhãn:** Vẽ hộp giới hạn (Bounding boxes) bằng phần mềm Roboflow. *Quy tắc gán nhãn: Vẽ hộp sát viền con cua. Bỏ qua các vệt phản chiếu của nước và bóng râm.* Bắt buộc phải có thành viên thứ 2 trong nhóm kiểm tra chéo chất lượng nhãn.
+**Phân chia (Split):** 70% Train, 20% Validation, 10% Test. Việc chia tệp dựa trên ID ô nuôi hoặc phiên chụp, tuyệt đối không chia ngẫu nhiên từng ảnh để tránh việc các ảnh gần giống nhau của cùng 1 ô nuôi lọt vào cả 2 tập Train và Test.
+**Tăng cường dữ liệu (Augmentation):** Xoay, làm mờ nhẹ, thay đổi độ sáng để AI học được các trường hợp camera điện thoại bị mờ hoặc chói nước.
+**Quyền riêng tư:** Đã xin phép bằng văn bản từ chủ trại cho mục đích học thuật. Mọi dữ liệu định danh cá nhân (PII) như khuôn mặt, biển số hay giấy tờ vô tình lọt vào khung hình đều bị xóa bỏ trước khi train.
+2.3 Thước đo và Chấp nhận
+Quyết định của hệ thống được tính ở mức độ bức ảnh (Image-level): một bức ảnh được coi là "có cua" nếu có ít nhất 1 bounding box vượt ngưỡng tin cậy. Báo cáo đưa ra các chỉ số Precision, Recall và False-Positive Rate (FPR) ở mức Image-level, cộng với mAP50 ở mức Bounding-box.
+Ngưỡng (Threshold) được chọn trên tập Validation để thỏa mãn yêu cầu NFR-AI-01, và được xác nhận lại trên tập Test.
+**Chứng minh Thực nghiệm FPR:** Trên tập 500 ảnh âm tính không có lỗi nào, theo công thức xấp xỉ Clopper-Pearson 95%, cận trên lỗi giả là $3/n = 3/500 = 0.6\%$, hoàn toàn thỏa mãn yêu cầu nghiêm ngặt $< 2\%$ của NFR-AI-01.
+2.4 So sánh Công nghệ và Chi phí
+Tiêu chí
+Phương án A: YOLOv8 (ONNX, chạy Local)
+Phương án B: Google Cloud Vision API
+**Độ phù hợp**
+Tinh chỉnh riêng cho cua trong hộp RAS
+Nhãn chung chung (động vật, nước); hay báo giả
+**Độ trễ**
+Suy luận cục bộ; **~150–250 ms** trên VPS CPU
+Phụ thuộc đường truyền Internet tới Google API
+**Bảo mật**
+Ảnh nằm hoàn toàn trên Server nội bộ
+Ảnh bị gửi ra ngoài (Vi phạm NFR-AI-04)
+**Giấy phép**
+AGPL-3.0 / Microservice Độc lập (xem 2.5)
+Điều khoản thương mại của Google API
+**Chi phí**
+Phí server cố định + Phí lưu trữ
+Phí biến đổi tính theo từng bức ảnh
+**Tính chi phí Phương án B (Google Cloud Vision):**
+Tổng ảnh 1 Lô = Số ô × Ảnh mỗi ô = 5.000 × 6 = 30.000 ảnh (Gồm 1 ảnh thả giống + 4 ảnh ngẫu nhiên + 1 ảnh thu hoạch). *Nguồn: TL-11 và BR_PROD_02.*
+Đơn giá: Tính năng `Object Localization` giá $2.25 / 1.000 ảnh (miễn phí 1.000 ảnh đầu/tháng).
+Chi phí 1 Lô: $(30.000 - 1.000) \times 2.25 / 1.000 = \mathbf{65.25\text{ USD / Lô}}$. Nếu chạy 50 Lô đồng thời trong 2 tháng, chi phí lên tới **$1,631 USD / tháng**, hoàn toàn bất khả thi về mặt tài chính.
+**Chi phí Phương án A (YOLOv8 + ONNX - Được chọn):**
+Hosting: **$24 / tháng** cho DigitalOcean Basic Droplet (2 vCPU / 4 GB RAM).
+Storage (Lưu ảnh): **$5 / tháng** cho 250GB Block Storage.
+Phí huấn luyện (Training): **$0** (Sinh viên tự train trên laptop cá nhân có GPU).
+Giai đoạn
+Chi phí ước tính
+Ghi chú
+**Demo đồ án (Đến tuần 14)**
+**$0**
+Hệ thống chạy Local trên laptop sinh viên lúc bảo vệ.
+**Vận hành thật**
+**~$29 / tháng**
+1 VPS ($24) + Block Storage ($5) gánh được ~50 Lô.
+*Cơ chế Fallback:* Nếu Server AI sập, hệ thống chuyển sang "Throttle Mode": Toàn bộ ảnh mới bị đẩy vào trạng thái `Flagged` và xếp hàng chờ con người (Reviewer) duyệt (FR-AI-02).
+2.5 Giấy phép (Tuân thủ AGPL-3.0)
+Ultralytics YOLO được cấp phép kép: AGPL-3.0 và Enterprise. Giấy phép AGPL-3.0 có tính chất lây nhiễm (viral), yêu cầu bất kỳ hệ thống nào nhúng nó đều phải mở mã nguồn.
+**Quyết định (Option C):** Nhóm giữ đồ án trong phạm vi học thuật. Để tuân thủ AGPL-3.0 mà vẫn bảo vệ tính đóng (Proprietary) của Backend Lõi (Xử lý tiền bạc), nhóm áp dụng kiến trúc cô lập: Tách phần suy luận AI thành một Microservice riêng biệt (Python/FastAPI) chạy ONNX Runtime. Nếu bị hội đồng hoặc bên thứ 3 yêu cầu, nhóm **chỉ Open-source riêng Microservice AI này**, nhờ đó cô lập hoàn toàn hiệu ứng lây nhiễm mã nguồn khỏi Hệ thống Backend chính.
+2.6 Kiến trúc và Quản lý Mô hình
+Mô hình AI đóng vai trò như một Component ẩn sau interface `IEvidenceAnalyzer`, xuất hiện trong cả Component Diagram và Sequence Diagram.
+Các file mô hình (VD: `crab_detector_v1.0.onnx`) và ngưỡng Threshold được quản lý phiên bản trong cấu hình (Configuration), không hard-code.
+**State machine của Bằng chứng:**
+`Pending` $\rightarrow$ `Accepted` (Đóng dấu `AI-Assessed`) hoặc `Flagged`.
+`Flagged` $\rightarrow$ `Accepted` (Reviewer duyệt đè) hoặc `Rejected` (Reviewer xác nhận).
+`Accepted` (`AI-Assessed`) $\rightarrow$ `Rejected` (Chỉ xảy ra qua quá trình lấy mẫu Audit 5%).
+2.7 Các kịch bản Kiểm thử (Test Cases)
+Mã
+Kịch bản Kiểm thử
+Kết quả Mong đợi
+**TC-AI-01**
+AI phản hồi quá 5000 ms (Timeout)
+Chuyển sang `Flagged`
+**TC-AI-02**
+File ảnh hỏng hoặc không đọc được
+Bắt Exception; Chuyển sang `Flagged`
+**TC-AI-03**
+File `.onnx` bị hỏng hoặc thiếu lúc khởi động
+Toàn bộ ảnh mới vào `Flagged`; Bật cảnh báo hệ thống mức nghiêm trọng
+**TC-AI-04**
+Tìm thấy cua nhưng độ tin cậy < Ngưỡng
+Chuyển sang `Flagged`
+**TC-AI-05**
+Ảnh trắng tinh hoặc đen xì
+Chuyển sang `Flagged`
+**TC-AI-06**
+Cua có mặt nhưng bị sót do chói nước; Reviewer duyệt đè
+Ban đầu `Flagged`, Reviewer đổi thành `Accepted` kèm ID
+**TC-AI-07**
+Lấy mẫu Audit 5% phát hiện AI duyệt sai (False Positive)
+Bật Cảnh báo (Alert); Đóng băng giải ngân phụ thuộc (FR-AI-04)
+**TC-AI-08**
+Máy chủ AI chết; hàng đợi dồn ứ
+Ảnh xếp hàng chờ Reviewer duyệt; Operator không bị chặn nộp dữ liệu
+**TC-AI-09**
+Gửi lại ảnh trùng lặp (phát hiện qua Perceptual Hash)
+Bị chặn bởi quy tắc chống trùng ảnh, không phải do model AI
+**TC-AI-10**
+Độ tin cậy đúng bằng ngưỡng Threshold
+Chuyển thành `Accepted` (điều kiện biên: $\ge$)
+**TC-AI-11**
+Bất kỳ đầu ra nào từ model AI
+Không bao giờ tự động chuyển thẳng sang `Rejected`
+Phần 3 — Thay đổi CSDL Cần thiết (Chờ áp dụng vào DBML / drawio)
+*Ghi chú: Trong DBML hiện tại (`crabshare_physical.dbml`), các bảng con chuẩn hóa `evidence_detection` (model_version, confidence, bbox_json) và `evidence_review` (reviewer_id, verdict, reviewed_at) đã được thiết kế sẵn. Các điều chỉnh sau đây đang chờ nhóm áp dụng vào DBML và drawio:*
+1. **Bảng `evidence`:**
+Thêm `is_ai_assessed bit [not null, default: 0, note: 'Đánh dấu ảnh đã qua AI quét']`
+Thêm `is_audit_sampled bit [not null, default: 0, note: 'Ảnh nằm trong 5% lấy mẫu kiểm tra chéo']`
+Đổi mặc định `review_status` từ `'Accepted'` sang `'Pending'` (nguyên tắc fail-safe).
+2. **`Enum evidence_review_status`:**
+Bổ sung `Pending` vào enum (`Pending`, `Accepted`, `Watch`, `Flagged`, `Rejected`). Nhóm cần quyết định giữ hay bỏ `Watch`.
+3. **`Enum evidence_source`:**
+Thống nhất giữa `InAppCapture` và `LiveCapture` trên toàn bộ DBML, drawio và SRS.
+4. **Quy tắc ánh xạ kết luận:**
+Ánh xạ `evidence_review.verdict` sang `evidence.review_status`: `Pass` $\rightarrow$ `Accepted`, `Fail` $\rightarrow$ `Rejected`, `NeedMoreEvidence` $\rightarrow$ giữ `Flagged`.

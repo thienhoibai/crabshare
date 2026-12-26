@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(**/.env*)",
+      "Read(**/appsettings*.json)",
+      "Read(**/launchSettings.json)",
+      "Read(**/*secret*)",
+      "Read(**/*credential*)",
+      "Read(**/*.pfx)",
+      "Read(**/*.pem)",
+      "Read(./.git/**)",
+      "Read(./.claude/**)",
+      "Read(./.ai-memory/**)",
+      "Read(./.antigravity/**)",
+      "Read(./database/seed/**)",
+      "Read(./docs/validation/**)",
+      "Read(./docs/evidence/**)"
+    ]
+  }
+}

@@ -1500,7 +1500,7 @@ public sealed partial class SourcingService
         return txResult.Response!;
     }
 
-    public async Task<QcScheduleCheckInResponse> CheckInPoScheduleAsync(long assignmentId, CancellationToken ct)
+    public async Task<QcScheduleCheckInResponse> CheckInPoScheduleAsync(long assignmentId, CancellationToken ct, bool skipSlotWait = false)
     {
         var checkedIn = await db.InTransactionAsync(async () =>
         {
@@ -1538,7 +1538,7 @@ public sealed partial class SourcingService
             }
             if (po.ScheduledDate is { } sDate && !string.IsNullOrWhiteSpace(po.ScheduledSlotCode))
             {
-                if (QcScheduleSlots.StartTimeVn(sDate, po.ScheduledSlotCode) is { } slotStart && now < slotStart.AddMinutes(-30))
+                if (QcScheduleSlots.StartTimeVn(sDate, po.ScheduledSlotCode) is { } slotStart && now < slotStart.AddMinutes(-30) && !skipSlotWait)
                     throw new BusinessRuleException("sourcing.checkin_too_early",
                         $"Chỉ được báo có mặt tại trại trong vòng 30 phút trước giờ hẹn ({slotStart.AddMinutes(-30):dd/MM HH:mm}).");
                 if (QcScheduleSlots.HasSlotEnded(sDate, po.ScheduledSlotCode, now))

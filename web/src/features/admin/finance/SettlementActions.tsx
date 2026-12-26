@@ -131,7 +131,7 @@ export default function SettlementActions({ s, onShowFeedback }: { s: Settlement
             {!locked && <OpBtn full variant="ghost" onClick={() => { recalculate.reset(); setAction('recalculate') }}><Calculator size={17} /> Tính lại</OpBtn>}
             {devTool && (
               <OpBtn full variant="ghost" disabled={endWindow.isPending} onClick={() => endWindow.mutate()}>
-                <TimerOff size={17} /> Kết thúc hạn góp ý (dev)
+                <TimerOff size={17} /> Kết thúc hạn góp ý (demo)
               </OpBtn>
             )}
           </OpMore>

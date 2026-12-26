@@ -1,0 +1,85 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "api",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": [
+        "run",
+        "--project",
+        "backend/src/CrabShare.Api",
+        "--launch-profile",
+        "http"
+      ],
+      "port": 5233
+    },
+    {
+      "name": "web",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "run",
+        "dev"
+      ],
+      "port": 5173
+    },
+    {
+      "name": "web-ui",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "D:/crabshare-ui/web",
+        "run",
+        "dev",
+        "--",
+        "--config",
+        "vite.local.config.ts",
+        "--port",
+        "5190",
+        "--strictPort"
+      ],
+      "port": 5190,
+      "env": {
+        "VITE_API_URL": "http://localhost:5190"
+      }
+    },
+    {
+      "name": "web-demo-clock",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "D:/crabshare-demo-clock/web",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174,
+      "env": {
+        "VITE_API_URL": "http://localhost:5253",
+        "VITE_DEMO_CLOCK": "true"
+      }
+    },
+    {
+      "name": "web-ban-sao",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "--prefix",
+        "web",
+        "run",
+        "dev",
+        "--",
+        "--port",
+        "5174",
+        "--strictPort"
+      ],
+      "port": 5174,
+      "env": {
+        "VITE_API_URL": "http://localhost:5243"
+      }
+    }
+  ]
+}

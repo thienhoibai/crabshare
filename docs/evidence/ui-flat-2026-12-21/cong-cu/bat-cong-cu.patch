@@ -1,0 +1,42 @@
+diff --git a/web/playwright.config.ts b/web/playwright.config.ts
+index b206f5a3..173963c3 100644
+--- a/web/playwright.config.ts
++++ b/web/playwright.config.ts
+@@ -10,7 +10,7 @@ export default defineConfig({
+   // Trình duyệt luôn ở giờ Việt Nam để máy CI (UTC) và máy của nhóm cho cùng kết quả.
+   use: { baseURL: origin, channel: process.env.CI ? undefined : 'chrome', trace: 'retain-on-failure', timezoneId: 'Asia/Ho_Chi_Minh' },
+   webServer: {
+-    command: `npm run dev -- --host 127.0.0.1 --port ${port} --strictPort`,
++    command: `npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
+     url: origin,
+     env: { VITE_API_URL: origin },
+     reuseExistingServer: false,
+diff --git a/web/tests/support/app.ts b/web/tests/support/app.ts
+index efecda93..384350f3 100644
+--- a/web/tests/support/app.ts
++++ b/web/tests/support/app.ts
+@@ -3,6 +3,7 @@
+      Lời gọi chưa giả lập trả 404 và làm test hỏng ở cuối, nên bộ dữ liệu giả lập luôn khớp với những gì trang thật sự gọi.
+    - `signIn(page, 'Customer')` ghi phiên đăng nhập vào localStorage như authStore (zustand persist).
+    Kiểu dữ liệu giả lập lấy từ src/shared/api/api.gen.ts. Không cần backend. */
++import { audit } from './audit'
+ import { test as base, expect, type Page, type Route } from '@playwright/test'
+ import type { MeResponse } from '../../src/shared/api/api.gen'
+ 
+@@ -220,7 +221,7 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
+    *    ngay sau đó; Chromium không có trình xem PDF (máy CI) thì tải tệp về. Cách trình duyệt vẽ PDF không phải thứ spec kiểm tra, nên blob PDF
+    *    được đổi thành văn bản thường trước khi tạo đường dẫn.
+    */
+-  steadyPage: [async ({ page }, use) => {
++  steadyPage: [async ({ page }, use, info) => {
+     await page.routeWebSocket(() => true, () => {})
+     await page.route((url) => url.protocol.startsWith('http') && url.hostname !== '127.0.0.1', (route) => route.abort())
+     if (SHIFT_MS) await page.addInitScript(shiftClock, SHIFT_MS)
+@@ -230,6 +231,7 @@ export const test = base.extend<{ api: Api; steadyPage: void }>({
+         createObjectURL(source instanceof Blob && source.type === 'application/pdf' ? new Blob([source], { type: 'text/plain' }) : source)
+     })
+     await use()
++    await audit(page, info)
+   }, { auto: true }],
+   api: async ({ page }, use) => {
+     const api = new Api(page)
