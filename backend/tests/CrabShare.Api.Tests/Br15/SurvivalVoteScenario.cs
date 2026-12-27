@@ -186,19 +186,22 @@ public static class SurvivalVoteScenario
         using var client = lot.Farmer.Client(f);
         foreach (var code in codes)
         {
-            var evidenceId = await DeathPhotoAsync(f, lot);
+            var evidenceId = await DeathPhotoAsync(f, lot, code);
             await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/crab-units/{code}/events",
                 new { eventType = "Died", evidenceId, note = "Chết trong hộp" }));
         }
     }
 
-    public static async Task<long> DeathPhotoAsync(SurvivalVoteFixture f, Lot lot)
+    /// <summary>Ảnh cua chết phải gắn đúng hộp con cua đang ở (BR-132); cua chưa xếp hộp thì ảnh không có hộp.</summary>
+    public static async Task<long> DeathPhotoAsync(SurvivalVoteFixture f, Lot lot, string crabCode)
     {
         await using var db = f.OpenDb();
         var now = f.Clock.GetUtcNow();
+        var slotId = await db.BoxAssignments.Where(a => a.LeftAt == null && db.CrabUnits.Any(c => c.CrabUnitId == a.CrabUnitId && c.CrabCode == crabCode))
+            .Select(a => (long?)a.SlotId).SingleOrDefaultAsync();
         var photo = new Evidence
         {
-            BatchId = lot.BatchId, MediaType = "Photo", FileUri = $"test/{Guid.NewGuid():N}.jpg", Sha256 = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
+            BatchId = lot.BatchId, SlotId = slotId, MediaType = "Photo", FileUri = $"test/{Guid.NewGuid():N}.jpg", Sha256 = $"{Guid.NewGuid():N}{Guid.NewGuid():N}",
             CapturedAt = now, ReceivedAt = now, Source = "InAppCapture", ReviewStatus = "Accepted", CreatedAt = now,
         };
         db.Evidences.Add(photo);

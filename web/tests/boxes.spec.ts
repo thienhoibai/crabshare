@@ -1,27 +1,12 @@
 /* Sơ đồ kệ hộp nuôi trực quan 2D + 3D (/operator/boxes): wizard dựng kệ, chọn nhiều & đánh số tự động,
    chặn trùng, hoàn tác, tìm hộp & giữ chọn 2D <-> 3D, thả cua liên tục bằng bàn phím, và mobile 390px. */
 import type { CrabUnitResponse, CreateBoxRequest } from '../src/shared/api/api.gen'
-import type { BoxLayoutItem, BoxLayoutResponse, BulkUpdateBoxesRequest, WizardBoxesRequest } from '../src/features/operator/boxes/boxTypes'
+import type { BoxLayoutItem, BulkUpdateBoxesRequest, WizardBoxesRequest } from '../src/features/operator/boxes/boxTypes'
 import { generateWizardCells } from '../src/features/operator/boxes/numberingEngine'
 import { expect, reply, signIn, test } from './support/app'
-import { CODE, batchRaising, boxLayoutOf, boxes, crabOf, fact, mockOperator, noDevReload } from './support/operator'
+import { CODE, batchRaising, boxes, crabOf, fact, mockBoxFarm, mockOperator, noDevReload } from './support/operator'
 
 const URL = '/operator/boxes'
-const LAYOUT_API = '/api/boxes/layout'
-
-function buildStats(items: BoxLayoutItem[]): BoxLayoutResponse['stats'] {
-  return {
-    total: items.length,
-    numbered: items.filter((i) => i.slotCode !== null).length,
-    unnumbered: items.filter((i) => i.slotCode === null).length,
-    occupied: items.filter((i) => i.status === 'Occupied').length,
-    available: items.filter((i) => i.status === 'Available').length,
-    maintenance: items.filter((i) => i.status === 'Maintenance').length,
-    deadWaitingRestock: items.filter((i) => i.phase === 'Dead').length,
-    harvested: items.filter((i) => i.phase === 'Harvested').length,
-  }
-}
-
 function slotItem(
   slotId: number,
   rowCode: string,
@@ -61,8 +46,7 @@ test.beforeEach(async ({ page, api }) => {
 test('wizard rút gọn 2 trường chính: tạo kệ 10x5 (1-50), thêm kệ 2 8x4 nối tiếp (51-82), chặn trùng và live preview 2D/3D', async ({ page, api }) => {
   let items: BoxLayoutItem[] = []
   let nextId = 1
-  let version = '0:empty'
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: version, stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
   api.post('/api/boxes/wizard', (call) => {
     const req = call.body as WizardBoxesRequest
     const planned = generateWizardCells(req.rows, req.autoNumber ?? null)
@@ -71,8 +55,7 @@ test('wizard rút gọn 2 trường chính: tạo kệ 10x5 (1-50), thêm kệ 2
       rackName: c.rackName ?? null,
     }))
     items = [...items, ...created]
-    version = `${items.length}:v${nextId}`
-    return reply(201, { created: created.length, total: items.length, layoutVersion: version })
+    return reply(201, { created: created.length, total: items.length, layoutVersion: `${items.length}:v${nextId}` })
   })
 
   await page.goto(URL)
@@ -134,15 +117,13 @@ test('chọn nhiều, đánh số tự động chặn trùng trong trại và ho
     slotItem(3, 'A', 1, 1, 3, '3'),
     slotItem(4, 'B', 1, 1, 1, '99'),
   ]
-  let version = '4:v1'
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: version, stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
   api.patch('/api/boxes/bulk', (call) => {
     const body = call.body as BulkUpdateBoxesRequest
     for (const u of body.updates) {
       items = items.map((s) => (s.slotId === u.slotId ? { ...s, ...(u.updateSlotCode ? { slotCode: u.slotCode ?? null } : {}), ...(u.status ? { status: u.status } : {}) } : s))
     }
-    version = `${items.length}:v${api.sent('PATCH', '/api/boxes/bulk').length + 1}`
-    return { updated: body.updates.length, layoutVersion: version }
+    return { updated: body.updates.length, layoutVersion: `${items.length}:v2` }
   })
 
   await page.goto(URL)
@@ -181,7 +162,7 @@ test('tìm số hộp chuyển đúng dãy/kệ và chuyển 2D <-> 3D giữ ngu
     slotItem(1, 'A', 1, 1, 1, '0001'),
     slotItem(2, 'B', 2, 5, 1, '0241', 'Occupied'),
   ]
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: '2:v1', stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
 
   await page.goto(URL)
   await expect(page.locator('.op-3d-host canvas')).toBeVisible()
@@ -209,7 +190,7 @@ test('thả cua liên tục bằng bàn phím nhảy ô kế và xử lý lỗi 
   ]
   let failOnce = true
 
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: `${items.length}:s`, stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
   api.get(`/api/batches/${batchRaising.batchCode}/crab-units`, () => waitingCrabs)
   api.post(`/api/batches/${batchRaising.batchCode}/box-assignments`, (call) => {
     const body = call.body as { crabCode: string; slotCode: string }
@@ -259,12 +240,7 @@ test('đặt hộp lẻ trực quan 1 cú nhấp (Ghost +) vào ô trống trong
     slotItem(6, 'A', 1, 1, 3, '6'),
   ]
   let nextId = 10
-  api.get(LAYOUT_API, () => ({
-    approvedSlotCapacity: 1_000_000,
-    layoutVersion: `${items.length}:v${nextId}`,
-    stats: buildStats(items),
-    items,
-  }))
+  mockBoxFarm(api, () => items)
   api.post('/api/boxes', (call) => {
     const req = call.body as CreateBoxRequest
     const created = slotItem(
@@ -375,7 +351,7 @@ test('đặt hộp lẻ trực quan 1 cú nhấp (Ghost +) vào ô trống trong
 
 test('dùng được trên màn hình điện thoại 390px và thêm nhanh hộp lẻ vào khu chưa xếp kệ không cần modal', async ({ page, api }) => {
   let currentBoxes = [...boxes]
-  api.get(LAYOUT_API, () => boxLayoutOf(currentBoxes))
+  mockBoxFarm(api, () => currentBoxes)
   api.post('/api/boxes', (call) => {
     const req = call.body as CreateBoxRequest
     currentBoxes = [...currentBoxes, {
@@ -440,7 +416,7 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
     pageSize: 100,
     total: 3,
   }))
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 1_000_000, layoutVersion: '4:filter', stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
 
   await page.goto(URL)
   await page.getByRole('button', { name: '2D', exact: true }).click()
@@ -464,6 +440,14 @@ test('lọc theo Lô đang dùng chỉ hiển thị các hộp thuộc Lô đó 
   await expect(fact(page, 'Tổng số hộp')).toHaveText('4')
   await expect(page.getByRole('button', { name: /^Hộp 0001 ·/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Hộp 0004 ·/ })).toBeVisible()
+
+  // Đang chọn nhiều mà lọc sang Lô khác: hộp bị ẩn không được nằm lại trong vùng chọn.
+  await page.getByRole('button', { name: 'Chọn nhiều' }).click()
+  await page.getByRole('button', { name: /^Hộp 0002 ·/ }).click()
+  await page.getByRole('button', { name: /^Hộp 0004 ·/ }).click()
+  await expect(page.getByText('Đã chọn 2 ô')).toBeVisible()
+  await page.getByLabel('Lọc theo Lô đang dùng').selectOption(batchRaising.batchCode)
+  await expect(page.getByText('Đã chọn 1 ô')).toBeVisible()
 })
 
 test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, tìm hộp tự nhảy trang, lọc trạng thái và gọn trên 2D/mobile', async ({ page, api }) => {
@@ -488,7 +472,7 @@ test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, t
       }
     }
   }
-  api.get(LAYOUT_API, () => ({ approvedSlotCapacity: 2000, layoutVersion: '1000:v1', stats: buildStats(items), items }))
+  mockBoxFarm(api, () => items)
 
   await page.goto(URL)
   await expect(fact(page, 'Tổng số hộp')).toHaveText('1.000')
@@ -503,15 +487,15 @@ test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, t
   await expect(pager).toContainText('Trang 2/10 · Kệ 3 – Kệ 4')
 
   // Đổi mật độ sang 1 kệ/trang -> giữ nguyên vị trí neo tại Kệ 3 (Trang 3/20).
-  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('1')
+  await pager.getByLabel('Số kệ mỗi trang').selectOption('1')
   await expect(pager).toContainText('Trang 3/20 · Kệ 3')
 
   // Đổi mật độ sang 4 kệ/trang -> còn 5 trang.
-  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('4')
+  await pager.getByLabel('Số kệ mỗi trang').selectOption('4')
   await expect(pager).toContainText('Trang 1/5 · Kệ 1 – Kệ 4')
 
   // Quay về 2 kệ/trang và nhảy thẳng tới Kệ 17 bằng dropdown.
-  await pager.getByLabel('Số kệ mỗi trang 3D').selectOption('2')
+  await pager.getByLabel('Số kệ mỗi trang').selectOption('2')
   await pager.getByLabel('Nhảy tới kệ trên sơ đồ 3D').selectOption('A|17')
   await expect(pager).toContainText('Trang 9/10 · Kệ 17 – Kệ 18')
 
@@ -537,9 +521,62 @@ test('trại 1.000 hộp (20 kệ × 50 hộp) phân trang 3D theo cụm kệ, t
   await expect(nav2d).toBeVisible()
   await expect(page.locator('.op-cell')).toHaveCount(50)
 
+  // "Tất cả kệ" cũng chia trang, 4 kệ mỗi trang, mở ở trang có hộp đang chọn (0950 trên Kệ 19).
+  await nav2d.getByRole('combobox').selectOption('ALL')
+  await expect(page.locator('.op-cell')).toHaveCount(200)
+  await expect(page.getByText('17–20 trong 20 kệ')).toBeVisible()
+  await page.getByRole('button', { name: 'Trang trước' }).click()
+  await expect(page.getByRole('button', { name: /^Hộp 0601 ·/ })).toBeVisible()
+  await expect(page.locator('.op-cell')).toHaveCount(200)
+
+  // Không lời gọi nào xin quá 4 kệ một lần.
+  expect(Math.max(...api.sent('GET', '/api/boxes/racks/paged').map((c) => Number(c.query.pageSize)))).toBe(4)
+
   // Kiểm tra không tràn ngang ở màn hình mobile 390px khi quay lại 3D.
   await page.getByRole('button', { name: '3D', exact: true }).click()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(pager).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+})
+
+test('chọn hộp ở hai kệ khác nhau rồi đưa vào bảo trì một lượt; chuyển cua sang hộp trống chọn theo kệ', async ({ page, api }) => {
+  const crabCode = 'CU-MOVE'
+  let items: BoxLayoutItem[] = []
+  for (let rackNo = 1; rackNo <= 6; rackNo++) {
+    for (let columnNo = 1; columnNo <= 5; columnNo++) {
+      const id = (rackNo - 1) * 5 + columnNo
+      items.push(slotItem(id, 'A', rackNo, 1, columnNo, String(id), id === 1 || (rackNo === 2) ? 'Occupied' : 'Available', id === 1 ? { crabCode } : {}))
+    }
+  }
+  mockBoxFarm(api, () => items)
+  api.patch('/api/boxes/bulk', (call) => {
+    const { updates } = call.body as BulkUpdateBoxesRequest
+    items = items.map((s) => (updates.some((u) => u.slotId === s.slotId) ? { ...s, status: 'Maintenance', phase: 'Maintenance' } : s))
+    return { updated: updates.length, layoutVersion: '30:v2' }
+  })
+  api.get(`/api/crab-units/${crabCode}`, crabOf(crabCode, '1', { batchCode: batchRaising.batchCode }))
+  api.post(`/api/crab-units/${crabCode}/move`, crabOf(crabCode, '12', { batchCode: batchRaising.batchCode }))
+
+  await page.goto(URL)
+  await page.getByRole('button', { name: '2D', exact: true }).click()
+  const rackTabs = page.getByRole('tablist', { name: 'Chọn kệ' })
+  await rackTabs.getByRole('tab', { name: /^Kệ 5/ }).click()
+  await page.getByRole('button', { name: 'Chọn nhiều' }).click()
+  await page.getByRole('button', { name: /^Hộp 21 ·/ }).click()
+  await rackTabs.getByRole('tab', { name: /^Kệ 6/ }).click()
+  await page.getByRole('button', { name: /^Hộp 30 ·/ }).click()
+  await page.getByRole('button', { name: 'Đặt bảo trì / hỏng' }).click()
+  await expect.poll(() => api.sent('PATCH', '/api/boxes/bulk').map((c) => (c.body as BulkUpdateBoxesRequest).updates)).toEqual([[
+    { slotId: 21, updateSlotCode: false, status: 'Maintenance' },
+    { slotId: 30, updateSlotCode: false, status: 'Maintenance' },
+  ]])
+
+  // Kệ 2 kín cua nên không có trong danh sách kệ để chuyển sang.
+  await page.getByLabel('Tìm hộp').fill('1')
+  const panel = page.getByRole('region', { name: 'Chi tiết hộp 1', exact: true })
+  await panel.getByRole('button', { name: /Chuyển hộp/ }).click()
+  const rack = panel.getByLabel('Kệ còn hộp trống')
+  await expect(rack.locator('option')).toHaveText(['Kệ 1 (4 trống)', 'Kệ 3 (5 trống)', 'Kệ 4 (5 trống)', 'Kệ 5 (4 trống)', 'Kệ 6 (4 trống)'])
+  await rack.selectOption('A|3')
+  await panel.getByLabel('Chuyển sang hộp trống').selectOption('12')
 })

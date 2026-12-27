@@ -13,7 +13,8 @@ import { LotName, useLotNames } from '../../../shared/lots/lots'
 
 /** Người nhận khi máy chủ không gắn tên: phí và hoa hồng về nền tảng, khoản còn lại xem ở ghi chú của lệnh. */
 const beneficiary = (i: PaymentInstructionResponse) =>
-  i.beneficiary ?? (i.type === 'PlatformFee' || i.type === 'Commission' ? 'Nền tảng CrabShare' : i.type === 'TaxPayment' ? 'Kho bạc Nhà nước' : 'Theo ghi chú')
+  i.beneficiary ?? (i.type === 'PlatformFee' || i.type === 'Commission' ? 'Nền tảng CrabShare' : i.type === 'TaxPayment' ? 'Kho bạc Nhà nước'
+    : i.type === 'Refund' ? 'Tài khoản đã chuyển tiền' : 'Theo ghi chú')
 
 function SendDialog({ instruction, onClose }: { instruction: PaymentInstructionResponse; onClose: () => void }) {
   const send = useSend<PaymentInstructionResponse, void>('post', `/api/admin/payment-instructions/${instruction.instructionId}/send`, {

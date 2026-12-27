@@ -47,8 +47,8 @@ interface Slot {
 }
 
 export interface Layout3dOptions {
-  /** Danh sách số thứ tự thật của từng cụm Hộp lẻ trên trang hiện tại (vd [1, 3] khi lọc bỏ cụm 2). */
-  looseRackNos?: readonly number[]
+  /** Số thứ tự thật của cụm Hộp lẻ chứa từng hộp (theo slotId): trang có thể chỉ có cụm 1 và 3 khi lọc bỏ cụm 2. */
+  looseRackOf?: ReadonlyMap<number, number>
   /** Tổng số cụm Hộp lẻ toàn trại để giữ nhãn "Hộp lẻ 2" thay vì "Hộp lẻ". */
   totalLooseRacks?: number
   /** Trại có nhiều Dãy thật (> 1) -> luôn giữ tiền tố dãy trên nhãn kệ (Kệ A1, Kệ B1) và biển Dãy. */
@@ -72,13 +72,14 @@ export function computeLayout3d(boxes: readonly BoxLayoutItem[], options?: Layou
       (a.box.slotCode ?? '~').localeCompare(b.box.slotCode ?? '~', 'en', { numeric: true }),
     )
     const perRack = AUTO.columns * AUTO.tiers
-    const looseRackNos = options?.looseRackNos
-    unpositioned.forEach(({ index }, k) => {
-      const rackGlobal = Math.floor(k / perRack)
-      const inRack = k % perRack
+    const placedInRack = new Map<number, number>()
+    unpositioned.forEach(({ box, index }, k) => {
+      const rack = options?.looseRackOf?.get(box.slotId) ?? Math.floor(k / perRack) + 1
+      const inRack = placedInRack.get(rack) ?? 0
+      placedInRack.set(rack, inRack + 1)
       slots[index] = {
         row: 'Lẻ',
-        rack: looseRackNos?.[rackGlobal] ?? (rackGlobal + 1),
+        rack,
         tier: Math.floor(inRack / AUTO.columns) + 1,
         col: (inRack % AUTO.columns) + 1,
       }

@@ -767,6 +767,10 @@ export interface BoxEvidenceResponse {
   reviewStatus: string
 }
 
+export interface BoxFindResponse {
+  box: BoxLocationResponse | null
+}
+
 export interface BoxHistoryResponse {
   slotCode: string
   assignedAt: string
@@ -811,6 +815,45 @@ export interface BoxLayoutStats {
   maintenance: number
   deadWaitingRestock: number
   harvested: number
+}
+
+export interface BoxLocationResponse {
+  slotId: number
+  slotCode: string
+  phase: string
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+}
+
+export interface BoxRackIndexResponse {
+  approvedSlotCapacity: number
+  layoutVersion: string
+  nextSlotNumber: number
+  usableBoxes: number
+  stats: BoxLayoutStats
+  racks: BoxRackSummary[]
+}
+
+export interface BoxRackResponse {
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+  items: BoxLayoutItemResponse[]
+}
+
+export interface BoxRackSummary {
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+  rackName: string | null
+  tiers: number
+  columns: number
+  total: number
+  numbered: number
+  occupied: number
+  usable: number
+  phases: Record<string, number>
 }
 
 export interface BoxRangeRequest {
@@ -2520,6 +2563,25 @@ export interface ManualCalibrationRequest {
   note?: string | null
 }
 
+export interface MatchContributionOption {
+  contributionId: number
+  investorName: string
+  amount: number
+  reservedAt: string
+  expiresAt: string
+}
+
+export interface MatchContributionRequest {
+  contributionId?: number
+  note: string
+}
+
+export interface MatchedContributionResponse {
+  investorName: string
+  amount: number
+  confirmed: boolean
+}
+
 export interface MatchedOrderResponse {
   orderNo: string
   settlementId: number | null
@@ -2927,6 +2989,13 @@ export interface PagedResultOfAlertResponse {
 
 export interface PagedResultOfBatchResponse {
   items: BatchResponse[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+export interface PagedResultOfBoxRackResponse {
+  items: BoxRackResponse[]
   page: number
   pageSize: number
   total: number
@@ -4077,6 +4146,15 @@ export interface ReconcileSeedRecoveryRequest {
   providerTransactionId?: number | null
   authorizedOffsetVnd?: number | null
   note?: string | null
+}
+
+export interface RefundedTransactionResponse {
+  instructionId: number
+  amount: number
+}
+
+export interface RefundTransactionRequest {
+  note: string
 }
 
 export interface RefuseDeliveryRequest {

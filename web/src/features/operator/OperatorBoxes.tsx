@@ -1,5 +1,5 @@
 /* /operator/boxes — Sơ đồ kệ hộp nuôi trực quan 2D + 3D (UC44):
-   GET /api/boxes/layout, POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
+   GET /api/boxes/racks (mục lục kệ), GET /api/boxes/racks/paged (hộp của các kệ đang xem), POST /api/boxes/wizard, PATCH /api/boxes/bulk, POST /api/boxes/remove, POST /api/boxes (thêm hộp lẻ). */
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { Box, Camera, Grid3x3, Layers, Plus, Redo2, Trash2, Undo2 } from '../../shared/ui/icons'
@@ -15,21 +15,22 @@ import Rack2DView from './boxes/Rack2DView'
 import RackWizardModal, { type EditRackTarget } from './boxes/RackWizardModal'
 import PairRailCameraDialog, { summarizeRacksForPairing } from './devices/PairRailCameraDialog'
 import { PHASE_LEGEND, PHASE_STYLES } from './boxes/boxPalette'
-import {
-  advanceSlotCode,
-  findDuplicateSlotCode,
-  isValidSlotCode,
-  suggestNextSlotNumber,
-} from './boxes/numberingEngine'
+import { advanceSlotCode, isUsedSlotCode, isValidSlotCode } from './boxes/numberingEngine'
+import { findBox, loadSpot, nextFreeBox, refreshBoxes, useBoxCodes, useBoxSearch, useRack, useRackIndex } from './boxes/boxQueries'
 import type {
-  BoxLayoutItem, BoxLayoutResponse, BulkBoxItemPatch, BulkUndoEntry, BulkUpdateBoxesRequest, BulkUpdateBoxesResponse,
+  BoxChange, BoxLayoutItem, BoxSpot, BulkBoxItemPatch, BulkUndoEntry, BulkUpdateBoxesRequest, BulkUpdateBoxesResponse,
   RemoveBoxesRequest, RemoveBoxesResponse, RenameRackRequest,
 } from './boxes/boxTypes'
 import './boxes/boxes.css'
 
-const Rack3DView = lazy(() => import('./boxes/twin3d/Rack3DView'))
+const Rack3DPaged = lazy(() => import('./boxes/twin3d/Rack3DPaged'))
 
 const DRAFT_KEY = 'crabshare.boxes.sessionState'
+const NO_CODES: string[] = []
+
+/** Vài ô đang có cua để nêu trong câu báo lỗi; rỗng là không ô nào đang có cua. */
+const busyNames = (cells: readonly BoxLayoutItem[], max: number) =>
+  cells.filter((s) => s.status === 'Occupied').slice(0, max).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
 
 export default function OperatorBoxes() {
   const queryClient = useQueryClient()
@@ -39,8 +40,8 @@ export default function OperatorBoxes() {
   const [batchCode, setBatchCode] = useState('')
   const [search, setSearch] = useState('')
 
-  const [selectedSlotId, setSelectedSlotId] = useState<number | null>(null)
-  const [highlightedSlotId, setHighlightedSlotId] = useState<number | null>(null)
+  const [selected, setSelected] = useState<BoxSpot | null>(null)
+  const [highlighted, setHighlighted] = useState<BoxSpot | null>(null)
   const [focusToken, setFocusToken] = useState(0)
 
   const [showWizard, setShowWizard] = useState(() => params.get('wizard') === '1')
@@ -88,10 +89,9 @@ export default function OperatorBoxes() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload)
   }, [draftDirty])
 
-  const layoutQuery = useGet<BoxLayoutResponse>(
-    '/api/boxes/layout',
-    batchCode ? { batchCode } : undefined,
-  )
+  const farmQuery = useRackIndex()
+  const batchQuery = useRackIndex(batchCode ? { batchCode } : null)
+  const viewQuery = batchCode ? batchQuery : farmQuery
   const batchesQuery = useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 })
   const devicesQuery = useGet<DeviceResponse[]>('/api/operators/me/devices', undefined, { retry: false })
 
@@ -100,19 +100,21 @@ export default function OperatorBoxes() {
     () => allBatches.filter((b) => b.hasHolding && !isEnded(b.status)),
     [allBatches],
   )
-  const layout = layoutQuery.data
-  const items = layout?.items ?? []
-  const stats = layout?.stats
+  const farm = farmQuery.data
+  const stats = farm?.stats
+  const displayStats = viewQuery.data?.stats
+  const hasBoxes = !!stats && stats.total > 0
   const rackPairingSummaries = useMemo(
-    () => summarizeRacksForPairing(items, devicesQuery.data ?? []),
-    [items, devicesQuery.data],
+    () => summarizeRacksForPairing(farm?.racks ?? [], devicesQuery.data ?? []),
+    [farm, devicesQuery.data],
   )
   const boundRailCameras = useMemo(
     () => rackPairingSummaries.filter((r) => r.boundCamera !== null),
     [rackPairingSummaries],
   )
 
-  const nextSuggestedCode = useMemo(() => String(suggestNextSlotNumber(items)), [items])
+  const codes = useBoxCodes(isPlacingSingleBox).data ?? NO_CODES
+  const nextSuggestedCode = String(farm?.nextSlotNumber ?? 1)
   const effectivePlacementCode = customPlacementCode !== null ? customPlacementCode : nextSuggestedCode
   const trimmedPlacementCode = effectivePlacementCode.trim()
   const placementCodeError = useMemo(() => {
@@ -120,101 +122,59 @@ export default function OperatorBoxes() {
     if (!isValidSlotCode(trimmedPlacementCode)) {
       return 'Chỉ dùng chữ, số, khoảng trắng hoặc dấu gạch (- _).'
     }
-    const dup = findDuplicateSlotCode(-1, trimmedPlacementCode, items)
-    if (dup) {
+    if (isUsedSlotCode(trimmedPlacementCode, codes)) {
       return `Trùng số hộp ${trimmedPlacementCode} đã có trong trại.`
     }
     return null
-  }, [trimmedPlacementCode, items])
+  }, [trimmedPlacementCode, codes])
   const canPlaceSingleBox = !mutating && placementCodeError === null
 
-  const visibleItems = useMemo(
-    () => (batchCode ? items.filter((b) => b.batchCode === batchCode) : items),
-    [items, batchCode],
-  )
+  // Kệ của hộp đang chọn luôn được tải riêng: hộp vẫn mở được khi sơ đồ đang ở trang khác, và số liệu mới sau mỗi lần ghi.
+  const selectedCells = useRack(selected?.rack ?? null, batchCode).cells
+  const selectedBox = selected && (selectedCells
+    ? selectedCells.find((b) => b.slotId === selected.slotId) ?? null
+    : selected.box ?? null)
 
-  const displayStats = useMemo(() => {
-    if (!batchCode || !stats) return stats
-    return {
-      total: visibleItems.length,
-      numbered: visibleItems.filter((i) => i.slotCode !== null).length,
-      unnumbered: visibleItems.filter((i) => i.slotCode === null).length,
-      occupied: visibleItems.filter((i) => i.status === 'Occupied').length,
-      available: visibleItems.filter((i) => i.status === 'Available').length,
-      maintenance: visibleItems.filter((i) => i.status === 'Maintenance').length,
-      deadWaitingRestock: visibleItems.filter((i) => i.phase === 'Dead').length,
-      harvested: visibleItems.filter((i) => i.phase === 'Harvested').length,
-    }
-  }, [batchCode, stats, visibleItems])
+  const openSpot = useCallback((spot: BoxSpot) => {
+    setSelected(spot)
+    setFocusToken((t) => t + 1)
+  }, [])
 
-  const selectedBox = useMemo(
-    () => (selectedSlotId ? visibleItems.find((b) => b.slotId === selectedSlotId) ?? null : null),
-    [visibleItems, selectedSlotId],
-  )
-
-  // Tìm số hộp -> tự nhảy tới đúng Dãy/Kệ/3D và làm nổi bật ô.
+  // Tìm số hộp trên máy chủ -> tự nhảy tới đúng Dãy/Kệ/3D và làm nổi bật ô.
+  const searchLater = useBoxSearch()
   const handleSearchChange = (value: string) => {
     setSearch(value)
-    const term = value.trim().toLowerCase()
-    if (!term) {
-      setHighlightedSlotId(null)
-      return
-    }
-    const findMatch = (pool: readonly BoxLayoutItem[]) =>
-      pool.find((b) => (b.slotCode ?? '').toLowerCase() === term)
-      ?? pool.find((b) => (b.slotCode ?? '').toLowerCase().includes(term))
-
-    const inPhase = phaseFilter
-      ? findMatch(visibleItems.filter((b) => b.phase === phaseFilter))
-      : undefined
-    const matched = inPhase ?? findMatch(visibleItems)
-    if (matched) {
-      if (phaseFilter && matched.phase !== phaseFilter) {
-        setPhaseFilter('')
+    const term = value.trim()
+    if (!term) setHighlighted(null)
+    searchLater(term ? async (signal) => {
+      try {
+        const found = await findBox(term, { batchCode, phase: phaseFilter }, signal)
+        const spot = found && await loadSpot(found, batchCode, signal)
+        if (signal.aborted) return
+        setHighlighted(spot)
+        if (!found || !spot) return
+        if (phaseFilter && found.phase !== phaseFilter) setPhaseFilter('')
+        openSpot(spot)
+      } catch (err) {
+        if (!signal.aborted) setActionErr(errorMessage(err))
       }
-      setHighlightedSlotId(matched.slotId)
-      setSelectedSlotId(matched.slotId)
-      setFocusToken((t) => t + 1)
-    } else {
-      setHighlightedSlotId(null)
-    }
+    } : null)
   }
 
-  const refreshLayout = useCallback(async () => {
-    await queryClient.invalidateQueries({ queryKey: ['/api/boxes/layout'] })
-    await queryClient.invalidateQueries({ queryKey: ['/api/boxes'] })
-  }, [queryClient])
+  const refreshLayout = useCallback(() => refreshBoxes(queryClient), [queryClient])
 
-  const executeBulk = useCallback(async (
-    label: string,
-    updates: BulkBoxItemPatch[],
-    confirmOccupiedRename = false,
-    pushHistory = true,
-  ): Promise<boolean> => {
-    if (!layout || updates.length === 0) return false
+  const sendBulk = useCallback(async (label: string, updates: BulkBoxItemPatch[], confirmOccupiedRename: boolean): Promise<boolean> => {
+    if (!farm || updates.length === 0) return false
     setMutating(true)
     setActionErr(null)
     try {
-      const before: BulkBoxItemPatch[] = updates.map((u) => {
-        const cur = layout.items.find((s) => s.slotId === u.slotId)
-        return {
-          slotId: u.slotId,
-          updateSlotCode: u.updateSlotCode,
-          slotCode: cur?.slotCode ?? null,
-          status: u.status ? (cur?.status === 'Maintenance' ? 'Maintenance' : 'Available') : undefined,
-        }
-      })
       const body: BulkUpdateBoxesRequest = {
-        expectedLayoutVersion: layout.layoutVersion,
+        expectedLayoutVersion: farm.layoutVersion,
         confirmOccupiedRename,
         updates,
       }
       await http.patch<BulkUpdateBoxesResponse>('/api/boxes/bulk', body)
       await refreshLayout()
-      if (pushHistory) {
-        setUndoStack((prev) => [...prev.slice(-29), { label, before, after: updates }])
-        setRedoStack([])
-      }
       toast(label)
       return true
     } catch (err) {
@@ -223,19 +183,37 @@ export default function OperatorBoxes() {
     } finally {
       setMutating(false)
     }
-  }, [layout, refreshLayout])
+  }, [farm, refreshLayout])
+
+  const applyChanges = useCallback(async (label: string, changes: BoxChange[], confirmOccupiedRename = false): Promise<boolean> => {
+    const after = changes.map(({ cell, slotCode, status }): BulkBoxItemPatch => (
+      slotCode !== undefined ? { slotId: cell.slotId, updateSlotCode: true, slotCode } : { slotId: cell.slotId, updateSlotCode: false, status }
+    ))
+    const before = changes.map(({ cell, slotCode, status }): BulkBoxItemPatch => ({
+      slotId: cell.slotId,
+      updateSlotCode: slotCode !== undefined,
+      slotCode: cell.slotCode,
+      status: status ? (cell.status === 'Maintenance' ? 'Maintenance' : 'Available') : undefined,
+    }))
+    const ok = await sendBulk(label, after, confirmOccupiedRename)
+    if (ok) {
+      setUndoStack((prev) => [...prev.slice(-29), { label, before, after }])
+      setRedoStack([])
+    }
+    return ok
+  }, [sendBulk])
 
   const executeRemoveSlots = useCallback(async (slotIds: number[]): Promise<boolean> => {
-    if (!layout || slotIds.length === 0) return false
+    if (!farm || slotIds.length === 0) return false
     setMutating(true)
     setActionErr(null)
     try {
       const body: RemoveBoxesRequest = {
         slotIds,
-        expectedLayoutVersion: layout.layoutVersion,
+        expectedLayoutVersion: farm.layoutVersion,
       }
       const res = (await http.post<RemoveBoxesResponse>('/api/boxes/remove', body)).data
-      if (selectedSlotId && slotIds.includes(selectedSlotId)) setSelectedSlotId(null)
+      setSelected((cur) => (cur && slotIds.includes(cur.slotId) ? null : cur))
       await refreshLayout()
       setUndoStack([])
       setRedoStack([])
@@ -248,27 +226,19 @@ export default function OperatorBoxes() {
     } finally {
       setMutating(false)
     }
-  }, [layout, refreshLayout, selectedSlotId])
+  }, [farm, refreshLayout])
 
-  const handleRemoveSlots = useCallback(async (slotIds: number[], label?: string): Promise<boolean> => {
-    if (!layout || slotIds.length === 0) return false
-    const hasBusy = slotIds.some((id) => layout.items.find((s) => s.slotId === id)?.status === 'Occupied')
-    if (hasBusy) {
-      const busyNames = slotIds
-        .map((id) => layout.items.find((s) => s.slotId === id))
-        .filter((s): s is BoxLayoutItem => !!s && s.status === 'Occupied')
-        .slice(0, 6)
-        .map((s) => s.slotCode ?? `T${s.tierNo}-C${s.columnNo}`)
-        .join(', ')
-      setActionErr(`Không thể xoá ô đang có cua: ${busyNames}.`)
+  const handleRemoveSlots = useCallback(async (cells: BoxLayoutItem[], label?: string): Promise<boolean> => {
+    if (cells.length === 0) return false
+    const busy = busyNames(cells, 6)
+    if (busy) {
+      setActionErr(`Không thể xoá ô đang có cua: ${busy}.`)
       return false
     }
-    const targetLabel = label ?? (slotIds.length === 1
-      ? `hộp ${layout.items.find((s) => s.slotId === slotIds[0])?.slotCode ?? 'đang chọn'}`
-      : `${slotIds.length} ô kệ trống đã chọn`)
-    setRemoveTarget({ label: targetLabel, slotIds })
+    const targetLabel = label ?? (cells.length === 1 ? `hộp ${cells[0].slotCode ?? 'đang chọn'}` : `${cells.length} ô kệ trống đã chọn`)
+    setRemoveTarget({ label: targetLabel, slotIds: cells.map((s) => s.slotId) })
     return true
-  }, [layout])
+  }, [])
 
   const handleRenameRack = useCallback((rowCode: string, rackNo: number, currentName: string) => {
     setActionErr(null)
@@ -276,7 +246,7 @@ export default function OperatorBoxes() {
   }, [])
 
   const submitRenameRack = useCallback(async () => {
-    if (!layout || !renameTarget) return
+    if (!farm || !renameTarget) return
     const trimmed = renameTarget.name.trim()
     if (!trimmed) return
     setMutating(true)
@@ -286,7 +256,7 @@ export default function OperatorBoxes() {
         rowCode: renameTarget.rowCode,
         rackNo: renameTarget.rackNo,
         rackName: trimmed,
-        expectedLayoutVersion: layout.layoutVersion,
+        expectedLayoutVersion: farm.layoutVersion,
       }
       await http.patch<BulkUpdateBoxesResponse>('/api/boxes/racks/rename', body)
       await refreshLayout()
@@ -297,52 +267,48 @@ export default function OperatorBoxes() {
     } finally {
       setMutating(false)
     }
-  }, [layout, renameTarget, refreshLayout])
+  }, [farm, renameTarget, refreshLayout])
 
-  const handleOpenResizeRack = useCallback((rack: EditRackTarget) => {
-    const busy = items.filter(
-      (s) => s.rowCode === rack.rowCode && s.rackNo === rack.rackNo && s.status === 'Occupied',
-    )
-    if (busy.length > 0) {
-      const names = busy.slice(0, 8).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
-      setActionErr(`Không thể sửa kích thước ${rack.rackName} vì đang có hộp nuôi cua: ${names}.`)
+  const handleOpenResizeRack = useCallback((rack: EditRackTarget, cells: BoxLayoutItem[]) => {
+    const busy = busyNames(cells, 8)
+    if (busy) {
+      setActionErr(`Không thể sửa kích thước ${rack.rackName} vì đang có hộp nuôi cua: ${busy}.`)
       return
     }
     setActionErr(null)
     setEditRack(rack)
     setShowWizard(true)
-  }, [items])
+  }, [])
 
-  const handleDeleteRack = useCallback(async (rowCode: string, rackNo: number, rackName: string, slotIds: number[]) => {
-    const busy = items.filter(
-      (s) => s.rowCode === rowCode && s.rackNo === rackNo && s.status === 'Occupied',
-    )
-    if (busy.length > 0) {
-      const names = busy.slice(0, 8).map((s) => s.slotCode ?? `T${s.tierNo}·C${s.columnNo}`).join(', ')
-      setActionErr(`Không thể xoá ${rackName} vì đang có Lô cua vận hành trên giàn (hộp: ${names}).`)
+  const handleDeleteRack = useCallback(async (rackName: string, cells: BoxLayoutItem[]) => {
+    const busy = busyNames(cells, 8)
+    if (busy) {
+      setActionErr(`Không thể xoá ${rackName} vì đang có Lô cua vận hành trên giàn (hộp: ${busy}).`)
       return
     }
-    await handleRemoveSlots(slotIds, `${rackName} (${slotIds.length} ô)`)
-  }, [items, handleRemoveSlots])
+    await handleRemoveSlots(cells, `${rackName} (${cells.length} ô)`)
+  }, [handleRemoveSlots])
 
   const handleAssignPosition = useCallback(async (
-    slotId: number,
+    box: BoxLayoutItem,
     rowCode: string,
     rackNo: number,
     tierNo: number,
     columnNo: number,
   ): Promise<boolean> => {
-    if (!layout) return false
+    if (!farm) return false
     setMutating(true)
     setActionErr(null)
     try {
-      await http.patch<BulkUpdateBoxesResponse>(`/api/boxes/${slotId}/position`, {
+      await http.patch<BulkUpdateBoxesResponse>(`/api/boxes/${box.slotId}/position`, {
         rowCode,
         rackNo,
         tierNo,
         columnNo,
-        expectedLayoutVersion: layout.layoutVersion,
+        expectedLayoutVersion: farm.layoutVersion,
       })
+      // Hộp đã sang kệ khác: theo hộp sang kệ mới để bảng chi tiết không đóng lại.
+      setSelected({ slotId: box.slotId, rack: { rowCode, rackNo, isLoose: false }, box: { ...box, rowCode, rackNo, tierNo, columnNo } })
       await refreshLayout()
       toast(`Đã gán hộp vào Kệ ${rackNo} · Tầng ${tierNo} · Cột ${columnNo}.`)
       return true
@@ -352,27 +318,27 @@ export default function OperatorBoxes() {
     } finally {
       setMutating(false)
     }
-  }, [layout, refreshLayout])
+  }, [farm, refreshLayout])
 
   const handleUndo = useCallback(async () => {
     const entry = undoStack[undoStack.length - 1]
     if (!entry || mutating) return
-    const ok = await executeBulk(`Hoàn tác: ${entry.label}`, entry.before, true, false)
+    const ok = await sendBulk(`Hoàn tác: ${entry.label}`, entry.before, true)
     if (ok) {
       setUndoStack((prev) => prev.slice(0, -1))
       setRedoStack((prev) => [...prev, entry])
     }
-  }, [undoStack, mutating, executeBulk])
+  }, [undoStack, mutating, sendBulk])
 
   const handleRedo = useCallback(async () => {
     const entry = redoStack[redoStack.length - 1]
     if (!entry || mutating) return
-    const ok = await executeBulk(`Làm lại: ${entry.label}`, entry.after, true, false)
+    const ok = await sendBulk(`Làm lại: ${entry.label}`, entry.after, true)
     if (ok) {
       setRedoStack((prev) => prev.slice(0, -1))
       setUndoStack((prev) => [...prev, entry])
     }
-  }, [redoStack, mutating, executeBulk])
+  }, [redoStack, mutating, sendBulk])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -438,21 +404,14 @@ export default function OperatorBoxes() {
       const created = (await http.post<FarmBox>('/api/boxes', body)).data
       const placedCode = (created?.slotCode ?? code).trim()
       if (batchCode) setBatchCode('')
-      const [refreshed] = await Promise.all([
-        layoutQuery.refetch(),
-        queryClient.invalidateQueries({ queryKey: ['/api/boxes'] }),
-      ])
-      const freshItems = refreshed.data?.items ?? items
-      setCustomPlacementCode((prev) => (prev !== null ? advanceSlotCode(placedCode, freshItems) : null))
-      const placedSlot = freshItems.find(
-        (s) => s.slotCode?.trim().toLowerCase() === placedCode.toLowerCase(),
-      )
-      if (target && placedSlot) {
-        setHighlightedSlotId(placedSlot.slotId)
+      await refreshLayout()
+      setCustomPlacementCode((prev) => (prev !== null ? advanceSlotCode(placedCode, codes) : null))
+      const placed = target && await findBox(placedCode)
+      if (placed) {
+        const spot = await loadSpot(placed)
+        setHighlighted(spot)
         const isMobileSheet = typeof window !== 'undefined' && window.matchMedia('(max-width: 979px)').matches
-        if (!isMobileSheet) {
-          setSelectedSlotId(placedSlot.slotId)
-        }
+        if (!isMobileSheet) setSelected(spot)
       }
       toast(
         target
@@ -466,24 +425,21 @@ export default function OperatorBoxes() {
     } finally {
       setMutating(false)
     }
-  }, [trimmedPlacementCode, placementCodeError, mutating, batchCode, layoutQuery, queryClient, items])
+  }, [trimmedPlacementCode, placementCodeError, mutating, batchCode, refreshLayout, codes])
 
   // Thả cua liên tục: tự chọn ô trống đã gán số tiếp theo trên cùng kệ/dãy.
-  const handleStockedAdvance = useCallback((currentSlotId: number) => {
-    const idx = items.findIndex((s) => s.slotId === currentSlotId)
-    if (idx < 0) return
-    const isEmptyReady = (s: BoxLayoutItem) =>
-      s.slotId !== currentSlotId && s.status === 'Available' && s.slotCode !== null && !s.batchCode
-    const next = items.slice(idx + 1).find(isEmptyReady) ?? items.slice(0, idx).find(isEmptyReady)
-    if (next) {
-      setSelectedSlotId(next.slotId)
-      setFocusToken((t) => t + 1)
+  const handleStockedAdvance = useCallback(async (currentSlotId: number) => {
+    try {
+      const next = await nextFreeBox(currentSlotId)
+      if (next) openSpot(await loadSpot(next, batchCode))
+    } catch (err) {
+      setActionErr(errorMessage(err))
     }
-  }, [items])
+  }, [openSpot, batchCode])
 
   const switchView = (mode: '2d' | '3d') => {
     setViewMode(mode)
-    if (selectedSlotId) setFocusToken((t) => t + 1)
+    if (selected) setFocusToken((t) => t + 1)
   }
 
   return (
@@ -509,7 +465,7 @@ export default function OperatorBoxes() {
                 <Redo2 size={14} /> Làm lại
               </button>
             </div>
-            {items.length > 0 && (
+            {hasBoxes && (
               <OpBtn type="button" variant="ghost" sm onClick={() => setShowPairCamera(true)}>
                 <Camera size={14} /> Gắn camera chạy dàn
               </OpBtn>
@@ -524,7 +480,7 @@ export default function OperatorBoxes() {
               <Plus size={14} /> Thêm hộp lẻ
             </OpBtn>
             <OpBtn type="button" onClick={() => { setEditRack(null); setShowWizard(true) }}>
-              <Layers size={16} /> {items.length > 0 ? 'Thêm kệ' : 'Dựng kệ'}
+              <Layers size={16} /> {hasBoxes ? 'Thêm kệ' : 'Dựng kệ'}
             </OpBtn>
           </div>
         }
@@ -556,7 +512,7 @@ export default function OperatorBoxes() {
 
       {stats && stats.numbered > 0 && stats.available > 0 && activeHoldingBatches.length === 0 && (
         <OpNote tone="ok">
-          Bước tiếp theo: <a className="op-link" href="/operator/batches/new">Tạo Lô P mới từ các hộp trống hiện có</a>
+          Bước tiếp theo: <a className="op-link" href="/operator/batches/new">Tạo Lô mới từ các hộp trống hiện có</a>
         </OpNote>
       )}
 
@@ -579,7 +535,7 @@ export default function OperatorBoxes() {
           <button
             type="button"
             className="op-link"
-            onClick={() => { setActionErr(null); void layoutQuery.refetch() }}
+            onClick={() => { setActionErr(null); void refreshLayout() }}
           >
             Tải lại sơ đồ
           </button>
@@ -597,8 +553,8 @@ export default function OperatorBoxes() {
           value={batchCode}
           onChange={(e) => {
             setBatchCode(e.target.value)
-            setSelectedSlotId(null)
-            setHighlightedSlotId(null)
+            setSelected(null)
+            setHighlighted(null)
           }}
           aria-label="Lọc theo Lô đang dùng"
         >
@@ -611,6 +567,7 @@ export default function OperatorBoxes() {
           className="op-toolbar__grow"
           type="search"
           value={search}
+          maxLength={30}
           onChange={(e) => handleSearchChange(e.target.value)}
           placeholder="Tìm số hộp (VD: 15 hoặc 0241)"
           aria-label="Tìm hộp"
@@ -665,13 +622,13 @@ export default function OperatorBoxes() {
         </div>
       )}
 
-      <QueryView query={layoutQuery}>
-        {(data) => data.items.length === 0 ? (
+      <QueryView query={farmQuery}>
+        {(data) => data.stats.total === 0 ? (
           <OpEmpty title="Trại chưa dựng kệ hộp nuôi nào">
             <p className="rd-muted">Nhập chiều ngang và số tầng của kệ đầu tiên để tạo hết hộp nuôi và xem trước.</p>
             <OpBtn onClick={() => { setEditRack(null); setShowWizard(true) }}><Layers size={16} /> Mở trình dựng kệ</OpBtn>
           </OpEmpty>
-        ) : batchCode && visibleItems.length === 0 ? (
+        ) : <QueryView query={viewQuery}>{(view) => view.racks.length === 0 ? (
           <OpEmpty title="Lô này chưa có hộp nào đang sử dụng">
             <p className="rd-muted">Chọn lại “Mọi Lô” để xem hết hộp của trại, hoặc vào tab Lưu nuôi để xếp cua vào hộp.</p>
             <div className="op-inline" style={{ gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
@@ -685,20 +642,22 @@ export default function OperatorBoxes() {
               <OpPanel>
                 {viewMode === '2d' ? (
                   <Rack2DView
-                    items={visibleItems}
-                    allFarmSlots={data.items}
+                    racks={view.racks}
+                    batchCode={batchCode}
+                    layoutVersion={data.layoutVersion}
+                    nextSlotNumber={data.nextSlotNumber}
                     filterPhase={phaseFilter}
                     searchTerm={search}
-                    selectedSlotId={selectedSlotId}
-                    highlightedSlotId={highlightedSlotId}
+                    selected={selected}
+                    highlighted={highlighted}
                     focusToken={focusToken}
                     isPending={mutating}
-                    onSelectSlot={setSelectedSlotId}
-                    onApplyBulk={executeBulk}
+                    onSelect={setSelected}
+                    onApplyBulk={applyChanges}
                     onRemoveSlots={handleRemoveSlots}
                     onRenameRack={(r, no, name) => void handleRenameRack(r, no, name)}
                     onResizeRack={handleOpenResizeRack}
-                    onDeleteRack={(r, no, name, ids) => void handleDeleteRack(r, no, name, ids)}
+                    onDeleteRack={(_r, _no, name, cells) => void handleDeleteRack(name, cells)}
                     onDraftDirtyChange={setDraftDirty}
                     isPlacingSingleBox={isPlacingSingleBox}
                     nextPlacementCode={trimmedPlacementCode || nextSuggestedCode}
@@ -710,11 +669,9 @@ export default function OperatorBoxes() {
                   <>
                   <div className="op-inline" style={{ gap: 8, padding: '8px 12px', justifyContent: 'flex-end' }}>
                     {selectedBox?.rowCode && selectedBox.rackNo ? (() => {
-                      const { rowCode, rackNo } = selectedBox
-                      const rackName = selectedBox.rackName?.trim() || `Kệ ${rowCode}${rackNo}`
-                      const ids = data.items.filter((s) => s.rowCode === rowCode && s.rackNo === rackNo).map((s) => s.slotId)
+                      const rackName = selectedBox.rackName?.trim() || `Kệ ${selectedBox.rowCode}${selectedBox.rackNo}`
                       return (
-                        <OpBtn type="button" sm variant="danger" disabled={mutating} onClick={() => void handleDeleteRack(rowCode, rackNo, rackName, ids)}>
+                        <OpBtn type="button" sm variant="danger" disabled={mutating || !selectedCells} onClick={() => void handleDeleteRack(rackName, selectedCells ?? [])}>
                           <Trash2 size={14} /> Xoá giàn {rackName}
                         </OpBtn>
                       )
@@ -723,14 +680,14 @@ export default function OperatorBoxes() {
                     )}
                   </div>
                   <Suspense fallback={<OpLoading label="Đang tải mô hình 3D…" />}>
-                    <Rack3DView
-                      items={visibleItems}
-                      allFarmSlots={data.items}
+                    <Rack3DPaged
+                      racks={view.racks}
+                      batchCode={batchCode}
                       filterPhase={phaseFilter}
-                      selectedSlotId={selectedSlotId}
-                      highlightedSlotId={highlightedSlotId}
+                      selected={selected}
+                      highlighted={highlighted}
                       focusToken={focusToken}
-                      onSelectSlot={setSelectedSlotId}
+                      onSelect={setSelected}
                       isPlacingSingleBox={isPlacingSingleBox}
                       nextPlacementCode={trimmedPlacementCode || nextSuggestedCode}
                       canPlaceSingleBox={canPlaceSingleBox}
@@ -745,37 +702,35 @@ export default function OperatorBoxes() {
 
             {selectedBox && (
               <>
-                <div className="op-rack-sheet-scrim" onClick={() => setSelectedSlotId(null)} aria-hidden="true" />
+                <div className="op-rack-sheet-scrim" onClick={() => setSelected(null)} aria-hidden="true" />
                 <div className="op-rack-aside">
                   <BoxDetailPanel
                     box={selectedBox}
-                    allFarmSlots={data.items}
+                    racks={data.racks}
                     batches={allBatches}
                     selectedBatchCode={batchCode}
                     isMutatingBoxes={mutating}
-                    onApplyBulk={executeBulk}
+                    onApplyBulk={applyChanges}
                     onRemoveSlots={handleRemoveSlots}
                     onAssignPosition={handleAssignPosition}
-                    onStockedAdvance={handleStockedAdvance}
-                    onClose={() => setSelectedSlotId(null)}
+                    onStockedAdvance={(slotId) => void handleStockedAdvance(slotId)}
+                    onClose={() => setSelected(null)}
                   />
                 </div>
               </>
             )}
           </div>
-        )}
+        )}</QueryView>}
       </QueryView>
 
-      {showWizard && (
+      {showWizard && farm && (
         <RackWizardModal
-          existingSlots={items}
-          approvedCapacity={layout?.approvedSlotCapacity ?? 1_000_000}
-          layoutVersion={layout?.layoutVersion ?? ''}
+          index={farm}
           editRack={editRack}
           onCreated={() => {
             setUndoStack([])
             setRedoStack([])
-            setSelectedSlotId(null)
+            setSelected(null)
             setEditRack(null)
             void refreshLayout()
           }}

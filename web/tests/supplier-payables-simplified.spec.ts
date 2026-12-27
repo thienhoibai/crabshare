@@ -1,5 +1,5 @@
 import { expect, photo, reply, signIn, test, vnd } from './support/app'
-import { CODE, batchOf, mockOperator, noDevReload } from './support/operator'
+import { CODE, batchOf, mockBoxFarm, mockOperator, noDevReload } from './support/operator'
 import { mockAdmin } from './support/admin'
 import { adjustmentListReply, supplierPaymentListReply } from './support/lists'
 
@@ -34,7 +34,7 @@ function mockV2SourcingShell(api: Parameters<typeof mockOperator>[0]) {
   api.get(`/api/operators/me/batches/${CODE}`, v2Batch())
   api.get(`/api/batches/${CODE}/holding`, null)
   api.get(`/api/batches/${CODE}/crab-units`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
   api.get(`/api/batches/${CODE}/procurement-orders`, [])
   api.get(`/api/batches/${CODE}/goods-receipts`, [])

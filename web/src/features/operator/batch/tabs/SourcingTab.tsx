@@ -17,7 +17,8 @@ import {
   OpPhoto, OpTable, QueryView, RadioCards, Select, StatusBadge, TextArea, formatDate, formatDateTime, formatVnd, http, label, toast, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { daysAgoIso, daysFromTodayIso, num, plannedMaxRestock, todayIso, useAction, usePhotoUpload } from '../../opA'
-import type { BoxLayoutResponse } from '../../boxes/boxTypes'
+import FreeBoxFields from '../../boxes/FreeBoxFields'
+import { useRackIndex } from '../../boxes/boxQueries'
 import type { BatchTabProps } from '../types'
 import ProcurementCaseForm from './ProcurementCaseForm'
 import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
@@ -857,10 +858,6 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
     setRetakeUploaded(true)
   }, { success: 'Đã tải ảnh chụp lại mới. Hãy bấm Gửi QC duyệt lại.' })
 
-  const layout = useGet<BoxLayoutResponse>(hasHolding && canRemoteEdit && leftNow > 0 ? '/api/boxes/layout' : null, undefined, { retry: false })
-  const freeSlots = (layout.data?.items ?? [])
-    .filter((s): s is typeof s & { slotCode: string } => !!s.slotCode && !s.slotCode.startsWith('~') && s.status === 'Available' && (!s.batchCode || s.batchCode === batchCode))
-    .sort((a, b) => a.slotCode.localeCompare(b.slotCode, 'vi', { numeric: true }))
   const stationPoll = canRemoteEdit && leftNow > 0 && weightMode === 'gradeai'
   const stationReading = useGet<{ reading: IncomingWeightResponse | null }>(stationPoll ? `${path}/operator-final-weight` : null, undefined, {
     retry: false,
@@ -1073,16 +1070,13 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
                           ))}
                         </div>
                         {hasHolding && (
-                          <Field name="slotCode" label="Xếp tạm vào hộp (tuỳ chọn — tránh cua chết khi chờ QC duyệt)">
-                            <Select value={slotCode} onChange={(e) => setSlotCode(e.target.value)}>
-                              <option value="">Chưa xếp ngay (xếp ở tab Lưu nuôi)</option>
-                              {freeSlots.map((s) => (
-                                <option key={s.slotCode} value={s.slotCode}>
-                                  Hộp {s.slotCode}{s.rackNo ? ` · Dàn ${s.rackNo}` : ''}
-                                </option>
-                              ))}
-                            </Select>
-                          </Field>
+                          <FreeBoxFields
+                            batchCode={batchCode}
+                            label="Xếp tạm vào hộp (tuỳ chọn — tránh cua chết khi chờ QC duyệt)"
+                            emptyLabel="Chưa xếp ngay (xếp ở tab Lưu nuôi)"
+                            value={slotCode}
+                            onChange={setSlotCode}
+                          />
                         )}
                         <OpMore label="Tuỳ chọn thêm">
                           <div className="op-form__row">
@@ -1532,7 +1526,7 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
     staleTime: 0,
     refetchInterval: liveSourcing ? 3_000 : false,
   })
-  const layout = useGet<BoxLayoutResponse>(b.hasHolding && canOrder ? '/api/boxes/layout' : null, undefined, { retry: false })
+  const rackIndex = useRackIndex(b.hasHolding && canOrder ? { usableFor: code } : null, { retry: false })
   const committedForOrder = (o: ProcurementOrderResponse) =>
     o.status === 'Cancelled' ? 0 : o.status === 'Received' ? o.receivedCount : o.quantity
   const ordered = (orders.data ?? []).reduce((sum, o) => sum + committedForOrder(o), 0)
@@ -1549,13 +1543,8 @@ export default function SourcingTab({ code, batch: b }: BatchTabProps) {
       : rows.reduce((sum, r) => sum + Math.max(0, r.declaredCount - r.acceptedCount), 0)
   const pendingBatch = pendingCount(openReceipts)
   const hasAnyOpenReceipt = openReceipts.length > 0
-  const usableBoxes = b.hasHolding && layout.data
-    ? Math.max(
-        0,
-        (layout.data.items ?? []).filter(
-          (s) => !!s.slotCode && !s.slotCode.startsWith('~') && s.status !== 'Maintenance' && (!s.batchCode || s.batchCode === code) && !s.crabCode,
-        ).length - waitingToBox - pendingBatch,
-      )
+  const usableBoxes = b.hasHolding && rackIndex.data
+    ? Math.max(0, rackIndex.data.usableBoxes - waitingToBox - pendingBatch)
     : null
   const remainingForOrder = (order: ProcurementOrderResponse) => {
     const pendingPo = pendingCount(openReceipts.filter((r) => r.poNo === order.poNo))

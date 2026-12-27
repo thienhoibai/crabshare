@@ -18,6 +18,31 @@ public sealed class BoxesController(BoxService boxes) : ControllerBase
     public async Task<ActionResult<BoxLayoutResponse>> Layout([FromQuery] string? batchCode, CancellationToken ct)
         => Ok(await boxes.LayoutAsync(batchCode, ct));
 
+    [EndpointSummary("Mục lục kệ của trại: số hộp, trạng thái từng kệ, chưa kèm từng hộp")]
+    [HttpGet("racks"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<BoxRackIndexResponse>> Racks([FromQuery] BoxRackIndexQuery query, CancellationToken ct)
+        => Ok(await boxes.RackIndexAsync(query, ct));
+
+    [EndpointSummary("Sơ đồ hộp chia trang theo kệ, mỗi kệ trả đủ hộp")]
+    [HttpGet("racks/paged"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<PagedResult<BoxRackResponse>>> RackPage([FromQuery] BoxRackPageQuery query, CancellationToken ct)
+        => Ok(await boxes.RackPageAsync(query, ct));
+
+    [EndpointSummary("Tìm một hộp theo số và cho biết hộp nằm ở kệ nào")]
+    [HttpGet("find"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<BoxFindResponse>> Find([FromQuery] BoxFindQuery query, CancellationToken ct)
+        => Ok(await boxes.FindAsync(query, ct));
+
+    [EndpointSummary("Hộp trống kế tiếp sau một hộp, dùng khi thả cua liên tục")]
+    [HttpGet("{slotId:long}/next-free"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<BoxFindResponse>> NextFree(long slotId, CancellationToken ct)
+        => Ok(await boxes.NextFreeAsync(slotId, ct));
+
+    [EndpointSummary("Các số hộp đã dùng trong trại, để báo trùng lúc đánh số")]
+    [HttpGet("codes"), Authorize(Policy = Policies.Operator)]
+    public async Task<ActionResult<IReadOnlyList<string>>> Codes(CancellationToken ct)
+        => Ok(await boxes.CodesAsync(ct));
+
     [EndpointSummary("Dựng sơ đồ kệ hàng loạt bằng wizard")]
     [HttpPost("wizard")]
     public async Task<ActionResult<WizardBoxesResponse>> Wizard(WizardBoxesRequest request, CancellationToken ct)

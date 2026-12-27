@@ -12,6 +12,7 @@ import type {
 import type { ContractPreviewContentResponse } from '../../src/shared/contracts/contractsApi'
 import type { Locator } from '@playwright/test'
 import { PNG, dateFromNow, daysFromNow, file, paged, reply, type Api, type Call, type Page, type PageUnderTest } from './app'
+import { mockBoxFarm, type FarmBox } from './boxFarm'
 import { claimListReply, contractListReply, listReply, operatorAlertListReply, operatorOrderListReply, settlementSummaryListReply } from './lists'
 
 const notFound = (what: string) => reply(404, { status: 404, detail: `Không tìm thấy ${what}.` })
@@ -381,18 +382,9 @@ export const shipmentDispatched: ShipmentResponse = {
   lines: shipment.lines.map((l, i) => ({ ...l, dispatchedCrabs: [30, 12][i], dispatchedKg: [12.8, 6.3][i] })),
 }
 
-/* ---------- hộp nuôi (GET /api/boxes trả IActionResult nên api.gen.ts không có kiểu; theo FarmBox ở features/operator/opA.ts) ---------- */
+/* ---------- hộp nuôi (giả lập các lời gọi ở support/boxFarm.ts) ---------- */
 
-export interface FarmBox {
-  slotCode: string
-  status: string
-  rowCode: string | null
-  rackNo: number | null
-  tierNo: number | null
-  columnNo: number | null
-  batchCode: string | null
-  latestEvidence: { id: number; receivedAt: string; reviewStatus: string } | null
-}
+export { mockBoxFarm, type FarmBox } from './boxFarm'
 
 export const boxOf = (slotCode: string, status: string, extra: Partial<FarmBox> = {}): FarmBox => ({
   slotCode, status, rowCode: 'A', rackNo: 1, tierNo: 1, columnNo: Number(slotCode.slice(-2)), batchCode: status === 'Occupied' ? CODE : null, latestEvidence: null, ...extra,
@@ -407,61 +399,6 @@ export const boxes: FarmBox[] = [
   boxOf('0105', 'Available'),
   boxOf('0106', 'Maintenance'),
 ]
-
-/** Trả lời GET /api/boxes như máy chủ: lọc theo trạng thái, Lô, số hộp rồi cắt trang. */
-export const boxPage = (all: FarmBox[]) => (call: Call) => {
-  const { status, batchCode, search } = call.query
-  const pageSize = Number(call.query.pageSize ?? 50)
-  const page = Number(call.query.page ?? 1)
-  const found = all.filter((b) => (!status || b.status === status) && (!batchCode || b.batchCode === batchCode) && (!search || b.slotCode.includes(search)))
-  return { items: found.slice((page - 1) * pageSize, page * pageSize), page, pageSize, total: found.length }
-}
-
-/** Trả lời GET /api/boxes/layout cho giao diện sơ đồ kệ 2D + 3D. */
-export const boxLayoutOf = (all: FarmBox[]) => {
-  const items = all.map((b, idx) => {
-    const numbered = !b.slotCode.startsWith('~')
-    const phase = b.status === 'Maintenance'
-      ? 'Maintenance'
-      : b.status === 'Occupied'
-        ? 'Growing'
-        : numbered
-          ? 'Empty'
-          : 'Unnumbered'
-    return {
-      slotId: idx + 1,
-      slotCode: numbered ? b.slotCode : null,
-      status: b.status,
-      phase,
-      rowCode: b.rowCode,
-      rackNo: b.rackNo,
-      tierNo: b.tierNo,
-      columnNo: b.columnNo,
-      batchCode: b.batchCode,
-      crabCode: b.status === 'Occupied' ? `CU${b.slotCode}` : null,
-      crabCondition: b.status === 'Occupied' ? 'Healthy' : null,
-      crabWeightG: b.status === 'Occupied' ? 380 : null,
-      assignedAt: b.status === 'Occupied' ? daysFromNow(-5) : null,
-      deadCrabCode: null,
-      latestEvidence: b.latestEvidence,
-    }
-  })
-  return {
-    approvedSlotCapacity: 1_000_000,
-    layoutVersion: `${items.length}:mock`,
-    stats: {
-      total: items.length,
-      numbered: items.filter((i) => i.slotCode !== null).length,
-      unnumbered: items.filter((i) => i.slotCode === null).length,
-      occupied: items.filter((i) => i.status === 'Occupied').length,
-      available: items.filter((i) => i.status === 'Available').length,
-      maintenance: items.filter((i) => i.status === 'Maintenance').length,
-      deadWaitingRestock: 0,
-      harvested: 0,
-    },
-    items,
-  }
-}
 
 /* ---------- ảnh bằng chứng ---------- */
 
@@ -738,8 +675,7 @@ export function mockOperator(api: Api): void {
   api.get(`/api/shipments/${SHIPMENT_NO}`, shipment)
 
   // Hộp nuôi.
-  api.get('/api/boxes', boxPage(boxes))
-  api.get('/api/boxes/layout', () => boxLayoutOf(boxes))
+  mockBoxFarm(api, () => boxes)
 
   // Ảnh bằng chứng và yêu cầu chụp.
   api.get('/api/operators/me/evidence', evidencePage(evidenceItems))

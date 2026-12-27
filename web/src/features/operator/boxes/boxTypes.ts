@@ -46,11 +46,67 @@ export interface BoxLayoutStats {
   harvested: number
 }
 
-export interface BoxLayoutResponse {
+/** Một kệ, hoặc một nhóm 50 hộp chưa xếp kệ (isLoose: rowCode là null, rackNo là số thứ tự nhóm). */
+export interface RackRef {
+  rowCode: string | null
+  rackNo: number
+  isLoose: boolean
+}
+
+/** Một dòng trong mục lục kệ. Khi lọc theo Lô, các số đếm chỉ tính hộp của Lô; tầng và cột vẫn là khung cả kệ. */
+export interface BoxRackSummary extends RackRef {
+  rackName: string | null
+  tiers: number
+  columns: number
+  total: number
+  numbered: number
+  occupied: number
+  usable: number
+  phases: Partial<Record<BoxPhase, number>>
+}
+
+/** GET /api/boxes/racks: số liệu cả trại và danh sách kệ, không kèm từng hộp. */
+export interface BoxRackIndex {
   approvedSlotCapacity: number
   layoutVersion: string
+  nextSlotNumber: number
+  usableBoxes: number
   stats: BoxLayoutStats
+  racks: BoxRackSummary[]
+}
+
+export interface BoxRack extends RackRef {
   items: BoxLayoutItem[]
+}
+
+/** GET /api/boxes/racks/paged: mỗi phần tử là trọn một kệ. */
+export interface BoxRackPage {
+  items: BoxRack[]
+  page: number
+  pageSize: number
+  total: number
+}
+
+/** Vị trí một hộp (GET /api/boxes/find, /api/boxes/{id}/next-free). */
+export interface BoxLocation extends RackRef {
+  slotId: number
+  slotCode: string
+  phase: BoxPhase
+}
+
+/** Hộp đang chọn hoặc đang được làm nổi, kèm kệ chứa nó để màn hình tải đúng trang. */
+export interface BoxSpot {
+  slotId: number
+  rack: RackRef
+  /** Dữ liệu lúc bấm, dùng tạm tới khi kệ của hộp tải xong. */
+  box?: BoxLayoutItem
+}
+
+/** Thay đổi của một hộp: slotCode và status chỉ gửi trường có mặt. */
+export interface BoxChange {
+  cell: BoxLayoutItem
+  slotCode?: string | null
+  status?: 'Available' | 'Maintenance'
 }
 
 export type WizardMode = 'Create' | 'Append' | 'Replace'

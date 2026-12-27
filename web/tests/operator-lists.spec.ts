@@ -55,7 +55,7 @@ test.describe('Lô của tôi', () => {
   test('mỗi Lô một dòng: loại cua, số con, phương thức, giai đoạn, trạng thái; bấm dòng mở trang làm việc', async ({ page, api }) => {
     await page.goto(URL)
     await expect(page.getByRole('heading', { name: 'Lô của tôi', level: 1 })).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Tạo Lô P' })).toHaveAttribute('href', '/operator/batches/new')
+    await expect(page.getByRole('link', { name: 'Tạo Lô' })).toHaveAttribute('href', '/operator/batches/new')
 
     const row = (title: string) => page.getByRole('link').filter({ hasText: title })
     await expect(row(batch.title)).toContainText('Lô P · góp vốn')
@@ -117,7 +117,7 @@ test.describe('Lô của tôi', () => {
     await page.getByLabel('Lọc theo phương thức').selectOption({ label: 'Lô T · thương mại' })
     await expect(page.getByText('Không có Lô nào khớp bộ lọc')).toBeVisible()
     // Đang lọc thì không gợi ý tạo Lô đầu tiên.
-    await expect(page.getByRole('link', { name: 'Tạo Lô P đầu tiên' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: 'Tạo Lô đầu tiên' })).toHaveCount(0)
     expect(api.sent('GET', LIST).map((c) => c.query)).toEqual([
       { page: '1', pageSize: '20' },
       { phase: 'Funding', page: '1', pageSize: '20' },
@@ -125,11 +125,11 @@ test.describe('Lô của tôi', () => {
     ])
   })
 
-  test('hộ nuôi chưa có Lô thì gợi ý tạo Lô P đầu tiên', async ({ page, api }) => {
+  test('hộ nuôi chưa có Lô thì gợi ý tạo Lô đầu tiên', async ({ page, api }) => {
     api.get(LIST, { items: [], page: 1, pageSize: 20, total: 0 })
     await page.goto(URL)
     await expect(page.getByText('Chưa có Lô nào')).toBeVisible()
-    await expect(page.getByRole('link', { name: 'Tạo Lô P đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
+    await expect(page.getByRole('link', { name: 'Tạo Lô đầu tiên' })).toHaveAttribute('href', '/operator/batches/new')
   })
 
   test('Lô bị trả về có nhắc Admin yêu cầu sửa; danh sách dài thì chuyển trang ở máy chủ', async ({ page, api }) => {

@@ -1,5 +1,5 @@
 import { PNG, dateFromNow, expect, file, photo, reply, signIn, test, vnd } from './support/app'
-import { CODE, batchOf, crabOf, fact, mockOperator, noDevReload } from './support/operator'
+import { CODE, batchOf, crabOf, fact, mockBoxFarm, mockOperator, noDevReload } from './support/operator'
 import { mockAdmin } from './support/admin'
 import { adjustmentListReply, inReviewStatus, listReply, supplierPaymentListReply } from './support/lists'
 
@@ -101,7 +101,7 @@ test('Lô CreditA1 V1: Nguồn cua yêu cầu giá mua, lý do vượt giá, h�
   api.get(`${PAYABLES_API}`, payablesResponse())
   api.get(`/api/batches/${CODE}/holding`, null)
   api.get(`/api/batches/${CODE}/crab-units`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
 
   let orders: Array<Record<string, unknown>> = []
@@ -206,7 +206,7 @@ test('Lưu nuôi CreditA1: ẩn thả bù, cho báo chết chưa xếp hộp và
   api.get(`/api/batches/${CODE}/crab-units`, [deadNoBox])
   api.get('/api/crab-units/C-DEAD-01', deadNoBox)
   api.get(`/api/batches/${CODE}/boxes`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.post('/api/crab-units/C-DEAD-01/intake-exceptions', () => ({
     exceptionId: 55, exceptionNo: 'NL-01', batchCode: CODE, crabCode: 'C-DEAD-01', receiptNo: 'GR-CA-01',
     receivedAt: '2026-12-10T08:00:00Z', diedAt: '2026-12-10T08:15:00Z', evidenceId: 88, reason: 'Cua sốc nhiệt trước khi thả hộp',
@@ -315,7 +315,7 @@ test('WF-04 V2: PO chờ lịch tự sinh, thẻ Xác nhận lịch giao cua kh�
   }))
   api.get(`/api/batches/${CODE}/holding`, null)
   api.get(`/api/batches/${CODE}/crab-units`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
   api.get(`/api/batches/${CODE}/sourcing-preview`, {
     termsVersion: 3,
@@ -429,7 +429,7 @@ test('WF-04 V2: khoá nhận hàng khi QC chưa nhận lịch, hỗ trợ Đặt
   }))
   api.get(`/api/batches/${CODE}/holding`, null)
   api.get(`/api/batches/${CODE}/crab-units`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: false, blockedReason: 'Chưa đủ OnSite', onSiteAccepted: 0, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 0, slaHours: 24 })
   api.get(`/api/batches/${CODE}/sourcing-preview`, null)
   api.get(PAYABLES_API, { ...payablesResponse(), sourcingTermsVersion: 2, seedBudgetVnd: 4_000_000, netPayableVnd: 0 })
@@ -523,7 +523,7 @@ test('WF-04 V2: đổi lịch Confirmed gửi expectedScheduleVersion + reasonCo
   }))
   api.get(`/api/batches/${CODE}/holding`, null)
   api.get(`/api/batches/${CODE}/crab-units`, [])
-  api.get('/api/boxes/layout', { items: [], summary: { total: 0, available: 0, occupied: 0, maintenance: 0 } })
+  mockBoxFarm(api, () => [])
   api.get(`/api/batches/${CODE}/remote-intake-quota`, { eligible: true, onSiteAccepted: 36, minOnSiteRequired: 32, onSiteRequired: 32, maxPerReceipt: 5, remoteRemaining: 4, slaHours: 24 })
   api.get(`/api/batches/${CODE}/sourcing-preview`, null)
   api.get(PAYABLES_API, { ...payablesResponse(), sourcingTermsVersion: 2, seedBudgetVnd: 4_000_000, netPayableVnd: 3_600_000 })

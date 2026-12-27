@@ -206,10 +206,45 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await db.SaveChangesAsync();
     }
 
+    private static Task<HttpResponseMessage> RefundAsync(HttpClient admin, long transactionId)
+        => Br15Fixture.PostJson(admin, $"/api/admin/payments/unmatched/{transactionId}/refund", new { note = "Chuyển nhầm nội dung, không rõ người góp" });
+
+    /// <summary>Một khoản chuyển sai nội dung chặn duyệt quyết toán; Admin lập lệnh hoàn thì hết chặn. Trả về lệnh hoàn còn chờ gửi.</summary>
+    private async Task<long> RefundUnmatchedBeforeApprovalAsync(HttpClient admin, long id, long batchId, string batchCode)
+    {
+        var stray = await Br15Scenario.TransferAsync(f, batchId, 3_000_000, "chuyen tien gop von");
+        Assert.Equal("Unmatched", stray.Outcome);
+        var blocked = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batchCode}/settlement-readiness"));
+        var missing = Assert.Single(blocked.GetProperty("conditions").EnumerateArray(), c => !c.GetProperty("met").GetBoolean());
+        Assert.Equal("money_matched", missing.GetProperty("code").GetString());
+        Assert.Equal("settlement.not_ready", await Br15Fixture.ErrorCode(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null)));
+
+        var refund = await Br15Fixture.Body(await RefundAsync(admin, stray.TransactionId!.Value));
+
+        var ready = await Br15Fixture.Body(await admin.GetAsync($"/api/batches/{batchCode}/settlement-readiness"));
+        Assert.True(ready.GetProperty("ready").GetBoolean());
+        return refund.GetProperty("instructionId").GetInt64();
+    }
+
+    /// <summary>Tiền tới khi bảng đã duyệt hoặc Lô đã đóng: không ghép được nữa nhưng vẫn hoàn được, và gửi được lệnh hoàn.</summary>
+    private async Task RefundAfterApprovalAsync(HttpClient admin, long batchId)
+    {
+        var late = (await Br15Scenario.TransferAsync(f, batchId, 1_000_000, "chuyen tien gop von")).TransactionId!.Value;
+        using var match = await Br15Fixture.PostJson(admin, $"/api/admin/payments/unmatched/{late}/match-contribution", new { contributionId = 1, note = "Biên lai đúng tên" });
+        Assert.Equal(HttpStatusCode.Conflict, match.StatusCode);
+        Assert.Equal("payment.reconciliation_locked", await Br15Fixture.ErrorCode(match));
+        await SendAsync(admin, (await Br15Fixture.Body(await RefundAsync(admin, late))).GetProperty("instructionId").GetInt64());
+    }
+
+    private static async Task SendAsync(HttpClient admin, long instructionId)
+        => Assert.Equal("Succeeded", (await Br15Fixture.Body(await admin.PostAsync($"/api/admin/payment-instructions/{instructionId}/send", null)))
+            .GetProperty("status").GetString());
+
     [Theory]
-    [InlineData(0L)]
-    [InlineData(200_000L)]
-    public async Task P_batch_settles_with_fee_on_revenue_standard_cost_survival_tier_then_balance_checked_payouts_close_the_batch(long deliveryFee)
+    [InlineData(0L, false)]
+    [InlineData(200_000L, false)]
+    [InlineData(0L, true)]
+    public async Task P_batch_settles_with_fee_on_revenue_standard_cost_survival_tier_then_balance_checked_payouts_close_the_batch(long deliveryFee, bool strayMoney)
     {
         var fundingBatch = await Br15Scenario.FundingBatchAsync(f);
         using (var earlyFarmer = fundingBatch.Farmer.Client(f))
@@ -293,6 +328,8 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
         await PayoutAccountAsync(investor, null);
         // Không phụ phí: đi thẳng tới duyệt. Có phụ phí: thử chặn sai lệch rồi xử lý trên cùng bảng.
         if (deliveryFee > 0) await CheckReconciliationBeforeApprovalAsync(admin, farmer, id, set.Batch.BatchId, set.Batch.Code);
+        // Tiền chuyển sai nội dung: lệnh hoàn mới lập, chưa gửi, đã được trừ khỏi số dư nên số chia cho mọi người giữ nguyên.
+        long? refundId = strayMoney ? await RefundUnmatchedBeforeApprovalAsync(admin, id, set.Batch.BatchId, set.Batch.Code) : null;
         // BR-205: số dư theo đối soát = 100.000.200 góp + 262.400 tiền hàng = 257.152 + 100.000.200 + 5.248.
         var approved = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/approve", null));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
@@ -306,9 +343,15 @@ public sealed class SettlementV15Tests(Br15Fixture f) : IClassFixture<Br15Fixtur
             Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 100_000_200 + deliveryFee);
             Assert.Contains(instructions, i => i.InstructionType == "Payout" && i.Amount == 257_152);
         }
+        if (refundId is { } waitingRefund)
+        {
+            await SendAsync(admin, waitingRefund);
+            await RefundAfterApprovalAsync(admin, set.Batch.BatchId);
+        }
         var paid = await Br15Fixture.Body(await admin.PostAsync($"/api/admin/settlements/{id}/send-payouts", null));
         Assert.Equal("Closed", paid.GetProperty("batchStatus").GetString());
         Assert.Equal("Closed", paid.GetProperty("status").GetString());
+        if (strayMoney) await RefundAfterApprovalAsync(admin, set.Batch.BatchId);
 
         using var investorClient = f.Client(investor, Roles.Investor);
         var money = await Br15Fixture.Body(await investorClient.GetAsync($"/api/batches/{set.Batch.Code}/money-summary"));

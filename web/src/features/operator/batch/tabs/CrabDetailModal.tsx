@@ -2,7 +2,7 @@
    Ảnh hộp hằng ngày do người nuôi tự nộp (POST /api/evidence, WF-03) để hộp không có camera vẫn đủ ảnh 7 ngày cho mốc giữa vụ.
    Ghi sự kiện (POST /api/crab-units/{crabCode}/events; chết phải kèm ảnh hộp, BR-127) và chuyển hộp (POST …/move, BR-128).
    Lô nguồn và các hộp đã ở nằm trong khối gấp. Mã cua là mã nội bộ trong sổ theo dõi, không in thành tem hay QR. */
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { ArrowRightLeft, AlertTriangle, Camera, NotebookPen, Undo2 } from '../../../../shared/ui/icons'
 import type {
   BoxStateResponse, CrabEventRequest, CrabUnitResponse, CreateIntakeExceptionRequest, DeviceImageResponse, IntakeExceptionResponse, MoveRequest,
@@ -11,13 +11,12 @@ import {
   ErrorNote, FormErrors, AuthImage, Field, Input, OpBadge, OpBtn, OpKv, OpModal, OpMore, OpNote, OpPhoto, OpTable, QueryView, RadioCards, StatusBadge, TextArea, formatDate,
   formatDateTime, http, label, useGet, useSend,
 } from '../../../../shared/ui/console'
-import type { BoxLayoutResponse } from '../../boxes/boxTypes'
 import {
   RECORDABLE_EVENTS, boxReasonLabel, crabEventLabel, crabEventTone, eventSourceLabel, leaveReasonLabel, useAction,
   usePhotoUpload, type RecordableEvent,
 } from '../../opA'
 import BoxPhotoForm from '../../BoxPhotoForm'
-import BoxGridPicker, { mergePickerSlots } from './BoxGridPicker'
+import BoxGridPicker, { type PickedBox } from './BoxGridPicker'
 import { shortCode } from '../../../../shared/lib/shortCode'
 
 type DeviceImagePage = { items: DeviceImageResponse[]; page: number; pageSize: number; total: number }
@@ -118,18 +117,16 @@ function IntakeExceptionForm({ crab, onBack }: { crab: CrabUnitResponse; onBack:
 }
 
 function MoveForm({ crab, boxes, onBack }: { crab: CrabUnitResponse; boxes: BoxStateResponse[]; onBack: () => void }) {
-  const layout = useGet<BoxLayoutResponse>('/api/boxes/layout')
-  const [slotCode, setSlotCode] = useState('')
+  const [slot, setSlot] = useState<PickedBox | null>(null)
   const [reason, setReason] = useState('')
   // Cua bị trả về không còn ở hộp nào: đây là lượt nhận lại, phải ghi lý do và không tự dùng lại hộp cũ.
   const rebox = !crab.currentSlotCode
   const move = useSend<CrabUnitResponse, MoveRequest>('post', `/api/crab-units/${encodeURIComponent(crab.crabCode)}/move`, { success: rebox ? 'Đã nhận lại cua vào hộp.' : 'Đã chuyển hộp.', onSuccess: onBack, quietError: true })
-  const pickerSlots = useMemo(() => mergePickerSlots(boxes, layout.data?.items, crab.currentSlotCode), [boxes, layout.data?.items, crab.currentSlotCode])
-  const ready = !!slotCode && (!rebox || !!reason.trim())
+  const ready = !!slot && (!rebox || !!reason.trim())
   return (
-    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) move.mutate({ slotCode, reason: reason.trim() || null }) }}><FormErrors error={move.error}>
+    <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) move.mutate({ slotCode: slot.slotCode, reason: reason.trim() || null }) }}><FormErrors error={move.error}>
       <Field name="slotCode" label={rebox ? 'Nhận lại vào hộp' : `Chuyển từ hộp ${crab.currentSlotCode} sang`} required>
-        <BoxGridPicker value={slotCode} onChange={setSlotCode} slots={pickerSlots} loading={layout.isLoading} />
+        <BoxGridPicker batchCode={crab.batchCode} boxes={boxes} value={slot} onChange={setSlot} excludeSlotCode={crab.currentSlotCode} />
       </Field>
       <Field name="reason" label="Lý do" required={rebox}>
         <Input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} placeholder={rebox ? 'Khách trả lại, đã kiểm còn sống' : 'Hộp rò nước, cần bảo trì'} />

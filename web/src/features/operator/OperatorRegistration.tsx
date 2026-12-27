@@ -1019,7 +1019,7 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
               state: 'now',
             },
             {
-              title: 'Mở khoá vận hành: Đánh số hộp & Tạo Lô P',
+              title: 'Mở khoá vận hành: Đánh số hộp & Tạo Lô',
               sub: 'Mở ngay sau khi Quản trị viên phê duyệt',
               state: 'todo',
             },

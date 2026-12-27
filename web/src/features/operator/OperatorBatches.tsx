@@ -69,7 +69,7 @@ export default function OperatorBatches() {
       <OpHeading
         eyebrow="Vận hành"
         title="Lô của tôi"
-        action={!suspended ? <a className="rd-btn rd-btn--primary" href="/operator/batches/new"><Plus size={16} /> Tạo Lô P</a> : undefined}
+        action={!suspended ? <a className="rd-btn rd-btn--primary" href="/operator/batches/new"><Plus size={16} /> Tạo Lô</a> : undefined}
       />
 
       {suspended && operator.data && <SuspendedOperatorBanner operator={operator.data} />}
@@ -88,7 +88,7 @@ export default function OperatorBatches() {
       <QueryView query={batches}>
         {(data) => data.items.length === 0 ? (
           <OpEmpty title={filtered ? 'Không có Lô nào khớp bộ lọc' : 'Chưa có Lô nào'} icon={<LayoutGrid size={30} />}>
-            {!filtered && !suspended && <a className="op-link" href="/operator/batches/new">Tạo Lô P đầu tiên</a>}
+            {!filtered && !suspended && <a className="op-link" href="/operator/batches/new">Tạo Lô đầu tiên</a>}
           </OpEmpty>
         ) : (
           <OpPanel className="op-list ob-list">

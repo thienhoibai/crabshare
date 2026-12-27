@@ -54,7 +54,7 @@ public sealed class MortalityVoteTests(SurvivalVoteFixture f) : IClassFixture<Su
         Assert.Empty(await S.DecisionsAsync(f, lot));
 
         using var client = lot.Farmer.Client(f);
-        var photo = await S.DeathPhotoAsync(f, lot);
+        var photo = await S.DeathPhotoAsync(f, lot, crabs[9]);
         for (var i = 0; i < 2; i++)
             await Br15Fixture.Body(await Br15Fixture.PostJson(client, $"/api/crab-units/{crabs[9]}/events",
                 new { eventType = "Died", evidenceId = photo, note = "Gửi lại sau rớt mạng" }));

@@ -33,4 +33,19 @@ public sealed class AdminPaymentsController(PaymentInstructionQueryService instr
     [HttpPost("payments/unmatched/{id:long}/match")]
     public async Task<ActionResult<MatchedOrderResponse>> Match(long id, MatchOrderRequest request, CancellationToken ct)
         => Ok(await reconciliation.MatchAsync(id, request, ct));
+
+    [HttpGet("payments/unmatched/{id:long}/contributions")]
+    [EndpointSummary("UC40 — Các khoản góp ghép được với giao dịch: cùng Lô, còn giữ chỗ, đang chờ đúng số tiền này; sắp hết hạn trước")]
+    public async Task<ActionResult<IReadOnlyList<MatchContributionOption>>> MatchContributionOptions(long id, CancellationToken ct)
+        => Ok(await reconciliation.ContributionOptionsAsync(id, ct));
+
+    [HttpPost("payments/unmatched/{id:long}/match-contribution")]
+    [EndpointSummary("UC40 — Ghép giao dịch chuyển sai nội dung vào khoản góp đang chờ tiền, kèm căn cứ; xử lý tiếp như khi khớp mã")]
+    public async Task<ActionResult<MatchedContributionResponse>> MatchContribution(long id, MatchContributionRequest request, CancellationToken ct)
+        => Ok(await reconciliation.MatchContributionAsync(id, request, ct));
+
+    [HttpPost("payments/unmatched/{id:long}/refund")]
+    [EndpointSummary("UC40 — Lập lệnh hoàn giao dịch chưa khớp về tài khoản đã chuyển, kèm lý do; gửi lệnh ở danh sách lệnh chi")]
+    public async Task<ActionResult<RefundedTransactionResponse>> Refund(long id, RefundTransactionRequest request, CancellationToken ct)
+        => Ok(await reconciliation.RefundAsync(id, request, ct));
 }

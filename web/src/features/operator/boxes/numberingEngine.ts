@@ -1,6 +1,8 @@
-import type { AutoNumberOptions, BoxLayoutItem, WizardAutoNumberRequest, WizardRowRequest } from './boxTypes'
+import type { AutoNumberOptions, BoxLayoutItem, RackRef, WizardAutoNumberRequest, WizardRowRequest } from './boxTypes'
 
 const CODE_REGEX = /^[A-Za-z0-9 _-]{1,30}$/
+
+const codeKey = (code: string) => code.trim().toLowerCase()
 
 export function isValidSlotCode(code: string): boolean {
   return CODE_REGEX.test(code.trim())
@@ -58,12 +60,12 @@ export interface AutoNumberPreview {
 }
 
 /**
- * Tính trước bảng gán số hộp cho các ô đang chọn và phát hiện trùng số trong toàn trại.
+ * Tính trước bảng gán số hộp cho các ô đang chọn và phát hiện trùng số trong toàn trại (farmCodes: mọi số hộp đã dùng).
  * Có tính trường hợp dịch dãy số trong chính tập đang chọn (ví dụ 1..5 -> 2..6 không bị báo trùng giả).
  */
 export function previewAutoNumbering(
   selectedCells: readonly BoxLayoutItem[],
-  allFarmSlots: readonly BoxLayoutItem[],
+  farmCodes: readonly string[],
   opts: AutoNumberOptions,
   includeOccupied: boolean,
 ): AutoNumberPreview {
@@ -82,28 +84,16 @@ export function previewAutoNumbering(
     }
   }
 
-  // Xây dựng bản đồ mã toàn trại sau khi áp dụng bản xem trước để phát hiện trùng thật sự.
-  const codeOwners = new Map<string, number[]>()
-  for (const slot of allFarmSlots) {
-    const nextCode = assignments.has(slot.slotId) ? assignments.get(slot.slotId)! : slot.slotCode
-    if (!nextCode) continue
-    const key = nextCode.trim().toLowerCase()
-    const owners = codeOwners.get(key) ?? []
-    owners.push(slot.slotId)
-    codeOwners.set(key, owners)
-  }
+  // Số cũ của chính các ô sắp đổi số được giải phóng; số nào còn lại trong trại thì coi là đã dùng.
+  const taken = new Set(farmCodes.map(codeKey))
+  for (const cell of ordered) if (cell.slotCode) taken.delete(codeKey(cell.slotCode))
 
   const duplicates = new Set<number>()
   const conflictCodesSet = new Set<string>()
-  for (const [, owners] of codeOwners) {
-    if (owners.length > 1) {
-      for (const id of owners) {
-        if (assignments.has(id)) {
-          duplicates.add(id)
-          conflictCodesSet.add(assignments.get(id)!)
-        }
-      }
-    }
+  for (const [slotId, code] of assignments) {
+    if (!taken.has(codeKey(code))) continue
+    duplicates.add(slotId)
+    conflictCodesSet.add(code)
   }
 
   return {
@@ -141,24 +131,16 @@ export function nextCellInOrder(
   return null
 }
 
-/** Kiểm tra trùng số hộp cho một ô duy nhất trong trại. */
-export function findDuplicateSlotCode(
-  slotId: number,
-  candidateCode: string,
-  allFarmSlots: readonly BoxLayoutItem[],
-): BoxLayoutItem | null {
-  const key = candidateCode.trim().toLowerCase()
-  if (!key) return null
-  return allFarmSlots.find((s) => s.slotId !== slotId && s.slotCode?.trim().toLowerCase() === key) ?? null
-}
+/** Số hộp đã có trong trại chưa (không phân biệt hoa thường). */
+export const isUsedSlotCode = (code: string, farmCodes: readonly string[]) =>
+  farmCodes.some((used) => codeKey(used) === codeKey(code))
 
 /** Gợi ý số hộp tiếp theo chưa dùng trong trại (luôn lấy max + 1, không lấp lỗ hổng). */
-export function suggestNextSlotNumber(allFarmSlots: readonly BoxLayoutItem[], prefix = ''): number {
+export function suggestNextSlotNumber(farmCodes: readonly string[], prefix = ''): number {
   const p = prefix.trim().toLowerCase()
   let max = 0
-  for (const s of allFarmSlots) {
-    if (!s.slotCode) continue
-    let code = s.slotCode.trim()
+  for (const used of farmCodes) {
+    let code = used.trim()
     if (p) {
       if (!code.toLowerCase().startsWith(p)) continue
       code = code.slice(p.length)
@@ -170,13 +152,10 @@ export function suggestNextSlotNumber(allFarmSlots: readonly BoxLayoutItem[], pr
 }
 
 /** Tự tăng mã hộp vừa đặt sang mã kế tiếp chưa dùng trong trại (giữ nguyên tiền tố và độ dài đệm số 0 nếu có). */
-export function advanceSlotCode(placedCode: string, allFarmSlots: readonly BoxLayoutItem[]): string {
+export function advanceSlotCode(placedCode: string, farmCodes: readonly string[]): string {
   const trimmed = placedCode.trim()
-  const used = new Set<string>()
+  const used = new Set(farmCodes.map(codeKey))
   if (trimmed) used.add(trimmed.toLowerCase())
-  for (const s of allFarmSlots) {
-    if (s.slotCode) used.add(s.slotCode.trim().toLowerCase())
-  }
 
   const m = /^(.*?)(\d+)$/.exec(trimmed)
   if (m) {
@@ -193,21 +172,15 @@ export function advanceSlotCode(placedCode: string, allFarmSlots: readonly BoxLa
     }
   }
 
-  let fallback = suggestNextSlotNumber(allFarmSlots)
+  let fallback = suggestNextSlotNumber(farmCodes)
   while (used.has(String(fallback))) fallback++
   return String(fallback)
 }
 
 /** Gợi ý số thứ tự kệ tiếp theo trong dãy mặc định (luôn lấy max + 1, không tái sử dụng số kệ đã xoá ở giữa). */
-export function suggestNextRackNo(allFarmSlots: readonly BoxLayoutItem[], rowCode = 'A'): number {
+export function suggestNextRackNo(racks: readonly RackRef[], rowCode = 'A'): number {
   const target = rowCode.trim().toUpperCase()
-  let max = 0
-  for (const s of allFarmSlots) {
-    if (s.rowCode?.trim().toUpperCase() === target && s.rackNo && s.rackNo > max) {
-      max = s.rackNo
-    }
-  }
-  return max + 1
+  return Math.max(0, ...racks.filter((r) => r.rowCode?.trim().toUpperCase() === target).map((r) => r.rackNo)) + 1
 }
 
 export interface PlannedWizardCell {
@@ -298,12 +271,9 @@ export function generateWizardCells(
 /** Kiểm tra dải số dự kiến của wizard có bị trùng với các hộp đã tồn tại trong trại không. */
 export function findWizardDuplicates(
   planned: readonly PlannedWizardCell[],
-  existingSlots: readonly BoxLayoutItem[],
+  farmCodes: readonly string[],
 ): string[] {
-  const existingSet = new Set<string>()
-  for (const s of existingSlots) {
-    if (s.slotCode) existingSet.add(s.slotCode.trim().toLowerCase())
-  }
+  const existingSet = new Set(farmCodes.map(codeKey))
   const seen = new Set<string>()
   const duplicates: string[] = []
   for (const cell of planned) {

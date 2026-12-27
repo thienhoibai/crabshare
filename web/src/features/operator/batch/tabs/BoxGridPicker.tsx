@@ -1,201 +1,142 @@
-import { useMemo, useState, type CSSProperties } from 'react'
+/* Sơ đồ lưới chọn hộp 1 chạm: chọn từng Dàn qua combobox (tầng cao trên, tầng 1 dưới) + ô tìm nhanh theo số hộp.
+   Mục lục dàn lấy từ GET /api/boxes/racks, chỉ tải hộp của dàn đang chọn; tìm số hộp qua GET /api/boxes?search=. */
+import { useEffect, useMemo, useState, type CSSProperties, type KeyboardEvent } from 'react'
 import { Search, X } from '../../../../shared/ui/icons'
 import type { BoxStateResponse } from '../../../../shared/api/api.gen'
-import { Input, Select } from '../../../../shared/ui/console'
-import type { BoxLayoutItem } from '../../boxes/boxTypes'
-import { boxPlace } from '../../opA'
+import { Input, OpError, Select, http, useGet } from '../../../../shared/ui/console'
+import { useRack, useRackIndex } from '../../boxes/boxQueries'
+import { boxPlace, type FarmBox, type FarmBoxPage } from '../../opA'
 import './boxGridPicker.css'
 
-export interface PickerSlot {
+/** Hộp đang chọn, kèm vị trí để biết dàn nào có camera. */
+export interface PickedBox {
   slotCode: string
-  rackNo: number | null
-  rackName?: string | null
   rowCode?: string | null
+  rackNo: number | null
   tierNo: number | null
   columnNo: number | null
-  selectable: boolean
-  inBatch?: boolean
+}
+
+interface PickerSlot extends PickedBox {
+  inBatch: boolean
+  /** Lý do không chọn được; không có là chọn được. */
   busyLabel?: string
 }
 
-/** Gộp danh sách hộp của Lô và sơ đồ toàn trại; ưu tiên trạng thái từng hộp trong Lô nếu trùng mã. */
-export function mergePickerSlots(
-  batchBoxes: BoxStateResponse[],
-  layoutItems: BoxLayoutItem[] | undefined,
-  excludeSlotCode?: string | null,
-): PickerSlot[] {
-  const layoutByCode = new Map<string, BoxLayoutItem>()
-  for (const item of layoutItems ?? []) {
-    if (item.slotCode && !item.slotCode.startsWith('~')) {
-      layoutByCode.set(item.slotCode, item)
-    }
-  }
-
-  const byCode = new Map<string, PickerSlot>()
-  for (const b of batchBoxes) {
-    const meta = layoutByCode.get(b.slotCode)
-    const isExcluded = b.slotCode === excludeSlotCode
-    const isMaint = b.slotStatus === 'Maintenance'
-    const hasCrab = !!b.crabCode
-    byCode.set(b.slotCode, {
-      slotCode: b.slotCode,
-      rackNo: b.rackNo ?? meta?.rackNo ?? null,
-      rackName: meta?.rackName ?? null,
-      rowCode: (b as { rowCode?: string | null }).rowCode ?? meta?.rowCode ?? null,
-      tierNo: b.tierNo ?? meta?.tierNo ?? null,
-      columnNo: b.columnNo ?? meta?.columnNo ?? null,
-      selectable: !isExcluded && !isMaint && !hasCrab,
-      inBatch: true,
-      busyLabel: isExcluded ? 'Đang ở' : isMaint ? 'Bảo trì' : hasCrab ? 'Có cua' : undefined,
-    })
-  }
-
-  for (const [code, item] of layoutByCode) {
-    if (byCode.has(code)) continue
-    const isExcluded = code === excludeSlotCode
-    const selectable = item.status === 'Available' && !isExcluded
-    byCode.set(code, {
-      slotCode: code,
-      rackNo: item.rackNo,
-      rackName: item.rackName ?? null,
-      rowCode: item.rowCode,
-      tierNo: item.tierNo,
-      columnNo: item.columnNo,
-      selectable,
-      inBatch: false,
-      busyLabel: isExcluded ? 'Đang ở' : item.status === 'Maintenance' ? 'Bảo trì' : item.status === 'Occupied' ? 'Có cua' : undefined,
-    })
-  }
-
-  return [...byCode.values()]
-}
-
-type RackGroup = {
+interface ShownRack {
   key: string
-  rowCode: string | null
-  rackNo: number
-  rackName: string | null
+  title: string
+  name: string | null
+  ariaLabel: string
   slots: PickerSlot[]
-  availableCount: number
 }
 
-const UNPLACED_KEY = '__unplaced__'
+const LOOSE_KEY = '__unplaced__'
+const rackKey = (rowCode: string | null | undefined, rackNo: number) => `${rowCode ?? ''}::${rackNo}`
+const isPlaced = (s: PickedBox) => s.rackNo != null && s.tierNo != null && s.columnNo != null
+const searchParams = (search: string) => ({ search, page: 1, pageSize: 50 })
 
-function groupKeyOf(s: PickerSlot): string {
-  return s.rackNo != null && s.tierNo != null && s.columnNo != null
-    ? `${s.rowCode ?? ''}::${s.rackNo}`
-    : UNPLACED_KEY
-}
-
-function groupSlots(items: PickerSlot[]): { racks: RackGroup[]; unplaced: PickerSlot[] } {
-  const rackMap = new Map<string, RackGroup>()
-  const freeList: PickerSlot[] = []
-
-  for (const s of items) {
-    if (s.rackNo != null && s.tierNo != null && s.columnNo != null) {
-      const key = groupKeyOf(s)
-      let group = rackMap.get(key)
-      if (!group) {
-        group = {
-          key,
-          rowCode: s.rowCode ?? null,
-          rackNo: s.rackNo,
-          rackName: s.rackName ?? null,
-          slots: [],
-          availableCount: 0,
-        }
-        rackMap.set(key, group)
-      }
-      if (!group.rackName && s.rackName) group.rackName = s.rackName
-      group.slots.push(s)
-      if (s.selectable) group.availableCount += 1
-    } else {
-      freeList.push(s)
-    }
-  }
-
-  const racks = [...rackMap.values()].sort(
-    (a, b) =>
-      (b.availableCount > 0 ? 1 : 0) - (a.availableCount > 0 ? 1 : 0) ||
-      (a.rowCode ?? '').localeCompare(b.rowCode ?? '', 'vi') ||
-      a.rackNo - b.rackNo,
-  )
-  freeList.sort(
-    (a, b) =>
-      (b.selectable ? 1 : 0) - (a.selectable ? 1 : 0) ||
-      a.slotCode.localeCompare(b.slotCode, 'vi', { numeric: true }),
-  )
-  return { racks, unplaced: freeList }
-}
-
-/** Sơ đồ lưới chọn hộp 1 chạm: chọn từng Dàn qua combobox (tầng cao trên, tầng 1 dưới) + ô tìm nhanh theo số hộp. */
-export default function BoxGridPicker({
-  value,
-  onChange,
-  slots,
-  loading,
-}: {
-  value: string
-  onChange: (slotCode: string) => void
-  slots: PickerSlot[]
-  loading?: boolean
+export default function BoxGridPicker({ batchCode, boxes, value, onChange, excludeSlotCode, takenSlots = [] }: {
+  batchCode: string
+  /** Hộp của Lô, tải lại liên tục nên ưu tiên hơn trạng thái trên sơ đồ trại. */
+  boxes: BoxStateResponse[]
+  value: PickedBox | null
+  onChange: (box: PickedBox) => void
+  /** Hộp con cua đang ở. */
+  excludeSlotCode?: string | null
+  /** Hộp vừa xếp cua trong hộp thoại, chưa kịp cập nhật trên sơ đồ. */
+  takenSlots?: readonly string[]
 }) {
+  const index = useRackIndex({ usableFor: batchCode }, { retry: false })
   const [query, setQuery] = useState('')
-  const [pickedGroup, setPickedGroup] = useState<string | null>(null)
-  const [showAllUnplaced, setShowAllUnplaced] = useState(false)
+  const [pickedKey, setPickedKey] = useState<string | null>(null)
 
   const q = query.trim().toLowerCase()
-  const filtered = useMemo(
-    () => (q ? slots.filter((s) => s.slotCode.toLowerCase().includes(q)) : slots),
-    [slots, q],
-  )
+  const [term, setTerm] = useState('')
+  useEffect(() => {
+    const timer = window.setTimeout(() => setTerm(q), 250)
+    return () => window.clearTimeout(timer)
+  }, [q])
+  const search = useGet<FarmBoxPage>(q && term && '/api/boxes', searchParams(term))
 
-  const allGroups = useMemo(() => groupSlots(slots), [slots])
-  const searchGroups = useMemo(() => (q ? groupSlots(filtered) : allGroups), [q, filtered, allGroups])
+  // Dàn còn hộp trống đứng trước.
+  const racks = useMemo(() => {
+    const all = (index.data?.racks ?? []).map((r) => ({ ...r, key: r.isLoose ? `${LOOSE_KEY}${r.rackNo}` : rackKey(r.rowCode, r.rackNo) }))
+    return [...all.filter((r) => !r.isLoose && r.usable > 0), ...all.filter((r) => !r.isLoose && r.usable === 0), ...all.filter((r) => r.isLoose)]
+  }, [index.data])
+  const manyLoose = racks.filter((r) => r.isLoose).length > 1
+  const active = racks.find((r) => r.key === pickedKey)
+    ?? (value && racks.find((r) => (isPlaced(value) ? r.key === rackKey(value.rowCode, value.rackNo!) : r.isLoose)))
+    ?? racks[0] ?? null
+  const rack = useRack(active)
 
-  const selectedSlot = useMemo(() => slots.find((s) => s.slotCode === value) ?? null, [slots, value])
+  const ownByCode = useMemo(() => new Map(boxes.map((b) => [b.slotCode, b])), [boxes])
+  const toSlot = (item: PickedBox & Pick<FarmBox, 'status' | 'batchCode'>): PickerSlot => {
+    const own = ownByCode.get(item.slotCode)
+    const busyLabel = item.slotCode === excludeSlotCode ? 'Đang ở'
+      : (own?.slotStatus ?? item.status) === 'Maintenance' ? 'Bảo trì'
+        : (own ? own.crabCode : item.status === 'Occupied') || takenSlots.includes(item.slotCode) ? 'Có cua'
+          : !own && item.batchCode && item.batchCode !== batchCode ? 'Lô khác' : undefined
+    const { slotCode, rowCode, rackNo, tierNo, columnNo } = item
+    return { slotCode, rowCode, rackNo, tierNo, columnNo, inBatch: !!own || item.batchCode === batchCode, busyLabel }
+  }
+  const matches = (rows: FarmBox[]) => rows.filter((b) => b.slotCode.toLowerCase().includes(q)).map(toSlot)
 
-  const defaultGroup = selectedSlot
-    ? groupKeyOf(selectedSlot)
-    : allGroups.racks[0]?.key ?? (allGroups.unplaced.length > 0 ? UNPLACED_KEY : '')
+  const titleOf = (rowCode: string | null | undefined, rackNo: number) => `${rowCode ? `Dãy ${rowCode} · ` : ''}Dàn ${rackNo}`
+  const looseTitle = (rackNo: number) => `Hộp chưa xếp vị trí${manyLoose ? ` ${rackNo}` : ''}`
 
-  const activeGroup = pickedGroup && (
-    allGroups.racks.some((r) => r.key === pickedGroup) ||
-    (pickedGroup === UNPLACED_KEY && allGroups.unplaced.length > 0)
-  )
-    ? pickedGroup
-    : defaultGroup
-
-  const shownRacks = q
-    ? searchGroups.racks
-    : allGroups.racks.filter((r) => r.key === activeGroup)
-  const shownUnplaced = q
-    ? searchGroups.unplaced
-    : activeGroup === UNPLACED_KEY
-      ? allGroups.unplaced
-      : []
-
-  const totalGroups = allGroups.racks.length + (allGroups.unplaced.length > 0 ? 1 : 0)
-
-  const selectSlot = (slot: PickerSlot) => {
-    setPickedGroup(groupKeyOf(slot))
-    onChange(slot.slotCode)
+  let shown: ShownRack[] = []
+  if (q) {
+    const found = new Map<string, ShownRack>()
+    for (const slot of matches(search.data?.items ?? [])) {
+      const placed = isPlaced(slot)
+      const key = placed ? rackKey(slot.rowCode, slot.rackNo!) : LOOSE_KEY
+      const group = found.get(key) ?? {
+        key,
+        title: placed ? titleOf(slot.rowCode, slot.rackNo!) : 'Hộp chưa xếp vị trí',
+        name: racks.find((r) => r.key === key)?.rackName ?? null,
+        ariaLabel: placed ? `Dàn ${slot.rackNo}` : 'Hộp chưa xếp vị trí',
+        slots: [],
+      }
+      group.slots.push(slot)
+      found.set(key, group)
+    }
+    shown = [...found.values()]
+  } else if (active && rack.cells) {
+    shown = [{
+      key: active.key,
+      title: active.isLoose ? looseTitle(active.rackNo) : titleOf(active.rowCode, active.rackNo),
+      name: active.rackName,
+      ariaLabel: active.isLoose ? 'Hộp chưa xếp vị trí' : `Dàn ${active.rackNo}`,
+      slots: rack.cells.flatMap((c) => (c.slotCode ? [toSlot({ ...c, slotCode: c.slotCode })] : [])),
+    }]
   }
 
-  const handleQuickEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+  const selectSlot = (slot: PickerSlot) => {
+    setPickedKey(isPlaced(slot) ? rackKey(slot.rowCode, slot.rackNo!) : active?.isLoose ? active.key : null)
+    onChange(slot)
+  }
+
+  // Gõ xong bấm Enter ngay: tìm luôn, không chờ kết quả đang hẹn.
+  const [enterError, setEnterError] = useState<unknown>(null)
+  const handleQuickEnter = async (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key !== 'Enter') return
     e.preventDefault()
     if (!q) return
-    const selectable = filtered.filter((s) => s.selectable)
-    const exact = selectable.find((s) => s.slotCode.toLowerCase() === q)
-    const pick = exact ?? (selectable.length === 1 ? selectable[0] : null)
-    if (pick) selectSlot(pick)
+    setEnterError(null)
+    try {
+      const { data } = await http.get<FarmBoxPage>('/api/boxes', { params: searchParams(q) })
+      const free = matches(data.items).filter((s) => !s.busyLabel)
+      const pick = free.find((s) => s.slotCode.toLowerCase() === q) ?? (free.length === 1 ? free[0] : null)
+      if (pick) selectSlot(pick)
+    } catch (err) {
+      setEnterError(err)
+    }
   }
 
   const renderCell = (slot: PickerSlot, colPos?: number) => {
-    const isSelected = value === slot.slotCode
-    const place = boxPlace(slot)
-    const labelParts = [`Hộp ${slot.slotCode}`, place, !slot.selectable ? slot.busyLabel : null].filter(Boolean)
+    const isSelected = value?.slotCode === slot.slotCode
+    const text = [`Hộp ${slot.slotCode}`, boxPlace(slot), slot.busyLabel].filter(Boolean).join(' · ')
     return (
       <button
         key={slot.slotCode}
@@ -203,44 +144,39 @@ export default function BoxGridPicker({
         className={`bgp-cell${isSelected ? ' is-selected' : ''}${slot.inBatch ? ' is-batch' : ''}`}
         style={colPos ? { gridColumn: colPos } : undefined}
         aria-pressed={isSelected}
-        aria-label={labelParts.join(' · ')}
-        title={labelParts.join(' · ')}
-        disabled={!slot.selectable}
+        aria-label={text}
+        title={text}
+        disabled={!!slot.busyLabel}
         onClick={() => selectSlot(slot)}
       >
         <span className="bgp-code">{slot.slotCode}</span>
-        <span className="bgp-sub">
-          {isSelected ? 'Đang chọn' : !slot.selectable ? (slot.busyLabel ?? 'Bận') : slot.inBatch ? 'Trống · Lô' : 'Trống'}
-        </span>
+        <span className="bgp-sub">{isSelected ? 'Đang chọn' : slot.busyLabel ?? (slot.inBatch ? 'Trống · Lô' : 'Trống')}</span>
       </button>
     )
   }
 
+  const failed = index.error ?? (q ? search.error ?? enterError : rack.error)
+  const loading = q ? term !== q || search.isPending || search.isPlaceholderData : index.isLoading || (!!active && !rack.cells)
+
   return (
     <div className="bgp-wrap">
       <div className="bgp-bar">
-        {totalGroups > 0 && (
+        {active && (
           <div className="bgp-rack-select">
             <Select
               sm
-              value={activeGroup}
+              value={active.key}
               onChange={(e) => {
-                setPickedGroup(e.target.value)
-                setShowAllUnplaced(false)
-                if (q) setQuery('')
+                setPickedKey(e.target.value)
+                setQuery('')
               }}
               aria-label="Chọn dàn"
             >
-              {allGroups.racks.map((r) => (
+              {racks.map((r) => (
                 <option key={r.key} value={r.key}>
-                  {r.rowCode ? `Dãy ${r.rowCode} · ` : ''}Dàn {r.rackNo}{r.rackName ? ` · ${r.rackName}` : ''} ({r.availableCount} trống)
+                  {r.isLoose ? looseTitle(r.rackNo) : titleOf(r.rowCode, r.rackNo)}{r.rackName ? ` · ${r.rackName}` : ''} ({r.usable} trống)
                 </option>
               ))}
-              {allGroups.unplaced.length > 0 && (
-                <option value={UNPLACED_KEY}>
-                  Hộp chưa xếp vị trí ({allGroups.unplaced.filter((s) => s.selectable).length} trống)
-                </option>
-              )}
             </Select>
           </div>
         )}
@@ -249,8 +185,9 @@ export default function BoxGridPicker({
           <Input
             sm
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={handleQuickEnter}
+            maxLength={30}
+            onChange={(e) => { setQuery(e.target.value); setEnterError(null) }}
+            onKeyDown={(e) => void handleQuickEnter(e)}
             placeholder="Gõ nhanh số hộp (vd: 4, 0105)..."
             aria-label="Tìm nhanh theo số hộp"
           />
@@ -260,75 +197,53 @@ export default function BoxGridPicker({
             </button>
           )}
         </div>
-        <div className={`bgp-picked${selectedSlot ? ' is-set' : ''}`}>
-          {selectedSlot
-            ? `Đã chọn: Hộp ${selectedSlot.slotCode}${boxPlace(selectedSlot) ? ` · ${boxPlace(selectedSlot)}` : ''}`
-            : 'Chưa chọn hộp'}
+        <div className={`bgp-picked${value ? ' is-set' : ''}`}>
+          {value ? `Đã chọn: ${[`Hộp ${value.slotCode}`, boxPlace(value)].filter(Boolean).join(' · ')}` : 'Chưa chọn hộp'}
         </div>
       </div>
 
-      {loading && slots.length === 0 ? (
-        <div className="bgp-empty">Đang tải sơ đồ hộp…</div>
-      ) : shownRacks.length === 0 && shownUnplaced.length === 0 ? (
+      {failed ? (
+        <OpError error={failed} onRetry={() => { setEnterError(null); void index.refetch(); if (q) void search.refetch(); else if (active) void rack.refetch() }} />
+      ) : loading && shown.length === 0 ? (
+        <div className="bgp-empty">{q ? 'Đang tìm hộp…' : 'Đang tải sơ đồ hộp…'}</div>
+      ) : shown.every((r) => r.slots.length === 0) ? (
         <div className="bgp-empty">
           {q ? `Không tìm thấy hộp khớp "${query.trim()}".` : 'Không có hộp nào khả dụng.'}
         </div>
       ) : (
         <div className="bgp-scroll">
-          {shownRacks.map((rack) => {
-            const tiers = [...new Set(rack.slots.map((s) => s.tierNo!))].sort((a, b) => b - a)
+          {shown.map((r) => {
+            const tiers = [...new Set(r.slots.flatMap((s) => (isPlaced(s) ? [s.tierNo!] : [])))].sort((a, b) => b - a)
             const maxCols = q
-              ? Math.max(...tiers.map((t) => rack.slots.filter((s) => s.tierNo === t).length), 1)
-              : Math.max(...rack.slots.map((s) => s.columnNo!), 1)
+              ? Math.max(...tiers.map((t) => r.slots.filter((s) => s.tierNo === t).length), 1)
+              : Math.max(...r.slots.map((s) => s.columnNo ?? 1))
             return (
-              <section key={rack.key} className="bgp-rack" aria-label={`Dàn ${rack.rackNo}`}>
+              <section key={r.key} className="bgp-rack" aria-label={r.ariaLabel}>
                 <header className="bgp-rack-head">
                   <span className="bgp-rack-title">
-                    {rack.rowCode ? `Dãy ${rack.rowCode} · ` : ''}Dàn {rack.rackNo}
-                    {rack.rackName ? <span className="bgp-rack-name"> · {rack.rackName}</span> : null}
+                    {r.title}
+                    {r.name ? <span className="bgp-rack-name"> · {r.name}</span> : null}
                   </span>
-                  <span className="bgp-rack-count">{rack.availableCount} trống</span>
+                  <span className="bgp-rack-count">{r.slots.filter((s) => !s.busyLabel).length} trống</span>
                 </header>
-                <div className="bgp-tiers">
-                  {tiers.map((tierNo) => {
-                    const rowSlots = rack.slots
-                      .filter((s) => s.tierNo === tierNo)
-                      .sort((a, b) => (a.columnNo ?? 0) - (b.columnNo ?? 0))
-                    return (
+                {tiers.length === 0 ? <div className="bgp-unplaced">{r.slots.map((slot) => renderCell(slot))}</div> : (
+                  <div className="bgp-tiers">
+                    {tiers.map((tierNo) => (
                       <div key={tierNo} className="bgp-tier-row">
                         <span className="bgp-tier-tag">T{tierNo}</span>
                         <div className="bgp-tier-cells" style={{ '--bgp-cols': maxCols } as CSSProperties}>
-                          {rowSlots.map((slot) => renderCell(slot, q ? undefined : slot.columnNo ?? undefined))}
+                          {r.slots
+                            .filter((s) => s.tierNo === tierNo)
+                            .sort((a, b) => a.columnNo! - b.columnNo!)
+                            .map((slot) => renderCell(slot, q ? undefined : slot.columnNo!))}
                         </div>
                       </div>
-                    )
-                  })}
-                </div>
-              </section>
-            )
-          })}
-
-          {shownUnplaced.length > 0 && (() => {
-            const visibleUnplaced = !q && !showAllUnplaced && shownUnplaced.length > 60 ? shownUnplaced.slice(0, 60) : shownUnplaced
-            return (
-              <section className="bgp-rack" aria-label="Hộp chưa xếp vị trí">
-                <header className="bgp-rack-head">
-                  <span className="bgp-rack-title">Hộp chưa xếp vị trí</span>
-                  <span className="bgp-rack-count">{shownUnplaced.filter((s) => s.selectable).length} trống</span>
-                </header>
-                <div className="bgp-unplaced">{visibleUnplaced.map((slot) => renderCell(slot))}</div>
-                {!q && shownUnplaced.length > 60 && !showAllUnplaced && (
-                  <button
-                    type="button"
-                    className="bgp-nav-pill"
-                    onClick={() => setShowAllUnplaced(true)}
-                  >
-                    Xem thêm {shownUnplaced.length - 60} hộp chưa xếp vị trí
-                  </button>
+                    ))}
+                  </div>
                 )}
               </section>
             )
-          })()}
+          })}
         </div>
       )}
     </div>
