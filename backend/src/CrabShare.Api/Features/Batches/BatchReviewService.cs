@@ -173,13 +173,7 @@ public sealed class BatchReviewService(AppDbContext db, BatchService batches, IC
             if (b.BatchMode == "P")
             {
                 // Mức góp của mỗi người chốt theo vốn mục tiêu cuối cùng và tham số có hiệu lực lúc Lô mở gọi vốn.
-                var (min, max) = FundingPolicy.Limits((long)b.TargetCapital, (long)b.MinViableCapital,
-                    await parameters.GetVndAsync(ParamKeys.MinContributionVnd, b.FundingOpenAt, ct),
-                    await parameters.GetIntAsync(ParamKeys.MaxInvestorsPerBatch, b.FundingOpenAt, ct),
-                    await parameters.GetAsync(ParamKeys.MaxInvestorPct, b.FundingOpenAt, ct));
-                if (max < min)
-                    throw new BusinessRuleException("batch.investor_limits_unreachable",
-                        "Lô chưa chia được cho nhiều nhà đầu tư. Tăng số con hoặc nâng vốn tối thiểu mở Lô rồi gửi lại.");
+                var (min, max) = await FundingPolicy.RequireLimitsAsync(parameters, (long)b.TargetCapital, (long)b.MinViableCapital, b.FundingOpenAt, ct);
                 b.FundingPolicyVersion = FundingPolicy.Version;
                 b.MinContribution = min;
                 b.MaxInvestorContribution = max;

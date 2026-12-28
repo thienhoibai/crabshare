@@ -48,6 +48,7 @@ import {
   initialCostPlanDraft,
   type RasCostPlanDraft,
 } from './costPlanLogic'
+import { crabsNeededToSplit, fundingLimits } from './fundingSplit'
 import { todayIso, type FarmBoxPage } from './opA'
 import {
   CA_MAU_CRAB_ARCHETYPES,
@@ -333,6 +334,9 @@ export default function BatchTermsForm({
   const fundingDeadlineError = validateFundingDeadlineDate(f.fundingDeadlineDate, today)
   const showFundingDeadlineError = fundingDeadlineTouched || attempted ? fundingDeadlineError : undefined
   const costMetrics = computeCostPlanMetrics(f.costPlan, f.plannedQuantity, daysError ? null : holdingDays, costNorms)
+  const fundingSplit = fundingLimits(costMetrics.targetCapital, costMetrics.minViableCapital, params.data)
+  const crabsNeeded = fundingSplit && !fundingSplit.splittable && f.plannedQuantity
+    ? crabsNeededToSplit(f.plannedQuantity, (crabs) => computeCostPlanMetrics(f.costPlan, crabs, holdingDays, costNorms), params.data) : null
   const prices = prepareOffers(specs.data, f.offers, costMetrics.inputBracket)
   const deliveryError = f.deliveryRadiusKm == null
     ? `Nhập bán kính giao từ ${MIN_DELIVERY_KM} đến ${MAX_DELIVERY_KM} km.`
@@ -874,6 +878,12 @@ export default function BatchTermsForm({
                 ? `Từ ${costMetrics.minViableCrabs.toLocaleString('vi-VN')} con · đạt mức này lô mới mở`
                 : 'Tự tính khi nhập đủ số cua và chi phí'}
             </small>
+            {fundingSplit && !fundingSplit.splittable && (
+              <p className="bf-warning" role="status">
+                Lô quá nhỏ để chia cho nhiều nhà đầu tư nên chưa gửi duyệt được.
+                {crabsNeeded && ` Với giá đang nhập cần từ ${crabsNeeded.toLocaleString('vi-VN')} con.`}
+              </p>
+            )}
           </div>
         </div>
         <ErrorNote error={saveAll.error} />

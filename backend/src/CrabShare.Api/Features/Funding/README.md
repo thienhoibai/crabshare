@@ -34,7 +34,7 @@ Lô cũ là Lô có `funding_policy_version` trống; Lô mới (ký trước tr
 |---|---|---|
 | Giữ chỗ rồi không chuyển tiền | `funding.reservation_limit`: đủ `Funding:MaxUnpaidReservations` (2) lượt trong `Funding:UnpaidReservationWindowHours` (24) giờ, tính cả lượt huỷ nhanh | `funding.too_many_abandoned_holds`: số lượt bỏ, giờ chờ và lượt huỷ sớm được bỏ qua theo hằng số trong `FundingPolicy`. Lượt giữ không quá `ShortHoldMinutes` (5) phút không tính, kể cả tự hết hạn: tham số `ContributionHoldMinutes` từ 5 trở xuống thì không lượt nào bị đếm |
 | Phần còn lại dưới mức tối thiểu | `funding.remainder_below_min`: góp xong Lô phải vừa đủ vốn hoặc còn ít nhất một mức tối thiểu | `FundingPolicy.Room` tính `myMin`, `myMax`: `funding.must_take_remainder`, `funding.over_investor_limit`, `funding.waiting_for_holds` |
-| Mức góp mỗi người | Từ mức tối thiểu của Lô tới phần còn lại | Tối thiểu và tối đa chốt lúc Admin duyệt (`FundingPolicy.Limits`: tối đa 10 người, mỗi người không quá 40% vốn mục tiêu và nửa vốn tối thiểu; hai số 10, 40 là tham số `MaxInvestorsPerBatch`, `MaxInvestorPct`). Không chia được thì duyệt trả 422 `batch.investor_limits_unreachable` |
+| Mức góp mỗi người | Từ mức tối thiểu của Lô tới phần còn lại | Tối thiểu và tối đa chốt lúc Admin duyệt (`FundingPolicy.Limits`: tối đa 10 người, mỗi người không quá 40% vốn mục tiêu và nửa vốn tối thiểu; hai số 10, 40 là tham số `MaxInvestorsPerBatch`, `MaxInvestorPct`). Không chia được thì gửi duyệt và duyệt đều trả 422 `batch.investor_limits_unreachable` |
 | Thứ tự ký và trả tiền | Song song | Nhà đầu tư ký → chuyển khoản (`contribution.sign_first` nếu chưa ký) → người nuôi ký (`contract.payment_pending` nếu tiền chưa về) trong `min(tiền về + 24 giờ, hạn gọi vốn)` |
 
 Trường trả về cho hai luồng này:

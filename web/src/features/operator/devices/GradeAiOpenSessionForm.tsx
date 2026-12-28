@@ -6,7 +6,7 @@ import type {
 } from '../../../shared/api/api.gen'
 import { http } from '../../../shared/api/http'
 import { ErrorNote, Checkbox, Input, OpBtn, OpNote, Select, useGet, useSend } from '../../../shared/ui/console'
-import { stockQuery, waitingStock } from '../../qc/manualGrading'
+import { waitingStock } from '../../qc/manualGrading'
 import { LotName } from '../../../shared/lots/lots'
 
 function tagNumber(tag: string | null | undefined, prefix: string): number | null {
@@ -36,7 +36,8 @@ export function GradeAiOpenSessionForm({
 }) {
   const batchPath = `/api/batches/${encodeURIComponent(batch.batchCode)}`
   const stock = waitingStock(batch.status, batch.hasHolding)
-  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`, stockQuery(stock))
+  // Đọc mọi cua của lô: con đã duyệt không còn chờ cân nhưng vẫn giữ số của nó, bỏ sót thì số bị cấp trùng.
+  const crabs = useGet<CrabUnitResponse[]>(`${batchPath}/crab-units`)
 
   const [startFromNumber, setStartFromNumber] = useState<number | null>(null)
   const [customDraft, setCustomDraft] = useState('')
@@ -58,13 +59,13 @@ export function GradeAiOpenSessionForm({
     },
   })
 
-  // Một loại thì API đã lọc theo trạng thái; hai loại thì đọc mọi cua nên lọc ở đây.
-  const units = (crabs.data ?? []).filter((c) => stock.length === 1 || (stock as string[]).includes(c.inventoryStatus))
+  const allUnits = crabs.data ?? []
+  const units = allUnits.filter((c) => (stock as string[]).includes(c.inventoryStatus))
     .sort((a, b) => a.crabCode.localeCompare(b.crabCode))
-  const prefix = (units.find(unit => unit.gradeAiPrefix)?.gradeAiPrefix ?? batch.batchCode).trim().toUpperCase()
+  const prefix = (allUnits.find(unit => unit.gradeAiPrefix)?.gradeAiPrefix ?? batch.batchCode).trim().toUpperCase()
   const codeFor = (n: number) => `${prefix}-${String(n).padStart(3, '0')}`
 
-  const takenNumbers = new Set(units.map(unit => tagNumber(unit.gradeAiTag, prefix)).filter((n): n is number => n !== null))
+  const takenNumbers = new Set(allUnits.map(unit => tagNumber(unit.gradeAiTag, prefix)).filter((n): n is number => n !== null))
   let nextNumber = 1
   const entries = units.map((unit) => {
     const parsed = tagNumber(unit.gradeAiTag, prefix)

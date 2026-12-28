@@ -557,6 +557,15 @@ test('xem trước hợp đồng điện tử ở bước gửi duyệt: tô sá
   await expect.poll(() => api.sent('GET', `/api/batches/${DRAFT}/contract-preview`).length).toBe(1)
 })
 
+test('Lô quá nhỏ để chia cho nhiều nhà đầu tư thì báo ngay ở bước 2 và không gửi duyệt được', async ({ page, api }) => {
+  api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, targetCapital: 2_330_000, minViableCapital: 1_864_000 }))
+  await page.goto(`${EDIT_URL}?step=review`)
+  await expect(panel(page, 'Kiểm tra trước khi gửi').getByRole('listitem').filter({ hasText: 'Dự toán & mở lô' }))
+    .toContainText('Lô quá nhỏ để chia cho nhiều nhà đầu tư', { timeout: 15_000 })
+  await expect(page.getByRole('button', { name: 'Gửi Admin duyệt' })).toBeDisabled()
+  expect(api.writes()).toEqual([])
+})
+
 test('chưa lưu chi phí thì chưa gửi duyệt được và không tải bản xem trước hợp đồng', async ({ page, api }) => {
   api.get(`/api/operators/me/batches/${DRAFT}`, batchOf({ ...batchDraft, costPlan: null }))
   await page.goto(`${EDIT_URL}?step=review`)

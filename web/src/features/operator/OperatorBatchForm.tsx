@@ -31,6 +31,7 @@ import { BatchReviewFeedback } from '../../shared/batch/batchReviewSections'
 import BatchContractPreview from './BatchContractPreview'
 import BatchInvestorPreview from './BatchInvestorPreview'
 import BatchTermsForm from './BatchTermsForm'
+import { fundingLimits } from './fundingSplit'
 import { SupplierAccountPanel, supplierAccountReady, useSupplierAccount } from './SupplierAccountPanel'
 import { paysSupplierDirectly } from '../../shared/batch/supplierPayout'
 import { normalizeLegacyBatchStep, type WizardStep } from './rasBatchModel'
@@ -111,6 +112,8 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
     onSuccess: () => navigate(workspace),
     quietError: true,
   })
+  const params = useGet<Record<string, number>>('/api/parameters', undefined, { retry: false })
+  const tooSmall = fundingLimits(batch.targetCapital, batch.minViableCapital, params.data)?.splittable === false
   const plan = batch.costPlan
   const planReady = !!plan && plan.status === 'Draft' && plan.items.length > 0
   const payoutAccount = payout.data?.account ?? null
@@ -174,10 +177,12 @@ function SubmitStep({ batch, onBack }: { batch: BatchResponse; onBack: () => voi
       title: 'Dự toán & mở lô',
       sub: !planReady
         ? 'Cần lưu lại ở bước 1'
+        : tooSmall
+          ? 'Lô quá nhỏ để chia cho nhiều nhà đầu tư. Quay lại bước 1 để tăng số con.'
         : batch.minViableCapital <= batch.targetCapital
           ? `Tối thiểu ${formatVnd(batch.minViableCapital)} · Tối đa ${formatVnd(batch.targetCapital)}`
           : 'Vui lòng kiểm tra dự toán',
-      state: !planReady ? 'bad' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
+      state: !planReady || tooSmall ? 'bad' : batch.minViableCapital <= batch.targetCapital ? 'done' : 'bad',
     },
   ]
   const ready = checks.every((c) => c.state === 'done')

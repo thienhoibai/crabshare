@@ -32,6 +32,14 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
     private async Task<string> PendingBatchAsync(int crabs, long perCrab = 500_000)
     {
         var farmer = await f.CreateFarmerAsync();
+        var code = await DraftBatchAsync(farmer, crabs, perCrab);
+        using var client = farmer.Client(f);
+        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+        return code;
+    }
+
+    private async Task<string> DraftBatchAsync(Br15Fixture.Farmer farmer, int crabs, long perCrab)
+    {
         var buyer = await Br15Scenario.OfftakeBuyerAsync(f);
         using var client = farmer.Client(f);
         var created = await Br15Fixture.Body(await Br15Fixture.PostJson(client, "/api/batches", Br15Scenario.Terms(buyer, planned: crabs)));
@@ -40,7 +48,6 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
             await db.Batches.Where(b => b.BatchCode == code)
                 .ExecuteUpdateAsync(s => s.SetProperty(b => b.SourcingPolicy, "Legacy"));
         await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(crabs, perCrab), Br15Fixture.Json));
-        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
         return code;
     }
 
@@ -98,18 +105,36 @@ public sealed class FundingPolicyDatabaseTests(Br15Fixture f) : IClassFixture<Br
         await db.SaveChangesAsync();
     }
 
+    [Fact]
+    public async Task Batch_that_cannot_be_split_is_not_submitted()
+    {
+        // Vốn mục tiêu 2 triệu: trần 40% là 800.000, thấp hơn mức thấp nhất 1 triệu.
+        var farmer = await f.CreateFarmerAsync();
+        var code = await DraftBatchAsync(farmer, 10, 200_000);
+        using var client = farmer.Client(f);
+
+        var response = await client.PostAsync($"/api/batches/{code}/submit", null);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("batch.investor_limits_unreachable", await Br15Fixture.ErrorCode(response));
+        Assert.Equal("Draft", (await BatchAsync(code)).Status);
+
+        // Tăng lên 2,5 triệu thì mức thấp nhất bằng mức cao nhất (1 triệu): gửi được.
+        await Br15Fixture.Body(await client.PutAsJsonAsync($"/api/batches/{code}/cost-plan", CostPlan(10, 250_000), Br15Fixture.Json));
+        await Br15Fixture.Body(await client.PostAsync($"/api/batches/{code}/submit", null));
+        Assert.Equal("PendingApproval", (await BatchAsync(code)).Status);
+    }
+
+    /// <summary>Lô đã gửi rồi mới không còn chia được (gửi trước khi có bước chặn lúc gửi, hoặc Admin đổi tham số): lúc duyệt vẫn chặn.</summary>
     [Theory]
-    [InlineData(10, 200_000, null)]          // vốn mục tiêu 2 triệu: trần 40% là 800.000, thấp hơn mức thấp nhất 1 triệu
+    [InlineData(10, 250_000, 1_900_000)]     // nửa vốn tối thiểu mở Lô thấp hơn mức thấp nhất 1 triệu
     [InlineData(40, 500_000, 3_000_000)]     // vốn tối thiểu mở Lô chỉ 15% vốn mục tiêu 20 triệu: nửa của nó thấp hơn 2 triệu
-    public async Task Batch_that_cannot_be_split_is_not_approved(int crabs, long perCrab, int? minViable)
+    public async Task Batch_that_cannot_be_split_is_not_approved(int crabs, long perCrab, int minViable)
     {
         var code = await PendingBatchAsync(crabs, perCrab);
-        if (minViable is { } lower)
-        {
-            await using var db = f.OpenDb();
+        await using (var db = f.OpenDb())
             await db.Batches.Where(b => b.BatchCode == code)
-                .ExecuteUpdateAsync(s => s.SetProperty(b => b.MinViableCapital, (decimal)lower));
-        }
+                .ExecuteUpdateAsync(s => s.SetProperty(b => b.MinViableCapital, (decimal)minViable));
 
         var response = await ApproveAsync(code);
 
