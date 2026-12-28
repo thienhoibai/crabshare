@@ -3399,6 +3399,8 @@ export interface PortfolioItem {
   lastConfirmedAt: string | null
   settlement: PortfolioSettlement | null
   offtake?: PortfolioOfftake | null
+  refundedAmount?: number | null
+  refundedAt?: string | null
 }
 
 export interface PortfolioOfftake {
@@ -5606,6 +5608,7 @@ export interface TrancheResponse {
   lateFrom?: string | null
   canCancelLate?: boolean
   scheduleReplyDueAt?: string | null
+  farmCancelRequestedAt?: string | null
 }
 
 export interface TrancheStatusResponse {

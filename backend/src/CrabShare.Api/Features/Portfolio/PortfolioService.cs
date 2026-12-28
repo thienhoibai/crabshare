@@ -11,7 +11,7 @@ namespace CrabShare.Api.Features.Portfolio;
 public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, TimeProvider clock)
 {
     private sealed record Position(long BatchId, string Code, string Status, decimal Amount, decimal? Ratio,
-        string Basis, PortfolioSettlement? Settlement);
+        string Basis, PortfolioSettlement? Settlement, decimal? Refunded = null, DateTimeOffset? RefundedAt = null);
     private sealed record BatchRow(long Id, string Code, string Title, string Farm, string CrabType, string Status,
         decimal Target, decimal Raised, decimal Minimum, int Cycle, int Seed, DateTimeOffset? Deadline,
         DateTimeOffset? StockedAt, DateTimeOffset? ClosedAt, DateOnly? HarvestDate, int? Alive, int Alerts, DateTimeOffset? ConfirmedAt);
@@ -39,7 +39,7 @@ public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, T
         var page = await Rows(query.OrderByDescending(b => b.CreatedAt).ThenByDescending(b => b.BatchId)).ToPagedAsync(paging, ct);
         var now = clock.GetUtcNow();
         var active = positions.Values.Where(p => p.Status is not ("Closed" or "Cancelled")).ToList();
-        var summary = new PortfolioSummary(Money(positions.Values.Sum(p => p.Amount)), Money(active.Sum(p => p.Amount)), positions.Count,
+        var summary = new PortfolioSummary(Money(positions.Values.Sum(p => p.Amount)), Money(active.Sum(p => p.Amount)), positions.Values.Count(p => p.Basis != "Refunded"),
             active.Count, positions.Values.Sum(p => p.Settlement?.NetPayout ?? 0));
         var offtakes = await OfftakesAsync(page.Items.Select(b => b.Id).ToList(), ct);
         return new PortfolioPage(page.Items.Select(b => Item(b, positions[b.Id], now, offtakes)).ToList(), page.Page, page.PageSize, page.Total, summary);
@@ -175,6 +175,13 @@ public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, T
             positions.Add(p.BatchId, new(p.BatchId, p.BatchCode, p.Status, p.Amount,
                 total <= 0 ? null : decimal.Round(p.Amount / total, 6, MidpointRounding.AwayFromZero), "LiveConfirmed", null));
         }
+        // Lô huỷ, vốn đã hoàn: vẫn cho xem lại Lô và số tiền hoàn, nhưng Amount = 0 nên không tính vào vốn đang góp.
+        var refunded = await db.Contributions.AsNoTracking().Where(c => c.InvestorId == me.UserId && c.Status == "Refunded"
+                && c.Batch.Status == "Cancelled" && (code == null || c.Batch.BatchCode == code))
+            .GroupBy(c => new { c.BatchId, c.Batch.BatchCode, c.Batch.Status })
+            .Select(g => new { g.Key.BatchId, g.Key.BatchCode, g.Key.Status, Amount = g.Sum(c => c.Amount), At = g.Max(c => c.RefundedAt) }).ToListAsync(ct);
+        foreach (var p in refunded.Where(p => !positions.ContainsKey(p.BatchId)))
+            positions.Add(p.BatchId, new(p.BatchId, p.BatchCode, p.Status, 0, null, "Refunded", null, p.Amount, p.At));
         return positions;
     }
     private IQueryable<BatchRow> Rows(IQueryable<Infrastructure.Persistence.Entities.Batch> batches) => batches.Select(b => new BatchRow(
@@ -191,7 +198,8 @@ public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, T
         if (b.StockedAt is { } stocked && stocked <= end)
             day = (end.ToOffset(TimeSpan.FromHours(7)).Date - stocked.ToOffset(TimeSpan.FromHours(7)).Date).Days + 1;
         return new(new(b.Code, b.Title, b.Farm, b.CrabType, b.Status, Money(b.Target), Money(b.Raised), Money(b.Minimum),
-            b.Cycle, b.Seed, b.Deadline, b.StockedAt, b.HarvestDate, day, b.Alive, b.Alerts), Money(p.Amount), p.Ratio, p.Basis, b.ConfirmedAt, p.Settlement, offtakes.GetValueOrDefault(b.Id));
+            b.Cycle, b.Seed, b.Deadline, b.StockedAt, b.HarvestDate, day, b.Alive, b.Alerts), Money(p.Amount), p.Ratio, p.Basis, b.ConfirmedAt, p.Settlement, offtakes.GetValueOrDefault(b.Id),
+            p.Refunded is { } back ? Money(back) : null, p.RefundedAt);
     }
     private async Task RequireInvestorAsync(CancellationToken ct)
     {
