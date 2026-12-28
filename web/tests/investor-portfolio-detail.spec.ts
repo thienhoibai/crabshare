@@ -379,4 +379,7 @@ test('Lô đã huỷ và hoàn tiền: mở được từ email, thấy số ti�
   await expect(page.getByText('20.000.000đ')).toBeVisible()
   await expect(page.getByText('Lô đã huỷ, hoàn đủ vốn góp', { exact: false })).toContainText(viDateTime(at))
   await expect(page.getByText('Tôi đã góp vào Lô này')).toHaveCount(0)
+  await page.goto(lot(OPEN))
+  await expect(panel(page, 'Lô này đã đi tới đâu')).toBeVisible()
+  await expect(page.getByText('Đang diễn ra')).toHaveCount(0)
 })

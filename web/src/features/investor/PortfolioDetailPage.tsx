@@ -158,7 +158,7 @@ export default function PortfolioDetailPage() {
       {tab !== 'offtake' && <Summary detail={d} />}
 
       <PageTransition key={tab}>
-        {tab === 'overview' && <OverviewTab code={b.code} />}
+        {tab === 'overview' && <OverviewTab code={b.code} cancelled={b.status === 'Cancelled'} />}
         {tab === 'contributions' && <ContributionsTab detail={d} />}
         {tab === 'offtake' && <OfftakeTab code={b.code} invested={d.position.confirmedAmount > 0} mine={d.position.offtake?.myCrabs ?? 0} open={b.status === 'Funding'} />}
         {tab === 'timeline' && <BatchTimeline code={b.code} />}
