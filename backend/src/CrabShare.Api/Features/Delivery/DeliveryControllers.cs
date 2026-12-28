@@ -139,7 +139,7 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
         => Ok(await delivery.OrderDeliveriesAsync(orderNo, ct));
 }
 
-/// <summary>Đổi trả, khiếu nại và đánh giá đơn (BR-172 – BR-176).</summary>
+/// <summary>Đổi trả và khiếu nại (BR-172 – BR-175).</summary>
 [ApiController]
 [Authorize]
 public sealed class ClaimsController(ClaimService claims) : ControllerBase
@@ -193,10 +193,6 @@ public sealed class ClaimsController(ClaimService claims) : ControllerBase
     [EndpointSummary("Admin quyết định cuối (BR-174)")]
     public async Task<ActionResult<ClaimResponse>> Decide(string claimNo, AdminClaimDecisionRequest req, CancellationToken ct)
         => Ok(await claims.AdminDecideAsync(claimNo, req, ct));
-
-    [HttpPost("api/preorders/{orderNo}/rating")]
-    [EndpointSummary("Khách đánh giá đơn đã giao, mỗi đơn một lần (BR-176)")]
-    public async Task<ActionResult<OrderRatingResponse>> Rate(string orderNo, RateOrderRequest req, CancellationToken ct) => Ok(await claims.RateAsync(orderNo, req, ct));
 }
 
 /// <summary>Cua còn bán được, quyền bán của Lô và đơn bán trực tiếp cũ (chỉ xem, Admin đối soát).</summary>

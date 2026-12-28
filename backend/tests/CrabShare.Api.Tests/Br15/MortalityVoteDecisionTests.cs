@@ -174,7 +174,7 @@ public sealed class MortalityVoteDecisionTests(SurvivalVoteFixture f) : IClassFi
         var vote = await LatestAsync(lot);
         await using (var db = f.OpenDb())
         {
-            db.OperatorMembers.Add(new OperatorMember { OperatorId = lot.Farmer.OperatorId, UserId = investors[1], MemberRole = "Staff", JoinedAt = f.Clock.GetUtcNow() });
+            db.OperatorMembers.Add(new OperatorMember { OperatorId = lot.Farmer.OperatorId, UserId = investors[1], MemberRole = "Owner", JoinedAt = f.Clock.GetUtcNow() });
             await db.SaveChangesAsync();
         }
 

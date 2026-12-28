@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { createJSONStorage, persist } from 'zustand/middleware'
 
 /** Vai trò — trùng tên với backend (Common/Auth/Roles.cs). */
-export type Role = 'Investor' | 'Customer' | 'OperatorMember' | 'PlatformAdmin' | 'EvidenceReviewer' | 'QcInspector'
+export type Role = 'Investor' | 'Customer' | 'OperatorMember' | 'PlatformAdmin' | 'QcInspector'
 
 export interface Me {
   userId: number
@@ -266,7 +266,6 @@ if (typeof window !== 'undefined') {
 /** Trang mặc định sau khi đăng nhập, theo vai trò quan trọng nhất của người dùng. */
 export function homePathFor(user: Me): string {
   if (user.roles.includes('PlatformAdmin')) return '/admin'
-  if (user.roles.includes('EvidenceReviewer')) return '/admin/evidence'
   if (user.roles.includes('QcInspector')) return '/qc'
   if (user.roles.includes('OperatorMember')) return '/operator'
   if (user.operatorOnboardingPending) return OPERATOR_REGISTRATION_PATH
@@ -292,7 +291,7 @@ export function resolveNextPathFor(user: Me, next?: string | null): string {
 
 /** Trang hồ sơ và bảo mật mặc định theo vai trò cao nhất của người dùng. */
 export function profilePathFor(user: Me): string {
-  if (user.roles.includes('PlatformAdmin') || user.roles.includes('EvidenceReviewer')) return '/admin/profile'
+  if (user.roles.includes('PlatformAdmin')) return '/admin/profile'
   if (user.roles.includes('QcInspector')) return '/qc/profile'
   if (user.roles.includes('OperatorMember')) return '/operator/profile'
   if (user.roles.includes('Investor')) return '/investor/profile'

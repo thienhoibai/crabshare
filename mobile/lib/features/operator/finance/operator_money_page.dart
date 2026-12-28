@@ -213,8 +213,6 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
     final decisions = _decisions ?? const <OperatorDecisionItem>[];
     final visits = _visits ?? const <SiteVisitItem>[];
     final readiness = _readiness ?? const <SettlementConditionItem>[];
-    final profile = ref.watch(operatorProfileProvider).value;
-    final isOwner = profile?.isOwner ?? true;
 
     return Scaffold(
       body: SafeArea(
@@ -320,8 +318,8 @@ class _OperatorMoneyPageState extends ConsumerState<OperatorMoneyPage> {
                 if (b.batchMode == 'P') ...[
                   SectionHeader(
                     title: 'Biểu quyết NĐT (${decisions.length})',
-                    actionLabel: isOwner ? '+ Mở biểu quyết' : null,
-                    onAction: isOwner ? () => _proposeVote(b.status) : null,
+                    actionLabel: '+ Mở biểu quyết',
+                    onAction: () => _proposeVote(b.status),
                   ),
                   if (decisions.isEmpty)
                     const Text('Chưa có biểu quyết nào.')

@@ -199,23 +199,23 @@ public class OperatorsControllerTests(OperatorDatabaseFixture fixture) : IClassF
     }
 
     [Fact]
-    public async Task Staff_can_view_and_edit_but_cannot_submit_and_revoked_role_is_rejected()
+    public async Task Account_without_membership_is_rejected_and_revoked_role_blocks_the_owner()
     {
-        var (owner, _, _) = await UserAsync();
-        var op = await CreateAsync(owner);
-        var (staff, auth, _) = await UserAsync();
+        var (owner, ownerAuth, _) = await UserAsync();
+        await CreateAsync(owner);
+        // Như nhân viên trại cũ: từng có quyền người nuôi nhưng không còn thuộc trại nào.
+        var (former, auth, _) = await UserAsync();
         await using var db = fixture.OpenDb();
-        db.OperatorMembers.Add(new OperatorMember { UserId = auth.User.UserId, OperatorId = op.GetProperty("operatorId").GetInt64(), MemberRole = "Staff", JoinedAt = DateTimeOffset.UtcNow, CreatedAt = DateTimeOffset.UtcNow });
-        var role = new AppUserRole { UserId = auth.User.UserId, RoleCode = Roles.OperatorMember, GrantedAt = DateTimeOffset.UtcNow, CreatedAt = DateTimeOffset.UtcNow };
-        db.AppUserRoles.Add(role);
+        db.AppUserRoles.Add(new AppUserRole { UserId = auth.User.UserId, RoleCode = Roles.OperatorMember, GrantedAt = DateTimeOffset.UtcNow, CreatedAt = DateTimeOffset.UtcNow });
         await db.SaveChangesAsync();
-        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync("/api/operators/me")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await staff.PutAsJsonAsync("/api/operators/me", Profile())).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PostAsync("/api/operators/me/submit", null)).StatusCode);
-        db.AppUserRoles.Remove(role);
-        await db.SaveChangesAsync();
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/operators/me")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync("/api/operators/me", Profile())).StatusCode);
+        Assert.False((await former.GetAsync("/api/operators/me")).IsSuccessStatusCode);
+        Assert.False((await former.PutAsJsonAsync("/api/operators/me", Profile())).IsSuccessStatusCode);
+        Assert.False((await former.PostAsync("/api/operators/me/submit", null)).IsSuccessStatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync("/api/operators/me")).StatusCode);
+        await db.AppUserRoles.Where(x => x.UserId == ownerAuth.User.UserId && x.RoleCode == Roles.OperatorMember).ExecuteDeleteAsync();
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/operators/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await owner.PutAsJsonAsync("/api/operators/me", Profile())).StatusCode);
     }
 
     [Fact]

@@ -143,7 +143,7 @@ public sealed partial class DisbursementService
             {
                 e.EvidenceRecordId, SlotId = e.SlotId!.Value, e.ReviewStatus, e.EvidenceKind, e.BoxAssignmentId, e.CapturedAt, e.FileUri, e.Sha256,
                 e.SourceDeviceImageId, e.ParentEvidenceId,
-                // Ảnh AI kết luận không có cua không chứng minh được con cua trong hộp, trừ khi người thẩm định đã xem và cho đạt.
+                // Ảnh AI kết luận không có cua không chứng minh được con cua trong hộp, trừ khi quản trị viên đã xem và cho đạt.
                 NoCrab = e.EvidenceDetections.OrderByDescending(d => d.DetectedAt).Select(d => d.CrabDetected).FirstOrDefault() == false
                     && !e.EvidenceReviews.Any(r => r.Verdict == "Pass"),
             })

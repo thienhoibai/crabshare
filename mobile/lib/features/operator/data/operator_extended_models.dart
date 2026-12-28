@@ -41,7 +41,6 @@ class OperatorProfile {
 
   bool get isSuspended => status == 'Suspended';
   bool get isApproved => status == 'Approved';
-  bool get isOwner => memberRole == 'Owner';
 
   factory OperatorProfile.fromJson(Json j) => OperatorProfile(
     operatorId: intOf(j, 'operatorId'),
@@ -113,7 +112,7 @@ class OperatorMemberItem {
     userId: intOf(j, 'userId'),
     fullName: str(j, 'fullName'),
     email: str(j, 'email'),
-    memberRole: str(j, 'memberRole', 'Staff'),
+    memberRole: str(j, 'memberRole', 'Owner'),
     joinedAt: dateOrNull(j, 'joinedAt'),
   );
 }

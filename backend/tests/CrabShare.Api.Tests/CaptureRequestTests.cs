@@ -11,7 +11,7 @@ namespace CrabShare.Api.Tests;
 public class CaptureRequestTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
 {
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.QcInspector)]
     public async Task List_requires_operator_role(string? role)
     {
         using var app = factory.WithWebHostBuilder(b => b.UseSetting("Seed:Enabled", "false").ConfigureTestServices(KycControllerTests.AddTestAuth));

@@ -49,7 +49,7 @@ public static class Demo12Seeder
             {
                 await db.InTransactionAsync(async () =>
                 {
-                    await DemoAccountsSeeder.AddAsync(db, parties, null,
+                    await DemoAccountsSeeder.AddAsync(db, parties,
                         new DemoAccountsSeeder.Account(InvestorEmail, "Ngô Bảo Ngọc", "0909121212", "Investor"), ct);
                     return true;
                 }, ct);
@@ -146,7 +146,7 @@ public static class Demo12Seeder
         // 4. Lô P đang gọi vốn: hạn 17:00 giờ Việt Nam, ba ngày sau ngày seed; nhận cua năm ngày sau hạn.
         var vn = TimeSpan.FromHours(7);
         var deadline = new DateTimeOffset(now.ToOffset(vn).Date.AddDays(3).AddHours(17), vn);
-        var people = new DemoLifecycleSeeder.People(admin, owner, owner, [investor], [], farm, payout);
+        var people = new DemoLifecycleSeeder.People(admin, owner, [investor], [], farm, payout);
         var batch = Br15DemoSeeder.NewBatch(BatchCode, "Cua thịt hộp Cần Giờ — gọi vốn tháng 12 (40 con)", people, farmParty, offtake.Value, ruleSet, now);
         batch.DispatchSiteId = site.PartyRecordId;
         batch.BatchMode = "P";

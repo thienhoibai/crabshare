@@ -14,8 +14,8 @@
 ## Endpoint UC07 đã triển khai
 
 - `POST /api/batches`, `GET/PUT /api/batches/{code}`, `PUT /api/batches/{code}/standard-cost`, `POST /api/batches/{code}/submit`, `GET /api/operators/me/batches?status=&page=&pageSize=`.
-- GET trong UC07 dành cho Owner/Staff của chính hộ nuôi; đường đọc rõ ràng `/api/operators/me/batches/{code}` hỗ trợ tài khoản có cả Investor và OperatorMember. GET `/api/batches` và GET `/api/batches/{code}` với Investor dùng UC09, chỉ trả lô đã công bố và chi phí Locked. Xem [contract CS-42](../../../../../docs/validation/CS-42-batch-discovery.md).
-- Quyền lấy từ tài khoản Active, vai trò OperatorMember và membership hiện hành trong DB. Token có claim hộ nuôi khác bị từ chối. Chỉ Owner của hộ nuôi Approved được ghi; Staff chỉ xem.
+- GET trong UC07 dành cho Owner của chính hộ nuôi; đường đọc rõ ràng `/api/operators/me/batches/{code}` hỗ trợ tài khoản có cả Investor và OperatorMember. GET `/api/batches` và GET `/api/batches/{code}` với Investor dùng UC09, chỉ trả lô đã công bố và chi phí Locked. Xem [contract CS-42](../../../../../docs/validation/CS-42-batch-discovery.md).
+- Quyền lấy từ tài khoản Active, vai trò OperatorMember và membership hiện hành trong DB. Token có claim hộ nuôi khác bị từ chối. Chỉ Owner của hộ nuôi Approved được ghi.
 - Sửa thông tin/chi phí và gửi duyệt chỉ khi Draft. Admin yêu cầu bổ sung bằng request-revision sẽ trả PendingApproval về Draft kèm lý do; hộ nuôi sửa rồi gửi lại. Rejected là từ chối dứt điểm, không sửa/gửi lại.
 - Dùng `InTransactionAsync` Serializable và `IAuditLog`: khóa audit trước hộ nuôi/lô, cùng thứ tự VI-02; mọi thay đổi dữ liệu/chi phí/trạng thái và audit cùng commit hoặc rollback.
 - Chi phí Draft được thay items trong cùng phiên bản. Khi bổ sung hồ sơ được trả về Draft với bản Submitted, giữ items/lịch cũ, đánh dấu Superseded và tạo bản Draft kế tiếp. Locked/Approved không được sửa. Cấu hình EF viết tay giữ đúng quan hệ nhiều phiên bản theo index unique có filter.
@@ -40,7 +40,7 @@
 | POST | `/api/admin/batches/{code}/reject` | PlatformAdmin | Kèm lý do → `Rejected` |
 | POST | `/api/admin/batches/{code}/request-revision` | PlatformAdmin | Kèm lý do → `Draft`, bổ sung rồi gửi lại |
 | GET | `/api/batches?status=Funding&crabType=&page=` | Ai cũng xem | UC09 — điều khoản đã công bố |
-| GET | `/api/batches/{code}` | Owner/Staff của hộ nuôi (UC07) | Bản nháp và chi phí; quyền công khai UC09 chưa triển khai ở task này |
+| GET | `/api/batches/{code}` | Owner của hộ nuôi (UC07) | Bản nháp và chi phí; quyền công khai UC09 chưa triển khai ở task này |
 
 ## Quy tắc phải giữ
 - Chi phí chuẩn **khoá khi mở gọi vốn**; sau khi khoá không sửa được (TL-11). Trigger CSDL cũng chặn.

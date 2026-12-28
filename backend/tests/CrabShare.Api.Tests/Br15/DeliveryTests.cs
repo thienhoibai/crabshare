@@ -867,8 +867,6 @@ public sealed partial class DeliveryTests(Br15Fixture f) : IClassFixture<Br15Fix
             Assert.Equal(1_153_500, await db.RevenueLines.Where(r => r.OrderId == order.OrderId && r.SourceType == "PreOrderDelivered").Select(r => r.Amount).SingleAsync());
             Assert.Equal(9, await db.CrabUnits.CountAsync(c => c.BatchId == s.Batch.BatchId && c.InventoryStatus == "Delivered"));
         }
-        Assert.Equal(HttpStatusCode.OK, (await Br15Fixture.PostJson(s.Buyer, $"/api/preorders/{s.OrderNo}/rating", new { stars = 5, comment = "Cua chắc thịt" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Conflict, (await Br15Fixture.PostJson(s.Buyer, $"/api/preorders/{s.OrderNo}/rating", new { stars = 4 })).StatusCode);
     }
 
     [Fact]

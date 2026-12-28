@@ -61,7 +61,7 @@ public partial class Evidence : EvidenceRecord
     public decimal? RiskScore { get; set; }
 
     /// <summary>
-    /// Giá trị: Accepted, Watch (hiện cảnh báo cho nhà đầu tư), Flagged (chờ Kiểm định viên), Rejected
+    /// Giá trị: Accepted, Watch (hiện cảnh báo cho nhà đầu tư), Flagged (chờ Admin), Rejected
     /// </summary>
     public string ReviewStatus { get; set; } = "Accepted";
 

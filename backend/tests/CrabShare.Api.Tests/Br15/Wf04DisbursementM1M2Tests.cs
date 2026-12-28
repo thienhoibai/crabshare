@@ -1173,10 +1173,10 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
     {
         var ctx = await PrepareM2ReadyBatchAsync();
         var evidenceId = await ReplaceBox1PhotoWithEmptyBoxPhotoAsync(ctx);
-        // Ảnh camera thiết bị không thấy cua được gắn cờ; người thẩm định xem và xác nhận AI nhận sai.
+        // Ảnh camera thiết bị không thấy cua được gắn cờ; Admin xem và xác nhận AI nhận sai.
         await using (var db = f.OpenDb())
             await db.Evidences.Where(e => e.EvidenceRecordId == evidenceId).ExecuteUpdateAsync(s => s.SetProperty(e => e.ReviewStatus, "Flagged"));
-        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        using var reviewer = f.Client(await f.CreateUserAsync("Admin xét ảnh GN", Roles.PlatformAdmin), Roles.PlatformAdmin);
         await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"/api/review/evidence/{evidenceId}/verdict", new { verdict = "Pass", note = "Cua nấp góc hộp, AI nhận sai" }));
         using var client = ctx.Farmer.Client(f);
 
@@ -1385,7 +1385,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
 
     private async Task ReviewAsync(long evidenceId, string verdict)
     {
-        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        using var reviewer = f.Client(await f.CreateUserAsync("Admin xét ảnh GN", Roles.PlatformAdmin), Roles.PlatformAdmin);
         await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"/api/review/evidence/{evidenceId}/verdict", new { verdict, note = "Ảnh trang đặt hàng, không thấy cua" }));
     }
 
@@ -1415,7 +1415,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
         await StartHarvestAsync(ctx);
 
-        // Kiểm định viên bác ảnh khi hộ nuôi chưa giải trình: hết cờ, các hộp đã có ảnh hợp lệ khác nên mốc 2 mở.
+        // Admin bác ảnh khi hộ nuôi chưa giải trình: hết cờ, các hộp đã có ảnh hợp lệ khác nên mốc 2 mở.
         await ReviewAsync(flagged, "Fail");
 
         var m2 = await M2Async(ctx);
@@ -1497,7 +1497,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         await RemoveMidCyclePhotoAsync(ctx, "0001");
         var flagged = await UploadReusedPhotoTakenBeforeStockingAsync(ctx, "0001");
         using var farmer = ctx.Farmer.Client(f);
-        using var reviewer = f.Client(await f.CreateUserAsync("Thẩm định GN", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
+        using var reviewer = f.Client(await f.CreateUserAsync("Admin xét ảnh GN", Roles.PlatformAdmin), Roles.PlatformAdmin);
         var review = $"/api/review/evidence/{flagged}";
         await Br15Fixture.Body(await Br15Fixture.PostJson(reviewer, $"{review}/verdict", new { verdict = "NeedMoreEvidence", note = "Ảnh trang đặt hàng, chụp lại hộp 0001" }));
         Assert.False((await Br15Fixture.Body(await reviewer.GetAsync(review))).GetProperty("canReview").GetBoolean());
@@ -1507,7 +1507,7 @@ public sealed partial class Wf04DisbursementM1M2Tests(SingleSupplierV2Fixture f)
         f.Clock.Advance(TimeSpan.FromMinutes(20));
         var replacement = (await Br15Fixture.Body(await UploadBoxPhotoAsync(ctx, "0001", UniqueJpeg(), replaces: flagged))).GetProperty("id").GetInt64();
 
-        // Hộp đã có ảnh hợp lệ nhưng ảnh gốc vẫn bị cờ cho tới khi Kiểm định viên kết luận.
+        // Hộp đã có ảnh hợp lệ nhưng ảnh gốc vẫn bị cờ cho tới khi Admin kết luận.
         await AssertM2BlockedAsync(ctx, "tranche.evidence_flagged", $"#{flagged} hộp 0001");
         var mine = await Br15Fixture.Body(await farmer.GetAsync($"/api/operators/me/evidence/{flagged}"));
         Assert.Equal("Flagged", mine.GetProperty("reviewStatus").GetString());

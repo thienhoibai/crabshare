@@ -1,6 +1,6 @@
 /* Phần dùng chung của nhóm trang thu hoạch, giao hàng và tiền trong cổng người nuôi. */
 import { useQueries } from '@tanstack/react-query'
-import type { OperatorResponse, PagedResultOfBatchResponse } from '../../../shared/api/api.gen'
+import type { PagedResultOfBatchResponse } from '../../../shared/api/api.gen'
 import { http, useGet } from '../../../shared/ui/console'
 
 export function dispatchDelay(tranche: { promisedAt?: string | null; dueDate: string }, now: number) {
@@ -76,12 +76,6 @@ export const isOpened = (status: string) => !NOT_OPENED.includes(status)
 
 /** Các Lô của hộ nuôi tôi (tối đa 100 Lô gần nhất). */
 export const useMyBatches = () => useGet<PagedResultOfBatchResponse>('/api/operators/me/batches', { pageSize: 100 })
-
-/** Chỉ chủ hộ nuôi mới lập chuyến, xin giải ngân, ký hợp đồng. Nhân viên chỉ xem. */
-export function useIsOwner() {
-  const me = useGet<OperatorResponse>('/api/operators/me', undefined, { retry: false })
-  return { known: me.isSuccess, owner: me.data?.memberRole === 'Owner' }
-}
 
 /** GET nhiều đường dẫn cùng lúc (mỗi Lô một đường dẫn); dùng chung bộ nhớ đệm với useGet. */
 export function useGetMany<T>(urls: string[]) {

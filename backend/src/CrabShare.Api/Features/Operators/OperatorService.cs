@@ -147,8 +147,6 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
         await audit.LockAsync(ct);
         await EnsureNotInvestorAsync(me.UserId, ct);
         var member = await RequireMembershipAsync(true, ct);
-        if (member.MemberRole != "Owner")
-            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được gửi hồ sơ.");
         if (member.Operator.Status is not ("Draft" or "Rejected"))
             throw new BusinessRuleException("operator.invalid_transition", "Chỉ gửi được hồ sơ nháp hoặc hồ sơ bị từ chối đã sửa.");
 
@@ -186,8 +184,6 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<OperatorResponse> AppealAsync(OperatorDecisionRequest req, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
-        if (member.MemberRole != "Owner")
-            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được gửi kháng nghị.");
         if (string.IsNullOrWhiteSpace(req.Reason))
             throw new BusinessRuleException("operator.reason_required", "Vui lòng nhập nội dung kháng nghị.");
         var trimmed = req.Reason.Trim();
@@ -225,7 +221,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
                 throw new ForbiddenException("operator.membership_required", "Bạn chưa thuộc hộ nuôi nào.");
             throw new NotFoundException("operator.not_found", "Bạn chưa đăng ký hồ sơ hộ nuôi.");
         }
-        if (!await HasOperatorRoleAsync(userId, ct) || member.MemberRole is not ("Owner" or "Staff"))
+        if (!await HasOperatorRoleAsync(userId, ct) || member.MemberRole != "Owner")
             throw new ForbiddenException("operator.access_denied", "Bạn không có quyền truy cập hồ sơ hộ nuôi.");
         if (me.OperatorId is { } claimedId && claimedId != member.OperatorId)
             throw new ForbiddenException("operator.membership_changed", "Hộ nuôi đã thay đổi. Vui lòng đăng nhập lại.");
@@ -236,7 +232,7 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     {
         var member = await RequireMembershipAsync(true, ct);
         return await db.OperatorMembers.AsNoTracking().Where(m => m.OperatorId == member.OperatorId)
-            .OrderBy(m => m.MemberRole == "Owner" ? 0 : 1).ThenBy(m => m.UserId)
+            .OrderBy(m => m.UserId)
             .Select(m => new OperatorMemberResponse(m.UserId, m.User.FullName, m.User.Email, m.MemberRole, m.JoinedAt))
             .ToListAsync(ct);
     }
@@ -337,8 +333,6 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task<OperatorFarmPhotoResponse> AddFarmPhotoAsync(IFormFile file, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
-        if (member.MemberRole != "Owner")
-            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được tải ảnh trại.");
         var op = member.Operator;
         if (op.Status is not ("Draft" or "Rejected"))
             throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
@@ -394,8 +388,6 @@ public sealed class OperatorService(AppDbContext db, ICurrentUser me, TimeProvid
     public async Task DeleteFarmPhotoAsync(long photoId, CancellationToken ct)
     {
         var member = await RequireMembershipAsync(true, ct);
-        if (member.MemberRole != "Owner")
-            throw new ForbiddenException("operator.owner_required", "Chỉ chủ hộ nuôi được xóa ảnh trại.");
         if (member.Operator.Status is not ("Draft" or "Rejected"))
             throw new BusinessRuleException("operator.not_editable", "Hồ sơ đang khóa.");
         await OperatorReviewService.EnsureSectionEditableAsync(db, member.OperatorId, member.Operator.Status, OperatorSections.Photos, ct);

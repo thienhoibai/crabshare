@@ -5,7 +5,7 @@ import type { RouteObject } from 'react-router'
 import { RequireRole } from '../../shared/auth/RequireRole'
 import { AdminHub } from './AdminHub'
 
-/** Khung /admin mở cho cả vai trò Kiểm định bằng chứng (chỉ dùng /admin/evidence), nên từng trang của Quản trị phải tự chặn theo vai trò. */
+/** Từng trang của Quản trị phải tự chặn theo vai trò. */
 export const adminOnly = (page: ReactNode) => <RequireRole roles={['PlatformAdmin']}>{page}</RequireRole>
 
 const AdminDashboard = lazy(() => import('./AdminDashboard'))
@@ -41,6 +41,5 @@ export const adminRoutesA: RouteObject[] = [
   { path: '/admin/parameters', element: adminOnly(<AdminHub hub="system"><AdminParameters /></AdminHub>) },
   { path: '/admin/capital-policies', element: adminOnly(<AdminHub hub="system"><AdminCapitalPolicies /></AdminHub>) },
   { path: '/admin/audit-log', element: adminOnly(<AdminHub hub="system"><AdminAuditLog /></AdminHub>) },
-  // Dùng chung cho cả Quản trị nền tảng và Thẩm định bằng chứng (khung /admin đã kiểm tra hai vai trò này).
   { path: '/admin/profile', element: <AdminProfilePage /> },
 ]

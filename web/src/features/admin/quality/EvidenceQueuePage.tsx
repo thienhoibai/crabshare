@@ -1,5 +1,5 @@
-/* /admin/evidence — Hàng đợi thẩm định bằng chứng cho vai trò Kiểm định bằng chứng (GET /api/review/evidence).
-   Người thẩm định không thấy bằng chứng của Lô mình đã góp vốn (máy chủ lọc sẵn). */
+/* /admin/evidence — Hàng đợi thẩm định bằng chứng của Quản trị nền tảng (GET /api/review/evidence).
+   Quản trị viên không thấy bằng chứng của Lô mình đã góp vốn (máy chủ lọc sẵn). */
 import { useState } from 'react'
 import { Search } from '../../../shared/ui/icons'
 import type { PagedResultOfReviewEvidenceSummary } from '../../../shared/api/api.gen'

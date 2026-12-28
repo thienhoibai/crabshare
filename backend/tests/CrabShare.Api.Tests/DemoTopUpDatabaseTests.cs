@@ -123,8 +123,8 @@ public class DemoTopUpDatabaseTests(DemoTopUpFixture fixture) : IClassFixture<De
         Assert.Equal(2, await db.Operators.CountAsync());
         Assert.True(await db.OperatorMembers.AnyAsync(m => m.Operator.Status == "Draft" && m.MemberRole == "Owner"
             && m.User.Email == "operator-individual@crabshare.local"));
-        // 4 tài khoản có sẵn + 7 tài khoản mẫu còn thiếu + 2 nhân viên kiểm phẩm
-        Assert.Equal(13, await db.AppUsers.CountAsync());
+        // 4 tài khoản có sẵn + 5 tài khoản mẫu còn thiếu + 2 nhân viên kiểm phẩm
+        Assert.Equal(11, await db.AppUsers.CountAsync());
         Assert.True(await db.AppUsers.AnyAsync(u => u.Email == DemoTopUpFixture.RealUserEmail));
         Assert.Equal(2, await db.AppUserRoles.CountAsync(r => r.RoleCode == Roles.QcInspector));
     }
@@ -164,7 +164,7 @@ public class DemoTopUpDatabaseTests(DemoTopUpFixture fixture) : IClassFixture<De
         await using var db = fixture.OpenDb();
         Assert.Equal(8, await db.Batches.CountAsync());
         Assert.Equal(2, await db.Operators.CountAsync());
-        Assert.Equal(13, await db.AppUsers.CountAsync());
+        Assert.Equal(11, await db.AppUsers.CountAsync());
         Assert.Equal(1740, await db.PhysicalSlots.CountAsync());
     }
 }

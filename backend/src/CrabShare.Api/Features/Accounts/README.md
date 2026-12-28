@@ -45,7 +45,7 @@
   chữ/số/_/-, số tài khoản 4–30 chữ số, tên tối đa 150 ký tự. `FakeBankNameMatcher`
   bỏ dấu, hoa/thường và khoảng trắng thừa; chưa xác minh số tài khoản với ngân hàng.
   Tên đối chiếu: `app_user.full_name` (Investor) / `operator.legal_name` (Operator).
-- Chỉ người dùng Active. Owner được kiểm tra từ `operator_member` trên DB; Staff
+- Chỉ người dùng Active. Owner được kiểm tra từ `operator_member` trên DB; người không phải chủ trại
   không được xem/sửa. Tài khoản hai vai quản lý hai chủ sở hữu riêng, không nhận
   owner id do client cung cấp.
 - BankNameMatch ghi Passed/Failed + mã tham chiếu, không đổi trạng thái eKYC.

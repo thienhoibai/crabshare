@@ -114,9 +114,9 @@ public sealed class EvidenceReviewService(AppDbContext db, ICurrentUser me, Evid
     }
     private async Task RequireReviewerAsync(CancellationToken ct)
     {
-        if (!me.IsInRole(Roles.EvidenceReviewer) || !await db.AppUsers.AnyAsync(u => u.UserId == me.UserId && u.Status == "Active"
-            && u.AppUserRoles.Any(r => r.RoleCode == Roles.EvidenceReviewer), ct))
-            throw new ForbiddenException("evidence.reviewer_required", "Chỉ kiểm định viên đang có quyền mới được thẩm định bằng chứng.");
+        if (!me.IsInRole(Roles.PlatformAdmin) || !await db.AppUsers.AnyAsync(u => u.UserId == me.UserId && u.Status == "Active"
+            && u.AppUserRoles.Any(r => r.RoleCode == Roles.PlatformAdmin), ct))
+            throw new ForbiddenException("evidence.reviewer_required", "Chỉ quản trị viên nền tảng mới được thẩm định bằng chứng.");
     }
     /// <summary>Sau "Yêu cầu bổ sung", cùng người chỉ kết luận lại khi hộ nuôi đã gửi giải trình hoặc ảnh thay thế mới.</summary>
     private static bool CanReview(Infrastructure.Persistence.Entities.Evidence e, EvidenceReview? mine, IReadOnlyList<EvidenceReplacement> replacements) => e.ReviewStatus == "Watch"

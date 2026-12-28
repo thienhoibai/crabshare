@@ -41,10 +41,10 @@ Cua bị từ chối hoặc thiếu lúc nhận giữ trạng thái Shipped tớ
 Lost ghi chết. Còn con chưa đối soát thì Lô chưa quyết toán được. Hết hạn đổi trả không có khiếu nại mở thì đơn hoàn tất và ghi dòng doanh thu (BR-175).
 `GET /api/preorders/{orderNo}/deliveries` cho khách, người nuôi, Admin.
 
-## Khiếu nại và đánh giá (BR-172 – BR-176)
+## Khiếu nại (BR-172 – BR-175)
 `POST /api/preorders/{orderNo}/claims` (multipart: ShipmentNo, SpecCode, ClaimType Return|Complaint, IssueType, AffectedCrabs|AffectedKg, Description, Photo),
-`POST /api/claims/{no}/respond` (người nuôi, trong 48 giờ), `POST /api/claims/{no}/customer-reply`, `POST /api/admin/claims/{no}/decide`,
-`POST /api/preorders/{orderNo}/rating`. Hoàn tiền = kg bị ảnh hưởng × giá mỗi kg; khách chưa trả phần còn lại của chuyến thì số này trừ vào khoản phải trả (cấp lại mã chuyển khoản), chỉ phần vượt mới hoàn tiền.
+`POST /api/claims/{no}/respond` (người nuôi, trong 48 giờ), `POST /api/claims/{no}/customer-reply`, `POST /api/admin/claims/{no}/decide`.
+Hoàn tiền = kg bị ảnh hưởng × giá mỗi kg; khách chưa trả phần còn lại của chuyến thì số này trừ vào khoản phải trả (cấp lại mã chuyển khoản), chỉ phần vượt mới hoàn tiền.
 
 ## Đơn có hoá đơn, đơn hàng cuối (BR-177 – BR-182)
 `POST /api/batches/{code}/invoiced-sales` `{saleReason: LowGrade|ForfeitResale|Surplus, buyerName, crabCodes, kg, pricePerKg, sourceOrderNo}`,

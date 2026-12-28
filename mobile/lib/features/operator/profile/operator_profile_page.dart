@@ -654,7 +654,7 @@ class _OperatorProfilePageState extends ConsumerState<OperatorProfilePage> {
                             ],
                           ),
                         ),
-                        InfoChip(label: m.memberRole == 'Owner' ? 'Chủ hộ' : 'Nhân viên'),
+                        const InfoChip(label: 'Chủ hộ'),
                       ],
                     ),
                   ),

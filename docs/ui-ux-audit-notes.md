@@ -8,7 +8,7 @@ Ghi lại các điểm đã phát hiện khi rà soát giao diện & cấu trúc
 
 ### 1.1. Cổng Quản trị (`/admin`) — Đã hoàn thành (2026-12-03)
 - **File:** `web/src/shared/ui/console/nav.ts`, `web/src/features/admin/AdminHub.tsx`, `routesA.tsx`, `routesB.tsx`.
-- **Đã làm:** Rút gọn sidebar `/admin` từ 17 mục / 6 nhóm xuống **7 mục cho `PlatformAdmin` + 1 mục riêng `Thẩm định bằng chứng` cho `EvidenceReviewer` (BR-140)**, bọc 6 Hub có tab chuyển nhanh (`Đối tác & Tài khoản`, `Lô & Gọi vốn`, `Chất lượng & Thiết bị`, `Cảnh báo & Khiếu nại`, `Tiền & Quyết toán`, `Hệ thống`), giữ nguyên 100% route cũ.
+- **Đã làm:** Rút gọn sidebar `/admin` từ 17 mục / 6 nhóm xuống **8 mục cho `PlatformAdmin`, gồm `Thẩm định bằng chứng` (BR-140)**, bọc 6 Hub có tab chuyển nhanh (`Đối tác & Tài khoản`, `Lô & Gọi vốn`, `Chất lượng & Thiết bị`, `Cảnh báo & Khiếu nại`, `Tiền & Quyết toán`, `Hệ thống`), giữ nguyên 100% route cũ.
 
 ### 1.2. Đặt trước khách hàng (`PreorderBuilderPage.tsx`) — Ưu tiên thấp
 - **File:** `web/src/features/customer/PreorderBuilderPage.tsx` (458 dòng).

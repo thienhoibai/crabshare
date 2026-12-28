@@ -168,10 +168,10 @@ test('cảnh báo của Quản trị: thêm loại cảnh báo và ngày phát s
   await expect(page.getByRole('group', { name: 'Ngày phát sinh' }).getByLabel('Từ ngày')).toHaveValue('')
 })
 
-test('bằng chứng: người thẩm định và người nuôi lọc theo ngày nhận ảnh', async ({ page, api }) => {
+test('bằng chứng: Quản trị lọc theo ngày nhận ảnh', async ({ page, api }) => {
   MOCKS.PlatformAdmin!(api)
   api.get('/api/review/evidence', { items: [], page: 1, pageSize: 20, total: 0 })
-  await signIn(page, 'EvidenceReviewer')
+  await signIn(page, 'PlatformAdmin')
   await page.goto('/admin/evidence')
   await fillDates(page, 'Ngày nhận')
   await expect.poll(() => last(api, '/api/review/evidence')).toEqual({ Status: 'Flagged', From: from, To: to, Page: '1', PageSize: '20' })

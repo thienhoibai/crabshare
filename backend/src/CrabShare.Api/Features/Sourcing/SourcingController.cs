@@ -244,18 +244,18 @@ public sealed class SourcingController(SourcingService sourcing) : ControllerBas
         => StatusCode(StatusCodes.Status201Created, await sourcing.RecordRemoteIntakeAsync(receiptNo, req, ct));
 
     [HttpPost("api/goods-receipts/{receiptNo}/submit-remote"), Authorize(Policy = Policies.Operator)]
-    [EndpointSummary("Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA")]
+    [EndpointSummary("Người nuôi gửi phiếu kiểm đầu vào từ xa cho nhân viên kiểm phẩm duyệt theo SLA")]
     public async Task<ActionResult<GoodsReceiptResponse>> SubmitRemote(
         string receiptNo, [FromBody(EmptyBodyBehavior = Microsoft.AspNetCore.Mvc.ModelBinding.EmptyBodyBehavior.Allow)] SubmitRemoteReceiptRequest? req = null, CancellationToken ct = default)
         => Ok(await sourcing.SubmitRemoteReceiptAsync(receiptNo, req, ct));
 
     [HttpPost("api/goods-receipts/{receiptNo}/remote-review")]
-    [EndpointSummary("QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa")]
+    [EndpointSummary("Nhân viên kiểm phẩm được giao duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa")]
     public async Task<ActionResult<GoodsReceiptResponse>> ReviewRemote(string receiptNo, RemoteReceiptReviewRequest req, CancellationToken ct)
         => Ok(await sourcing.ReviewRemoteReceiptAsync(receiptNo, req, ct));
 
     [HttpPost("api/goods-receipts/{receiptNo}/withdraw-flag")]
-    [EndpointSummary("QC hoặc Kiểm định viên rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm")]
+    [EndpointSummary("Nhân viên kiểm phẩm được giao rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm")]
     public async Task<ActionResult<GoodsReceiptResponse>> WithdrawFlag(string receiptNo, AdminReceiptActionRequest req, CancellationToken ct)
         => Ok(await sourcing.ReviewRemoteReceiptAsync(receiptNo, new RemoteReceiptReviewRequest { Decision = "WithdrawFlag", Note = req.Reason }, ct));
 

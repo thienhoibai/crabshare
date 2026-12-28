@@ -1,12 +1,12 @@
-/* Khiếu nại, trả hàng và đánh giá của một đơn (BR-172 – BR-176); là tab "Khiếu nại, đánh giá" của trang chi tiết đơn.
+/* Khiếu nại và trả hàng của một đơn (BR-172 – BR-175); là tab "Khiếu nại" của trang chi tiết đơn.
    POST /api/preorders/{orderNo}/claims (multipart, ảnh chụp trong app), GET /api/claims/{claimNo}, GET …/photo,
-   POST /api/claims/{claimNo}/customer-reply, POST /api/preorders/{orderNo}/rating.
+   POST /api/claims/{claimNo}/customer-reply.
    API chưa có danh sách khiếu nại của khách nên trang nhớ mã khiếu nại đã gửi trên trình duyệt này và cho mở lại theo mã. */
 import { useState, type FormEvent } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { Search, Star } from '../../shared/ui/icons'
+import { Search } from '../../shared/ui/icons'
 import type {
-  ClaimResponse, CustomerReplyRequest, OrderDeliveriesResponse, OrderRatingResponse, PreorderResponse, RateOrderRequest, ShipmentResponse,
+  ClaimResponse, CustomerReplyRequest, OrderDeliveriesResponse, PreorderResponse, ShipmentResponse,
 } from '../../shared/api/api.gen'
 import { useSpecName } from '../../shared/api/useSizeName'
 import { useAuthStore } from '../../shared/auth/authStore'
@@ -14,7 +14,7 @@ import {
   ErrorNote, FormErrors, AuthImage, DecimalInput, Field, Input, NumberInput, OpBtn, OpConfirm, OpKv, OpLoading, OpModal, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, Select, StatusBadge,
   TextArea, errorMessage, formatDateTime, formatVnd, http, label, options, useSend,
 } from '../../shared/ui/console'
-import { fmtKg, inReturnWindow, rememberClaim, rememberRating, rememberedClaims, rememberedRating } from './customerData'
+import { fmtKg, inReturnWindow, rememberClaim, rememberedClaims } from './customerData'
 import { shortCode } from '../../shared/lib/shortCode'
 
 const claimUrl = (claimNo: string) => `/api/claims/${encodeURIComponent(claimNo)}`
@@ -186,40 +186,6 @@ function ClaimCard({ claim }: { claim: ClaimResponse }) {
   )
 }
 
-function OrderRating({ order }: { order: PreorderResponse }) {
-  const userId = useAuthStore((s) => s.user?.userId) ?? 0
-  const [done, setDone] = useState<OrderRatingResponse | null>(() => rememberedRating(userId, order.orderNo))
-  const [stars, setStars] = useState(0)
-  const [comment, setComment] = useState('')
-  const rate = useSend<OrderRatingResponse, RateOrderRequest>('post', `/api/preorders/${encodeURIComponent(order.orderNo)}/rating`, {
-    success: 'Cảm ơn bạn đã đánh giá.', quietError: true, onSuccess: (r) => { rememberRating(userId, r); setDone(r) },
-  })
-  const shown = done?.stars ?? stars
-  return (
-    <div id="rating" style={{ scrollMarginTop: 90 }}>
-      <OpPanel title="Đánh giá đơn" subtitle="Mỗi đơn đánh giá một lần, gửi rồi không sửa được.">
-        <div className="op-inline" role="radiogroup" aria-label="Số sao">
-          {[1, 2, 3, 4, 5].map((n) => (
-            <button key={n} type="button" className="rd-iconbtn" role="radio" aria-checked={shown === n} aria-label={`${n} sao`} disabled={!!done} onClick={() => setStars(n)}
-              style={{ color: n <= shown ? 'var(--accent)' : 'var(--faint)' }}>
-              <Star size={18} weight={n <= shown ? 'fill' : 'regular'} />
-            </button>
-          ))}
-        </div>
-        {done ? (done.comment ? <p>{done.comment}</p> : null) : stars > 0 && (
-          <>
-            <TextArea value={comment} maxLength={1000} placeholder="Nhận xét (không bắt buộc)" aria-label="Nhận xét" onChange={(e) => setComment(e.target.value)} />
-            <ErrorNote error={rate.error} />
-            <div className="op-formfoot">
-              <OpBtn disabled={rate.isPending} onClick={() => rate.mutate({ stars, comment: comment.trim() || null })}>{rate.isPending ? 'Đang gửi…' : 'Gửi đánh giá'}</OpBtn>
-            </div>
-          </>
-        )}
-      </OpPanel>
-    </div>
-  )
-}
-
 export function OrderClaims({ order, deliveries }: { order: PreorderResponse; deliveries: OrderDeliveriesResponse }) {
   const userId = useAuthStore((s) => s.user?.userId) ?? 0
   const [claimNos, setClaimNos] = useState(() => rememberedClaims(userId, order.orderNo))
@@ -274,7 +240,6 @@ export function OrderClaims({ order, deliveries }: { order: PreorderResponse; de
           </OpMore>
         </OpPanel>
       </div>
-      {(order.status === 'Delivered' || order.status === 'Completed') && <OrderRating order={order} />}
       {creating && (
         <ClaimForm prepaid={order.isPrepaidResale} orderNo={order.orderNo} shipments={eligible} specName={specName}
           weakWaived={!!order.outsideRadius && (order.deliveryTerms ?? '').startsWith('Cam kết giao xa')} onClose={() => setCreating(false)}

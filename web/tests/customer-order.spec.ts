@@ -376,7 +376,7 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(invoice).toContainText('Trại cua Tư Bền')
     await expect(invoice).toContainText(vnd(3_636_000))
     await expect(invoice).toContainText('Còn hiệu lực')
-    await expect(page.getByRole('tab', { name: 'Khiếu nại, đánh giá' })).toBeVisible()
+    await expect(page.getByRole('tab', { name: 'Khiếu nại' })).toBeVisible()
   })
 
   const arrived = { ...shipmentToAccept, arrivedAt: dateFromNow(0) + 'T01:00:00Z', acceptance: null,

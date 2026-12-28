@@ -12,7 +12,7 @@ public interface ICurrentUser
     /// <summary>user_id của người đang đăng nhập; ném 401 nếu chưa đăng nhập.</summary>
     long UserId { get; }
 
-    /// <summary>operator_id nếu người dùng là nhân viên người nuôi; null nếu không phải.</summary>
+    /// <summary>operator_id nếu người dùng là chủ trại; null nếu không phải.</summary>
     long? OperatorId { get; }
 
     bool IsInRole(string role);

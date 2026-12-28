@@ -108,15 +108,15 @@ public class DisbursementDatabaseTests(FundingDatabaseFixture fixture) : IClassF
         (await owner.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator",
             new { bankCode = "VCB", accountNo = "0123456789", accountHolderName = "HTX Test góp vốn" })).EnsureSuccessStatusCode();
         var (admin, _) = await UserAsync("Admin TH-10", Roles.PlatformAdmin);
-        var (staff, _) = await UserAsync("Nhân viên TH-10", Roles.OperatorMember, "Staff");
+        var (outsider, _) = await UserAsync("Người ngoài trại TH-10", Roles.OperatorMember);
 
         var first = await TrancheOf(owner, code, 1);
         Assert.True(first.CanRequest);
         Assert.Equal("Đợt 1 chưa được giải ngân.", (await TrancheOf(owner, code, 2)).BlockedReason);
 
-        var staffRequest = await staff.PostAsync($"/api/batches/{code}/tranches/1/request", null);
-        Assert.Equal(HttpStatusCode.Forbidden, staffRequest.StatusCode);
-        Assert.Equal("tranche.owner_only", await ErrorCode(staffRequest));
+        var outsiderRequest = await outsider.PostAsync($"/api/batches/{code}/tranches/1/request", null);
+        Assert.Equal(HttpStatusCode.Forbidden, outsiderRequest.StatusCode);
+        Assert.Equal("auth.operator_only", await ErrorCode(outsiderRequest));
 
         var requested = (await (await owner.PostAsync($"/api/batches/{code}/tranches/1/request", null)).Content.ReadFromJsonAsync<TrancheResponse>())!;
         Assert.Equal("Requested", requested.Status);

@@ -1,4 +1,4 @@
-/* /admin/evidence/:id — Hồ sơ một bằng chứng và phán quyết của người thẩm định (GET /api/review/evidence/{id}, POST …/verdict).
+/* /admin/evidence/:id — Hồ sơ một bằng chứng và phán quyết của quản trị viên (GET /api/review/evidence/{id}, POST …/verdict).
    Ảnh và giải trình ở giữa, ba nút phán quyết ở cột phải; kết quả mô hình, lịch sử và số liệu kỹ thuật gấp lại. */
 import { useState } from 'react'
 import { useParams } from 'react-router'

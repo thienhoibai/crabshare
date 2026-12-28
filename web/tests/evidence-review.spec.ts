@@ -1,4 +1,4 @@
-/* Thẩm định bằng chứng của vai trò Kiểm định bằng chứng: hàng đợi /admin/evidence và hồ sơ /admin/evidence/:id
+/* Thẩm định bằng chứng của Quản trị nền tảng: hàng đợi /admin/evidence và hồ sơ /admin/evidence/:id
    (ảnh riêng tư, kết quả mô hình, ba phán quyết kèm ghi chú). Vai trò khác không vào được và không gọi API thẩm định. */
 import type { EvidenceVerdictRequest, ReviewEvidenceDetail } from '../src/shared/api/api.gen'
 import { PNG, TOKEN, expect, file, reply, signIn, test, userOf, type Api, type Role } from './support/app'
@@ -6,7 +6,7 @@ import { acceptedEvidence, evidence, evidenceDetail, expectTurnedAway, fact, moc
 
 const LIST = '/api/review/evidence'
 const DETAIL = `${LIST}/${evidence.id}`
-const reviewer = userOf('EvidenceReviewer')
+const reviewer = userOf('PlatformAdmin')
 
 /** Hồ sơ bằng chứng có trạng thái: GET trả bản hiện tại, phán quyết đổi nó như máy chủ. */
 function serveEvidence(api: Api) {
@@ -24,13 +24,13 @@ function serveEvidence(api: Api) {
   return state
 }
 
-test.describe('người thẩm định', () => {
+test.describe('quản trị viên', () => {
   test.beforeEach(async ({ page, api }) => {
     mockAdmin(api)
-    await signIn(page, 'EvidenceReviewer')
+    await signIn(page, 'PlatformAdmin')
   })
 
-  test('hàng đợi đọc từ API: mặc định là bằng chứng bị gắn cờ, chỉ có một mục menu', async ({ page, api }) => {
+  test('hàng đợi đọc từ API: mặc định là bằng chứng bị gắn cờ, có mục trong menu Quản trị', async ({ page, api }) => {
     await page.goto('/admin/evidence')
     await expect(page.getByRole('heading', { name: 'Thẩm định bằng chứng', level: 1 })).toBeVisible()
     const flagged = page.getByRole('row').filter({ hasText: `#${evidence.id}` })
@@ -42,14 +42,13 @@ test.describe('người thẩm định', () => {
     await expect(flagged.getByRole('link', { name: 'Thẩm định' })).toHaveAttribute('href', `/admin/evidence/${evidence.id}`)
     await expect(page.getByRole('tab', { name: 'Chờ thẩm định' })).toHaveText('Chờ thẩm định1')
 
-    // Hai lời gọi: trang đầu của hàng đợi và số đếm trên tab; đều kèm token của người thẩm định.
+    // Hai lời gọi: trang đầu của hàng đợi và số đếm trên tab; đều kèm token của quản trị viên.
     const calls = api.sent('GET', LIST)
     expect(calls.map((c) => c.query)).toEqual(expect.arrayContaining([{ Status: 'Flagged', Page: '1', PageSize: '20' }, { Status: 'Flagged', PageSize: '1' }]))
     expect(calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true)
 
-    // Người thẩm định không thấy các mục của Quản trị.
     const menu = page.getByRole('navigation', { name: 'Menu Quản trị nền tảng' })
-    await expect(menu.getByRole('link')).toHaveText(['Thẩm định bằng chứng'])
+    await expect(menu.getByRole('link', { name: 'Thẩm định bằng chứng' })).toBeVisible()
 
     // Bằng chứng đã có kết luận thì chỉ xem.
     await page.getByRole('tab', { name: 'Chấp nhận', exact: true }).click()
@@ -132,7 +131,7 @@ test.describe('người thẩm định', () => {
     expect(api.sent('POST', `${DETAIL}/verdict`).map((c) => c.body)).toEqual([body])
     expect(api.writes()).toEqual([`POST ${DETAIL}/verdict`])
 
-    // Hồ sơ tải lại: đã có kết luận, hiện phán quyết kèm tên người thẩm định, hết nút phán quyết.
+    // Hồ sơ tải lại: đã có kết luận, hiện phán quyết kèm tên quản trị viên, hết nút phán quyết.
     await expect(page.getByRole('main').getByText('Chấp nhận', { exact: true })).toBeVisible()
     await expect(page.getByRole('heading', { name: 'Phán quyết đã có' })).toBeVisible()
     await expect(page.getByText(`Chấp nhận · ${reviewer.fullName}`)).toBeVisible()
@@ -203,7 +202,7 @@ test.describe('người thẩm định', () => {
     expect(api.writes()).toEqual([`POST ${DETAIL}/verdict`])
   })
 
-  test('người thẩm định đã góp vốn vào Lô (403): báo lý do, không tải ảnh, không có nút phán quyết', async ({ page, api }) => {
+  test('quản trị viên đã góp vốn vào Lô (403): báo lý do, không tải ảnh, không có nút phán quyết', async ({ page, api }) => {
     api.get(DETAIL, () => reply(403, { status: 403, code: 'evidence.reviewer_conflict', detail: 'Không được thẩm định Lô mà bạn đã góp vốn.' }))
     await page.goto(`/admin/evidence/${evidence.id}`)
     await expect(page.getByRole('alert')).toContainText('Không được thẩm định Lô mà bạn đã góp vốn.')
@@ -220,7 +219,7 @@ test.describe('người thẩm định', () => {
   })
 })
 
-const OUTSIDERS: Role[] = ['PlatformAdmin', 'Investor', 'OperatorMember', 'Customer']
+const OUTSIDERS: Role[] = ['QcInspector', 'Investor', 'OperatorMember', 'Customer']
 for (const role of OUTSIDERS) {
   test(`${role} không mở được hồ sơ bằng chứng và trang không gọi API thẩm định`, async ({ page, api }) => {
     await signIn(page, role)

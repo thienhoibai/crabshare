@@ -225,7 +225,7 @@ public class PaymentProfileDatabaseTests(KycDatabaseFixture fixture) : IClassFix
     }
 
     [Fact]
-    public async Task Owner_uses_operator_legal_name_but_staff_is_denied()
+    public async Task Owner_uses_operator_legal_name_but_account_without_a_farm_is_denied()
     {
         var id = await Operator("Owner"); using var owner = Client(id, Roles.OperatorMember);
         var response = await owner.PutAsJsonAsync("/api/me/payout-account?ownerType=Operator", Bank("HTX CUA CA MAU")); response.EnsureSuccessStatusCode();
@@ -233,9 +233,11 @@ public class PaymentProfileDatabaseTests(KycDatabaseFixture fixture) : IClassFix
         Assert.Equal("Operator", profile.OwnerType); Assert.Equal("Active", profile.Account!.Status);
         await Db(async db => { var account = await db.PayoutAccounts.SingleAsync(a => a.UserRecordId == profile.Account.PayoutAccountId);
             Assert.Null(account.OwnerUserId); Assert.NotNull(account.OwnerOperatorId); return true; });
-        using var staff = Client(await Operator("Staff"), Roles.OperatorMember);
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.GetAsync("/api/me/payout-account")).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await staff.PutAsJsonAsync("/api/me/payout-account", Bank())).StatusCode);
+        var former = await Operator("Owner");
+        await Db(async db => { await db.OperatorMembers.Where(m => m.UserId == former).ExecuteDeleteAsync(); return true; });
+        using var outsider = Client(former, Roles.OperatorMember);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync("/api/me/payout-account")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PutAsJsonAsync("/api/me/payout-account", Bank())).StatusCode);
     }
 
     [Fact]

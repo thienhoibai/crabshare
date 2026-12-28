@@ -30,7 +30,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         BatchService.Validate(request);
         return WriteAsync(async () =>
         {
-            var member = await MemberAsync(true, ct);
+            var member = await MemberAsync(ct);
             var (batch, farm) = await LockBatchAsync(code, member.OperatorId, ct);
             if (farm.Status != "Approved" && batch.Status is "Draft" or "PendingApproval")
                 throw new BusinessRuleException("production.operator_not_approved", "Operator cần ở trạng thái Approved để cấu hình ngưỡng cho lô chưa mở.");
@@ -72,7 +72,7 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         {
             return await WriteAsync(async () =>
             {
-                var member = await MemberAsync(false, ct);
+                var member = await MemberAsync(ct);
                 var (batch, _) = await LockBatchAsync(code, member.OperatorId, ct);
                 if (!await IsRecordingBatchAsync(batch, ct))
                     throw new BusinessRuleException("production.invalid_state", "Chỉ ghi nhật ký cho lô đang nuôi, đang thu hoạch hoặc còn cua trong hộp chờ bán.");
@@ -191,14 +191,12 @@ public sealed partial class ProductionLogService(AppDbContext db, ICurrentUser m
         }
     }
 
-    private async Task<OperatorMember> MemberAsync(bool owner, CancellationToken ct)
+    private async Task<OperatorMember> MemberAsync(CancellationToken ct)
     {
         await RequireRoleAsync(Roles.OperatorMember, ct);
         var member = await db.OperatorMembers.AsNoTracking().Include(m => m.User).SingleOrDefaultAsync(m => m.UserId == me.UserId, ct);
-        if (member is null || member.MemberRole is not ("Owner" or "Staff") || (me.OperatorId is { } claim && claim != member.OperatorId))
+        if (member is null || member.MemberRole != "Owner" || (me.OperatorId is { } claim && claim != member.OperatorId))
             throw Denied();
-        if (owner && member.MemberRole != "Owner")
-            throw new ForbiddenException("production.owner_required", "Chỉ Owner của Operator được cấu hình ngưỡng.");
         return member;
     }
 

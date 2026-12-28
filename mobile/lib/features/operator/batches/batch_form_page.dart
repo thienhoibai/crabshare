@@ -564,7 +564,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
     final palette = AppPalette.of(context);
     final profile = ref.watch(operatorProfileProvider).value;
     final batch = _batch;
-    final blocked = widget.batchCode == null && profile != null && (!profile.isApproved || !profile.isOwner);
+    final blocked = widget.batchCode == null && profile != null && !profile.isApproved;
     final readOnly = batch != null && (batch.batchMode != 'P' || !batch.canEdit) && _step == 0;
     final metrics = _metrics;
 
@@ -584,9 +584,7 @@ class _BatchFormPageState extends ConsumerState<BatchFormPage> {
                   if (blocked)
                     _Notice(
                       danger: true,
-                      text: profile.isOwner
-                          ? 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.'
-                          : 'Chỉ chủ hộ nuôi mới được tạo Lô.',
+                      text: 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.',
                     )
                   else if (readOnly)
                     _Notice(

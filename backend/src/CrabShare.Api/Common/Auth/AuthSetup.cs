@@ -54,6 +54,10 @@ public static class AuthSetup
                             .Select(r => r.RoleCode).ToListAsync(context.HttpContext.RequestAborted)) identity.AddClaim(new(RoleClaim, role));
                         // Keep the signed operator_id. Existing ownership checks reject a token for a previous farm;
                         // rebinding that claim to a new membership would silently grant the old token access there.
+                        // Người không còn thuộc trại nào thì bỏ claim, để token cũ không xem được dữ liệu của trại đã rời.
+                        if (identity.FindFirst(CurrentUser.OperatorIdClaim) is { } farmClaim
+                            && !await db.OperatorMembers.AsNoTracking().AnyAsync(m => m.UserId == userId, context.HttpContext.RequestAborted))
+                            identity.RemoveClaim(farmClaim);
                     },
                 };
                 o.TokenValidationParameters = new TokenValidationParameters
@@ -72,7 +76,6 @@ public static class AuthSetup
             .AddPolicy(Policies.Operator, p => p.RequireRole(Roles.OperatorMember))
             .AddPolicy(Policies.Investor, p => p.RequireRole(Roles.Investor))
             .AddPolicy(Policies.Customer, p => p.RequireRole(Roles.Customer, Roles.Investor))
-            .AddPolicy(Policies.Reviewer, p => p.RequireRole(Roles.EvidenceReviewer))
             .AddPolicy(Policies.Qc, p => p.RequireRole(Roles.QcInspector));
 
         return services;

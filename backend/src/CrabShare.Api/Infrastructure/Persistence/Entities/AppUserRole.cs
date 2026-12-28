@@ -11,7 +11,7 @@ public partial class AppUserRole : UserRecord
     public long UserId { get; set; }
 
     /// <summary>
-    /// Giá trị: Investor, Customer, OperatorMember, PlatformAdmin, EvidenceReviewer (quyền Kiểm định viên, không phải tác nhân mới)
+    /// Giá trị: Investor, Customer, OperatorMember, PlatformAdmin, QcInspector
     /// </summary>
     public string RoleCode { get; set; } = null!;
 

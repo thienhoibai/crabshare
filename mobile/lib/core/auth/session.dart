@@ -9,7 +9,6 @@ abstract final class Roles {
   static const customer = 'Customer';
   static const operatorMember = 'OperatorMember';
   static const platformAdmin = 'PlatformAdmin';
-  static const evidenceReviewer = 'EvidenceReviewer';
   static const qcInspector = 'QcInspector';
 }
 

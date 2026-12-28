@@ -19,7 +19,7 @@ public class AdminAlertControllerTests(WebApplicationFactory<Program> factory) :
     [InlineData("POST", "/api/admin/alerts/1/resolve")]
     public async Task Only_admin_may_access(string method, string path)
     {
-        foreach (var role in new string?[] { null, Roles.OperatorMember, Roles.Investor, Roles.Customer, Roles.EvidenceReviewer })
+        foreach (var role in new string?[] { null, Roles.OperatorMember, Roles.Investor, Roles.Customer, Roles.QcInspector })
         {
             using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { note = "Test" }) };
             Assert.Equal(role is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, (await Client(role).SendAsync(request)).StatusCode);

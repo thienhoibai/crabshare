@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CrabShare.Api.Features.Evidence;
 
-[ApiController, Route("api/review/evidence"), Authorize(Policy = Policies.Reviewer)]
+[ApiController, Route("api/review/evidence"), Authorize(Policy = Policies.Admin)]
 [ResponseCache(Location = ResponseCacheLocation.None, NoStore = true)]
 public sealed class EvidenceReviewController(EvidenceReviewService reviews) : ControllerBase
 {

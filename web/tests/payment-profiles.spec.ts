@@ -155,8 +155,8 @@ test.describe('hộ nuôi', () => {
     expect(api.sent('GET', '/api/me/payout-account').every((c) => c.query.ownerType === 'Operator')).toBe(true)
   })
 
-  test('nhân viên hộ nuôi không quản lý được tài khoản: hiện lý do của máy chủ, không có form', async ({ page, api }) => {
-    api.get('/api/operators/me', farm('Staff'))
+  test('máy chủ từ chối quyền quản lý tài khoản: hiện lý do của máy chủ, không có form', async ({ page, api }) => {
+    api.get('/api/operators/me', farm('Owner'))
     api.get('/api/me/payout-account', () => reply(403, { status: 403, detail: 'Chỉ chủ hộ nuôi được quản lý tài khoản nhận tiền của hộ nuôi.' }))
     await signIn(page, 'OperatorMember')
     await page.goto('/operator/payout-account')

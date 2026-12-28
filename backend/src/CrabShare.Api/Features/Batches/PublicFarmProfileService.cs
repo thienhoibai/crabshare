@@ -23,7 +23,6 @@ public sealed class PublicFarmPublication
     public string? OwnerName { get; set; }
     /// <summary>Ảnh đại diện của chủ trại (đường dẫn /... trong web hoặc https), cùng điều kiện đồng ý như họ tên.</summary>
     public string? OwnerPhotoUrl { get; set; }
-    public bool PublishRatings { get; set; }
     public bool PublishProduction { get; set; }
 }
 
@@ -37,7 +36,6 @@ public sealed record PublicFarmProfile(
     string Id, string Name, string? Commune, string? District, string? Province,
     decimal? Latitude, decimal? Longitude, string? PhotoUrl,
     int? RackCount, int? BoxCount, int? LiveCrabCount, int? CompletedBatchCount,
-    decimal? RatingAverage, int? RatingCount,
     string? OwnerName = null, decimal? DeliveredKg = null, string? OwnerPhotoUrl = null, string? Address = null);
 
 /// <summary>
@@ -89,8 +87,8 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
 
         var batches = db.Batches.AsNoTracking().Where(b => b.OperatorId == operatorId && b.BatchMode == "P" &&
             b.ApprovedAt != null && Published.Contains(b.Status));
-        int? rackCount = null, boxCount = null, liveCrabCount = null, completedBatchCount = null, ratingCount = null;
-        decimal? ratingAverage = null, deliveredKg = null;
+        int? rackCount = null, boxCount = null, liveCrabCount = null, completedBatchCount = null;
+        decimal? deliveredKg = null;
         if (publication.PublishProduction)
         {
             var slots = await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == operatorId)
@@ -108,20 +106,6 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
                 .Where(a => a.Status == "Confirmed" && orderIds.Contains(a.OrderId) && db.Shipments.Any(s => s.DeliveryRecordId == a.ShipmentId && s.Status == "Accepted"))
                 .SumAsync(a => (decimal?)a.AcceptedKg, ct) ?? 0m;
         }
-        if (publication.PublishRatings)
-        {
-            // BR-176 uses order_rating, not the legacy product_rating / v_operator_reputation view.
-            var ratings = from rating in db.OrderRatings.AsNoTracking()
-                          join order in db.SalesOrders.AsNoTracking() on rating.OrderId equals order.OrderId
-                          join batch in batches on order.BatchId equals batch.BatchId
-                          where order.OrderType == "PreOrder" && (order.Status == "Delivered" || order.Status == "Completed") &&
-                                rating.Stars >= 1 && rating.Stars <= 5
-                          select (decimal)rating.Stars;
-            var summary = await ratings.GroupBy(_ => 1)
-                .Select(g => new { Count = g.Count(), Average = g.Average() }).SingleOrDefaultAsync(ct);
-            ratingCount = summary?.Count ?? 0;
-            ratingAverage = summary is null ? null : decimal.Round(summary.Average, 2, MidpointRounding.AwayFromZero);
-        }
 
         var latitude = publication.Latitude;
         var longitude = publication.Longitude;
@@ -136,7 +120,7 @@ public sealed class PublicFarmProfileService(AppDbContext db, IOptions<PublicFar
         return cache[operatorId] = new PublicFarmProfile(
             $"operator-{operatorId}", publication.PublicName.Trim(), Clean(publication.Commune), Clean(publication.District), Clean(publication.Province),
             coordinatesValid ? latitude : null, coordinatesValid ? longitude : null, PublicPhoto(publication.PhotoUrl),
-            rackCount, boxCount, liveCrabCount, completedBatchCount, ratingAverage, ratingCount,
+            rackCount, boxCount, liveCrabCount, completedBatchCount,
             Clean(publication.OwnerName), deliveredKg,
             // Ảnh chủ trại chỉ đi kèm khi có họ tên đã được đồng ý công khai.
             Clean(publication.OwnerName) is null ? null : PublicPhoto(publication.OwnerPhotoUrl), address);

@@ -63,7 +63,6 @@ function accountProfileFor(role: Role, extra: Partial<AccountProfileResponse> = 
     partyCode: 'DT000123',
     roleGrants: [{ roleCode: role, grantedAt: daysFromNow(-60) }],
     qcSummary: null,
-    reviewerSummary: null,
     adminSummary: null,
     ...extra,
   }
@@ -174,14 +173,6 @@ function mockAllProfileEndpoints(api: Api, role: Role) {
         auditActionsCount: 84,
         verifiedPartiesCount: 19,
         approvedOperatorsCount: 7,
-      },
-    }))
-  } else if (role === 'EvidenceReviewer') {
-    mockAdmin(api)
-    api.get('/api/evidence-review', { items: [], page: 1, pageSize: 20, total: 0 })
-    api.get('/api/auth/profile', accountProfileFor('EvidenceReviewer', {
-      reviewerSummary: {
-        grantedAt: daysFromNow(-45),
         pendingFlaggedCount: 4,
         reviewedTotalCount: 28,
         passCount: 20,
@@ -237,7 +228,6 @@ const AUTHENTICATED_SURFACES: {
   { label: 'Operator', role: 'OperatorMember', path: '/operator', expectedProfilePath: '/operator/profile' },
   { label: 'QC', role: 'QcInspector', path: '/qc', expectedProfilePath: '/qc/profile' },
   { label: 'PlatformAdmin', role: 'PlatformAdmin', path: '/admin', expectedProfilePath: '/admin/profile' },
-  { label: 'EvidenceReviewer', role: 'EvidenceReviewer', path: '/admin/evidence', expectedProfilePath: '/admin/profile' },
 ]
 
 test('AccountAvatarMenu góc trên phải thống nhất trên mọi phân hệ đã đăng nhập và không còn .o2-out (Desktop & Mobile)', async ({ page, api }) => {
@@ -472,34 +462,6 @@ test('overlays thống nhất: TermsDialog, OpConfirm + ToastHost (đóng thủ 
   await page.keyboard.press('Escape')
   await expect(sourceTrigger).toHaveAttribute('aria-expanded', 'false')
 
-  errors.assertClean()
-})
-
-test('EvidenceReviewer trên trang công khai có Trang của tôi trỏ tới /admin/evidence', async ({ page, api }) => {
-  const errors = trackRuntimeErrors(page)
-  mockPublic(api)
-  api.get('/api/public/farms', [])
-  api.get('/api/batches', { items: [], page: 1, pageSize: 100, total: 0 })
-  await signIn(page, 'EvidenceReviewer')
-  await page.goto('/batches')
-  await page.getByRole('button', { name: /Tài khoản và hồ sơ người dùng/ }).click()
-  const reviewerMenuItem = page.getByRole('menuitem', { name: 'Trang của tôi' })
-  await expect(reviewerMenuItem).toBeVisible()
-  await expect(reviewerMenuItem).toHaveAttribute('href', '/admin/evidence')
-  await expect(page.getByRole('menu')).toHaveCSS('border-radius', '8px')
-  await expect(page.getByRole('menuitem', { name: /^Cổng/ })).toHaveCount(0)
-  errors.assertClean()
-})
-
-test('tài khoản kiêm EvidenceReviewer và Customer trên /customer/profile thấy Thẩm định bằng chứng -> /admin/evidence', async ({ page, api }) => {
-  const errors = trackRuntimeErrors(page)
-  mockAllProfileEndpoints(api, 'Customer')
-  await signIn(page, userOf('Customer', { roles: ['EvidenceReviewer', 'Customer'], phone: '0901234567' }))
-  await page.goto('/customer/profile')
-  await expect(page.getByRole('heading', { name: 'Hồ sơ', level: 1 })).toBeVisible({ timeout: 20_000 })
-  const switcherLink = page.locator('.pf-aside-group').getByRole('link', { name: /Thẩm định bằng chứng/ })
-  await expect(switcherLink).toBeVisible()
-  await expect(switcherLink).toHaveAttribute('href', '/admin/evidence')
   errors.assertClean()
 })
 

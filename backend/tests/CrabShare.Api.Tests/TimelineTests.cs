@@ -51,13 +51,13 @@ public partial class ProductionLogTests
     }
 
     [Fact]
-    public async Task Timeline_owner_staff_admin_and_current_membership_are_enforced()
+    public async Task Timeline_owner_admin_and_current_membership_are_enforced()
     {
-        var farm = await Setup(false); var other = await Setup(false); var staff = await AddStaff(farm);
-        using var owner = Client(farm.UserId); using var worker = Client(staff); using var foreign = Client(other.UserId);
+        var farm = await Setup(false); var other = await Setup(false); var former = await AddOutsider();
+        using var owner = Client(farm.UserId); using var worker = Client(former, claimedOperator: farm.OperatorId); using var foreign = Client(other.UserId);
         using var anonymous = fixture.Factory.CreateClient(); using var mismatched = Client(farm.UserId, claimedOperator: other.OperatorId);
         Assert.Equal(HttpStatusCode.OK, (await owner.GetAsync(TimelinePath(farm))).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await worker.GetAsync(TimelinePath(farm))).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await worker.GetAsync(TimelinePath(farm))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await foreign.GetAsync(TimelinePath(farm))).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await mismatched.GetAsync(TimelinePath(farm))).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync(TimelinePath(farm))).StatusCode);
@@ -65,9 +65,8 @@ public partial class ProductionLogTests
         var admin = await Db(async db => { var user = NewUser("Timeline Admin", Roles.PlatformAdmin, DateTimeOffset.UtcNow); db.AppUsers.Add(user); await db.SaveChangesAsync(); return user.UserId; });
         using var adminClient = Client(admin, Roles.PlatformAdmin);
         Assert.Equal(HttpStatusCode.OK, (await adminClient.GetAsync(TimelinePath(farm))).StatusCode);
-        await Db(async db => { (await db.AppUsers.SingleAsync(u => u.UserId == admin)).Status = "Locked"; db.OperatorMembers.RemoveRange(await db.OperatorMembers.Where(m => m.UserId == staff).ToListAsync()); await db.SaveChangesAsync(); return true; });
+        await Db(async db => { (await db.AppUsers.SingleAsync(u => u.UserId == admin)).Status = "Locked"; await db.SaveChangesAsync(); return true; });
         Assert.Equal(HttpStatusCode.Forbidden, (await adminClient.GetAsync(TimelinePath(farm))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await worker.GetAsync(TimelinePath(farm))).StatusCode);
     }
 
     private async Task<long> TimelineSeed(Farm farm)

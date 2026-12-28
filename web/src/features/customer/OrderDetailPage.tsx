@@ -1,8 +1,8 @@
 /* /customer/orders/:orderNo và /investor/offtake/orders/:orderNo — Chi tiết một đơn. Đầu trang là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu,
    trả phần còn lại) và bốn con số chính; phần còn lại nằm trong các tab: quy cách và đợt giao, chuyến giao, hoá đơn,
-   khiếu nại và đánh giá. Cột phải: tiến trình, địa chỉ giao, QR truy xuất, huỷ đơn.
+   khiếu nại. Cột phải: tiến trình, địa chỉ giao, QR truy xuất, huỷ đơn.
    GET /api/preorders/{orderNo}, GET /api/preorders/{orderNo}/deliveries, PUT …/tranches, POST …/cancel (BR-096, BR-097, BR-234).
-   Thẻ chuyến giao và bảng hoá đơn ở OrderShipments.tsx; khiếu nại và đánh giá ở OrderClaims.tsx. */
+   Thẻ chuyến giao và bảng hoá đơn ở OrderShipments.tsx; khiếu nại ở OrderClaims.tsx. */
 import { useEffect, useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router'
 import { QRCodeSVG } from 'qrcode.react'
@@ -71,7 +71,6 @@ const HASH_TAB: Record<string, Tab> = {
   '#tranches': 'order',
   '#invoices': 'invoice',
   '#claims': 'after',
-  '#rating': 'after',
   '#dot-giao': 'order',
   '#hoa-don': 'invoice',
   '#khieu-nai': 'after',
@@ -204,7 +203,7 @@ export default function OrderDetailPage() {
     { key: 'order', label: 'Quy cách và đợt giao' },
     ...(others.length > 0 ? [{ key: 'ship' as const, label: 'Chuyến giao', count: others.length }] : []),
     ...(d && d.invoices.length > 0 ? [{ key: 'invoice' as const, label: 'Hoá đơn', count: d.invoices.length }] : []),
-    ...(shipments.some((s) => s.status === 'Accepted') ? [{ key: 'after' as const, label: 'Khiếu nại, đánh giá' }] : []),
+    ...(shipments.some((s) => s.status === 'Accepted') ? [{ key: 'after' as const, label: 'Khiếu nại' }] : []),
   ]
   const wanted = picked ?? HASH_TAB[hash] ?? (others.length > 0 ? 'ship' : 'order')
   const tab = tabs.some((t) => t.key === wanted) ? wanted : 'order'

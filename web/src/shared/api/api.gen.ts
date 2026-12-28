@@ -34,7 +34,6 @@ export interface AccountProfileResponse {
   partyCode: string | null
   roleGrants: RoleGrantResponse[]
   qcSummary?: QcProfileSummary | null
-  reviewerSummary?: ReviewerProfileSummary | null
   adminSummary?: AdminProfileSummary | null
 }
 
@@ -235,6 +234,11 @@ export interface AdminProfileSummary {
   auditActionsCount: number
   verifiedPartiesCount: number
   approvedOperatorsCount: number
+  pendingFlaggedCount: number
+  reviewedTotalCount: number
+  passCount: number
+  needMoreEvidenceCount: number
+  failCount: number
 }
 
 export interface AdminQcInspectorRegionsResponse {
@@ -2859,13 +2863,6 @@ export interface OrderDeliveriesResponse {
   wrongDepositReceived?: number
 }
 
-export interface OrderRatingResponse {
-  orderNo: string
-  stars: number
-  comment: string | null
-  createdAt: string
-}
-
 export interface OrderTraceResponse {
   traceCode: string
   batchCode: string
@@ -3890,8 +3887,6 @@ export interface PublicFarmProfile {
   boxCount: number | null
   liveCrabCount: number | null
   completedBatchCount: number | null
-  ratingAverage: number | null
-  ratingCount: number | null
   ownerName?: string | null
   deliveredKg?: number | null
   ownerPhotoUrl?: string | null
@@ -4106,11 +4101,6 @@ export interface RailCameraLayoutDto {
   tiers: number
   columns: number
   boxMap: string[][]
-}
-
-export interface RateOrderRequest {
-  stars?: number
-  comment?: string | null
 }
 
 export interface ReadinessCondition {
@@ -4409,15 +4399,6 @@ export interface ReviewDetection {
   confidence: number | null
   bboxJson: string | null
   detectedAt: string
-}
-
-export interface ReviewerProfileSummary {
-  grantedAt: string
-  pendingFlaggedCount: number
-  reviewedTotalCount: number
-  passCount: number
-  needMoreEvidenceCount: number
-  failCount: number
 }
 
 export interface ReviewEvidenceDetail {

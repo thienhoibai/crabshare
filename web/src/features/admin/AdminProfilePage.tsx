@@ -1,6 +1,6 @@
-/* /admin/profile — Hồ sơ quản trị và thẩm định bằng chứng (dùng chung cho PlatformAdmin và EvidenceReviewer).
+/* /admin/profile — Hồ sơ quản trị của Quản trị nền tảng.
    Hiển thị 3 trụ cột phù hợp vai trò: Thông tin tài khoản, Quyền hạn & hoạt động điều hành/thẩm định, và Bảo mật & phiên. */
-import { Handshake, KeyRound, ScanEye, ScrollText, ShieldCheck, Sprout, UserRound } from '../../shared/ui/icons'
+import { Handshake, KeyRound, ScrollText, ShieldCheck, Sprout, UserRound } from '../../shared/ui/icons'
 import type { AccountProfileResponse } from '../../shared/api/api.gen'
 import type { Role } from '../../shared/auth/authStore'
 import {
@@ -13,7 +13,7 @@ import {
 import { ProfileShell, type ProfilePillar } from '../accounts/ProfileShell'
 
 const REVIEWER_PRINCIPLES = [
-  'Hàng đợi thẩm định tự động ẩn mọi Lô mà người thẩm định đang có phần vốn góp hoặc khoản góp đã xác nhận.',
+  'Hàng đợi thẩm định tự động ẩn mọi Lô mà bạn đang có phần vốn góp hoặc khoản góp đã xác nhận.',
   'Mọi phán quyết (Chấp nhận, Yêu cầu bổ sung, Từ chối) đều ghi nhận kèm ghi chú vào chuỗi nhật ký kiểm toán không thể sửa xoá.',
 ]
 
@@ -25,14 +25,12 @@ export default function AdminProfilePage() {
       <OpHeading
         eyebrow="Tài khoản nội bộ"
         title="Hồ sơ quản trị và bảo mật"
-        description="Quyền hạn, thống kê điều hành hoặc thẩm định và bảo mật tài khoản."
+        description="Quyền hạn, thống kê điều hành, thẩm định và bảo mật tài khoản."
       />
 
       <QueryView query={profileQuery}>
         {(profile) => {
           const roles = profile.roleGrants.map((g) => g.roleCode)
-          const isAdmin = roles.includes('PlatformAdmin')
-          const isReviewer = roles.includes('EvidenceReviewer')
 
           const pillars: ProfilePillar[] = [
             {
@@ -44,7 +42,7 @@ export default function AdminProfilePage() {
                   profile={profile}
                   note={(
                     <OpNote tone="info">
-                      Tài khoản quản trị và thẩm định luôn yêu cầu xác thực mật khẩu trực tiếp.
+                      Tài khoản quản trị luôn yêu cầu xác thực mật khẩu trực tiếp.
                     </OpNote>
                   )}
                 />
@@ -52,12 +50,12 @@ export default function AdminProfilePage() {
             },
             {
               id: 'xac-minh-ho-so',
-              label: isAdmin ? 'Điều hành & quyền hạn' : 'Thẩm định & quyền hạn',
+              label: 'Điều hành & quyền hạn',
               icon: ShieldCheck,
               badge: profile.roleGrants.length,
               content: (
                 <div className="op-stack">
-                  {isAdmin && profile.adminSummary && (
+                  {profile.adminSummary && (
                     <OpPanel
                       title="Phạm vi điều hành và nhật ký kiểm toán"
                       subtitle="Thống kê các thao tác phê duyệt và kiểm toán được ghi nhận dưới tài khoản quản trị này."
@@ -84,7 +82,7 @@ export default function AdminProfilePage() {
                     </OpPanel>
                   )}
 
-                  {isReviewer && profile.reviewerSummary && (
+                  {profile.adminSummary && (
                     <OpPanel
                       title="Hoạt động thẩm định bằng chứng"
                       action={<a className="op-link" href="/admin/evidence">Mở hàng đợi thẩm định</a>}
@@ -92,13 +90,13 @@ export default function AdminProfilePage() {
                       <OpFacts items={[
                         {
                           label: 'Hàng đợi cần thẩm định',
-                          value: <a href="/admin/evidence">{profile.reviewerSummary.pendingFlaggedCount}</a>,
-                          tone: profile.reviewerSummary.pendingFlaggedCount > 0 ? 'warn' : 'ok',
+                          value: <a href="/admin/evidence">{profile.adminSummary.pendingFlaggedCount}</a>,
+                          tone: profile.adminSummary.pendingFlaggedCount > 0 ? 'warn' : 'ok',
                         },
-                        { label: 'Tổng bằng chứng đã xét', value: profile.reviewerSummary.reviewedTotalCount },
-                        { label: 'Chấp nhận', value: profile.reviewerSummary.passCount, tone: 'ok' },
-                        { label: 'Yêu cầu bổ sung', value: profile.reviewerSummary.needMoreEvidenceCount, tone: 'warn' },
-                        { label: 'Từ chối', value: profile.reviewerSummary.failCount, tone: profile.reviewerSummary.failCount > 0 ? 'danger' : undefined },
+                        { label: 'Tổng bằng chứng đã xét', value: profile.adminSummary.reviewedTotalCount },
+                        { label: 'Chấp nhận', value: profile.adminSummary.passCount, tone: 'ok' },
+                        { label: 'Yêu cầu bổ sung', value: profile.adminSummary.needMoreEvidenceCount, tone: 'warn' },
+                        { label: 'Từ chối', value: profile.adminSummary.failCount, tone: profile.adminSummary.failCount > 0 ? 'danger' : undefined },
                       ]} />
                       <IndependenceChecklist items={REVIEWER_PRINCIPLES} />
                     </OpPanel>
@@ -134,24 +132,6 @@ export default function AdminProfilePage() {
             },
           ]
 
-          const railExtra = (
-            <>
-              {isReviewer && !isAdmin && (
-                <div className="pf-aside-group">
-                  <p className="pf-aside-title">Không gian làm việc</p>
-                  <a className="op-tile" href="/admin/evidence">
-                    <ScanEye size={20} aria-hidden="true" />
-                    <span>
-                      <b>Hàng đợi thẩm định bằng chứng</b>
-                      <small>{profile.reviewerSummary?.pendingFlaggedCount ?? 0} mục đang chờ kết luận</small>
-                    </span>
-                  </a>
-                </div>
-              )}
-              <PortalRoleSwitcher currentArea="admin" />
-            </>
-          )
-
           return (
             <ProfileShell
               mode="stacked"
@@ -172,7 +152,7 @@ export default function AdminProfilePage() {
                 />
               )}
               pillars={pillars}
-              railExtra={isReviewer && !isAdmin ? railExtra : <PortalRoleSwitcher currentArea="admin" />}
+              railExtra={<PortalRoleSwitcher currentArea="admin" />}
             />
           )
         }}

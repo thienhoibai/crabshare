@@ -104,7 +104,7 @@ if (builder.Configuration.GetValue<bool>("Seed:DemoTopUp"))
 if (builder.Configuration.GetValue<bool>("Seed:DemoFarms"))
     _ = Task.Run(() => DemoFarmsSeeder.SeedAsync(app.Services));
 
-// Thêm tài khoản mẫu cho từng vai trò (admin2, staff2, investor7, customer2...) để nhiều người tập demo cùng lúc: đặt Seed__DemoAccounts=true,
+// Thêm tài khoản mẫu cho từng vai trò (admin2, investor7, customer2...) để nhiều người tập demo cùng lúc: đặt Seed__DemoAccounts=true,
 // khởi động lại, đợi log báo xong rồi gỡ cấu hình. Email đã có thì bỏ qua nên chạy lại không thêm gì (docs/deploy.md).
 if (builder.Configuration.GetValue<bool>("Seed:DemoAccounts"))
     _ = Task.Run(() => DemoAccountsSeeder.SeedAsync(app.Services));

@@ -90,7 +90,7 @@ public class DemoAccountsDatabaseTests(DemoAccountsFixture fixture) : IClassFixt
         await using var db = fixture.OpenDb();
         var expected = new Dictionary<string, string[]>
         {
-            ["Admin"] = [Roles.PlatformAdmin], ["Reviewer"] = [Roles.EvidenceReviewer], ["Staff"] = [Roles.OperatorMember],
+            ["Admin"] = [Roles.PlatformAdmin],
             ["Investor"] = [Roles.Investor, Roles.Customer], ["Customer"] = [Roles.Customer],
         };
         foreach (var account in DemoAccountsSeeder.Accounts)
@@ -102,13 +102,12 @@ public class DemoAccountsDatabaseTests(DemoAccountsFixture fixture) : IClassFixt
     }
 
     [Fact]
-    public async Task Staff_work_on_the_sample_farm_of_the_demo_owner()
+    public async Task Every_farm_has_only_its_owner_account()
     {
         await using var db = fixture.OpenDb();
-        var farmId = await db.OperatorMembers.Where(m => m.MemberRole == "Owner" && m.User.Email == "operator@crabshare.local")
-            .Select(m => m.OperatorId).FirstAsync();
-        foreach (var staff in DemoAccountsSeeder.Accounts.Where(a => a.Kind == "Staff"))
-            Assert.True(await db.OperatorMembers.AnyAsync(m => m.OperatorId == farmId && m.MemberRole == "Staff" && m.User.Email == staff.Email));
+        Assert.All(await db.OperatorMembers.GroupBy(m => m.OperatorId).Select(g => g.Count()).ToListAsync(), n => Assert.Equal(1, n));
+        Assert.True(await db.OperatorMembers.AllAsync(m => m.MemberRole == "Owner"));
+        Assert.False(await db.AppUsers.AnyAsync(u => u.Email.StartsWith("reviewer") || u.Email.StartsWith("staff")));
     }
 
     [Fact]

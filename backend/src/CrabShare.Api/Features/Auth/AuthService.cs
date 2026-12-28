@@ -147,10 +147,15 @@ public sealed class AuthService(
             qcSummary = new QcProfileSummary(qcGrant.GrantedAt, pendingTasks, incomingInspected, approved, acceptedClaims, siteVisits);
         }
 
-        ReviewerProfileSummary? reviewerSummary = null;
-        var reviewerGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.EvidenceReviewer);
-        if (reviewerGrant is not null)
+        AdminProfileSummary? adminSummary = null;
+        var adminGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.PlatformAdmin);
+        if (adminGrant is not null)
         {
+            var auditActions = await db.AuditLogs.AsNoTracking().CountAsync(a => a.ActorUserId == userId, ct);
+            var verifiedParties = await db.Parties.AsNoTracking()
+                .CountAsync(p => p.VerifiedBy == userId && p.VerificationStatus == "Verified", ct);
+            var approvedOperators = await db.Operators.AsNoTracking()
+                .CountAsync(o => o.ApprovedBy == userId && (o.Status == "Approved" || o.Status == "Suspended"), ct);
             var verdictCounts = await db.EvidenceReviews.AsNoTracking()
                 .Where(r => r.ReviewerId == userId)
                 .GroupBy(r => r.Verdict)
@@ -163,25 +168,8 @@ public sealed class AuthService(
                 .CountAsync(e => e.ReviewStatus == "Flagged"
                     && !db.CapitalShares.Any(s => s.BatchId == e.BatchId && s.InvestorId == userId)
                     && !db.Contributions.Any(c => c.BatchId == e.BatchId && c.InvestorId == userId && (c.Status == "Confirmed" || c.ConfirmedAt != null)), ct);
-            reviewerSummary = new ReviewerProfileSummary(
-                reviewerGrant.GrantedAt,
-                pendingFlagged,
-                passCount + needMoreCount + failCount,
-                passCount,
-                needMoreCount,
-                failCount);
-        }
-
-        AdminProfileSummary? adminSummary = null;
-        var adminGrant = user.AppUserRoles.FirstOrDefault(r => r.RoleCode == Roles.PlatformAdmin);
-        if (adminGrant is not null)
-        {
-            var auditActions = await db.AuditLogs.AsNoTracking().CountAsync(a => a.ActorUserId == userId, ct);
-            var verifiedParties = await db.Parties.AsNoTracking()
-                .CountAsync(p => p.VerifiedBy == userId && p.VerificationStatus == "Verified", ct);
-            var approvedOperators = await db.Operators.AsNoTracking()
-                .CountAsync(o => o.ApprovedBy == userId && (o.Status == "Approved" || o.Status == "Suspended"), ct);
-            adminSummary = new AdminProfileSummary(adminGrant.GrantedAt, auditActions, verifiedParties, approvedOperators);
+            adminSummary = new AdminProfileSummary(adminGrant.GrantedAt, auditActions, verifiedParties, approvedOperators,
+                pendingFlagged, passCount + needMoreCount + failCount, passCount, needMoreCount, failCount);
         }
 
         return new AccountProfileResponse(
@@ -196,7 +184,6 @@ public sealed class AuthService(
             partyCode,
             grants,
             qcSummary,
-            reviewerSummary,
             adminSummary);
     }
 

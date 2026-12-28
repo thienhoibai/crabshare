@@ -454,8 +454,8 @@ test.describe('Quản trị', () => {
   })
 })
 
-test('Kiểm định bằng chứng không vào được trang người dùng và trang không gọi API', async ({ page, api }) => {
-  await signIn(page, 'EvidenceReviewer')
-  await expectTurnedAway(page, api, 'EvidenceReviewer', '/admin/users')
+test('Nhân viên kiểm phẩm không vào được trang người dùng và trang không gọi API', async ({ page, api }) => {
+  await signIn(page, 'QcInspector')
+  await expectTurnedAway(page, api, 'QcInspector', '/admin/users')
   expect(api.calls.filter((call) => call.path.startsWith('/api/admin/users'))).toEqual([])
 })

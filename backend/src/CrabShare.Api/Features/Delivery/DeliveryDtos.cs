@@ -108,7 +108,7 @@ public sealed record AllocationResponse(string CrabCode, string OrderNo, string 
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason,
     decimal? WeightG, string? SlotCode, bool InBox = false);
 
-// ---------- Khiếu nại, đánh giá (BR-172 – BR-176) ----------
+// ---------- Khiếu nại (BR-172 – BR-175) ----------
 
 public sealed class CreateClaimRequest
 {
@@ -167,14 +167,6 @@ public sealed class ClaimListQuery : DatedSearchQuery
 /// <param name="Waiting">Số khiếu nại chờ Admin quyết định, tính trên cả hàng đợi.</param>
 /// <param name="Running">Số khiếu nại đang xử lý trong hạn, tính trên cả hàng đợi.</param>
 public sealed record ClaimPage(IReadOnlyList<ClaimResponse> Items, int Page, int PageSize, int Total, int Waiting, int Running, IReadOnlyList<StatusCount> Statuses);
-
-public sealed class RateOrderRequest
-{
-    [Range(1, 5)] public int Stars { get; set; }
-    [StringLength(1000)] public string? Comment { get; set; }
-}
-
-public sealed record OrderRatingResponse(string OrderNo, int Stars, string? Comment, DateTimeOffset CreatedAt);
 
 // ---------- Đơn bán trực tiếp cũ: chỉ còn Admin đối soát; không lập đơn mới ----------
 

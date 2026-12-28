@@ -86,8 +86,8 @@ public class OperatorReviewTests(OperatorDatabaseFixture fixture) : IClassFixtur
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/operators?status=Unknown")).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await admin.GetAsync("/api/admin/operators?page=0")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await owner.GetAsync("/api/admin/operators")).StatusCode);
-        var (reviewer, _) = await UserAsync(Roles.EvidenceReviewer);
-        Assert.Equal(HttpStatusCode.Forbidden, (await reviewer.GetAsync("/api/admin/operators")).StatusCode);
+        var (inspector, _) = await UserAsync(Roles.QcInspector);
+        Assert.Equal(HttpStatusCode.Forbidden, (await inspector.GetAsync("/api/admin/operators")).StatusCode);
     }
 
     [Theory]

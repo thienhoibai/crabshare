@@ -439,7 +439,6 @@ const PORTALS: { role: Role; home: string; menu: string; link: string }[] = [
   { role: 'OperatorMember', home: '/operator', menu: 'Menu Người nuôi', link: 'Lô của tôi' },
   { role: 'QcInspector', home: '/qc', menu: 'Menu Nhân viên kiểm phẩm', link: 'Cân và phân hạng' },
   { role: 'PlatformAdmin', home: '/admin', menu: 'Menu Quản trị nền tảng', link: 'Duyệt và tạo Lô' },
-  { role: 'EvidenceReviewer', home: '/admin/evidence', menu: 'Menu Quản trị nền tảng', link: 'Thẩm định bằng chứng' },
 ]
 
 for (const portal of PORTALS) {
@@ -471,15 +470,6 @@ for (const portal of PORTALS) {
     expect(api.calls.filter((c) => c.method === 'GET').every((c) => c.auth === `Bearer token-${portal.role}`)).toBe(true)
   })
 }
-
-test('Kiểm định bằng chứng chỉ thấy mục thẩm định, không thấy menu của Quản trị', async ({ page, api }) => {
-  noData(api)
-  await signIn(page, 'EvidenceReviewer')
-  await page.goto('/admin/evidence')
-  const menu = page.getByRole('navigation', { name: 'Menu Quản trị nền tảng' })
-  await expect(menu.getByRole('link', { name: 'Thẩm định bằng chứng' })).toBeVisible()
-  await expect(menu.getByRole('link')).toHaveCount(1)
-})
 
 test('thiếu email hoặc mật khẩu thì báo ngay, không gọi API', async ({ page, api }) => {
   await page.goto('/login')
@@ -650,7 +640,7 @@ const FOREIGN: { role: Role; path: string }[] = [
   { role: 'Investor', path: '/operator' },
   { role: 'OperatorMember', path: '/qc' },
   { role: 'QcInspector', path: '/customer' },
-  { role: 'PlatformAdmin', path: '/admin/evidence' },
+  { role: 'QcInspector', path: '/admin/evidence' },
 ]
 
 for (const { role, path } of FOREIGN) {

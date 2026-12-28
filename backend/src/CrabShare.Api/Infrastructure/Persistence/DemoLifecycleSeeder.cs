@@ -21,7 +21,7 @@ internal sealed class DemoLifecycleSeeder
 {
     public sealed record Buyer(AppUser User, CustomerAddress Address);
 
-    public sealed record People(AppUser Admin, AppUser Owner, AppUser Staff, IReadOnlyList<AppUser> Investors,
+    public sealed record People(AppUser Admin, AppUser Owner, IReadOnlyList<AppUser> Investors,
         IReadOnlyList<Buyer> Buyers, Operator Farm, PayoutAccount FarmPayout);
 
     private sealed record Cost(string Category, string Description, decimal Quantity, string Unit, decimal UnitPrice, byte? Tranche);
@@ -493,7 +493,7 @@ internal sealed class DemoLifecycleSeeder
                 Ph = outOfRange ? 8.8m : Round1(7.6 + rng.NextDouble() * 0.6),
                 FeedKg = Math.Round(feedMin + (decimal)rng.NextDouble() * (feedMax - feedMin), 3),
                 Note = outOfRange ? "pH cao sau mưa lớn, đã thay 20% nước" : null,
-                Source = "Manual", PlausibilityFlag = outOfRange ? "OutOfRange" : "Ok", RecordedBy = p.Staff.UserId,
+                Source = "Manual", PlausibilityFlag = outOfRange ? "OutOfRange" : "Ok", RecordedBy = p.Owner.UserId,
                 ReceivedAt = at, CreatedAt = at,
             });
         }
@@ -551,7 +551,7 @@ internal sealed class DemoLifecycleSeeder
             };
             var tag = new CrabTag
             {
-                CrabItem = crab, TagCode = tagCode, Status = "Active", PrintedAt = t.AddSeconds(5), PrintedBy = p.Staff.UserId,
+                CrabItem = crab, TagCode = tagCode, Status = "Active", PrintedAt = t.AddSeconds(5), PrintedBy = p.Owner.UserId,
                 ActivatedAt = t.AddSeconds(11), ActivationEvidence = photo,
             };
             db.Evidences.Add(photo);

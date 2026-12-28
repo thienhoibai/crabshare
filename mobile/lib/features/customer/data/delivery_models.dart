@@ -2,8 +2,8 @@ import '../../../core/api/json.dart';
 import '../../../core/capture/captured_photo.dart';
 import 'customer_models.dart';
 
-/// Model phần giao hàng và sau giao của khu khách hàng: chuyến giao, cân hai lần, nghiệm thu, hoá đơn, khiếu nại, đánh giá.
-/// Tên trường theo đúng JSON của backend (OrderDeliveriesResponse, ShipmentResponse, ClaimResponse, OrderRatingResponse).
+/// Model phần giao hàng và sau giao của khu khách hàng: chuyến giao, cân hai lần, nghiệm thu, hoá đơn, khiếu nại.
+/// Tên trường theo đúng JSON của backend (OrderDeliveriesResponse, ShipmentResponse, ClaimResponse).
 
 class ShipmentLine {
   const ShipmentLine({
@@ -296,14 +296,4 @@ class ClaimDraft {
   final double? affectedKg;
   final String description;
   final CapturedPhoto photo;
-}
-
-class OrderRating {
-  const OrderRating({required this.orderNo, required this.stars, required this.comment});
-  final String orderNo;
-  final int stars;
-  final String? comment;
-
-  factory OrderRating.fromJson(Json j) =>
-      OrderRating(orderNo: str(j, 'orderNo'), stars: intOf(j, 'stars'), comment: strOrNull(j, 'comment'));
 }

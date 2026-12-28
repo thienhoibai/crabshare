@@ -217,7 +217,6 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/claims/{claimNo}/customer-reply` |  | CustomerReplyRequest | ClaimResponse | Khách đồng ý thì chốt; không đồng ý thì chuyển Admin |
 | POST | `/api/claims/{claimNo}/respond` |  | RespondClaimRequest | ClaimResponse | Người nuôi chấp nhận hoặc từ chối trong hạn phản hồi |
 | POST | `/api/preorders/{orderNo}/claims` |  | { ShipmentNo?: string SpecCode?: string ClaimType?: string IssueType?: string AffectedCrabs?: number AffectedKg?: number Description?: string Photo?: IFormFile } [form] | ClaimResponse | Khách gửi khiếu nại hoặc trả hàng trong hạn đổi trả, kèm ảnh chụp trong app (BR-172) |
-| POST | `/api/preorders/{orderNo}/rating` |  | RateOrderRequest | OrderRatingResponse | Khách đánh giá đơn đã giao, mỗi đơn một lần (BR-176) |
 
 ## CollectiveDecisions
 
@@ -790,10 +789,10 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/goods-receipts/{receiptNo}/inspections` |  | IncomingInspectionRequest | InspectionResponse | Nhân viên kiểm phẩm kiểm từng con; con đạt được gắn mã cua nội bộ (BR-100, BR-101) |
 | POST | `/api/goods-receipts/{receiptNo}/operator-capture-weight` |  |  | IncomingWeightResponse | Người nuôi lấy số cân GradeAI ổn định cho phiếu kiểm từ xa |
 | POST | `/api/goods-receipts/{receiptNo}/remote-intake` |  | RemoteIntakeCrabRequest | InspectionResponse | Người nuôi ghi nhận từng con cua kiểm đầu vào từ xa (kèm ảnh cân/app và xếp hộp tạm PendingVerification) |
-| POST | `/api/goods-receipts/{receiptNo}/remote-review` |  | RemoteReceiptReviewRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa |
+| POST | `/api/goods-receipts/{receiptNo}/remote-review` |  | RemoteReceiptReviewRequest | GoodsReceiptResponse | Nhân viên kiểm phẩm được giao duyệt, yêu cầu chụp lại, yêu cầu kiểm thực địa, rút yêu cầu hoặc từ chối phiếu kiểm từ xa |
 | POST | `/api/goods-receipts/{receiptNo}/scale-evidence` |  | { file?: IFormFile } [form] | ScaleEvidenceUploadResponse | WF-04 V2 — QC tải ảnh chụp cân ngoài khi trạm GradeAI gặp sự cố |
-| POST | `/api/goods-receipts/{receiptNo}/submit-remote` |  | SubmitRemoteReceiptRequest | null | GoodsReceiptResponse | Người nuôi gửi phiếu kiểm đầu vào từ xa lên QC / Kiểm định viên duyệt theo SLA |
-| POST | `/api/goods-receipts/{receiptNo}/withdraw-flag` |  | AdminReceiptActionRequest | GoodsReceiptResponse | QC hoặc Kiểm định viên rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm |
+| POST | `/api/goods-receipts/{receiptNo}/submit-remote` |  | SubmitRemoteReceiptRequest | null | GoodsReceiptResponse | Người nuôi gửi phiếu kiểm đầu vào từ xa cho nhân viên kiểm phẩm duyệt theo SLA |
+| POST | `/api/goods-receipts/{receiptNo}/withdraw-flag` |  | AdminReceiptActionRequest | GoodsReceiptResponse | Nhân viên kiểm phẩm được giao rút yêu cầu chụp lại / kiểm thực địa kèm lý do khi bấm nhầm |
 | POST | `/api/procurement-orders/{poNo}/cases/supplement` |  | ProcurementSupplementRequest | number |  |
 | POST | `/api/procurement-orders/{poNo}/cases` |  | ProcurementCaseRequest | number |  |
 | POST | `/api/procurement-orders/{poNo}/close` |  | ReceiptCancelRequest | null | ProcurementOrderResponse | Huỷ đơn mua chưa nhận con nào hoặc chốt thiếu đơn đã nhận một phần để trả lại hạn mức đặt mua |

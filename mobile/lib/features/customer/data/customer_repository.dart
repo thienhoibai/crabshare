@@ -3,7 +3,7 @@ import 'package:dio/dio.dart';
 import '../../../core/api/json.dart';
 import 'customer_models.dart';
 
-/// Các lệnh gọi API của khu khách hàng: đơn đặt trước, đặt hàng mới, ngoài bán kính, chuyến giao, nghiệm thu, khiếu nại, đánh giá.
+/// Các lệnh gọi API của khu khách hàng: đơn đặt trước, đặt hàng mới, ngoài bán kính, chuyến giao, nghiệm thu, khiếu nại.
 abstract interface class CustomerRepository {
   Future<Paged<Preorder>> orders({int page = 1});
   Future<Preorder> order(String orderNo);
@@ -14,7 +14,6 @@ abstract interface class CustomerRepository {
   Future<Claim> createClaim(String orderNo, ClaimDraft draft);
   Future<Claim> claim(String claimNo);
   Future<Claim> replyClaim(String claimNo, {required bool agree});
-  Future<OrderRating> rate(String orderNo, {required int stars, String? comment});
   Future<List<OpenBatch>> openBatches();
 
   Future<PreorderBatchAvailability> preorderSetup(String batchCode) =>
@@ -119,21 +118,6 @@ class ApiCustomerRepository implements CustomerRepository {
           data: {'agree': agree},
         ),
       );
-
-  @override
-  Future<OrderRating> rate(
-    String orderNo, {
-    required int stars,
-    String? comment,
-  }) async {
-    final text = comment?.trim() ?? '';
-    return OrderRating.fromJson(
-      await dio.postJson(
-        '/api/preorders/${_enc(orderNo)}/rating',
-        data: {'stars': stars, 'comment': text.isEmpty ? null : text},
-      ),
-    );
-  }
 
   @override
   Future<List<OpenBatch>> openBatches() async {

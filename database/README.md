@@ -46,7 +46,7 @@ V035 bỏ các bảng thế hệ đầu mà không dịch vụ nào còn đọc 
 | `payment_record` | payment_request, payment_instruction, provider_transaction, payment_application, disbursement_tranche | Request, Instruction, Transaction, Application, Disbursement | Instruction (mã gửi cổng thanh toán là `CHI` + id) |
 | `contract_record` | investment_contract, contract_template, contract_signature, risk_disclosure, risk_acknowledgement, offtake_commitment | Contract, Template, Signature, RiskDisclosure, RiskAcknowledgement, Offtake | Contract |
 | `evidence_record` | evidence, evidence_detection, evidence_review, capture_request | Evidence, Detection, Review, CaptureRequest | Evidence |
-| `sales_record` | sales_order_line, claim, order_rating, revenue_line | Line, Claim, Rating, Revenue | Line |
+| `sales_record` | sales_order_line, claim, order_rating, revenue_line | Line, Claim, Revenue, DeliveryQuote | Line |
 | `settlement_record` | settlement, settlement_line, settlement_feedback | Settlement, Line, Feedback | Settlement |
 | `offer_record` | product_specification, offer | Specification, Offer | Specification |
 | `care_record` | production_log, alert | Log, Alert | Alert (ghi chú xử lý cảnh báo tra theo id) |
@@ -90,7 +90,7 @@ dotnet run --project backend/tools/CrabShare.DbMigrator -- --reset
 
 rồi chạy API (F5). Mốc thời gian tính lùi từ lúc seed nên dữ liệu luôn "đang diễn ra"; số liệu cố định giữa các lần seed.
 
-**Tài khoản** (mật khẩu chung: hằng `DemoPassword` trong `DevDataSeeder.cs`): `admin`, `reviewer`, `operator` (chủ hộ nuôi), `staff`, `investor1`–`investor4` (đã Verified, đã xác nhận bản công bố rủi ro RD-2026-01, có tài khoản nhận tiền), `customer` (có địa chỉ giao hàng). Email dạng `<tên>@crabshare.local`.
+**Tài khoản** (mật khẩu chung: hằng `DemoPassword` trong `DevDataSeeder.cs`): `admin`, `operator` (chủ hộ nuôi), `investor1`–`investor4` (đã Verified, đã xác nhận bản công bố rủi ro RD-2026-01, có tài khoản nhận tiền), `customer` (có địa chỉ giao hàng). Email dạng `<tên>@crabshare.local`.
 
 **Người nuôi:** HTX Nuôi cua Năm Căn (Approved, sức chứa 2.000) — 1.700 hộp `0001`–`1700`, tài khoản nhận tiền VCB.
 
@@ -117,7 +117,7 @@ powershell -ExecutionPolicy Bypass -File backend/scripts/seed-evidence-demo.ps1
 
 Script thêm lô `[DEMO CS-44]` mã `CS44-DEMO-01` ở trạng thái `InProduction`
 và gán ba hộp `0014`, `0015`, `0016` thành `Occupied` cho hộ nuôi demo.
-Tài khoản `operator@crabshare.local` và `staff@crabshare.local` đều chọn được
+Tài khoản `operator@crabshare.local` chọn được
 các hộp này trên màn Chụp bằng chứng. Chạy lại không nhân đôi dữ liệu; script
 không thay allocation của lô khác và không đặt lại lô đã đổi trạng thái.
 Chỉ chạy trên LocalDB `CrabShareDev`; đây là fixture để thử upload, không phải

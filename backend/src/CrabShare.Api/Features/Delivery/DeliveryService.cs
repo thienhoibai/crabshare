@@ -370,7 +370,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             acceptance.Status = "Pending";
             // Cột bắt buộc có người ghi: hệ thống chốt thay thì đứng tên chủ trại, còn review.ReplyBy để trống để biết là tự động.
             acceptance.OperatorRecordedBy = auto
-                ? await db.OperatorMembers.Where(m => m.OperatorId == batch.OperatorId).OrderBy(m => m.MemberRole == "Owner" ? 0 : 1).ThenBy(m => m.UserId).Select(m => m.UserId).FirstAsync(ct)
+                ? await db.OperatorMembers.Where(m => m.OperatorId == batch.OperatorId).OrderBy(m => m.UserId).Select(m => m.UserId).FirstAsync(ct)
                 : me.UserId;
             acceptance.OperatorRecordedAt = acceptance.UpdatedAt = now;
             shipment.UpdatedAt = now;

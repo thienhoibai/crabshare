@@ -86,7 +86,6 @@ export function IdNumberField({ value, onChange, hint }: { value: string; onChan
 /** Vai trò đăng nhập của tài khoản (app_user_role), khác với vai trò đối tác. */
 const USER_ROLES: Record<string, [string, Tone]> = {
   PlatformAdmin: ['Quản trị', 'danger'],
-  EvidenceReviewer: ['Thẩm định bằng chứng', 'info'],
   OperatorMember: ['Người nuôi', 'ok'],
   QcInspector: ['Nhân viên kiểm phẩm', 'warn'],
   Investor: ['Nhà đầu tư', 'gold'],
@@ -95,7 +94,7 @@ const USER_ROLES: Record<string, [string, Tone]> = {
 export const userRoleLabel = (code: string) => USER_ROLES[code]?.[0] ?? code
 export const UserRoleBadge = ({ code }: { code: string }) => <OpBadge tone={USER_ROLES[code]?.[1] ?? 'mute'}>{userRoleLabel(code)}</OpBadge>
 /** Các vai trò mà GET /api/admin/users nhận ở bộ lọc role. */
-export const USER_ROLE_FILTERS = ['Investor', 'Customer', 'OperatorMember', 'PlatformAdmin', 'EvidenceReviewer'].map((value) => ({ value, label: userRoleLabel(value) }))
+export const USER_ROLE_FILTERS = ['Investor', 'Customer', 'OperatorMember', 'PlatformAdmin'].map((value) => ({ value, label: userRoleLabel(value) }))
 
 const KYC_TYPES: Record<string, string> = {
   OtpDeclaration: 'Khai báo và OTP',

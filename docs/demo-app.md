@@ -50,7 +50,7 @@ Demo accounts use the team's seeded password `CrabShare@2026` (demo data only):
 | B / investor | `investor1@crabshare.local` | Login, real KYC/portfolio, account/payout view, logout and restore session |
 | Either / public trace | No login required | Real activated tag from CS-71/74/82, scan camera → matching trace record; unknown tag must not show a fabricated success |
 
-Admin `admin@crabshare.local` and reviewer `reviewer@crabshare.local` belong to web acceptance. Do not count their unsupported mobile-role page as a login failure.
+Admin `admin@crabshare.local` belongs to web acceptance. Do not count its unsupported mobile-role page as a login failure.
 
 ## Acceptance limits
 
