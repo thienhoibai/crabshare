@@ -43,7 +43,7 @@ function DebtPayment({ s, batchCode }: { s: ShipmentResponse; batchCode: string 
   )
 }
 
-export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode, specName }: { s: ShipmentResponse; prepaid?: boolean; promisedAt?: string | null; credit: number; batchCode: string; specName: (code: string) => string }) {
+export function ShipmentCard({ s, prepaid = false, farmLate = false, promisedAt, credit, batchCode, specName }: { s: ShipmentResponse; prepaid?: boolean; farmLate?: boolean; promisedAt?: string | null; credit: number; batchCode: string; specName: (code: string) => string }) {
   const [dialog, setDialog] = useState<'confirm' | 'refuse' | 'fault' | null>(null)
   const [reason, setReason] = useState('')
   const base = `/api/shipments/${encodeURIComponent(s.shipmentNo)}/acceptance`
@@ -136,7 +136,7 @@ export function ShipmentCard({ s, prepaid = false, promisedAt, credit, batchCode
             <div className="shipment-receipt-buttons">
               {(stage === 'transit' || stage === 'accept') && !record && <OpBtn variant="ghost" sm onClick={() => setRecord(true)}>{stage === 'accept' ? 'Số cân không đúng, tôi nhập lại' : 'Xe đã tới, nhập số cân'}</OpBtn>}
               {!returnDenied && (s.arrivedAt || record || review) && <OpBtn variant="ghost" sm onClick={() => open('fault')}>Trả cả chuyến vì lỗi của trại</OpBtn>}
-              {!prepaid && (!review || returnDenied) && <OpBtn variant="ghost" sm onClick={() => open('refuse')}>{returnDenied ? 'Không nhận hàng, chịu mất cọc' : 'Từ chối nhận vì đổi kế hoạch'}</OpBtn>}
+              {!prepaid && !farmLate && (!review || returnDenied) && <OpBtn variant="ghost" sm onClick={() => open('refuse')}>{returnDenied ? 'Không nhận hàng, chịu mất cọc' : 'Từ chối nhận vì đổi kế hoạch'}</OpBtn>}
               {stage === 'accept' && <OpBtn onClick={() => open('confirm')}><PackageCheck size={17} /> Xác nhận nghiệm thu</OpBtn>}
             </div>
           )}

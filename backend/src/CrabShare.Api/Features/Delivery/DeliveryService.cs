@@ -24,6 +24,7 @@ namespace CrabShare.Api.Features.Delivery;
 /// </summary>
 public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, TimeProvider clock, IAuditLog audit, BatchAccess access,
     AllocationService allocations, SalesLedger ledger, PaymentRequestService payments, PlatformParameters parameters,
+    CrabShare.Api.Features.Evidence.EvidenceImageProcessor images, CrabShare.Api.Infrastructure.Storage.IFileStorage files,
     IWorkflowEmailNotifier? emailNotifier = null, AlertService? alerts = null)
 {
     // ---------- Người nuôi: đợt giao, chuyến giao ----------
@@ -48,7 +49,9 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             .ToDictionaryAsync(s => s.TrancheId, ct);
         var byOrder = orders.ToDictionary(o => o.OrderId);
         var window = await WholesaleReceiveWindowAsync(clock.GetUtcNow(), ct);
-        var maxEarly = await MaxEarlyDispatchAsync(clock.GetUtcNow(), ct);
+        var now = clock.GetUtcNow();
+        var maxEarly = await MaxEarlyDispatchAsync(now, ct);
+        var grace = await DeliveryLateness.GraceAsync(parameters, now, ct);
         return tranches.Select(t =>
         {
             var o = byOrder[t.OrderId];
@@ -60,8 +63,10 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     var c = counts.FirstOrDefault(x => x.TrancheId == t.DeliveryRecordId && x.LineId == l.LineId);
                     return new TrancheLineStatus(l.LineId, Wholesale.LineCode(lines[l.LineId].Spec.SpecCode, lines[l.LineId].MinGradeCode), l.ConvertedCrabs, c?.Count ?? 0, c?.Subs ?? 0, lines[l.LineId].PricePerKg);
                 }).ToList(), ship?.ShipmentNo, ship?.Status, o.PlacedAt, o.DeliveryDistanceKm, DeliveryRange.RadiusOf(batch),
-                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<CrabShare.Api.Features.Sales.DeliveryBasis>(o.DeliveryBasisJson),
-                wholesale ? window.OpenHour : null, wholesale ? window.CloseHour : null, wholesale ? window.MinuteStep : null, ship?.ArrivedAt, AppointmentOf(t) - maxEarly);
+                o.OutsideRadius, o.DeliveryTerms, (long?)t.DeliveryFee, (long?)o.DeliveryFeeTotal, (long)(o.EstimatedValue ?? o.TotalAmount), (long?)o.DepositAmount, t.PromisedAt, DeliveryLateness.OpenProposal(t, now), t.ScheduleReason, t.ScheduleVersion, o.BackupRecipientPhone, o.DeliveryBasisJson == null ? null : System.Text.Json.JsonSerializer.Deserialize<CrabShare.Api.Features.Sales.DeliveryBasis>(o.DeliveryBasisJson),
+                wholesale ? window.OpenHour : null, wholesale ? window.CloseHour : null, wholesale ? window.MinuteStep : null, ship?.ArrivedAt, AppointmentOf(t) - maxEarly,
+                t.CancelRequestedAt, DeliveryLateness.NeedsConfirmation(t, o, batch), DeliveryLateness.LateFrom(t, o, batch, grace),
+                DeliveryLateness.IsFirstTime(t, now) ? t.ScheduleReplyDueAt : null);
         }).ToList();
     }
 
@@ -77,8 +82,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             await audit.LockAsync(ct);
             var (tranche, order, batch) = await LoadTrancheAsync(trancheId, ct);
             await access.RequireOperatorAsync(batch, ct);
-            if (tranche.ProposedAt != null)
-                throw new ConflictException("delivery.schedule_pending", "Chờ người mua trả lời đề nghị đổi lịch.");
+            KeepAppointment(tranche, "Chờ người mua trả lời đề nghị đổi lịch.");
             if (!OrderStatus.Allocatable.Contains(order.Status))
                 throw new BusinessRuleException("delivery.order_not_open", "Đơn chưa xác nhận hoặc đã kết thúc.");
             if (tranche.Status is not ("Planned" or "Allocated"))
@@ -106,6 +110,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                 Lines = tl.Select(l => new ShipmentLine { LineId = l.LineId, PricePerKg = prices[l.LineId] }).ToList(),
             };
             db.Shipments.Add(shipment);
+            // Lập chuyến theo giờ đang hẹn cũng là chốt lại giờ giao sau phân hạng.
+            if (batch.SellingStartedAt != null) tranche.ScheduleConfirmedAt ??= now;
             order.TraceCode ??= Codes.New("QR", 10);
             order.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
@@ -115,35 +121,6 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
         if (emailNotifier != null)
             await emailNotifier.NotifyShipmentPlannedAsync(notice.CustomerId, notice.OrderNo, notice.Seq, notice.deadline, ct);
         return await ShipmentAsync(notice.ShipmentNo, ct);
-    }
-
-    /// <summary>Thiếu cua cho cả đợt: huỷ đợt, nhả phân bổ; đợt cuối thì chốt đơn và hoàn phần cọc chưa dùng (BR-160).</summary>
-    public async Task<OrderDeliveriesResponse> CancelTrancheAsync(long trancheId, CancelTrancheRequest req, CancellationToken ct)
-    {
-        BatchService.Validate(req);
-        var orderNo = await db.InTransactionAsync(async () =>
-        {
-            await audit.LockAsync(ct);
-            var (tranche, order, batch) = await LoadTrancheAsync(trancheId, ct);
-            await access.RequireOperatorAsync(batch, ct);
-            if (tranche.Status is not ("Planned" or "Allocated"))
-                throw new BusinessRuleException("delivery.tranche_not_open", "Chỉ huỷ được đợt chưa xuất.");
-            if (await db.ShortageResponses.AnyAsync(s => s.TrancheId == trancheId && s.Status == "Pending", ct))
-                throw new ConflictException("delivery.shortage_response_pending", "Đợt đang chờ nhà đầu tư phản hồi thiếu size (24 giờ), không thể huỷ thủ công.");
-            if (await db.Shipments.AnyAsync(s => s.TrancheId == trancheId && s.Status == "Scheduled", ct))
-                await db.Shipments.Where(s => s.TrancheId == trancheId && s.Status == "Scheduled")
-                    .ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, "Cancelled"), ct);
-            foreach (var a in await db.InventoryAllocations.Where(a => a.TrancheId == trancheId && a.ReleasedAt == null).ToListAsync(ct))
-                await allocations.ReleaseAsync(a, $"Huỷ đợt giao: {req.Reason.Trim()}", ct);
-            var now = clock.GetUtcNow();
-            tranche.Status = "Cancelled";
-            tranche.UpdatedAt = now;
-            await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("delivery_tranche", trancheId, "cancel_shortage", null, new { order.OrderNo, tranche.Seq, reason = req.Reason.Trim() }, ct);
-            await ledger.FinalizeIfDoneAsync(order, now, ct);
-            return order.OrderNo;
-        }, ct, IsolationLevel.Serializable);
-        return await OrderDeliveriesAsync(orderNo, ct);
     }
 
     /// <summary>Cân lần một khi xuất (BR-164): số con xuất của từng dòng bằng số con đã phân bổ; đơn chuyển Delivering ở đợt đầu.</summary>
@@ -157,8 +134,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
             await access.RequireOperatorAsync(batch, ct);
             var tranche = await db.DeliveryTranches.SingleAsync(t => t.DeliveryRecordId == shipment.TrancheId, ct);
-            if (tranche.ProposedAt != null)
-                throw new ConflictException("delivery.schedule_pending", "Chờ người mua xác nhận lịch giao.");
+            KeepAppointment(tranche, "Chờ người mua xác nhận lịch giao.");
             if (await db.ShortageResponses.AnyAsync(s => s.TrancheId == shipment.TrancheId && s.Status == "Pending", ct))
                 throw new ConflictException("delivery.shortage_response_pending", "Đợt đang chờ nhà đầu tư phản hồi thiếu size (24 giờ), chưa thể xuất chuyến.");
             if (shipment.Status != "Scheduled")
@@ -236,6 +212,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             shipment.DispatchedAt = shipment.UpdatedAt = now;
             if (req.TransportCondition is { } condition) shipment.TransportCondition = condition.Trim();
             tranche.Status = "Dispatched";
+            tranche.CancelRequestedAt = null;
             tranche.UpdatedAt = now;
             var previous = order.Status;
             if (order.Status == PreorderStatus.Confirmed)
@@ -256,9 +233,13 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
         return await ShipmentAsync(shipmentNo, ct);
     }
 
-    /// <summary>Trại tự giao: xe tới điểm hẹn thì người nuôi báo cho khách ra nhận, từ lúc này mới cân lần hai được. Bấm lại không đổi giờ đã ghi.</summary>
-    public async Task<ShipmentResponse> ArriveAsync(string shipmentNo, CancellationToken ct)
+    /// <summary>
+    /// Trại tự giao: xe tới điểm hẹn thì người nuôi báo cho khách ra nhận, từ lúc này mới cân lần hai được. Bấm lại không đổi giờ đã ghi.
+    /// Ảnh tại điểm hẹn là căn cứ trại đã tới: chưa có ảnh (app cũ) thì khách vẫn huỷ đợt vì trễ được.
+    /// </summary>
+    public async Task<ShipmentResponse> ArriveAsync(string shipmentNo, IFormFile? photo, CancellationToken ct)
     {
+        var uri = photo is null ? null : await SaveShipmentPhotoAsync(shipmentNo, photo, "arrival", ct);
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
@@ -266,10 +247,12 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             await access.RequireOperatorAsync(batch, ct);
             if (shipment.Status != "Dispatched")
                 throw new BusinessRuleException("delivery.not_dispatched", "Chuyến giao chưa xuất hoặc đã nghiệm thu.");
-            if (shipment.ArrivedAt is not null) return;
-            shipment.ArrivedAt = shipment.UpdatedAt = clock.GetUtcNow();
+            if (shipment.ArrivedAt is not null && (uri is null || shipment.ArrivalPhotoUri is not null)) return;
+            shipment.ArrivedAt ??= clock.GetUtcNow();
+            shipment.ArrivalPhotoUri ??= uri;
+            shipment.UpdatedAt = clock.GetUtcNow();
             await db.SaveChangesAsync(ct);
-            await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "arrive", null, new { shipment.ArrivedAt }, ct);
+            await audit.WriteAsync("shipment", shipment.DeliveryRecordId, "arrive", null, new { shipment.ArrivedAt, shipment.ArrivalPhotoUri }, ct);
         }, ct, IsolationLevel.Serializable);
         return await ShipmentAsync(shipmentNo, ct);
     }
@@ -645,6 +628,7 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             // Quản trị viên đã kết luận trại không có lỗi thì khách vẫn được bỏ hàng, nhưng mất cọc.
             if (await db.ShipmentAgreements.AnyAsync(r => r.ShipmentId == shipment.DeliveryRecordId && r.Stage == "Receipt" && r.Status != "ReturnDenied", ct))
                 throw new ConflictException("delivery.has_review", "Đợt này có biên bản nhận hàng; xử lý trong biên bản để bảo toàn cọc.");
+            await DeliveryLateness.RequireNotLateAsync(db, parameters, order, shipment.TrancheId, clock.GetUtcNow(), ct);
             var now = clock.GetUtcNow();
             var acceptance = await db.DeliveryAcceptances.SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct);
             if (acceptance is not null) { acceptance.Status = "Refused"; acceptance.UpdatedAt = now; }
@@ -750,6 +734,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
             : [];
         long? depositShare = s.Status is "Scheduled" or "Dispatched" && a?.Status != "Confirmed" && !order.IsPrepaidResale
             ? (long)await TrancheDepositShareAsync(order, s.TrancheId, Math.Max(0, await ledger.DepositCreditAsync(order, ct)), ct) : null;
+        var returnBy = unresolved.Count == 0 ? (DateTimeOffset?)null
+            : s.UpdatedAt.AddHours((double)await parameters.GetOrDefaultAsync(ParamKeys.CrabReturnConfirmHours, 12m, s.UpdatedAt, ct));
         return new ShipmentResponse(s.ShipmentNo, order.OrderNo, seq, s.Status, s.ScheduledAt, s.DispatchedAt, s.DeliveredAt, s.ReturnWindowEndsAt,
             s.TransportCondition,
             s.Lines.OrderBy(l => l.LineId).Select(l => new ShipmentLineResponse(l.LineId, specs.GetValueOrDefault(l.LineId, ""), l.PricePerKg, l.DispatchedCrabs,
@@ -766,7 +752,8 @@ public sealed partial class DeliveryService(AppDbContext db, ICurrentUser me, Ti
                     ? await SalesLedger.AcceptsDebtAsync(db, order.BatchId, ct) : null,
                 await Settlement.SettlementService.OffsetOfAsync(db, a, order, ct)),
             balance, order.TraceCode, described, unresolved,
-            await parameters.GetOrDefaultAsync(ParamKeys.TransportLossAlertPct, 5m, clock.GetUtcNow(), ct), s.ArrivedAt, depositShare);
+            await parameters.GetOrDefaultAsync(ParamKeys.TransportLossAlertPct, 5m, clock.GetUtcNow(), ct), s.ArrivedAt, depositShare,
+            s.ArrivalPhotoUri != null, s.ReturnPhotoUri != null, returnBy, order.Status == PreorderStatus.Forfeited);
     }
 
     internal async Task<BalancePaymentResponse> PaymentAsync(PaymentRequest request, CancellationToken ct)

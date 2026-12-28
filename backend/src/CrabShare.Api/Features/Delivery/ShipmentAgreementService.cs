@@ -77,7 +77,7 @@ public sealed partial class DeliveryService
         if (totalKg > 0) ratios.Add(missingKg / totalKg);
         if (totalCount > 0) ratios.Add(missingCount / totalCount);
         return new(ratios.Count == 1 ? ratios[0] * 100 : null, value,
-            ratios.Count > 0 && ratios.All(x => x >= 0.25m));
+            ratios.Count > 0 && ratios.All(x => x >= CancelShortageRatio));
     }
 
     public async Task<ShipmentResponse> SubmitBuyerReceiptAsync(string shipmentNo, BuyerReceiptRequest req, CancellationToken ct)

@@ -9,7 +9,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { ArrowLeft } from '../../shared/ui/icons'
 import type { CancelPreorderRequest, ExploreBatchResponse, PreorderResponse, ShortageResponseDto, SplitTranchesRequest } from '../../shared/api/api.gen'
 import {
-  Field, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
+  Field, Input, Money, OpAside, OpBack, OpBadge, OpBtn, OpConfirm, OpError, OpFacts, OpFlow, OpHeading, OpKv, OpLoading, OpNote, OpPanel, OpSkeleton, OpTable, OpTabs, PageTransition, StatusBadge, TextArea,
   formatDate, formatDateTime, formatVnd, useGet, useSend, type Fact, type FlowStep, type TabItem,
 } from '../../shared/ui/console'
 import { useSpecName } from '../../shared/api/useSizeName'
@@ -126,11 +126,61 @@ function ShortageAlertCard({ orderNo, shortage: s, onDone }: { orderNo: string; 
   )
 }
 
+/** Trại trễ hẹn: khách huỷ đợt này và nhận lại đủ cọc, không phải đường "đổi ý mất cọc". */
+function LateDelivery({ tranche: t }: { tranche: PreorderResponse['tranches'][number] }) {
+  const [open, setOpen] = useState(false)
+  const cancel = useSend<unknown, void>('post', `/api/delivery-tranches/${t.trancheId}/late-cancel`, { success: 'Đã huỷ đợt giao. Tiền cọc của đợt đang chờ hoàn.', quietError: true, onSuccess: () => setOpen(false) })
+  if (!t.canCancelLate) return null
+  return <OpNote tone="danger">
+    <strong>Trại trễ hẹn đợt {t.seq}. </strong>Trại hẹn giao lúc {formatDateTime(t.promisedAt)} nhưng chưa tới. Bạn có thể chờ thêm, hoặc huỷ đợt này và nhận lại đủ cọc của đợt.
+    <div className="op-inline" style={{ marginTop: 8 }}><OpBtn sm variant="danger" onClick={() => { cancel.reset(); setOpen(true) }}>Huỷ vì trại trễ, nhận lại cọc</OpBtn></div>
+    {open && <OpConfirm title={`Huỷ đợt ${t.seq} vì trại trễ hẹn`} confirmLabel="Huỷ đợt, nhận lại cọc" variant="danger" pending={cancel.isPending} error={cancel.error} onConfirm={() => cancel.mutate()} onClose={() => setOpen(false)}>
+      <OpNote tone="info">Đây là lỗi của trại nên bạn không mất cọc. Chỉ đợt {t.seq} bị huỷ, các đợt khác (nếu có) vẫn giao như đã hẹn. Sau khi huỷ thì không khôi phục lại được.</OpNote>
+    </OpConfirm>}
+  </OpNote>
+}
+
+/** Các mốc giờ nhận hàng trong ngày, máy chủ kiểm lại khung giờ. */
+const RECEIVE_TIMES = Array.from({ length: 27 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
+
+/** Giờ chốt lại sau thu hoạch: nhà đầu tư đồng ý hoặc chọn giờ khác. Không phải trại trễ hẹn nên không có nút huỷ nhận lại cọc. */
+function HarvestTime({ tranche: t }: { tranche: PreorderResponse['tranches'][number] }) {
+  const [open, setOpen] = useState(false)
+  const [day, setDay] = useState('')
+  const [time, setTime] = useState('')
+  const reply = useSend<void, { accept: boolean; version: string; chosenAt?: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule/reply`,
+    { success: 'Đã chốt giờ nhận và báo cho trại.', quietError: true, onSuccess: () => setOpen(false) })
+  if (!t.proposedAt || !t.scheduleVersion || !t.scheduleReplyDueAt) return null
+  const version = t.scheduleVersion
+  const localDay = (at: number) => new Date(at + 7 * 3600_000).toISOString().slice(0, 10)
+  const from = Date.parse(t.proposedAt)
+  return <OpNote tone="warn">
+    <strong>Trại đề nghị giao đợt {t.seq} lúc {formatDateTime(t.proposedAt)}. </strong>
+    Giờ cũ được hẹn từ lúc góp vốn, khi chưa biết ngày thu hoạch. Nay cua đã thu hoạch xong nên cần chốt lại giờ. Bạn trả lời trước {formatDateTime(t.scheduleReplyDueAt)}; không trả lời thì trại giao theo giờ này.
+    <div className="op-inline" style={{ marginTop: 8 }}>
+      <OpBtn sm disabled={reply.isPending} onClick={() => reply.mutate({ accept: true, version })}>Đồng ý giờ này</OpBtn>
+      <OpBtn sm variant="ghost" disabled={reply.isPending} onClick={() => { reply.reset(); setOpen(true) }}>Chọn giờ khác</OpBtn>
+    </div>
+    {open && <OpConfirm title={`Chọn giờ nhận đợt ${t.seq}`} confirmLabel="Chốt giờ này" pending={reply.isPending} error={reply.error} disabled={!day || !time}
+      onConfirm={() => reply.mutate({ accept: false, version, chosenAt: `${day}T${time}:00+07:00` })} onClose={() => setOpen(false)}>
+      <p>Bạn chọn được một lần, trong vòng 48 giờ kể từ {formatDateTime(t.proposedAt)}. Trại sẽ giao theo giờ bạn chọn.</p>
+      <div className="op-form__row">
+        <Field name="chosenAt" label="Ngày nhận" required><Input type="date" min={localDay(from)} max={localDay(from + 48 * 3600_000)} value={day} onChange={(e) => setDay(e.target.value)} /></Field>
+        <Field label="Giờ nhận" required><select className="op-input" aria-label="Giờ nhận" value={time} onChange={(e) => setTime(e.target.value)}>
+          <option value="">Chọn giờ</option>{RECEIVE_TIMES.map((x) => <option key={x} value={x}>{x}</option>)}
+        </select></Field>
+      </div>
+      <p className="rd-muted">Nếu không muốn nhận cua nữa, bạn dùng nút Huỷ đơn. Khi đó bạn mất cọc.</p>
+    </OpConfirm>}
+  </OpNote>
+}
+
 function ScheduleDecision({ tranche: t, orderNo }: { tranche: PreorderResponse['tranches'][number]; orderNo: string }) {
   const reply = useSend<void, { accept: boolean; version: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule/reply`, { success: 'Đã ghi nhận lựa chọn lịch giao.' })
   if (!t.proposedAt || !t.scheduleVersion) return t.scheduleRefund != null ? <div>
     Cọc đã lập lệnh hoàn · {formatVnd(t.scheduleRefund)} {inInvestorPortal() && <ReplacementOptions tranche={t} orderNo={orderNo} />}
   </div> : null
+  if (t.scheduleReplyDueAt) return <div>Trại đề nghị {formatDateTime(t.proposedAt)}, chờ bạn trả lời ở đầu trang</div>
   const late = Date.parse(t.proposedAt) > Date.parse(t.promisedAt!)
   return <div><p>Trại đề nghị {formatDateTime(t.proposedAt)} · {t.scheduleReason}</p>
     <OpBtn sm disabled={reply.isPending} onClick={() => reply.mutate({ accept: true, version: t.scheduleVersion! })}>Đồng ý lịch mới</OpBtn>
@@ -250,6 +300,8 @@ export default function OrderDetailPage() {
       {d?.batchHasNoStock && (o.status === 'Confirmed' || o.status === 'Delivering') && (
         <OpNote tone="info">Trại hết cua để giao. Trại xử lý xong các đợt thì phần cọc chưa dùng được hoàn lại.</OpNote>
       )}
+      {o.tranches.map((t) => <LateDelivery key={t.trancheId} tranche={t} />)}
+      {o.tranches.map((t) => <HarvestTime key={t.trancheId} tranche={t} />)}
       {(shortages.data ?? []).map((s) => (
         <ShortageAlertCard key={s.shortageId} orderNo={o.orderNo} shortage={s} onDone={() => { void shortages.refetch(); void order.refetch(); void deliveries.refetch() }} />
       ))}
@@ -274,7 +326,7 @@ export default function OrderDetailPage() {
           )}
           {deliveries.isPending ? <OpSkeleton variant="panel" rows={3} />
             : deliveries.isError ? <OpError error={deliveries.error} onRetry={() => void deliveries.refetch()} />
-              : todo.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+              : todo.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} farmLate={o.tranches.some(t => t.seq === s.trancheSeq && t.canCancelLate)} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
           <OpFacts items={facts} />
 
@@ -315,7 +367,7 @@ export default function OrderDetailPage() {
               </>
             )}
 
-            {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} credit={credit} batchCode={o.batchCode} specName={specName} />)}
+            {tab === 'ship' && others.map((s) => <ShipmentCard prepaid={o.isPrepaidResale} key={s.shipmentNo} s={s} promisedAt={o.tranches.find(t => t.seq === s.trancheSeq)?.promisedAt} farmLate={o.tranches.some(t => t.seq === s.trancheSeq && t.canCancelLate)} credit={credit} batchCode={o.batchCode} specName={specName} />)}
 
             {tab === 'invoice' && d && (
               <div id="invoices" style={{ scrollMarginTop: 90 }}>
@@ -350,7 +402,7 @@ export default function OrderDetailPage() {
           <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem <LotName code={o.batchCode} /></a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
-            <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>
+            {!o.tranches.some((t) => t.canCancelLate) && <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>}
           </>}
         </OpAside>
       </div>

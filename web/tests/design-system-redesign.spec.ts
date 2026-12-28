@@ -168,6 +168,8 @@ function mockAllProfileEndpoints(api: Api, role: Role) {
     } satisfies AdminDashboardResponse)
     api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', [])
+    api.get('/api/admin/tranche-cancellations', [])
+    api.get('/api/admin/crab-returns', [])
     api.get('/api/auth/profile', accountProfileFor('PlatformAdmin', {
       adminSummary: {
         grantedAt: daysFromNow(-120),

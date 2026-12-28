@@ -614,3 +614,49 @@ test.describe('/customer/orders/:orderNo', () => {
     await expect(issue.locator('option', { hasText: 'Cua yếu' })).toHaveCount(0)
   })
 })
+
+test('giờ chốt lại sau thu hoạch: nhà đầu tư chọn giờ khác, không có nút huỷ lấy lại cọc', async ({ page, api }) => {
+  mockCustomer(api)
+  const base = { ...orderDelivering, status: 'Confirmed' as const }
+  const proposedAt = daysFromNow(2), first = base.tranches[0]
+  let order: PreorderResponse = { ...base, tranches: [{ ...first, status: 'Allocated', proposedAt, scheduleVersion: '7d1c1f0e-0000-4000-8000-000000000001', scheduleReason: 'Thu hoạch muộn', scheduleReplyDueAt: daysFromNow(1) }] }
+  const path = `/api/delivery-tranches/${first.trancheId}/schedule/reply`
+  api.get(`/api/preorders/${base.orderNo}`, () => order)
+  api.get(`/api/preorders/${base.orderNo}/deliveries`, { ...deliveriesToAccept, status: 'Confirmed', shipments: [] })
+  api.post(path, () => { order = { ...order, tranches: [{ ...first, status: 'Allocated' }] }; return null })
+  await signIn(page, 'Customer')
+  await page.goto(`/customer/orders/${base.orderNo}`)
+  await expect(page.getByText('không trả lời thì trại giao theo giờ này')).toBeVisible()
+  await expect(page.getByRole('button', { name: /nhận lại cọc/ })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Chọn giờ khác' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Chọn giờ nhận đợt 1' })
+  const confirm = dialog.getByRole('button', { name: 'Chốt giờ này' })
+  await expect(confirm).toBeDisabled()
+  const day = new Date(Date.parse(proposedAt) + 31 * 3600_000).toISOString().slice(0, 10)
+  await dialog.locator('input[type=date]').fill(day)
+  await dialog.getByLabel('Giờ nhận').selectOption('09:30')
+  await confirm.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Đã chốt giờ nhận và báo cho trại.' })).toBeVisible()
+  expect(api.sent('POST', path).map((c) => c.body)).toEqual([{ accept: false, version: '7d1c1f0e-0000-4000-8000-000000000001', chosenAt: `${day}T09:30:00+07:00` }])
+})
+
+test('trại trễ hẹn: khách huỷ đợt nhận lại cọc, không còn nút huỷ đơn mất cọc', async ({ page, api }) => {
+  mockCustomer(api)
+  const base = { ...orderDelivering, status: 'Confirmed' as const }
+  let order: PreorderResponse = { ...base, tranches: base.tranches.map((t, i) => ({ ...t, status: 'Allocated', canCancelLate: i === 0 })) }
+  const late = `/api/delivery-tranches/${base.tranches[0].trancheId}/late-cancel`
+  api.get(`/api/preorders/${base.orderNo}`, () => order)
+  api.get(`/api/preorders/${base.orderNo}/deliveries`, { ...deliveriesToAccept, status: 'Confirmed', shipments: [] })
+  api.post(late, () => (order = { ...order, tranches: order.tranches.map((t, i) => (i === 0 ? { ...t, status: 'Cancelled', canCancelLate: false } : t)) }))
+  await signIn(page, 'Customer')
+  await page.goto(`/customer/orders/${base.orderNo}`)
+  await expect(page.getByText('Trại trễ hẹn đợt 1.')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Huỷ đơn, mất cọc' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Huỷ vì trại trễ, nhận lại cọc' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Huỷ đợt 1 vì trại trễ hẹn' })
+  await expect(dialog.getByText('Đây là lỗi của trại nên bạn không mất cọc.')).toBeVisible()
+  await dialog.getByRole('button', { name: 'Huỷ đợt, nhận lại cọc' }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Tiền cọc của đợt đang chờ hoàn.' })).toBeVisible()
+  await expect(page.getByText('Trại trễ hẹn đợt 1.')).toHaveCount(0)
+  expect(api.sent('POST', late)).toHaveLength(1)
+})

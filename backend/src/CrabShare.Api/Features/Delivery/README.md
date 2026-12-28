@@ -59,3 +59,12 @@ Lost ghi chết. Còn con chưa đối soát thì Lô chưa quyết toán đư�
 
 - Đơn mua sỉ chia được tối đa `WholesaleMaxDeliveries` đợt (mặc định 2) ngay lúc đặt: mỗi đợt đủ `MinOrderCrabs`, khác giờ nhận, đợt cuối vẫn trong `WholesaleMaxReceiveHours`. 
 - Đơn sỉ và đơn bao tiêu nhiều đợt: mỗi đợt trừ phần cọc theo tỷ trọng giá trị ước tính (`depositShare` của chuyến), đợt cuối trừ hết phần còn lại; khách từ chối đợt sau thì mất phần cọc còn lại.
+
+## Trễ hẹn, trại huỷ đợt, cua về trại (28/12/2026)
+
+- **Trễ hẹn** (`DeliveryLateness.cs`): quá giờ hẹn `DeliveryLateGraceMinutes` (60 phút) mà trại chưa tới thì khách huỷ đợt và nhận lại đủ cọc. Không tính trễ khi đang chờ chính khách trả lời, hoặc trại đã báo tới kèm ảnh. Đề nghị giờ muộn hơn mà khách im lặng tới giờ đó thì hết hiệu lực; đề nghị giao sớm mà khách im lặng thì giữ giờ cũ.
+- **Đơn bao tiêu** hẹn giờ từ lúc góp vốn nên chỉ tính trễ theo giờ trại chốt lại sau phân hạng (`schedule_confirmed_at`). Bỏ quên quá 24 giờ sau khi mở bán thì vẫn tính trễ.
+- **Đơn sỉ** được dời quá hạn nhận một lần, thêm tối đa `LateRescheduleExtraHours` (24 giờ) so với giờ đang hẹn.
+- **Lần đầu chốt lại giờ đơn bao tiêu** sau phân hạng (`schedule_reply_due_at`) không phải lỗi của trại: nhà đầu tư đồng ý hoặc chọn giờ khác một lần (trong 48 giờ sau giờ trại đề nghị), hạn 24 giờ, im lặng thì theo giờ của trại. Từ chối không được hoàn cọc. Đã chốt rồi mà trại dời muộn hơn, hoặc trại quên chốt quá hạn, thì từ chối được hoàn đủ cọc.
+- **Trại huỷ đợt** (`TrancheCancellation.cs`): thiếu từ 25% số cua của đợt thì huỷ ngay; thiếu ít hơn, còn đủ cua hoặc Lô chưa phân hạng xong thì Quản trị viên duyệt. Cọc của đợt hoàn ngay và ghi ở `schedule_refund`, nên chốt đơn không hoàn lần hai và khách đổi ý ở đợt khác không mất phần này.
+- **Cua khách không nhận** giữ trạng thái `Shipped` tới khi trại xác nhận từng con (`ExcludedCrabs.cs`); còn sống mới bán lại. Báo chết hoặc mất phải có ảnh. Quá `CrabReturnConfirmHours` (12 giờ) thì báo Quản trị viên. Khách tự bỏ hàng thì con chết ghi `Lost`, không tính vào tỷ lệ chết của trại.

@@ -11,6 +11,8 @@ namespace CrabShare.Api.Features.Delivery;
 [Authorize]
 public sealed class DeliveryController(DeliveryService delivery) : ControllerBase
 {
+    private const long PhotoLimit = 12 * 1024 * 1024;
+
     [HttpGet("api/batches/{code}/delivery-tranches")]
     [EndpointSummary("Các đợt giao của Lô kèm số con đã phân bổ theo từng dòng")]
     public async Task<ActionResult<IReadOnlyList<TrancheStatusResponse>>> Tranches(string code, CancellationToken ct) => Ok(await delivery.TranchesAsync(code, ct));
@@ -35,7 +37,7 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
 
     [HttpPost("api/delivery-tranches/{id:long}/cancel")]
     [Notifies(Notice.TrancheCancelled, "id")]
-    [EndpointSummary("Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160)")]
+    [EndpointSummary("Huỷ đợt chưa xuất vì thiếu cua, hoàn cọc của đợt ngay; còn đủ cua thì chuyển Quản trị viên duyệt (BR-160)")]
     public async Task<ActionResult<OrderDeliveriesResponse>> CancelTranche(long id, CancelTrancheRequest req, CancellationToken ct)
         => Ok(await delivery.CancelTrancheAsync(id, req, ct));
 
@@ -52,7 +54,51 @@ public sealed class DeliveryController(DeliveryService delivery) : ControllerBas
     [HttpPost("api/shipments/{shipmentNo}/arrive")]
     [Notifies(Notice.ShipmentArrived, "shipmentNo")]
     [EndpointSummary("Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai")]
-    public async Task<ActionResult<ShipmentResponse>> Arrive(string shipmentNo, CancellationToken ct) => Ok(await delivery.ArriveAsync(shipmentNo, ct));
+    public async Task<ActionResult<ShipmentResponse>> Arrive(string shipmentNo, CancellationToken ct) => Ok(await delivery.ArriveAsync(shipmentNo, null, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/arrival-photo"), Consumes("multipart/form-data"), RequestSizeLimit(PhotoLimit)]
+    [Notifies(Notice.ShipmentArrived, "shipmentNo")]
+    [EndpointSummary("Người nuôi báo đã tới điểm hẹn kèm ảnh; có ảnh thì khách không huỷ đợt vì trễ được nữa")]
+    public async Task<ActionResult<ShipmentResponse>> ArriveWithPhoto(string shipmentNo, [FromForm] ShipmentPhotoRequest req, CancellationToken ct)
+        => Ok(await delivery.ArriveAsync(shipmentNo, req.Photo, ct));
+
+    [HttpPost("api/shipments/{shipmentNo}/return-photo"), Consumes("multipart/form-data"), RequestSizeLimit(PhotoLimit)]
+    [EndpointSummary("Ảnh cua chết hoặc mất khi trại đối soát cua khách không nhận")]
+    public async Task<ActionResult<ShipmentResponse>> ReturnPhoto(string shipmentNo, [FromForm] ShipmentPhotoRequest req, CancellationToken ct)
+        => Ok(await delivery.SaveReturnPhotoAsync(shipmentNo, req.Photo!, ct));
+
+    [HttpGet("api/shipments/{shipmentNo}/photos/{which}")]
+    [EndpointSummary("Xem ảnh của chuyến: arrival (tại điểm hẹn) hoặc return (cua chết, mất)")]
+    public async Task<IActionResult> ShipmentPhoto(string shipmentNo, string which, CancellationToken ct)
+    {
+        var (content, type) = await delivery.ShipmentPhotoAsync(shipmentNo, which, ct);
+        return File(content, type);
+    }
+
+    [HttpPost("api/delivery-tranches/{id:long}/schedule/confirm")]
+    [Notifies(Notice.ScheduleConfirmed, "id")]
+    [EndpointSummary("Người nuôi chốt lại giờ giao đơn bao tiêu sau phân hạng, giữ đúng giờ đã hẹn")]
+    public async Task<IActionResult> ConfirmSchedule(long id, CancellationToken ct)
+    { await delivery.ConfirmScheduleAsync(id, ct); return NoContent(); }
+
+    [HttpPost("api/delivery-tranches/{id:long}/late-cancel")]
+    [Notifies(Notice.LateTrancheCancelled, "id")]
+    [EndpointSummary("Khách huỷ đợt vì trại trễ hẹn và nhận lại đủ cọc của đợt")]
+    public async Task<ActionResult<OrderDeliveriesResponse>> LateCancel(long id, CancellationToken ct) => Ok(await delivery.CancelLateTrancheAsync(id, ct));
+
+    [HttpGet("api/admin/tranche-cancellations"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Trại xin huỷ đợt giao khi còn đủ cua, chờ quản trị viên duyệt")]
+    public async Task<ActionResult<IReadOnlyList<TrancheCancellationResponse>>> TrancheCancellations(CancellationToken ct) => Ok(await delivery.TrancheCancellationsAsync(ct));
+
+    [HttpPost("api/admin/delivery-tranches/{id:long}/cancel-decision"), Authorize(Policy = Policies.Admin)]
+    [Notifies(Notice.TrancheCancelDecided, "id")]
+    [EndpointSummary("Quản trị viên duyệt huỷ đợt (hoàn cọc ngay) hoặc yêu cầu trại giao")]
+    public async Task<ActionResult<OrderDeliveriesResponse>> DecideTrancheCancel(long id, ReturnDecisionRequest req, CancellationToken ct)
+        => Ok(await delivery.DecideTrancheCancelAsync(id, req, ct));
+
+    [HttpGet("api/admin/crab-returns"), Authorize(Policy = Policies.Admin)]
+    [EndpointSummary("Chuyến có cua khách không nhận mà trại quá hạn xác nhận đã về")]
+    public async Task<ActionResult<IReadOnlyList<OverdueCrabReturnResponse>>> CrabReturns(CancellationToken ct) => Ok(await delivery.OverdueCrabReturnsAsync(ct));
 
     [HttpPost("api/shipments/{shipmentNo}/receipt")]
     [EndpointSummary("Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165)")]

@@ -5,6 +5,7 @@ import {
   DateRange, OpBadge, OpBtn, OpHeading, OpPanel, OpTable, OpTabs, Pager, QueryView, SearchBox, Select, StatusBadge, formatDateTime, formatVnd, label, options, useGet, useUrlFilters,
 } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
+import DeliveryCases from './DeliveryCases'
 import EscalatedReturns from './EscalatedReturns'
 import { Cell, formatKg, isPast, needsAdmin } from './shared'
 import { shortCode } from '../../../shared/lib/shortCode'
@@ -36,6 +37,7 @@ export default function ClaimsPage() {
     <>
       <OpHeading eyebrow="Chất lượng" title="Khiếu nại chờ quyết định" />
       <EscalatedReturns />
+      <DeliveryCases />
       <OpTabs
         value={tab}
         onChange={(key) => filters.set({ tab: key === 'waiting' ? null : key })}

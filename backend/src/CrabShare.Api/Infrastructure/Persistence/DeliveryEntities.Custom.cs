@@ -67,6 +67,10 @@ public sealed class Shipment : DeliveryRecord
     [Column("dispatched_at"), Precision(3)] public DateTimeOffset? DispatchedAt { get; set; }
     /// <summary>Xe của trại tới điểm hẹn; có mốc này trại mới được cân lần hai và lập biên bản.</summary>
     [Column("arrived_at"), Precision(3)] public DateTimeOffset? ArrivedAt { get; set; }
+    /// <summary>Ảnh trại chụp tại điểm hẹn. Có ảnh thì khách không huỷ đợt vì trễ được nữa.</summary>
+    [Column("arrival_photo_uri"), MaxLength(500)] public string? ArrivalPhotoUri { get; set; }
+    /// <summary>Ảnh cua chết hoặc mất mà trại chụp khi đối soát cua khách không nhận.</summary>
+    [Column("return_photo_uri"), MaxLength(500)] public string? ReturnPhotoUri { get; set; }
     [Column("delivered_at"), Precision(3)] public DateTimeOffset? DeliveredAt { get; set; }
     [Column("return_window_ends_at"), Precision(3)] public DateTimeOffset? ReturnWindowEndsAt { get; set; }
     [Column("transport_condition"), MaxLength(300)] public string? TransportCondition { get; set; }

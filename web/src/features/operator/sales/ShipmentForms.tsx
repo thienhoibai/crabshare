@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { ClipboardCheck, MapPin, PackageCheck } from '../../../shared/ui/icons'
 import type { DispatchRequest, ExcludedCrabOutcome, ResolveExcludedCrabsRequest, ShipmentLineResponse, ShipmentResponse, TrancheLineStatus } from '../../../shared/api/api.gen'
-import { DecimalInput, Field, Input, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, RadioCards, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
+import { DecimalInput, Field, Input, OpBtn, OpConfirm, OpMore, OpNote, OpPanel, OpPhoto, RadioCards, formatDateTime, formatVnd, useSend } from '../../../shared/ui/console'
 import { shortCode } from '../../../shared/lib/shortCode'
 import { dueText, enc, fmtKg } from './common'
 import './sales.css'
@@ -89,12 +89,14 @@ export function DispatchForm({ s, mark, ordered, allocated, nameOf, tooEarly = f
 
 /** Trại tự giao: xe tới nơi thì bấm, hệ thống báo khách ra nhận rồi mới mở form cân lần hai. */
 export function ArrivePanel({ s }: { s: ShipmentResponse }) {
-  const arrive = useSend<ShipmentResponse, void>('post', `/api/shipments/${enc(s.shipmentNo)}/arrive`, { success: 'Đã báo khách ra nhận hàng.' })
+  const [photo, setPhoto] = useState<File | null>(null)
+  const arrive = useSend<ShipmentResponse, { photo: File }>('post', `/api/shipments/${enc(s.shipmentNo)}/arrival-photo`, { form: true, success: 'Đã báo khách ra nhận hàng.' })
   return (
     <OpPanel accent className="os-noprint" title="Đang trên đường giao">
-      <p className="rd-muted">Tới nơi thì bấm nút dưới đây. Khách nhận được thông báo ra nhận. Hai bên cùng đếm và cân lại, khách nhập số kg trên máy của họ, bạn chỉ cần bấm đồng ý.</p>
+      <p className="rd-muted">Tới điểm hẹn, bạn chụp một ảnh rồi bấm nút bên dưới. Ảnh chứng minh bạn đã tới, nên khách không thể huỷ với lý do trại trễ. Hệ thống báo khách ra nhận hàng. Hai bên cùng đếm và cân lại, khách nhập số kg trên máy của họ, bạn chỉ cần bấm đồng ý.</p>
+      <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh tại điểm hẹn" />
       <div className="op-formfoot">
-        <OpBtn disabled={arrive.isPending} onClick={() => arrive.mutate()}><MapPin size={17} /> Đã tới điểm hẹn</OpBtn>
+        <OpBtn disabled={!photo || arrive.isPending} onClick={() => arrive.mutate({ photo: photo! })}><MapPin size={17} /> Đã tới điểm hẹn</OpBtn>
       </div>
     </OpPanel>
   )
@@ -105,7 +107,7 @@ export function HandoverPanel({ s }: { s: ShipmentResponse }) {
   const [confirm, setConfirm] = useState(false)
   const url = `/api/shipments/${enc(s.shipmentNo)}/handover`
   const wait = useSend<ShipmentResponse, void>('post', `${url}/wait`, { success: 'Đã báo khách bạn chờ thêm.' })
-  const takeBack = useSend<ShipmentResponse, void>('post', `${url}/take-back`, { success: 'Đã đóng chuyến, cua về lại kho bán.', quietError: true, onSuccess: () => setConfirm(false) })
+  const takeBack = useSend<ShipmentResponse, void>('post', `${url}/take-back`, { success: 'Đã đóng chuyến. Về trại thì xác nhận từng con để bán lại.', quietError: true, onSuccess: () => setConfirm(false) })
   const a = s.acceptance
   const due = dueText(a?.balanceDueAt)
   return (
@@ -121,7 +123,7 @@ export function HandoverPanel({ s }: { s: ShipmentResponse }) {
       {confirm && (
         <OpConfirm title="Mang cua về, không giao nữa" confirmLabel="Mang cua về" variant="danger" pending={takeBack.isPending} error={takeBack.error}
           onConfirm={() => takeBack.mutate()} onClose={() => setConfirm(false)}>
-          <OpNote tone="danger">Khách mất cọc, các đợt chưa giao của đơn bị huỷ và cua được bán lại. Không rút lại được.</OpNote>
+          <OpNote tone="danger">Khách mất cọc, các đợt chưa giao của đơn bị huỷ. Cua về tới trại, bạn xác nhận từng con thì mới bán lại được. Không rút lại được.</OpNote>
         </OpConfirm>
       )}
     </OpPanel>
@@ -130,9 +132,12 @@ export function HandoverPanel({ s }: { s: ShipmentResponse }) {
 
 type Outcome = ExcludedCrabOutcome['outcome']
 
-/** Đối soát cua người mua trả hoặc giao thiếu sau khi chốt chuyến. Con nào chưa đối soát thì còn treo ở trạng thái đang giao và Lô chưa quyết toán được. */
-export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: (crabCode: string) => string | undefined }) {
+/** Đối soát cua người mua trả, giao thiếu hoặc cả chuyến không nhận, sau khi chốt chuyến. Quản trị viên chốt thay thì không cần ảnh. Con nào chưa đối soát thì còn treo ở trạng thái đang giao và Lô chưa quyết toán được. */
+export function ExcludedCrabsForm({ s, specOf, admin = false }: { s: ShipmentResponse; specOf: (crabCode: string) => string | undefined; admin?: boolean }) {
   const codes = s.unresolvedCrabCodes ?? []
+  const whole = s.status === 'Refused'
+  const [photo, setPhoto] = useState<File | null>(null)
+  const upload = useSend<ShipmentResponse, { photo: File }>('post', `/api/shipments/${enc(s.shipmentNo)}/return-photo`, { form: true, quietError: true })
   const [picked, setPicked] = useState<Record<string, Outcome | null>>({})
   const [notes, setNotes] = useState<Record<string, string>>({})
   const [confirm, setConfirm] = useState(false)
@@ -143,7 +148,8 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
   })
   const chosen = codes.filter((c) => picked[c])
   const missingNote = chosen.filter((c) => picked[c] === 'Lost' && !notes[c]?.trim())
-  const ready = chosen.length > 0 && missingNote.length === 0
+  const needsPhoto = !admin && !s.hasReturnPhoto && !photo && chosen.some((c) => picked[c] === 'Lost')
+  const ready = chosen.length > 0 && missingNote.length === 0 && !needsPhoto
   const returned = chosen.filter((c) => picked[c] === 'Returned').length
   const lost = chosen.length - returned
   const body: ResolveExcludedCrabsRequest = {
@@ -151,8 +157,10 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
   }
 
   return (
-    <OpPanel accent className="os-noprint" title={`Đối soát ${codes.length} con người mua trả hoặc giao thiếu`}>
-      <p>Các con này chưa về tồn và chưa ghi hao hụt nên Lô chưa quyết toán được. Hãy ghi kết quả từng con sau khi kiểm tra.</p>
+    <OpPanel accent className="os-noprint" title={whole ? `Xác nhận ${codes.length} con đã về trại` : `Đối soát ${codes.length} con người mua trả hoặc giao thiếu`}>
+      <p>{whole ? 'Khách không nhận chuyến này. Khi cua về tới trại, bạn kiểm tra và chọn kết quả cho từng con. Con chưa xác nhận thì chưa được bán lại.' : 'Các con này chưa về tồn và chưa ghi hao hụt nên Lô chưa quyết toán được. Hãy ghi kết quả từng con sau khi kiểm tra.'}
+        {s.returnConfirmBy && !admin && <> Xác nhận trước {formatDateTime(s.returnConfirmBy)}. Quá hạn, Quản trị viên sẽ vào kiểm tra.</>}</p>
+      {codes.length > 1 && <div className="op-inline"><OpBtn sm variant="ghost" onClick={() => setPicked(Object.fromEntries(codes.map((c) => [c, 'Returned' as Outcome])))}>Tất cả đã về, còn sống</OpBtn></div>}
       <form className="op-form" onSubmit={(e) => { e.preventDefault(); if (ready) { resolve.reset(); setConfirm(true) } }}>
         {codes.map((code) => (
           <div key={code} className="op-subform">
@@ -164,7 +172,7 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
                 onChange={(v) => setPicked({ ...picked, [code]: v })}
                 options={[
                   { value: 'Returned', label: 'Đã về trại, còn sống', hint: 'Quay lại tồn đã phân hạng để bán tiếp' },
-                  { value: 'Lost', label: 'Chết hoặc mất khi vận chuyển', hint: 'Ghi chết, tính vào hao hụt' },
+                  { value: 'Lost', label: 'Chết hoặc mất khi vận chuyển', hint: admin ? 'Ghi lý do' : 'Phải có ảnh và lý do' },
                 ]}
               />
             </div>
@@ -176,6 +184,7 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
             )}
           </div>
         ))}
+        {!admin && !s.hasReturnPhoto && lost > 0 && <OpPhoto value={photo} onChange={setPhoto} label="Chụp ảnh cua chết hoặc thùng hàng" />}
         {missingNote.length > 0 && <OpNote tone="warn">Ghi lý do cho {missingNote.length === 1 ? `con ${missingNote[0]}` : `${missingNote.length} con chết hoặc mất`}.</OpNote>}
         <div className="op-formfoot">
           <OpBtn type="submit" disabled={!ready}><ClipboardCheck size={17} /> Lưu đối soát{chosen.length > 0 && chosen.length < codes.length ? ` ${chosen.length} con` : ''}</OpBtn>
@@ -187,9 +196,9 @@ export function ExcludedCrabsForm({ s, specOf }: { s: ShipmentResponse; specOf: 
           title="Lưu đối soát"
           sub={[returned > 0 && `${returned} con về tồn`, lost > 0 && `${lost} con ghi hao hụt`].filter(Boolean).join(', ')}
           confirmLabel="Lưu đối soát"
-          pending={resolve.isPending}
-          error={resolve.error}
-          onConfirm={() => resolve.mutate(body)}
+          pending={resolve.isPending || upload.isPending}
+          error={upload.error ?? resolve.error}
+          onConfirm={() => photo && lost > 0 ? upload.mutate({ photo }, { onSuccess: () => resolve.mutate(body) }) : resolve.mutate(body)}
           onClose={() => setConfirm(false)}
         >
           <p>Lưu xong không sửa được kết quả. Nhân viên kiểm phẩm vẫn đổi hạng hoặc loại được cua về tồn.</p>

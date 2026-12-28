@@ -264,20 +264,27 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 
 | Method | Path | Query | Body | Trả về | Ghi chú |
 |---|---|---|---|---|---|
+| GET | `/api/admin/crab-returns` |  |  | OverdueCrabReturnResponse[] | Chuyến có cua khách không nhận mà trại quá hạn xác nhận đã về |
 | GET | `/api/admin/shipment-returns` |  |  | EscalatedReturnResponse[] | Yêu cầu trả cả chuyến mà trại quá hạn trả lời, chờ quản trị viên quyết |
+| GET | `/api/admin/tranche-cancellations` |  |  | TrancheCancellationResponse[] | Trại xin huỷ đợt giao khi còn đủ cua, chờ quản trị viên duyệt |
 | GET | `/api/batches/{code}/allocations` |  |  | AllocationResponse[] | Phân bổ hàng của Lô (BR-160) |
 | GET | `/api/batches/{code}/delivery-tranches` |  |  | TrancheStatusResponse[] | Các đợt giao của Lô kèm số con đã phân bổ theo từng dòng |
 | GET | `/api/preorders/{orderNo}/deliveries` |  |  | OrderDeliveriesResponse | Chuyến giao, nghiệm thu, hoá đơn và phần còn lại của một đơn |
+| GET | `/api/shipments/{shipmentNo}/photos/{which}` |  |  |  | Xem ảnh của chuyến: arrival (tại điểm hẹn) hoặc return (cua chết, mất) |
 | GET | `/api/shipments/{shipmentNo}/weight-report/excel` |  |  |  | Tải phiếu đối chiếu cân của chuyến dưới dạng Excel |
 | GET | `/api/shipments/{shipmentNo}/weight-report` |  |  | ShipmentWeightReport | Phiếu đối chiếu cân của từng cá thể và từng quy cách trong chuyến |
 | GET | `/api/shipments/{shipmentNo}` |  |  | ShipmentResponse | Xem chuyến giao hàng theo mã |
+| POST | `/api/admin/delivery-tranches/{id}/cancel-decision` |  | ReturnDecisionRequest | OrderDeliveriesResponse | Quản trị viên duyệt huỷ đợt (hoàn cọc ngay) hoặc yêu cầu trại giao |
 | POST | `/api/admin/shipments/{shipmentNo}/return-decision` |  | ReturnDecisionRequest | ShipmentResponse | Quản trị viên quyết yêu cầu trả cả chuyến: lỗi của trại thì hoàn cọc, không thì khách nhận hàng |
-| POST | `/api/delivery-tranches/{id}/cancel` |  | CancelTrancheRequest | OrderDeliveriesResponse | Huỷ đợt chưa xuất vì thiếu cua; đợt cuối thì hoàn phần cọc chưa dùng (BR-160) |
+| POST | `/api/delivery-tranches/{id}/cancel` |  | CancelTrancheRequest | OrderDeliveriesResponse | Huỷ đợt chưa xuất vì thiếu cua, hoàn cọc của đợt ngay; còn đủ cua thì chuyển Quản trị viên duyệt (BR-160) |
+| POST | `/api/delivery-tranches/{id}/late-cancel` |  |  | OrderDeliveriesResponse | Khách huỷ đợt vì trại trễ hẹn và nhận lại đủ cọc của đợt |
+| POST | `/api/delivery-tranches/{id}/schedule/confirm` |  |  |  | Người nuôi chốt lại giờ giao đơn bao tiêu sau phân hạng, giữ đúng giờ đã hẹn |
 | POST | `/api/delivery-tranches/{id}/schedule/reply` |  | ScheduleReplyRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/schedule` |  | ScheduleChangeRequest |  |  |
 | POST | `/api/delivery-tranches/{id}/shipments` |  | CreateShipmentRequest | ShipmentResponse | Lập chuyến giao cho đợt; bù cua còn thiếu, cho phép thay cua cùng size hạng cao hơn; phát QR đơn |
 | POST | `/api/shipments/{shipmentNo}/acceptance/confirm` |  |  | ShipmentResponse | Khách xác nhận nghiệm thu: tiền hàng, trừ cọc, phần còn lại qua VietQR; trả đủ mới giao cua và xuất hoá đơn (BR-166 – BR-171) |
 | POST | `/api/shipments/{shipmentNo}/acceptance/refuse` |  | RefuseDeliveryRequest | ShipmentResponse | Khách từ chối nhận: mất cọc, cua trên chuyến quay về để bán lại (BR-169) |
+| POST | `/api/shipments/{shipmentNo}/arrival-photo` |  | { Photo?: IFormFile } [form] | ShipmentResponse | Người nuôi báo đã tới điểm hẹn kèm ảnh; có ảnh thì khách không huỷ đợt vì trễ được nữa |
 | POST | `/api/shipments/{shipmentNo}/arrive` |  |  | ShipmentResponse | Người nuôi báo xe đã tới điểm hẹn; sau bước này mới cân lần hai |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 | POST | `/api/shipments/{shipmentNo}/buyer-receipt` |  | BuyerReceiptRequest | ShipmentResponse |  |
@@ -287,6 +294,7 @@ Kiểu dữ liệu ở `api.gen.ts`. `[form]` là multipart/form-data.
 | POST | `/api/shipments/{shipmentNo}/handover/take-back` |  |  | ShipmentResponse | Quá hạn trả tiền tại điểm hẹn: người nuôi mang cua về, khách mất cọc |
 | POST | `/api/shipments/{shipmentNo}/handover/wait` |  |  | ShipmentResponse | Khách chưa trả tiền tại điểm hẹn: người nuôi chờ thêm một lượt |
 | POST | `/api/shipments/{shipmentNo}/receipt` |  | ReceiptRequest | ShipmentResponse | Ghi cân lần hai khi nhận và lập biên bản nghiệm thu chờ khách xác nhận (BR-165) |
+| POST | `/api/shipments/{shipmentNo}/return-photo` |  | { Photo?: IFormFile } [form] | ShipmentResponse | Ảnh cua chết hoặc mất khi trại đối soát cua khách không nhận |
 | POST | `/api/shipments/{shipmentNo}/reweigh` |  | ReweighRequest |  |  |
 | POST | `/api/shipments/{shipmentNo}/shortage/reply` |  | ShipmentReplyRequest | ShipmentResponse |  |
 
