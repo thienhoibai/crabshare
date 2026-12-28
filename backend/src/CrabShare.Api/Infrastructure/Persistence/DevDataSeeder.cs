@@ -90,10 +90,8 @@ public static class DevDataSeeder
         }
 
         var admin = await UserAsync("admin@crabshare.local", "Quản trị nền tảng", null, Roles.PlatformAdmin);
-        await UserAsync("reviewer@crabshare.local", "Kiểm định viên", null, Roles.EvidenceReviewer);
 
         var owner = await UserAsync("operator@crabshare.local", "Trần Văn Nuôi", "0913000111", Roles.OperatorMember);
-        var staff = await UserAsync("staff@crabshare.local", "Lê Thị Trại", "0913000222", Roles.OperatorMember);
         var individualOwner = await UserAsync("operator-individual@crabshare.local", "Nguyễn Văn Nuôi", null, Roles.OperatorMember);
 
         var investors = new[]
@@ -195,14 +193,11 @@ public static class DevDataSeeder
                 UpdatedAt = now,
             };
             farm.OperatorMembers.Add(new OperatorMember { UserId = owner.UserId, MemberRole = "Owner", JoinedAt = farm.CreatedAt, CreatedAt = farm.CreatedAt });
-            farm.OperatorMembers.Add(new OperatorMember { UserId = staff.UserId, MemberRole = "Staff", JoinedAt = farm.CreatedAt, CreatedAt = farm.CreatedAt });
             db.Operators.Add(farm);
         }
         else
         {
-            // Hộ nuôi mẫu đã có: giữ nguyên hồ sơ, chỉ bổ sung nhân viên, sức chứa và hộp còn thiếu.
-            if (farm.OperatorMembers.All(m => m.UserId != staff.UserId))
-                farm.OperatorMembers.Add(new OperatorMember { UserId = staff.UserId, MemberRole = "Staff", JoinedAt = now, CreatedAt = now });
+            // Hộ nuôi mẫu đã có: giữ nguyên hồ sơ, chỉ bổ sung sức chứa và hộp còn thiếu.
             if (farm.ApprovedSlotCapacity < 2000) farm.ApprovedSlotCapacity = 2000;
             // Mã hộp kiểu cũ ngắn hơn 4 chữ số ("001") đổi sang 4 chữ số: danh sách xếp theo mã phải khớp thứ tự 0001–1700 mà seeder dùng.
             foreach (var slot in farm.PhysicalSlots)
@@ -234,7 +229,7 @@ public static class DevDataSeeder
         }
         await db.SaveChangesAsync();
 
-        var people = new DemoLifecycleSeeder.People(admin, owner, staff, investors,
+        var people = new DemoLifecycleSeeder.People(admin, owner, investors,
             [new(buyer, buyerAddress), new(investors[0], investorAddress)], farm, farmPayout);
         await DemoLifecycleSeeder.SeedAsync(db, people, now);
         // Business Rule v1.5: đối tác, Nhân viên kiểm phẩm, lô P đang nuôi có thiết bị IoT, lô T nhận đặt trước.

@@ -14,7 +14,7 @@ public class PortfolioControllerTests(WebApplicationFactory<Program> factory) : 
         return client;
     }
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Customer)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Customer)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.QcInspector)]
     public async Task Only_investors_can_read_portfolio(string? role)
     {
         using var client = Client(role);

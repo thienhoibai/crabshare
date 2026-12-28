@@ -28,7 +28,7 @@ public sealed partial class ProductionLogService
         if (await HasRoleAsync(Roles.PlatformAdmin, ct)) return batch;
         if (await HasRoleAsync(Roles.OperatorMember, ct))
         {
-            var member = await MemberAsync(false, ct);
+            var member = await MemberAsync(ct);
             if (member.OperatorId == batch.OperatorId) return batch;
         }
         if (await HasRoleAsync(Roles.Investor, ct) &&
@@ -45,12 +45,12 @@ public sealed partial class ProductionLogService
         var canRecord = false;
         if (await HasRoleAsync(Roles.OperatorMember, ct))
         {
-            var member = await MemberAsync(false, ct);
+            var member = await MemberAsync(ct);
             var farmStatus = member.OperatorId == batch.OperatorId
                 ? await db.Operators.Where(o => o.OperatorId == member.OperatorId).Select(o => o.Status).SingleOrDefaultAsync(ct)
                 : null;
             var canOperate = farmStatus is "Approved" or "Suspended";
-            canConfigure = canOperate && member.MemberRole == "Owner" && IsConfigurationState(batch.Status)
+            canConfigure = canOperate && IsConfigurationState(batch.Status)
                 && (farmStatus == "Approved" || batch.Status is not ("Draft" or "PendingApproval"));
             canRecord = canOperate && await IsRecordingBatchAsync(batch, ct);
         }
@@ -59,7 +59,7 @@ public sealed partial class ProductionLogService
 
     public async Task<ProductionLogPreviewResponse> PreviewAsync(string code, DateOnly? logDate, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var batch = await db.Batches.AsNoTracking().SingleOrDefaultAsync(b => b.BatchCode == code, ct)
             ?? throw new NotFoundException("batch.not_found", "Không tìm thấy lô.");
         if (batch.OperatorId != member.OperatorId) throw Denied();
@@ -189,7 +189,7 @@ public sealed partial class ProductionLogService
 
     public async Task<PagedResult<ProductionLogResponse>> ListMineAsync(ProductionLogFilter filter, PageQuery paging, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         return await ReadLogsAsync(db.ProductionLogs.Where(l => l.Batch.OperatorId == member.OperatorId), filter, paging, ct);
     }
 
@@ -211,7 +211,7 @@ public sealed partial class ProductionLogService
     public async Task<PagedResult<ProductionBatchResponse>> BatchesAsync(PageQuery paging, CancellationToken ct)
     {
         BatchService.Validate(paging);
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var eligibleQuery = db.Batches.AsNoTracking().Where(b => b.OperatorId == member.OperatorId &&
             (b.Status == "Stocked" || b.Status == "InProduction" || b.Status == "Harvesting"
                 || ((b.Status == "Selling" || b.Status == "Liquidating") && b.HasHolding

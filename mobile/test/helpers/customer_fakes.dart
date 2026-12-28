@@ -256,16 +256,11 @@ class FakeCamera implements PhotoCamera {
 
 class MemoryClaimMemory implements ClaimMemory {
   final claimNos = <String, List<String>>{};
-  final ratings = <String, int>{};
   @override
   Future<List<String>> claims(int userId, String orderNo) async => claimNos['$userId/$orderNo'] ?? const [];
   @override
   Future<void> rememberClaim(int userId, String orderNo, String claimNo) async =>
       claimNos['$userId/$orderNo'] = {...?claimNos['$userId/$orderNo'], claimNo}.toList();
-  @override
-  Future<int?> rating(int userId, String orderNo) async => ratings['$userId/$orderNo'];
-  @override
-  Future<void> rememberRating(int userId, String orderNo, int stars) async => ratings['$userId/$orderNo'] = stars;
 }
 
 /// Kho giả: trả dữ liệu đã nạp sẵn và ghi lại các lệnh gọi làm thay đổi dữ liệu.
@@ -362,13 +357,6 @@ class FakeCustomerRepository implements CustomerRepository {
     calls.add('reply $claimNo $agree');
     claimsByNo[claimNo] = {...claimsByNo[claimNo]!, 'status': agree ? 'Accepted' : 'Escalated', 'refundAmount': agree ? 200000 : null, 'refundKg': agree ? 0.526 : null};
     return Claim.fromJson(claimsByNo[claimNo]!);
-  }
-
-  @override
-  Future<OrderRating> rate(String orderNo, {required int stars, String? comment}) async {
-    _check();
-    calls.add('rate $orderNo $stars ${comment ?? ''}'.trim());
-    return OrderRating(orderNo: orderNo, stars: stars, comment: comment);
   }
 
   @override

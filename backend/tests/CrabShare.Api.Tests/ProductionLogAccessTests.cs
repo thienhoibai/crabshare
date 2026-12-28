@@ -10,14 +10,12 @@ namespace CrabShare.Api.Tests;
 public partial class ProductionLogTests
 {
     [Fact]
-    public async Task Staff_can_read_thresholds_and_record_but_cannot_change_configuration()
+    public async Task Account_outside_the_farm_cannot_read_record_or_configure()
     {
-        var farm = await Setup(); var staff = await AddStaff(farm); using var client = Client(staff);
-        var configuration = await client.GetFromJsonAsync<JsonElement>(ThresholdPath(farm));
-        Assert.False(configuration.GetProperty("canConfigure").GetBoolean()); Assert.True(configuration.GetProperty("canRecord").GetBoolean()); Assert.Equal(1, configuration.GetProperty("current").GetProperty("versionNo").GetInt32());
+        var farm = await Setup(); using var client = Client(await AddOutsider(), claimedOperator: farm.OperatorId);
+        await Error(await client.GetAsync(ThresholdPath(farm)), HttpStatusCode.Forbidden);
         await Error(await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(1)), HttpStatusCode.Forbidden);
-        using var response = await client.PostAsJsonAsync(Path(farm), Input()); Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        Assert.Equal(staff, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("recordedBy").GetInt64());
+        await Error(await client.PostAsJsonAsync(Path(farm), Input()), HttpStatusCode.Forbidden);
     }
 
     [Fact]
@@ -82,15 +80,6 @@ public partial class ProductionLogTests
         await Error(await client.GetAsync(Path(farm)), HttpStatusCode.Forbidden);
         await Error(await client.PostAsJsonAsync(Path(farm), Input()), HttpStatusCode.Forbidden);
         await Error(await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(1)), HttpStatusCode.Forbidden);
-    }
-
-    [Fact]
-    public async Task Owner_demotion_to_staff_immediately_removes_configuration_permission()
-    {
-        var farm = await Setup(); using var client = Client(farm.UserId);
-        await Db(async db => { (await db.OperatorMembers.SingleAsync(m => m.UserId == farm.UserId)).MemberRole = "Staff"; await db.SaveChangesAsync(); return true; });
-        await Error(await client.PutAsJsonAsync(ThresholdPath(farm), ThresholdInput(1)), HttpStatusCode.Forbidden);
-        Assert.Equal(HttpStatusCode.Created, (await client.PostAsJsonAsync(Path(farm), Input())).StatusCode);
     }
 
     [Theory]

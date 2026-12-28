@@ -723,7 +723,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         if (existing is not null)
         {
             if (existing.ReviewStatus == "Rejected")
-                throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
+                throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Quản trị viên loại.");
             if (existing.ReviewStatus == "Flagged")
                 throw new BusinessRuleException("holding.photo_flagged", "Ảnh đang bị gắn cờ chờ thẩm định.");
             if (existing.EvidenceKind is not null && existing.EvidenceKind != kind)
@@ -778,7 +778,7 @@ public sealed class HoldingService(AppDbContext db, ICurrentUser me, TimeProvide
         if (e.Source is not ("InAppCapture" or "FarmApi"))
             throw new BusinessRuleException("holding.photo_not_in_app", "Chỉ nhận ảnh chụp bằng camera trong ứng dụng hoặc camera thiết bị của trại (BR-130).");
         if (e.ReviewStatus == "Rejected")
-            throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
+            throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Quản trị viên loại.");
         if (e.ReviewStatus == "Flagged")
             throw new BusinessRuleException("holding.photo_flagged", "Ảnh đang bị gắn cờ chờ thẩm định.");
         if (now - e.ReceivedAt > PhotoFreshness)

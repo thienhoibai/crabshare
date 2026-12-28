@@ -809,7 +809,7 @@ export const OPERATOR_PAGES: PageUnderTest[] = [
   { role: 'OperatorMember', path: '/operator/log', ready: 'Ghi hôm nay' },
   { role: 'OperatorMember', path: '/operator/boxes', ready: 'Đặt lại góc nhìn' },
   { role: 'OperatorMember', path: '/operator/evidence', ready: 'Chờ giải trình' },
-  { role: 'OperatorMember', path: `/operator/evidence/${EVIDENCE_ID}`, ready: 'Người thẩm định: Cần bổ sung' },
+  { role: 'OperatorMember', path: `/operator/evidence/${EVIDENCE_ID}`, ready: 'Quản trị viên: Cần bổ sung' },
   { role: 'OperatorMember', path: '/operator/deliveries', ready: trancheToShip.recipientName },
   { role: 'OperatorMember', path: `/operator/deliveries/${SHIPMENT_NO}`, ready: `Giao cho ${trancheScheduled.recipientName}` },
 ]

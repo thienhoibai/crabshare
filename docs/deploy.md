@@ -71,13 +71,11 @@ Seeder dùng lại các tài khoản mẫu `...@crabshare.local` và hộ nuôi 
 Dùng khi nhiều người cần tập demo cùng lúc trên một CSDL đã có dữ liệu demo nền (`DemoAccountsSeeder`):
 
 1. Đặt `Seed__DemoAccounts=true` cho App Service rồi khởi động lại API. Seeder chạy nền ngay trong API, cùng lý do như trên.
-2. Đợi log có dòng "Đã thêm 9 tài khoản mẫu" (hoặc "đã có đủ") rồi gỡ cấu hình `Seed__DemoAccounts`.
+2. Đợi log có dòng "Đã thêm 6 tài khoản mẫu" (hoặc "đã có đủ") rồi gỡ cấu hình `Seed__DemoAccounts`.
 
 | Vai trò | Tài khoản |
 |---|---|
 | Quản trị viên | `admin2@crabshare.local`, `admin3@crabshare.local` |
-| Kiểm định viên | `reviewer2@crabshare.local` |
-| Nhân viên trại mẫu (trại của `operator@crabshare.local`) | `staff2@crabshare.local`, `staff3@crabshare.local` |
 | Nhà đầu tư | `investor7@crabshare.local`, `investor8@crabshare.local` |
 | Khách hàng | `customer2@crabshare.local`, `customer3@crabshare.local` |
 
@@ -116,7 +114,6 @@ PublicFarmProfiles__Profiles__0__Province=Cà Mau
 PublicFarmProfiles__Profiles__0__Latitude=8.7601
 PublicFarmProfiles__Profiles__0__Longitude=105.0503
 PublicFarmProfiles__Profiles__0__PublishProduction=true
-PublicFarmProfiles__Profiles__0__PublishRatings=true
 PublicFarmProfiles__Profiles__0__OwnerName=Trần Văn Nuôi
 PublicFarmProfiles__Profiles__0__OwnerPhotoUrl=/landing/chu-trai/nam-can.jpg
 ```

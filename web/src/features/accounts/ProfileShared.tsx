@@ -24,7 +24,6 @@ export const ROLE_META: Record<Role, { label: string; tone: Tone; description: s
   Investor: { label: 'Nhà đầu tư', tone: 'gold', description: 'Góp vốn lô P, ký hợp đồng điện tử và nhận chi trả quyết toán.' },
   OperatorMember: { label: 'Người nuôi', tone: 'ok', description: 'Vận hành trại RAS, quản lý lô nuôi, trạm đo và giao hàng.' },
   QcInspector: { label: 'Nhân viên kiểm phẩm', tone: 'info', description: 'Kiểm đầu vào, duyệt phân hạng độc lập và thăm trại giữa vụ.' },
-  EvidenceReviewer: { label: 'Thẩm định bằng chứng', tone: 'warn', description: 'Đánh giá bằng chứng bị gắn cờ trên các Lô không xung đột lợi ích.' },
   PlatformAdmin: { label: 'Quản trị nền tảng', tone: 'gold', description: 'Phê duyệt hộ nuôi, Lô, tham số nền tảng và kiểm toán hệ thống.' },
 }
 
@@ -373,30 +372,22 @@ export function PortalRoleSwitcher({ currentArea }: { currentArea: keyof typeof 
     && !user.roles.includes('Investor')
     && !user.roles.includes('QcInspector')
     && !user.roles.includes('PlatformAdmin')
-    && !user.roles.includes('EvidenceReviewer')
 
   if (portals.length === 0 && !canApplyOperator) return null
-
-  const reviewerOnly = !user.roles.includes('PlatformAdmin') && user.roles.includes('EvidenceReviewer')
 
   return (
     <div className="pf-aside-group">
       <p className="pf-aside-title">Cổng và vai trò liên kết</p>
       <div className="op-todo">
-        {portals.map((area) => {
-          const isReviewerAdmin = area === 'admin' && reviewerOnly
-          const href = isReviewerAdmin ? '/admin/evidence' : AREAS[area].home
-          const title = isReviewerAdmin ? 'Thẩm định bằng chứng' : AREAS[area].title
-          return (
-            <a key={area} href={href}>
+        {portals.map((area) => (
+            <a key={area} href={AREAS[area].home}>
               <ArrowLeftRight size={17} aria-hidden="true" />
               <span>
-                <b>{title}</b>
+                <b>{AREAS[area].title}</b>
                 <small>Chuyển sang không gian làm việc</small>
               </span>
             </a>
-          )
-        })}
+        ))}
         {canApplyOperator && (
           <a href="/register-operator">
             <Sprout size={17} aria-hidden="true" />

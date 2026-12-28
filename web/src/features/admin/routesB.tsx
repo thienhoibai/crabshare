@@ -2,7 +2,6 @@
    và tiền (duyệt giải ngân, lệnh chi và đối soát, quyết toán). Trang nằm ở features/admin/quality và features/admin/finance. */
 import { lazy } from 'react'
 import type { RouteObject } from 'react-router'
-import { RequireRole } from '../../shared/auth/RequireRole'
 import { AdminHub } from './AdminHub'
 import { adminOnly } from './routesA'
 
@@ -28,9 +27,8 @@ export const adminRoutesB: RouteObject[] = [
   { path: '/admin/grading/:id', element: adminOnly(<RuleSetDetailPage />) },
   { path: '/admin/devices', element: adminOnly(<AdminHub hub="quality"><DevicesPage /></AdminHub>) },
   { path: '/admin/qc-schedule', element: adminOnly(<AdminHub hub="quality"><QcSchedulePage /></AdminHub>) },
-  // Thẩm định bằng chứng chỉ dành cho vai trò Kiểm định bằng chứng (API cũng chặn theo vai trò này).
-  { path: '/admin/evidence', element: <RequireRole roles={['EvidenceReviewer']}><EvidenceQueuePage /></RequireRole> },
-  { path: '/admin/evidence/:id', element: <RequireRole roles={['EvidenceReviewer']}><EvidenceDetailPage /></RequireRole> },
+  { path: '/admin/evidence', element: adminOnly(<EvidenceQueuePage />) },
+  { path: '/admin/evidence/:id', element: adminOnly(<EvidenceDetailPage />) },
   { path: '/admin/alerts', element: adminOnly(<AdminHub hub="queue"><AlertsPage /></AdminHub>) },
   { path: '/admin/claims', element: adminOnly(<AdminHub hub="queue"><ClaimsPage /></AdminHub>) },
   { path: '/admin/holding-extensions', element: adminOnly(<AdminHub hub="queue"><HoldingExtensionsPage /></AdminHub>) },

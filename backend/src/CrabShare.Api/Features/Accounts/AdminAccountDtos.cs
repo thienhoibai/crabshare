@@ -5,7 +5,7 @@ namespace CrabShare.Api.Features.Accounts;
 
 public sealed class AdminUserQuery
 {
-    [AllowedValues(null, "Investor", "Customer", "OperatorMember", "PlatformAdmin", "EvidenceReviewer")]
+    [AllowedValues(null, "Investor", "Customer", "OperatorMember", "PlatformAdmin")]
     public string? Role { get; set; }
     [AllowedValues(null, "Active", "Locked", "PendingVerification")]
     public string? Status { get; set; }

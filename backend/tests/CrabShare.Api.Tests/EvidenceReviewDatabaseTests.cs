@@ -20,13 +20,13 @@ public class EvidenceReviewDatabaseTests(KycDatabaseFixture fixture) : IClassFix
     private async Task<T> Db<T>(Func<AppDbContext, Task<T>> action)
     { await using var scope = fixture.Factory.Services.CreateAsyncScope(); return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>()); }
     private HttpClient Client(long id)
-    { var client = fixture.Factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", id.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.EvidenceReviewer); return client; }
+    { var client = fixture.Factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", id.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.PlatformAdmin); return client; }
     private Task<Scenario> Setup() => Db(async db =>
     {
         var now = DateTimeOffset.UtcNow;
         var reviewer = new AppUser { Email = $"review-{Guid.NewGuid():N}@test.local", FullName = "Evidence Reviewer", PasswordHash = "test", Status = "Active", CreatedAt = now, UpdatedAt = now,
             Investor = new Investor { InvestorKind = "Individual", VerificationStatus = "Verified", VerifiedAt = now, CreatedAt = now } };
-        reviewer.AppUserRoles.Add(new AppUserRole { RoleCode = Roles.EvidenceReviewer, GrantedAt = now });
+        reviewer.AppUserRoles.Add(new AppUserRole { RoleCode = Roles.PlatformAdmin, GrantedAt = now });
         var op = new Infrastructure.Persistence.Entities.Operator { LegalName = "Review Farm", TaxCode = Guid.NewGuid().ToString("N")[..14], BusinessRegNo = "TEST", FarmAddress = "Test", Status = "Approved" };
         var batch = new Batch { BatchCode = "REV-" + Guid.NewGuid().ToString("N")[..12], Operator = op, CrabType = "FatteningMudCrab", Title = "Review Test", Status = "InProduction",
             SeedQuantity = 100, ExpectedOutputKg = 50, CycleDays = 90, RestockCutoffDays = 10, MinViableCapital = 100, TargetCapital = 200, MaxCapital = 300, MinContribution = 10,
@@ -174,7 +174,7 @@ public class EvidenceReviewDatabaseTests(KycDatabaseFixture fixture) : IClassFix
     public async Task Failed_audit_rolls_back_verdict_and_status()
     {
         var test = await Setup(); using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddDbContext<AppDbContext>(o => o.AddInterceptors(new FailAudit()))));
-        using var client = factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", test.Reviewer.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.EvidenceReviewer);
+        using var client = factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", test.Reviewer.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", Roles.PlatformAdmin);
         Assert.Equal(HttpStatusCode.InternalServerError, (await client.PostAsJsonAsync($"/api/review/evidence/{test.Evidence}/verdict", new { verdict = "Pass", note = "Checked" })).StatusCode);
         await Db(async db => { Assert.Equal("Flagged", (await db.Evidences.SingleAsync(e => e.EvidenceRecordId == test.Evidence)).ReviewStatus); Assert.False(await db.EvidenceReviews.AnyAsync(r => r.EvidenceId == test.Evidence)); return true; });
     }

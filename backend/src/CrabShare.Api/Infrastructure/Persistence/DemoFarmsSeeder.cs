@@ -107,7 +107,6 @@ public static class DemoFarmsSeeder
             Set("Latitude", latitude.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Set("Longitude", longitude.ToString(System.Globalization.CultureInfo.InvariantCulture));
             Set("PublishProduction", "true");
-            Set("PublishRatings", "true");
             Set("OwnerName", ownerName);
             Set("OwnerPhotoUrl", OwnerPhotoUrl(commune));
         }
@@ -264,7 +263,7 @@ public static class DemoFarmsSeeder
         var offtake = await OrgAsync(f.OfftakeName, "Company", PartnerRoleTypes.OfftakeBuyer);
 
         // 4. Lô P đang nuôi, cùng khuôn với lô CS-2611-P1 của trại mẫu (Br15DemoSeeder).
-        var people = new DemoLifecycleSeeder.People(admin, owner, owner, investors, [], farm, payout);
+        var people = new DemoLifecycleSeeder.People(admin, owner, investors, [], farm, payout);
         var batch = Br15DemoSeeder.NewBatch(f.BatchCode, f.BatchTitle, people, farmParty, offtake, ruleSet, now);
         batch.DispatchSiteId = site.PartyRecordId;
         batch.BatchMode = "P";

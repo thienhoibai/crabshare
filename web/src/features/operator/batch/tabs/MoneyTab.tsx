@@ -14,7 +14,7 @@ import {
   formatDateTime, formatVnd, label, useGet, useSend,
 } from '../../../../shared/ui/console'
 import { MilestoneFlow } from '../../sales/MilestoneFlow'
-import { dueText, enc, fmtNum, isOpened, useIsOwner, type MilestoneTranche } from '../../sales/common'
+import { dueText, enc, fmtNum, isOpened, type MilestoneTranche } from '../../sales/common'
 import { paysSupplierDirectly } from '../../../../shared/batch/supplierPayout'
 import { SupplierPayoutCard } from '../SupplierPayoutCard'
 import '../../sales/sales.css'
@@ -29,7 +29,6 @@ const CLOSING_STAGES = ['Selling', 'ClosingNoStock', 'Liquidating']
 export default function MoneyTab({ code, batch }: BatchTabProps) {
   const base = `/api/batches/${enc(code)}`
   const isP = batch.batchMode === 'P'
-  const { owner } = useIsOwner()
   const money = useGet<MoneySummaryResponse>(`${base}/money-summary`)
   const tranches = useGet<MilestoneTranche[]>(isP ? '/api/operator/tranches' : null, { batchCode: code })
   const visits = useGet<SiteVisitReportResponse[]>(isP ? `${base}/site-visits` : null)
@@ -75,7 +74,7 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
 
       {milestones.length > 0 && (
         <OpPanel accent title="Mốc giải ngân" action={<a className="op-link" href="/operator/disbursements">Mọi Lô</a>}>
-          <MilestoneFlow rows={milestones} owner={owner} names={names} />
+          <MilestoneFlow rows={milestones} names={names} />
         </OpPanel>
       )}
 
@@ -128,11 +127,11 @@ export default function MoneyTab({ code, batch }: BatchTabProps) {
         </OpMore>
       )}
 
-      {isP && (pastVotes.length > 0 || owner) && (
+      {isP && (
         <OpMore label="Biểu quyết của nhà đầu tư" count={pastVotes.length}>
           <div className="op-stack">
             {pastVotes.map((d) => <DecisionCard key={d.decisionNo} d={d} />)}
-            {owner && <div><OpBtn sm variant="ghost" onClick={() => setPropose(true)}><Vote size={15} /> Mở biểu quyết</OpBtn></div>}
+            <div><OpBtn sm variant="ghost" onClick={() => setPropose(true)}><Vote size={15} /> Mở biểu quyết</OpBtn></div>
           </div>
         </OpMore>
       )}

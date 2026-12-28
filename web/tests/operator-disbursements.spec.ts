@@ -20,7 +20,7 @@ test.beforeEach(async ({ page, api }) => {
 })
 
 const BLOCKED = [
-  { code: 'tranche.evidence_flagged', reason: 'Lô đang có 1 bằng chứng bị gắn cờ chờ Kiểm định viên xử lý trước khi giải ngân giữa vụ: #502 hộp 0086.', link: 'Xử lý bằng chứng bị gắn cờ', href: '/operator/evidence' },
+  { code: 'tranche.evidence_flagged', reason: 'Lô đang có 1 bằng chứng bị gắn cờ chờ Admin xử lý trước khi giải ngân giữa vụ: #502 hộp 0086.', link: 'Xử lý bằng chứng bị gắn cờ', href: '/operator/evidence' },
   { code: 'tranche.missing_box_photos', reason: 'Còn 1 hộp chưa có ảnh thiết bị hoặc ảnh bằng chứng hợp lệ trong 7 ngày qua (BR-145): 0086.', link: 'Thêm ảnh hộp ở tab Lưu nuôi', href: `/operator/batches/${CODE}/holding` },
 ]
 for (const b of BLOCKED) {

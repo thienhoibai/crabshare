@@ -3,8 +3,7 @@
    - Nhà đầu tư (/investor/profile): thanh 3 bước sẵn sàng + tab Tài khoản & bảo mật, giữ nguyên tab mặc định.
    - Người nuôi (/operator -> /operator/profile): bấm avatar góc phải mở ba trang tài khoản; trang hồ sơ chỉ có thông tin đăng nhập và mật khẩu.
    - Nhân viên kiểm phẩm (/qc -> /qc/profile): bấm avatar góc phải mở hồ sơ kiểm phẩm, hiện 5 chỉ số uy tín & nguyên tắc độc lập.
-   - Quản trị nền tảng (/admin -> /admin/profile) & Thẩm định bằng chứng (/admin/evidence -> /admin/profile):
-     cả hai vai trò mở được /admin/profile, menu Kiểm định bằng chứng vẫn giữ đúng 1 mục. */
+   - Quản trị nền tảng (/admin -> /admin/profile) gồm cả hoạt động thẩm định bằng chứng. */
 import type {
   AccountProfileResponse, AuthResponse, PartyResponse, PayoutProfileResponse,
 } from '../src/shared/api/api.gen'
@@ -40,7 +39,6 @@ const baseProfile = (role: Parameters<typeof userOf>[0], extra: Partial<AccountP
     partyCode: 'DT000123',
     roleGrants: [{ roleCode: role, grantedAt: daysFromNow(-60) }],
     qcSummary: null,
-    reviewerSummary: null,
     adminSummary: null,
     ...extra,
   }
@@ -349,7 +347,7 @@ test('nhân viên kiểm phẩm mở hồ sơ kiểm phẩm với thống kê uy
   expect(api.calls.every((c) => c.auth === `Bearer ${TOKEN}`)).toBe(true)
 })
 
-test('quản trị nền tảng và thẩm định bằng chứng đều mở được /admin/profile đúng phạm vi quyền', async ({ page, api }) => {
+test('quản trị nền tảng mở /admin/profile thấy cả phạm vi điều hành và hoạt động thẩm định', async ({ page, api }) => {
   mockAdmin(api)
   api.get('/api/auth/profile', baseProfile('PlatformAdmin', {
     adminSummary: {
@@ -357,6 +355,11 @@ test('quản trị nền tảng và thẩm định bằng chứng đều mở đ
       auditActionsCount: 84,
       verifiedPartiesCount: 19,
       approvedOperatorsCount: 7,
+      pendingFlaggedCount: 4,
+      reviewedTotalCount: 28,
+      passCount: 20,
+      needMoreEvidenceCount: 5,
+      failCount: 3,
     },
   }))
 
@@ -368,25 +371,7 @@ test('quản trị nền tảng và thẩm định bằng chứng đều mở đ
   await expect(page.getByRole('heading', { name: 'Phạm vi điều hành và nhật ký kiểm toán' })).toBeVisible()
   await expect(page.getByText('84', { exact: true })).toBeVisible()
 
-  // Kiểm tra vai trò Thẩm định bằng chứng (EvidenceReviewer): mở được /admin/profile và giữ nguyên 1 mục trong menu.
-  api.get('/api/evidence-review', { items: [], page: 1, pageSize: 20, total: 0 })
-  api.get('/api/auth/profile', baseProfile('EvidenceReviewer', {
-    reviewerSummary: {
-      grantedAt: daysFromNow(-45),
-      pendingFlaggedCount: 4,
-      reviewedTotalCount: 28,
-      passCount: 20,
-      needMoreEvidenceCount: 5,
-      failCount: 3,
-    },
-  }))
-  await signIn(page, 'EvidenceReviewer')
-  await page.goto('/admin/evidence')
-  const menu = page.getByRole('navigation', { name: 'Menu Quản trị nền tảng' })
-  await expect(menu.getByRole('link')).toHaveCount(1)
-  await openProfileFromAvatar(page)
-  await expect(page).toHaveURL(/\/admin\/profile$/)
+  // Admin cũng là quản trị viên bằng chứng: số liệu thẩm định nằm cùng trang.
   await expect(page.getByRole('heading', { name: 'Hoạt động thẩm định bằng chứng' })).toBeVisible()
   await expect(page.getByText('28', { exact: true })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Phạm vi điều hành và nhật ký kiểm toán' })).toHaveCount(0)
 })

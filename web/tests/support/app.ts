@@ -31,7 +31,7 @@ function shiftClock(ms: number) {
 }
 shiftClock(SHIFT_MS)
 
-export type Role = 'Customer' | 'Investor' | 'OperatorMember' | 'QcInspector' | 'PlatformAdmin' | 'EvidenceReviewer'
+export type Role = 'Customer' | 'Investor' | 'OperatorMember' | 'QcInspector' | 'PlatformAdmin'
 
 const NAMES: Record<Role, string> = {
   Customer: 'Trần Thu Hà',
@@ -39,7 +39,6 @@ const NAMES: Record<Role, string> = {
   OperatorMember: 'Nguyễn Văn Năm',
   QcInspector: 'Phạm Thị Lan',
   PlatformAdmin: 'Đỗ Quang Huy',
-  EvidenceReviewer: 'Vũ Ngọc Anh',
 }
 
 /** Người dùng mẫu của một vai trò. */

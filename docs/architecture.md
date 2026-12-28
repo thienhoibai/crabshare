@@ -170,8 +170,7 @@ flowchart LR
 | `Investor` | `/nha-dau-tu/*` (web), app tab Nhà đầu tư |
 | `Customer` | cửa hàng, giỏ hàng, đơn hàng |
 | `OperatorMember` (+ claim `operator_id`) | `/operator/*` (web), app tab Hộ nuôi — chỉ dữ liệu của hộ nuôi mình |
-| `PlatformAdmin` | `/admin/*` |
-| `EvidenceReviewer` | hàng đợi thẩm định — **không** thẩm định lô mình đã góp vốn |
+| `PlatformAdmin` | `/admin/*`, gồm hàng đợi thẩm định bằng chứng — **không** thẩm định lô mình đã góp vốn |
 
 - Phân quyền theo lô làm trong service (`ICurrentUser.RequireOperatorId()` rồi so với `batch.operator_id`).
 - Không lưu ảnh giấy tờ eKYC, chỉ lưu kết quả. Mật khẩu băm bằng `PasswordHasher`.

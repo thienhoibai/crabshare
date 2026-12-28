@@ -181,7 +181,7 @@ test.describe('Quản trị', () => {
   })
 })
 
-const OUTSIDERS: Role[] = ['Investor', 'EvidenceReviewer']
+const OUTSIDERS: Role[] = ['Investor', 'QcInspector']
 for (const role of OUTSIDERS) {
   test(`${role} không vào được nhật ký kiểm toán và trang không gọi API`, async ({ page, api }) => {
     await signIn(page, role)

@@ -7,7 +7,7 @@ namespace CrabShare.Api.Features.Evidence;
 
 /// <summary>
 /// Ảnh hộp chụp thay một ảnh hộp bị gắn cờ hoặc bị bác: ảnh thường (không có loại) trỏ về ảnh gốc qua parent_evidence_id.
-/// Gửi ảnh thay thế không gỡ cờ ảnh gốc; chỉ phán quyết của Kiểm định viên mới đổi trạng thái ảnh gốc.
+/// Gửi ảnh thay thế không gỡ cờ ảnh gốc; chỉ phán quyết của Admin mới đổi trạng thái ảnh gốc.
 /// </summary>
 public static class EvidenceReplacements
 {

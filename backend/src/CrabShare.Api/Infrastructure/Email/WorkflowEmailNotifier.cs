@@ -403,7 +403,7 @@ public sealed class WorkflowEmailNotifier(
             await SendSafeAsync(owner, "Thẩm định bằng chứng", tone, statusLabel,
                 $"[CrabShare] Bằng chứng #{evidenceId} Lô {code} — {statusLabel}",
                 $"Bằng chứng #{evidenceId} của Lô {code} cần xử lý",
-                $"Kết quả thẩm định: {statusLabel}. Ghi chú từ kiểm định viên: {note}.",
+                $"Kết quả thẩm định: {statusLabel}. Ghi chú từ Admin: {note}.",
                 "Xem & giải trình bằng chứng", $"{BaseUrl()}/operator/evidence/{evidenceId}", ct);
         }
         catch (Exception ex)

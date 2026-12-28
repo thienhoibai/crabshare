@@ -13,7 +13,7 @@ public sealed class EvidenceExplanationRequest
     [Required, StringLength(1000), RegularExpression(@"[\s\S]*\S[\s\S]*")]
     public string Text { get; set; } = "";
 }
-/// <summary>Ảnh hộp chụp lại để thay một ảnh bị gắn cờ hoặc bị bác. Ảnh gốc giữ nguyên trạng thái tới khi Kiểm định viên kết luận.</summary>
+/// <summary>Ảnh hộp chụp lại để thay một ảnh bị gắn cờ hoặc bị bác. Ảnh gốc giữ nguyên trạng thái tới khi Admin kết luận.</summary>
 /// <param name="CrabDetected">Kết quả nhận diện gần nhất; false thì ảnh chưa được tính cho mốc giải ngân.</param>
 public sealed record EvidenceReplacement(long Id, string ReviewStatus, decimal? RiskScore, DateTimeOffset? CapturedAt, DateTimeOffset ReceivedAt, bool? CrabDetected);
 public sealed record OperatorEvidenceReview(string Verdict, string? Note, DateTimeOffset ReviewedAt);

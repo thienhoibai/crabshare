@@ -8,7 +8,7 @@ Hệ thống **không** điều khiển nước hay thiết bị. Người nuôi
 
 POST/GET `/api/batches/{code}/production-logs` và GET `/api/operators/me/production-logs` dùng API thật cho web/mobile. Owner của Operator đặt riêng ngưỡng nước cho mỗi lô qua GET/PUT `/api/batches/{code}/production-thresholds`; không dùng các ngưỡng dev làm tiêu chuẩn nuôi. Cần cấu hình trước lần ghi đầu, mỗi thay đổi tạo phiên bản và nhật ký giữ phiên bản đã áp dụng.
 
-Owner/Staff ghi nhật ký Manual cho lô InProduction/Harvesting thuộc Operator Approved, chỉ hôm nay UTC+7 từ server. Số đo ngoài khoảng vẫn lưu với OutOfRange và tạo WaterQuality qua AlertService trong cùng transaction. Unique hiện có bảo vệ một bản/lô/ngày/nguồn; ghi trùng trả 409. GET `/api/operators/me/production-batches` trả lô Stocked/InProduction/Harvesting cùng số cua Growing và trạng thái ghi nhật ký, giữ lô Harvesting cho màn Thu hoạch.
+Owner ghi nhật ký Manual cho lô InProduction/Harvesting thuộc Operator Approved, chỉ hôm nay UTC+7 từ server. Số đo ngoài khoảng vẫn lưu với OutOfRange và tạo WaterQuality qua AlertService trong cùng transaction. Unique hiện có bảo vệ một bản/lô/ngày/nguồn; ghi trùng trả 409. GET `/api/operators/me/production-batches` trả lô Stocked/InProduction/Harvesting cùng số cua Growing và trạng thái ghi nhật ký, giữ lô Harvesting cho màn Thu hoạch.
 
 Cần áp dụng V014 trước khi chạy API mới. Contract, JSON Bruno, đơn vị, quyền, quy tắc tạm VI-08 và cách demo: [CS-48-production-logs.md](../../../../../docs/validation/CS-48-production-logs.md). Các endpoint ingestion, slot-events và timeline trong bảng kế hoạch dưới đây vẫn ngoài phạm vi VI-08.
 
@@ -22,7 +22,7 @@ Cần áp dụng V014 trước khi chạy API mới. Contract, JSON Bruno, đơn
 
 ## VI-09 Sự kiện hộp đã triển khai
 
-POST/GET `/api/batches/{code}/slot-events`, GET `slot-event-context` và GET/PUT `slot-event-policy` đã dùng API thật trên web/mobile. Owner/Staff ghi Molted/Mortality/Restocked/Relocated cho Stocked/InProduction/Harvesting; Owner đặt quy tắc có phiên bản cho lô. Trại chọn cách tính hạn và ngưỡng cảnh báo, hệ thống không tự áp các định mức sinh học. Chưa cấu hình ngưỡng thì không tự đánh giá Mortality; thả bù cần cấu hình hạn trước.
+POST/GET `/api/batches/{code}/slot-events`, GET `slot-event-context` và GET/PUT `slot-event-policy` đã dùng API thật trên web/mobile. Owner ghi Molted/Mortality/Restocked/Relocated cho Stocked/InProduction/Harvesting; Owner đặt quy tắc có phiên bản cho lô. Trại chọn cách tính hạn và ngưỡng cảnh báo, hệ thống không tự áp các định mức sinh học. Chưa cấu hình ngưỡng thì không tự đánh giá Mortality; thả bù cần cấu hình hạn trước.
 
 Chết/thả bù cần ảnh chụp trực tiếp từ app mobile đúng hộp/lô. Thả bù cùng hộp, chọn rõ cua Dead chưa được thay; chuyển hộp giữ ID cua và lịch sử allocation nguồn/đích. UUID request chống gửi lặp, Serializable + claim có điều kiện + unique DB bảo vệ concurrency. Cần V015, không reset DB. Contract, JSON Bruno, quyết định nghiệp vụ cập nhật theo người dùng và hướng dẫn demo: [CS-52-slot-events.md](../../../../../docs/validation/CS-52-slot-events.md).
 
@@ -40,7 +40,7 @@ Chết/thả bù cần ảnh chụp trực tiếp từ app mobile đúng hộp/l
 ## Quy tắc phải giữ
 - Số cua khớp: đang nuôi = đã thả − chết + thả bù (đối chiếu mỗi lần có sự kiện).
 - Thả bù theo hạn do trại cấu hình tường minh (cách tính + số ngày), cho phép hết ngày hạn UTC+7; kiểm tra cả giờ server để không né hạn bằng nhập lùi. Thông số cũ `restock_cutoff_days` chỉ là gợi ý khi chưa xác nhận cấu hình VI-09.
-- Phân quyền theo lô: nhân viên chỉ ghi cho lô của hộ nuôi mình (`ICurrentUser.RequireOperatorId()`).
+- Phân quyền theo lô: chủ trại chỉ ghi cho lô của hộ nuôi mình (`ICurrentUser.RequireOperatorId()`).
 - Ingestion API cần tài liệu đặc tả (Phiếu yêu cầu *ingestion API specification*): viết `docs/ingestion-api.md` khi làm.
 
 ## View có sẵn trong CSDL

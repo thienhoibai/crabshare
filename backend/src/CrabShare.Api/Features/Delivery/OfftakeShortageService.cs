@@ -409,7 +409,12 @@ public sealed class OfftakeShortageService(
             // Nếu giờ hẹn cũ đã qua do chờ phản hồi 24 giờ, không quy lỗi NĐT — đẩy đề nghị đổi lịch nhẹ nhàng.
             if (tranche.PromisedAt is { } promised && promised <= now.AddHours(DeliveryService.MinimumNoticeHours))
             {
-                tranche.ProposedAt = now.AddHours(DeliveryService.MinimumNoticeHours + 1);
+                // Chưa chốt lại giờ sau phân hạng thì đây là lần chốt đầu tiên: 10 giờ sáng gần nhất mà nhà đầu tư vẫn đủ hạn trả lời.
+                var first = tranche.ScheduleConfirmedAt == null;
+                var earliest = now.AddHours(DeliveryService.ScheduleReplyHours + DeliveryService.MinimumNoticeHours).ToOffset(TimeSpan.FromHours(7));
+                var morning = new DateTimeOffset(earliest.Date.AddHours(10), earliest.Offset);
+                tranche.ProposedAt = !first ? now.AddHours(DeliveryService.MinimumNoticeHours + 1) : morning >= earliest ? morning : morning.AddDays(1);
+                tranche.ScheduleReplyDueAt = first ? now.AddHours(DeliveryService.ScheduleReplyHours) : null;
                 tranche.ScheduleVersion = Guid.NewGuid();
                 tranche.ScheduleReason = "Cập nhật giờ giao sau khi xác nhận nhận phần đủ size (không phạt).";
             }

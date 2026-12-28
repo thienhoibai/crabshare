@@ -1442,8 +1442,7 @@ public partial class AppDbContext : DbContext
             entity.Property(e => e.MemberRole)
                 .HasMaxLength(20)
                 .IsUnicode(false)
-                .HasComment("Giá trị: Owner, Staff")
-                .HasDefaultValue("Staff", "df_operator_member_member_role")
+                .HasComment("Giá trị: Owner")
                 .HasColumnName("member_role");
             entity.Property(e => e.OperatorId).HasColumnName("operator_id");
 

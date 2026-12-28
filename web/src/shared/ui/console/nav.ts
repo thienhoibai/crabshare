@@ -47,7 +47,6 @@ export const PROFILE_PATHS: Record<Area, string> = {
 
 export const ROLE_META: Record<Role, { label: string }> = {
   PlatformAdmin: { label: 'Quản trị nền tảng' },
-  EvidenceReviewer: { label: 'Thẩm định bằng chứng' },
   QcInspector: { label: 'Nhân viên kiểm phẩm' },
   OperatorMember: { label: 'Người nuôi' },
   Investor: { label: 'Nhà đầu tư' },
@@ -117,7 +116,7 @@ export const AREAS: Record<Area, AreaConfig> = {
     home: '/admin',
     title: 'Quản trị nền tảng',
     menuLabel: 'Menu Quản trị nền tảng',
-    roles: ['PlatformAdmin', 'EvidenceReviewer'],
+    roles: ['PlatformAdmin'],
     bell: '/admin/alerts',
     groups: [
       {
@@ -127,7 +126,7 @@ export const AREAS: Record<Area, AreaConfig> = {
           { href: '/admin/operators', icon: Sprout, label: 'Duyệt hộ nuôi', short: 'Hộ nuôi', roles: ['PlatformAdmin'] },
           { href: '/admin/batches', icon: LayoutGrid, label: 'Duyệt và tạo Lô', short: 'Lô', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/batches', '/admin/funding'] },
           { href: '/admin/alerts', icon: BellRing, label: 'Cảnh báo & Khiếu nại', short: 'Xử lý', tab: true, roles: ['PlatformAdmin'], matches: ['/admin/alerts', '/admin/claims', '/admin/holding-extensions'] },
-          { href: '/admin/evidence', icon: ScanEye, label: 'Thẩm định bằng chứng', roles: ['EvidenceReviewer'] },
+          { href: '/admin/evidence', icon: ScanEye, label: 'Thẩm định bằng chứng', roles: ['PlatformAdmin'] },
         ],
       },
       {

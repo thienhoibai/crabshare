@@ -43,8 +43,6 @@
 .wb-card h3 a { color: inherit; }
 .wb-card h3 a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .wb-who__farm { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: 13px; color: var(--muted, #5c6654); }
-.wb-rate { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; color: var(--ink, #1b2418); }
-.wb-rate svg { width: 13px; height: 13px; fill: #f0a73a; color: #f0a73a; }
 
 .wb-plan { display: grid; gap: 10px; min-width: 0; }
 .wb-track { position: relative; height: 40px; border-radius: 12px; background: #f3f0e6; }

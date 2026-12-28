@@ -82,23 +82,21 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         return max + 1;
     }
 
-    private async Task<OperatorMember> MemberAsync(bool write, CancellationToken ct)
+    private async Task<OperatorMember> MemberAsync(CancellationToken ct)
     {
         var userId = me.UserId;
         var member = await db.OperatorMembers.AsNoTracking().Include(m => m.User)
             .SingleOrDefaultAsync(m => m.UserId == userId, ct);
-        if (member is null || member.User.Status != "Active" || member.MemberRole is not ("Owner" or "Staff") ||
+        if (member is null || member.User.Status != "Active" || member.MemberRole != "Owner" ||
             !await db.AppUserRoles.AnyAsync(r => r.UserId == userId && r.RoleCode == Roles.OperatorMember, ct) ||
             (me.OperatorId is { } claimed && claimed != member.OperatorId))
             throw new ForbiddenException("box.access_denied", "Bạn không có quyền truy cập hộ nuôi này.");
-        if (write && member.MemberRole != "Owner")
-            throw new ForbiddenException("box.owner_required", "Chỉ chủ hộ nuôi được quản lý hộp.");
         return member;
     }
 
     public async Task<PagedResult<BoxResponse>> ListAsync(BoxListQuery query, PageQuery paging, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var boxes = db.PhysicalSlots.AsNoTracking()
             .Where(b => b.OperatorId == member.OperatorId && !b.SlotCode.StartsWith("~"));
         if (!string.IsNullOrEmpty(query.Status))
@@ -139,7 +137,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
     /// <summary>Toàn bộ sơ đồ trong một lần tải, giữ cho app điện thoại. Web dùng bản chia trang theo kệ ở <see cref="RackPageAsync"/>.</summary>
     public async Task<BoxLayoutResponse> LayoutAsync(string? batchCode, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var approvedCapacity = await db.Operators.AsNoTracking()
             .Where(o => o.OperatorId == member.OperatorId)
             .Select(o => o.ApprovedSlotCapacity)
@@ -164,7 +162,7 @@ public sealed partial class BoxService(AppDbContext db, ICurrentUser me, TimePro
         => db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var member = await MemberAsync(true, ct);
+            var member = await MemberAsync(ct);
             var farm = await db.Operators.FromSqlInterpolated($"SELECT * FROM dbo.operator WITH (UPDLOCK, HOLDLOCK) WHERE operator_id = {member.OperatorId}")
                 .AsNoTracking().SingleAsync(ct);
             if (farm.Status != "Approved")

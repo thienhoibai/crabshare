@@ -103,7 +103,19 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         return Math.Min(available, Math.Max(0, amount));
     }
 
-    internal async Task RefundLateTrancheAsync(SalesOrder order, DeliveryTranche tranche, decimal value, DateTimeOffset now, CancellationToken ct)
+    /// <summary>Giá trị ước tính đã khoá của phần hàng còn trong một đợt giao.</summary>
+    internal Task<decimal> TrancheEstimateAsync(long trancheId, CancellationToken ct)
+        => (from tl in db.DeliveryTrancheLines
+            join l in db.SalesOrderLines on tl.LineId equals l.SalesRecordId
+            where tl.TrancheId == trancheId && l.ConvertedCrabs > 0
+            select l.EstimatedValue * tl.ConvertedCrabs / l.ConvertedCrabs).SumAsync(ct);
+
+    /// <summary>
+    /// Hoàn cọc của một đợt không giao được vì trại. Số đã hoàn ghi trên đợt nên <see cref="DepositCreditAsync"/> trừ ra:
+    /// lúc chốt đơn không hoàn lần hai, khách đổi ý ở đợt khác không mất phần cọc này.
+    /// </summary>
+    internal async Task RefundLateTrancheAsync(SalesOrder order, DeliveryTranche tranche, decimal value, DateTimeOffset now, CancellationToken ct,
+        string cause = "trại trễ lịch")
     {
         var available = Math.Max(0, await DepositCreditAsync(order, ct));
         var estimate = order.EstimatedValue ?? order.TotalAmount;
@@ -115,7 +127,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         {
             var account = await db.BatchAccounts.SingleAsync(a => a.BatchId == order.BatchId, ct);
             await refunds.CreateRefundAsync(account.BatchRecordId, tranche.ScheduleRefund.Value, null, order.OrderId,
-                $"Hoàn cọc đợt {tranche.Seq} do trại trễ lịch đơn {order.OrderNo}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
+                $"Hoàn cọc đợt {tranche.Seq} do {cause} đơn {order.OrderNo}", now, ct, refundsResaleGoods: order.IsPrepaidResale);
         }
     }
 
@@ -187,7 +199,7 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         await FinalizeIfDoneAsync(order, now, ct);
     }
 
-    private static List<string> ExcludedCodes(DeliveryAcceptance acceptance) => JsonSerializer.Deserialize<List<string>>(acceptance.ExcludedCodesJson ?? "[]")!;
+    internal static List<string> ExcludedCodes(DeliveryAcceptance acceptance) => JsonSerializer.Deserialize<List<string>>(acceptance.ExcludedCodesJson ?? "[]")!;
 
     /// <summary>Đơn khách đã trả trước toàn bộ: đợt giảm giá (đơn ghi tỷ lệ cọc 100%) hoặc gói mua lại cua mất cọc.</summary>
     public static bool IsFullyPrepaid(SalesOrder order) => order.IsPrepaidResale || order.DepositRatePct >= 100;
@@ -206,9 +218,9 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
     }
 
     /// <summary>
-    /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc. Cua chưa giao (còn phân bổ hoặc đang trên đường) được nhả về tồn
-    /// để bán lại qua đơn có hoá đơn (ForfeitResale); các đợt chưa giao bị huỷ.
-    /// Đợt chốt số cân mà chưa trả tiền thì cua còn ở trại nên không thành nợ: coi như không nhận, cua quay về tồn.
+    /// BR-169: khách từ chối nhận hoặc không trả phần còn lại thì mất cọc. Cua chưa xuất được nhả về tồn để bán lại;
+    /// cua đã xuất chờ trại đối soát từng con (ExcludedCrabs.cs). Các đợt chưa giao bị huỷ.
+    /// Đợt chốt số cân mà chưa trả tiền thì cua còn trong tay trại nên không thành nợ: coi như không nhận, cua chờ đối soát như trên.
     /// Đợt đã giao trước 23/12/2026 mà chưa trả phần còn lại vẫn là hàng đã giao: cua đang ở nhà hàng nên không quay về tồn, hoá đơn giữ nguyên.
     /// Cọc chưa dùng được bù trừ vào khoản nợ đó trước; phần nợ còn lại ghi trên biên bản (BalanceDue chưa trả), khách trả tiếp được trên trang đơn
     /// (<see cref="AcceptsDebtAsync"/>), và không tính vào doanh thu cho tới khi thu được. Phần cọc còn dư sau bù trừ mới là cọc bị mất.
@@ -246,10 +258,8 @@ public sealed class SalesLedger(AppDbContext db, TimeProvider clock, IAuditLog a
         }
         var open = await db.InventoryAllocations.Where(a => a.OrderId == order.OrderId && a.ReleasedAt == null &&
             (a.Status == "Active" || a.Status == "Shipped")).ToListAsync(ct);
-        // Con khách đã loại lúc cân (chết, thiếu, sai loại) không tự về tồn bán, người nuôi đối soát từng con.
-        var setAside = held.SelectMany(ExcludedCodes).ToList();
-        var aside = setAside.Count == 0 ? [] : await db.CrabUnits.Where(c => c.BatchId == order.BatchId && setAside.Contains(c.CrabCode)).Select(c => c.CrabUnitId).ToListAsync(ct);
-        foreach (var allocation in open.Where(x => x.Status != "Shipped" || !aside.Contains(x.CrabUnitId)))
+        // Cua đã rời trại (còn trên xe) không tự về tồn bán: người nuôi xác nhận từng con đã về và còn sống mới bán lại được.
+        foreach (var allocation in open.Where(x => x.Status != "Shipped"))
             await allocations.ReleaseAsync(allocation, $"Mất cọc: {reason}", ct);
         var tranches = await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId && (t.Status == "Planned" || t.Status == "Allocated" || t.Status == "Dispatched"))
             .ToListAsync(ct);

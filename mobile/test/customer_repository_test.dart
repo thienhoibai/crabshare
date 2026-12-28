@@ -142,7 +142,7 @@ void main() {
     expect(claim.awaitsMyReply, isFalse);
   });
 
-  test('claim lookup, reply and rating use their endpoints', () async {
+  test('claim lookup and reply use their endpoints', () async {
     reply = (_) => claimJson(status: 'OperatorAccepted', operatorResponse: 'Đồng ý hoàn 2 con');
     final claim = await repo.claim('KN1');
     expect(sent(), 'GET /api/claims/KN1');
@@ -155,11 +155,6 @@ void main() {
     expect(sent(), 'POST /api/claims/KN1/customer-reply');
     expect(requests.last.data, {'agree': true});
     expect(closed.refundAmount, 200000);
-
-    reply = (_) => {'orderNo': 'OD1', 'stars': 5, 'comment': null, 'createdAt': '2026-12-21T00:00:00Z'};
-    expect((await repo.rate('OD1', stars: 5, comment: '')).stars, 5);
-    expect(sent(), 'POST /api/preorders/OD1/rating');
-    expect(requests.last.data, {'stars': 5, 'comment': null});
   });
 
   test('open batches come from the explore endpoint; only those with offers in time take pre-orders', () async {
@@ -182,20 +177,17 @@ void main() {
     expect(batches[1].priceRange, isNull);
   });
 
-  test('claim numbers and ratings are remembered per user on the device', () async {
+  test('claim numbers are remembered per user on the device', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     FlutterSecureStorage.setMockInitialValues({});
     final first = SecureClaimMemory();
     await first.rememberClaim(7, 'OD1', 'KN1');
     await first.rememberClaim(7, 'OD1', 'KN1');
     await first.rememberClaim(7, 'OD1', 'KN2');
-    await first.rememberRating(7, 'OD1', 4);
 
     final reopened = SecureClaimMemory();
     expect(await reopened.claims(7, 'OD1'), ['KN1', 'KN2']);
     expect(await reopened.claims(7, 'OD2'), isEmpty);
     expect(await reopened.claims(8, 'OD1'), isEmpty);
-    expect(await reopened.rating(7, 'OD1'), 4);
-    expect(await reopened.rating(8, 'OD1'), isNull);
   });
 }

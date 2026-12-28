@@ -214,7 +214,7 @@ class _OperatorTodayPageState extends ConsumerState<OperatorTodayPage> with Widg
               ),
               if (profile != null && profile.isSuspended) ...[
                 const SizedBox(height: 12),
-                _SuspendedBanner(profile: profile, onAppeal: profile.isOwner ? () => _openAppeal(profile) : null),
+                _SuspendedBanner(profile: profile, onAppeal: () => _openAppeal(profile)),
               ],
               const SizedBox(height: 18),
               IntrinsicHeight(

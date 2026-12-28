@@ -9,7 +9,7 @@ public class AuditLogQueryTests(WebApplicationFactory<Program> factory) : IClass
 {
     private Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> App() => factory.WithWebHostBuilder(b => b.UseSetting("Seed:Enabled", "false").ConfigureTestServices(KycControllerTests.AddTestAuth));
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Customer)] [InlineData(Roles.Investor)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Customer)] [InlineData(Roles.Investor)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.QcInspector)]
     public async Task Audit_list_and_export_require_platform_admin(string? role)
     {
         using var app = App(); using var client = app.CreateClient();

@@ -415,8 +415,8 @@ export const ADMIN_PAGES: PageUnderTest[] = [
   { role: 'PlatformAdmin', path: '/admin/funding', ready: 'Lô đang nhận góp' },
   { role: 'PlatformAdmin', path: '/admin/settlements', ready: 'HTX Ngọc Hiển' },
   { role: 'PlatformAdmin', path: `/admin/settlements/${draftSettlement.settlementId}`, ready: 'Phần chia cho nhà đầu tư' },
-  { role: 'EvidenceReviewer', path: '/admin/evidence', ready: '92 / 100' },
-  { role: 'EvidenceReviewer', path: `/admin/evidence/${evidence.id}`, ready: `Bằng chứng #${evidence.id}` },
+  { role: 'PlatformAdmin', path: '/admin/evidence', ready: '92 / 100' },
+  { role: 'PlatformAdmin', path: `/admin/evidence/${evidence.id}`, ready: `Bằng chứng #${evidence.id}` },
   { role: 'PlatformAdmin', path: '/admin/alerts', ready: escalatedAlert.message },
   { role: 'OperatorMember', path: '/operator/alerts', ready: openAlert.message },
   { role: 'PlatformAdmin', path: '/admin/audit-log', ready: /Chuỗi băm còn nguyên/ },
@@ -439,7 +439,7 @@ export function gate() {
 }
 
 const HOMES: Record<Role, string> = {
-  PlatformAdmin: '/admin', EvidenceReviewer: '/admin/evidence', QcInspector: '/qc',
+  PlatformAdmin: '/admin', QcInspector: '/qc',
   OperatorMember: '/operator', Investor: '/investor', Customer: '/customer',
 }
 

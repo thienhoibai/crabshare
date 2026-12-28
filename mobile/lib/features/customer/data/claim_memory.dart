@@ -3,13 +3,11 @@ import 'dart:convert';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Ghi nhớ trên máy những thứ API chưa cho hỏi lại: mã khiếu nại khách đã gửi (chưa có danh sách khiếu nại của khách)
-/// và số sao đã đánh giá của từng đơn (chưa có GET đánh giá). Dữ liệu thật vẫn lấy từ API theo mã.
+/// Ghi nhớ trên máy những thứ API chưa cho hỏi lại: mã khiếu nại khách đã gửi (chưa có danh sách khiếu nại của khách).
+/// Dữ liệu thật vẫn lấy từ API theo mã.
 abstract interface class ClaimMemory {
   Future<List<String>> claims(int userId, String orderNo);
   Future<void> rememberClaim(int userId, String orderNo, String claimNo);
-  Future<int?> rating(int userId, String orderNo);
-  Future<void> rememberRating(int userId, String orderNo, int stars);
 }
 
 /// Lưu theo từng người dùng trong kho bảo mật của máy. Máy không đọc được kho thì chỉ nhớ trong phiên đang mở.
@@ -59,19 +57,6 @@ class SecureClaimMemory implements ClaimMemory {
     if (current.contains(claimNo)) return;
     all[orderNo] = [...current, claimNo];
     data['claims'] = all;
-    await _save(userId, data);
-  }
-
-  @override
-  Future<int?> rating(int userId, String orderNo) async {
-    final stars = _section(await _load(userId), 'ratings')[orderNo];
-    return stars is num ? stars.round() : null;
-  }
-
-  @override
-  Future<void> rememberRating(int userId, String orderNo, int stars) async {
-    final data = Map<String, dynamic>.from(await _load(userId));
-    data['ratings'] = _section(data, 'ratings')..[orderNo] = stars;
     await _save(userId, data);
   }
 }

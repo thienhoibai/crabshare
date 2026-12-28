@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace CrabShare.Api.Infrastructure.Persistence.Entities;
 
 /// <summary>
-/// Kết luận của Kiểm định viên cho bằng chứng bị gắn cờ; không xét lô mình có góp vốn
+/// Kết luận của Admin cho bằng chứng bị gắn cờ; không xét lô mình có góp vốn
 /// </summary>
 public partial class EvidenceReview : EvidenceRecord
 {

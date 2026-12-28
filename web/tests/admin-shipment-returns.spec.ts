@@ -16,6 +16,8 @@ for (const [label, confirm, accept] of [['Lỗi của trại', 'Cho trả hàng,
     mockAdmin(api)
     api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', () => waiting)
+    api.get('/api/admin/tranche-cancellations', [])
+    api.get('/api/admin/crab-returns', [])
     api.post(DECIDE, () => { waiting = []; return {} })
     await signIn(page, 'PlatformAdmin')
     await page.goto('/admin/claims')

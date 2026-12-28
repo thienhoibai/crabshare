@@ -98,8 +98,8 @@ class Acceptance:
 
     def read_only(self, password):
         for role, email in [('admin', 'admin@crabshare.local'), ('operator', 'operator@crabshare.local'),
-                            ('investor', 'investor1@crabshare.local'), ('reviewer', 'reviewer@crabshare.local'), ('customer', 'customer@crabshare.local')]:
-            expected = {'admin': 'PlatformAdmin', 'operator': 'OperatorMember', 'investor': 'Investor', 'reviewer': 'EvidenceReviewer', 'customer': 'Customer'}[role]
+                            ('investor', 'investor1@crabshare.local'), ('customer', 'customer@crabshare.local')]:
+            expected = {'admin': 'PlatformAdmin', 'operator': 'OperatorMember', 'investor': 'Investor', 'customer': 'Customer'}[role]
             self.check('Setup', 'login-' + role, lambda r=role, e=email, x=expected: self.client.login(r, e, password, x))
         self.endpoint('Security', 'anonymous-private-route', None, '/api/auth/me', 401)
         routes = [
@@ -112,14 +112,14 @@ class Acceptance:
             ('UC16', 'boxes', 'operator', '/api/boxes?pageSize=1'),
             ('UC16', 'capture-requests', 'operator', '/api/operators/me/capture-requests?pageSize=1'),
             ('UC19', 'operator-alerts', 'operator', '/api/operators/me/alerts'),
-            ('UC20', 'review-evidence', 'reviewer', '/api/review/evidence?pageSize=1'),
+            ('UC20', 'review-evidence', 'admin', '/api/review/evidence?pageSize=1'),
             ('UC20', 'operator-explanations', 'operator', '/api/operators/me/evidence?pageSize=1'),
             ('UC42', 'portfolio', 'investor', '/api/investor/portfolio?pageSize=1'),
             ('UC43', 'notifications', 'investor', '/api/me/notifications?pageSize=1'),
         ]
         for uc, name, role, path in routes: self.endpoint(uc, name, role, path)
         for role, path in [('investor','/api/admin/users'), ('operator','/api/investor/portfolio'),
-                            ('customer','/api/me/payout-account'), ('admin','/api/boxes'), ('reviewer','/api/admin/users')]:
+                            ('customer','/api/me/payout-account'), ('admin','/api/boxes')]:
             self.endpoint('Security', role + '-cross-role-403-' + path.rsplit('/', 1)[-1], role, path, 403)
         for role, path, name in [('admin','/api/admin/dashboard','admin-dashboard'), ('operator','/api/operators/me/dashboard','operator-dashboard')]:
             self.endpoint('UC47', name, role, path, new_feature=True)

@@ -225,10 +225,10 @@ internal static class Br15DemoSeeder
             await db.SaveChangesAsync(ct);
             db.BoxAssignments.Add(new BoxAssignment
             {
-                CrabUnitId = crab.CrabUnitId, BatchId = pBatch.BatchId, SlotId = slots[i].SlotId, AssignedAt = stocked, Reason = "Stock", ActorId = p.Staff.UserId, CreatedAt = stocked,
+                CrabUnitId = crab.CrabUnitId, BatchId = pBatch.BatchId, SlotId = slots[i].SlotId, AssignedAt = stocked, Reason = "Stock", ActorId = p.Owner.UserId, CreatedAt = stocked,
             });
             db.InventoryEvents.Add(new InventoryEvent { CrabUnitId = crab.CrabUnitId, BatchId = pBatch.BatchId, EventType = "Received", OccurredAt = stocked.AddHours(-2), Source = "Qc", ActorId = p.Owner.UserId, CreatedAt = stocked });
-            db.InventoryEvents.Add(new InventoryEvent { CrabUnitId = crab.CrabUnitId, BatchId = pBatch.BatchId, EventType = "Boxed", OccurredAt = stocked, Source = "App", SlotId = slots[i].SlotId, ActorId = p.Staff.UserId, CreatedAt = stocked });
+            db.InventoryEvents.Add(new InventoryEvent { CrabUnitId = crab.CrabUnitId, BatchId = pBatch.BatchId, EventType = "Boxed", OccurredAt = stocked, Source = "App", SlotId = slots[i].SlotId, ActorId = p.Owner.UserId, CreatedAt = stocked });
         }
         // Nhật ký chăm sóc 12 ngày (BR-111): thức ăn theo ngày; chỉ số nước chỉ để vẽ biểu đồ (BR-115).
         for (var d = 1; d <= 12; d++)
@@ -237,7 +237,7 @@ internal static class Br15DemoSeeder
             db.ProductionLogs.Add(new ProductionLog
             {
                 BatchId = pBatch.BatchId, LogDate = day, Source = "Manual", Ph = 7.8m + d % 3 * 0.1m, WaterTempC = 27.5m + d % 4 * 0.4m, SalinityPpt = 15.0m + d % 2 * 0.5m,
-                FeedKg = 0.6m + d * 0.01m, PlausibilityFlag = "Ok", RecordedBy = p.Staff.UserId, ReceivedAt = stocked.AddDays(d - 1).AddHours(18), CreatedAt = stocked.AddDays(d - 1).AddHours(18),
+                FeedKg = 0.6m + d * 0.01m, PlausibilityFlag = "Ok", RecordedBy = p.Owner.UserId, ReceivedAt = stocked.AddDays(d - 1).AddHours(18), CreatedAt = stocked.AddDays(d - 1).AddHours(18),
             });
         }
         await db.SaveChangesAsync(ct);

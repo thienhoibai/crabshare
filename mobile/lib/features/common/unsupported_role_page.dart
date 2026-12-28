@@ -13,7 +13,7 @@ final webLauncherProvider = Provider<Future<bool> Function(Uri)>(
       (uri) => launchUrl(uri, mode: LaunchMode.externalApplication),
 );
 
-/// Quản trị viên và người thẩm định bằng chứng làm việc trên web;
+/// Quản trị viên làm việc trên web;
 /// app phục vụ người nuôi, kiểm phẩm, nhà đầu tư và khách hàng.
 class UnsupportedRolePage extends ConsumerWidget {
   const UnsupportedRolePage({super.key});

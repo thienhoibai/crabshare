@@ -22,13 +22,13 @@ public class EvidenceExplanationDatabaseTests(KycDatabaseFixture fixture) : ICla
     { await using var scope = fixture.Factory.Services.CreateAsyncScope(); return await action(scope.ServiceProvider.GetRequiredService<AppDbContext>()); }
     private HttpClient Client(long id, string role = Roles.OperatorMember)
     { var client = fixture.Factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", id.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", role); return client; }
-    private Task<Scenario> Setup(string memberRole = "Owner", string status = "Flagged") => Db(async db =>
+    private Task<Scenario> Setup(string status = "Flagged") => Db(async db =>
     {
         var now = DateTimeOffset.UtcNow;
         AppUser User(string role) { var user = new AppUser { Email = $"explain-{Guid.NewGuid():N}@test.local", FullName = "Test " + role, PasswordHash = "test", Status = "Active", CreatedAt = now, UpdatedAt = now }; user.AppUserRoles.Add(new AppUserRole { RoleCode = role, GrantedAt = now }); return user; }
-        var owner = User(Roles.OperatorMember); var reviewer = User(Roles.EvidenceReviewer);
+        var owner = User(Roles.OperatorMember); var reviewer = User(Roles.PlatformAdmin);
         var op = new Infrastructure.Persistence.Entities.Operator { LegalName = "Explanation Farm", TaxCode = Guid.NewGuid().ToString("N")[..14], BusinessRegNo = "TEST", FarmAddress = "Test", Status = "Approved" };
-        op.OperatorMembers.Add(new OperatorMember { User = owner, MemberRole = memberRole, JoinedAt = now });
+        op.OperatorMembers.Add(new OperatorMember { User = owner, MemberRole = "Owner", JoinedAt = now });
         var batch = new Batch { BatchCode = "EX-" + Guid.NewGuid().ToString("N")[..12], Operator = op, CrabType = "FatteningMudCrab", Title = "Explanation Test", Status = "InProduction",
             SeedQuantity = 100, ExpectedOutputKg = 50, CycleDays = 90, RestockCutoffDays = 10, MinViableCapital = 100, TargetCapital = 200, MaxCapital = 300, MinContribution = 10,
             OperatorSharePct = 5, FrozenStockCapMonths = 1, OfftakePreorderCapPct = 0, OfftakeDepositPct = 10, CreatedAt = now, UpdatedAt = now };
@@ -43,11 +43,10 @@ public class EvidenceExplanationDatabaseTests(KycDatabaseFixture fixture) : ICla
             Assert.Equal(previous, row.PrevHash); Assert.Matches("^[0-9a-f]{64}$", row.RowHash); Assert.True(AuditChain.VerifyHash(row)); previous = row.RowHash;
         } return true;
     });
-    [Theory]
-    [InlineData("Owner")] [InlineData("Staff")]
-    public async Task Explanation_is_saved_audited_and_visible_to_reviewer_without_changing_status(string memberRole)
+    [Fact]
+    public async Task Explanation_is_saved_audited_and_visible_to_reviewer_without_changing_status()
     {
-        var test = await Setup(memberRole); using var owner = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.EvidenceReviewer);
+        var test = await Setup(); using var owner = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.PlatformAdmin);
         var response = await owner.PostAsJsonAsync($"/api/evidence/{test.Evidence}/explanation", new { text = "  Ảnh chụp lại cùng hộp 0014.  " });
         Assert.Equal(HttpStatusCode.OK, response.StatusCode); var saved = (await response.Content.ReadFromJsonAsync<OperatorEvidenceItem>())!;
         Assert.Equal("Ảnh chụp lại cùng hộp 0014.", saved.Explanation); Assert.NotNull(saved.ExplainedAt); Assert.Equal("Flagged", saved.ReviewStatus);
@@ -59,7 +58,7 @@ public class EvidenceExplanationDatabaseTests(KycDatabaseFixture fixture) : ICla
     [Fact]
     public async Task List_filters_and_paginates_only_current_farm_and_returns_latest_reviewer_note()
     {
-        var test = await Setup(); await Setup(); using var client = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.EvidenceReviewer);
+        var test = await Setup(); await Setup(); using var client = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.PlatformAdmin);
         Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync($"/api/review/evidence/{test.Evidence}/verdict", new { verdict = "NeedMoreEvidence", note = "Explain image timestamp" })).StatusCode);
         var result = (await client.GetFromJsonAsync<PagedResult<OperatorEvidenceItem>>($"/api/operators/me/evidence?status=Flagged&q={test.BatchCode}&pageSize=1"))!;
         var item = Assert.Single(result.Items); Assert.Equal(1, result.Total); Assert.Equal(test.Evidence, item.Id); Assert.Equal("Explain image timestamp", item.LatestReview!.Note);
@@ -81,7 +80,7 @@ public class EvidenceExplanationDatabaseTests(KycDatabaseFixture fixture) : ICla
     {
         var test = await Setup(); using var factory = fixture.Factory.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<TimeProvider>(new FrozenClock(AuditChain.Timestamp(DateTimeOffset.UtcNow)))));
         HttpClient Create(long user, string role) { var client = factory.CreateClient(); client.DefaultRequestHeaders.Add("X-Test-User", user.ToString()); client.DefaultRequestHeaders.Add("X-Test-Role", role); return client; }
-        using var owner = Create(test.OperatorUser, Roles.OperatorMember); using var reviewer = Create(test.Reviewer, Roles.EvidenceReviewer);
+        using var owner = Create(test.OperatorUser, Roles.OperatorMember); using var reviewer = Create(test.Reviewer, Roles.PlatformAdmin);
         Assert.Equal(HttpStatusCode.OK, (await reviewer.PostAsJsonAsync($"/api/review/evidence/{test.Evidence}/verdict", new { verdict = "NeedMoreEvidence", note = "Explain" })).StatusCode);
         Assert.False((await reviewer.GetFromJsonAsync<ReviewEvidenceDetail>($"/api/review/evidence/{test.Evidence}"))!.CanReview);
         Assert.Equal(HttpStatusCode.OK, (await owner.PostAsJsonAsync($"/api/evidence/{test.Evidence}/explanation", new { text = "The same physical box was photographed" })).StatusCode);
@@ -143,7 +142,7 @@ public class EvidenceExplanationDatabaseTests(KycDatabaseFixture fixture) : ICla
     [Fact]
     public async Task Explanation_racing_final_verdict_cannot_modify_closed_status()
     {
-        var test = await Setup(); using var owner = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.EvidenceReviewer);
+        var test = await Setup(); using var owner = Client(test.OperatorUser); using var reviewer = Client(test.Reviewer, Roles.PlatformAdmin);
         var replies = await Task.WhenAll(owner.PostAsJsonAsync($"/api/evidence/{test.Evidence}/explanation", new { text = "Explain concurrent" }), reviewer.PostAsJsonAsync($"/api/review/evidence/{test.Evidence}/verdict", new { verdict = "Pass", note = "Verified original" }));
         Assert.Equal(HttpStatusCode.OK, replies[1].StatusCode); Assert.Contains(replies[0].StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.Conflict });
         var row = await Db(db => db.Evidences.AsNoTracking().SingleAsync(e => e.EvidenceRecordId == test.Evidence)); Assert.Equal("Accepted", row.ReviewStatus); if (replies[0].StatusCode == HttpStatusCode.Conflict) Assert.Null(row.Explanation); else Assert.Equal("Explain concurrent", row.Explanation); await Chain();

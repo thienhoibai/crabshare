@@ -30,7 +30,7 @@ public sealed partial class TimelineService(AppDbContext db, ICurrentUser me, Ev
         {
             var member = await db.OperatorMembers.AsNoTracking().Where(m => m.UserId == me.UserId)
                 .Select(m => new { m.OperatorId, m.MemberRole }).SingleOrDefaultAsync(ct);
-            if (member is not null && member.MemberRole is "Owner" or "Staff" && member.OperatorId == batch.OperatorId
+            if (member is not null && member.MemberRole == "Owner" && member.OperatorId == batch.OperatorId
                 && (me.OperatorId is null || me.OperatorId == member.OperatorId))
                 return batch.BatchId;
         }

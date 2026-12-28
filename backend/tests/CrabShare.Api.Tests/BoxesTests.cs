@@ -226,19 +226,21 @@ public class BoxesTests(OperatorDatabaseFixture fixture, Xunit.Abstractions.ITes
     }
 
     [Fact]
-    public async Task Staff_can_read_but_cannot_write_and_revoked_membership_is_rejected()
+    public async Task Removed_membership_is_rejected_on_every_box_route()
     {
         using var client = await Owner(1);
         var token = new System.IdentityModel.Tokens.Jwt.JwtSecurityTokenHandler().ReadJwtToken(client.DefaultRequestHeaders.Authorization!.Parameter);
         var userId = long.Parse(token.Subject);
         await using var db = fixture.OpenDb();
-        await db.OperatorMembers.Where(m => m.UserId == userId).ExecuteUpdateAsync(s => s.SetProperty(m => m.MemberRole, "Staff"));
         Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/boxes")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/api/operator/contracts")).StatusCode);
+        await db.OperatorMembers.Where(m => m.UserId == userId).ExecuteDeleteAsync();
+        // Trang chỉ dựa vào operator_id trong token cũng phải chặn: claim bị bỏ ngay khi xác thực.
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/operator/contracts")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/boxes")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/boxes", new { slotCode = "A" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PostAsJsonAsync("/api/boxes/range", new { from = 1, to = 1, width = 4 })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await client.PatchAsJsonAsync("/api/boxes/A", new { status = "Maintenance" })).StatusCode);
-        await db.OperatorMembers.Where(m => m.UserId == userId).ExecuteDeleteAsync();
-        Assert.Equal(HttpStatusCode.Forbidden, (await client.GetAsync("/api/boxes")).StatusCode);
     }
 
     [Fact]

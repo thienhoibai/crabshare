@@ -17,7 +17,7 @@ using Microsoft.EntityFrameworkCore;
 namespace CrabShare.Api.Features.Delivery;
 
 /// <summary>
-/// Đổi trả và khiếu nại sau giao (BR-172 – BR-176): trong hạn đổi trả, khách gửi một khiếu nại cho mỗi chuyến giao kèm ảnh chụp trong app;
+/// Đổi trả và khiếu nại sau giao (BR-172 – BR-175): trong hạn đổi trả, khách gửi một khiếu nại cho mỗi chuyến giao kèm ảnh chụp trong app;
 /// người nuôi xử lý trong hạn phản hồi; quá hạn hoặc khách không đồng ý thì Admin quyết định cuối. Chấp nhận thì hoàn tiền theo
 /// kg bị ảnh hưởng × giá mỗi kg của quy cách. Mỗi đơn đã giao một đánh giá.
 /// </summary>
@@ -308,31 +308,6 @@ public sealed class ClaimService(AppDbContext db, ICurrentUser me, TimeProvider 
         var uri = await db.CustomerClaims.Where(c => c.ClaimNo == claimNo).Select(c => c.PhotoUri).SingleAsync(ct);
         var type = Path.GetExtension(uri).ToLowerInvariant() switch { ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg" };
         return (await files.OpenReadAsync(uri, ct), type);
-    }
-
-    /// <summary>BR-176: khách đánh giá đơn đã giao, mỗi đơn một lần.</summary>
-    public async Task<OrderRatingResponse> RateAsync(string orderNo, RateOrderRequest req, CancellationToken ct)
-    {
-        BatchService.Validate(req);
-        await db.InTransactionAsync(async () =>
-        {
-            var order = await db.SalesOrders.SingleOrDefaultAsync(o => o.OrderNo == orderNo && (o.OrderType == "PreOrder" || (o.OrderType == "InvoicedSale" && o.SaleReason == "ForfeitResale" && o.DeliverySiteId != null && o.HoldExpiresAt != null)), ct)
-                        ?? throw new NotFoundException("preorder.not_found", "Không tìm thấy đơn đặt trước.");
-            if (order.CustomerId != me.UserId) throw new ForbiddenException("preorder.not_owner", "Đơn này không phải của bạn.");
-            if (order.Status is not (OrderStatus.Delivered or OrderStatus.Completed))
-                throw new BusinessRuleException("rating.not_delivered", "Chỉ đánh giá đơn đã giao.");
-            if (await db.OrderRatings.AnyAsync(r => r.OrderId == order.OrderId, ct))
-                throw new ConflictException("rating.exists", "Đơn này đã được đánh giá.");
-            db.OrderRatings.Add(new OrderRating
-            {
-                OrderId = order.OrderId, Stars = (byte)req.Stars, Comment = string.IsNullOrWhiteSpace(req.Comment) ? null : req.Comment.Trim(),
-                CreatedBy = me.UserId, CreatedAt = clock.GetUtcNow(),
-            });
-            await db.SaveChangesAsync(ct);
-        }, ct);
-        var orderId = await db.SalesOrders.Where(o => o.OrderNo == orderNo).Select(o => o.OrderId).SingleAsync(ct);
-        var rating = await db.OrderRatings.AsNoTracking().SingleAsync(r => r.OrderId == orderId, ct);
-        return new OrderRatingResponse(orderNo, rating.Stars, rating.Comment, rating.CreatedAt);
     }
 
     private async Task<(CustomerClaim Claim, SalesOrder Order)> LoadAsync(string claimNo, CancellationToken ct)

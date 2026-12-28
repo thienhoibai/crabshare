@@ -72,7 +72,6 @@ public partial class AlertDatabaseTests(KycDatabaseFixture fixture) : IClassFixt
 
     [Theory]
     [InlineData("Owner")]
-    [InlineData("Staff")]
     public async Task Member_can_list_and_acknowledge_only_their_farm(string memberRole)
     {
         var own = await SetupFarm(memberRole); var other = await SetupFarm(); var alert = await Raise(own); var foreign = await Raise(other);

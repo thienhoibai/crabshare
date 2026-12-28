@@ -10,7 +10,7 @@ namespace CrabShare.Api.Tests;
 public class DashboardTests(WebApplicationFactory<Program> factory) : IClassFixture<WebApplicationFactory<Program>>
 {
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.QcInspector)]
     public async Task Admin_dashboard_and_reports_reject_other_roles(string? role)
     {
         using var app = factory.WithWebHostBuilder(b => b.UseSetting("Seed:Enabled", "false").ConfigureTestServices(KycControllerTests.AddTestAuth));
@@ -20,7 +20,7 @@ public class DashboardTests(WebApplicationFactory<Program> factory) : IClassFixt
             Assert.Equal(role is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, (await client.GetAsync(path)).StatusCode);
     }
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.QcInspector)]
     public async Task Farm_dashboard_rejects_other_roles(string? role)
     {
         using var app = factory.WithWebHostBuilder(b => b.UseSetting("Seed:Enabled", "false").ConfigureTestServices(KycControllerTests.AddTestAuth));

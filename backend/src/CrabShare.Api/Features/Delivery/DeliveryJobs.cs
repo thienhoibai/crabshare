@@ -14,6 +14,7 @@ public sealed class DeliveryJobService(AppDbContext db, TimeProvider clock, IAud
     public async Task<(int Forfeited, int Escalated, int Completed)> RunAsync(CancellationToken ct)
     {
         await RemindSchedulesAsync(ct);
+        await delivery.SettleSilentSchedulesAsync(ct);
         await delivery.AutoConfirmOverdueAcceptancesAsync(ct);
         await delivery.SettleOverdueReceiptsAsync(ct);
         var forfeited = await ForfeitOverdueBalancesAsync(ct);

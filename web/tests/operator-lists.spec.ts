@@ -266,18 +266,6 @@ test.describe('Giao hàng ở mọi Lô', () => {
     await expect(page.getByText('Không có đợt nào chờ lập chuyến')).toBeVisible()
   })
 
-  test('nhân viên hộ nuôi được nhắc chỉ chủ hộ lập chuyến và xuất hàng', async ({ page, api }) => {
-    await page.goto(URL)
-    await expect(page.getByRole('row').filter({ hasText: orderToShip.orderNo })).toBeVisible()
-    await expect(page.getByText('Chỉ chủ hộ nuôi lập chuyến và xuất hàng.')).toHaveCount(0)
-
-    const staff: OperatorResponse = { ...farm, memberRole: 'Staff' }
-    api.get('/api/operators/me', staff)
-    await page.reload()
-    await expect(page.getByText('Chỉ chủ hộ nuôi lập chuyến và xuất hàng.')).toBeVisible()
-    await expect(page.getByText('Nhân viên hộ nuôi')).toBeVisible()
-  })
-
   test('chưa có đợt giao nào thì chỉ dẫn khi nào mới có', async ({ page, api }) => {
     api.get(/\/delivery-tranches$/, [])
     await page.goto(URL)

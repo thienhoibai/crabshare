@@ -66,11 +66,11 @@ public partial class ProductionLogTests(KycDatabaseFixture fixture) : IClassFixt
         }
         return farm;
     }
-    private Task<long> AddStaff(Farm farm) => Db(async db =>
+    /// <summary>Tài khoản có quyền người nuôi nhưng không thuộc trại nào, như nhân viên trại cũ sau khi gỡ.</summary>
+    private Task<long> AddOutsider() => Db(async db =>
     {
-        var now = DateTimeOffset.UtcNow; var user = NewUser("Log Staff", Roles.OperatorMember, now);
-        db.OperatorMembers.Add(new OperatorMember { User = user, OperatorId = farm.OperatorId, MemberRole = "Staff", JoinedAt = now, CreatedAt = now });
-        await db.SaveChangesAsync(); return user.UserId;
+        var user = NewUser("Former member", Roles.OperatorMember, DateTimeOffset.UtcNow);
+        db.AppUsers.Add(user); await db.SaveChangesAsync(); return user.UserId;
     });
     private static string Path(Farm farm) => $"/api/batches/{farm.Code}/production-logs";
     private static string ThresholdPath(Farm farm) => $"/api/batches/{farm.Code}/production-thresholds";

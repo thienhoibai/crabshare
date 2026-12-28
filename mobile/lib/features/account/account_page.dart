@@ -22,7 +22,6 @@ class AccountPage extends ConsumerWidget {
     Roles.operatorMember: 'Người nuôi',
     Roles.qcInspector: 'Nhân viên kiểm phẩm',
     Roles.platformAdmin: 'Quản trị',
-    Roles.evidenceReviewer: 'Thẩm định bằng chứng',
   };
 
   @override

@@ -134,7 +134,7 @@ public sealed class MortalityVoteTests(SurvivalVoteFixture f) : IClassFixture<Su
         await using (var db = f.OpenDb())
         {
             // Nhà đầu tư duy nhất lại là người của hộ nuôi: xung đột lợi ích, không được biểu quyết.
-            db.OperatorMembers.Add(new OperatorMember { OperatorId = lot.Farmer.OperatorId, UserId = investors[0], MemberRole = "Staff", JoinedAt = f.Clock.GetUtcNow() });
+            db.OperatorMembers.Add(new OperatorMember { OperatorId = lot.Farmer.OperatorId, UserId = investors[0], MemberRole = "Owner", JoinedAt = f.Clock.GetUtcNow() });
             await db.SaveChangesAsync();
         }
 

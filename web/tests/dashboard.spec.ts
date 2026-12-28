@@ -227,6 +227,8 @@ test.describe('bảng điều khiển của Quản trị', () => {
     api.get('/api/admin/settlements', settlementListReply([settlement('Settling', 'Proposed'), settlement('Closed', 'PaidOut')]))
     api.get('/api/admin/claims', claimListReply([]))
     api.get('/api/admin/shipment-returns', [])
+    api.get('/api/admin/tranche-cancellations', [])
+    api.get('/api/admin/crab-returns', [])
   }
 
   test.beforeEach(async ({ page }) => {

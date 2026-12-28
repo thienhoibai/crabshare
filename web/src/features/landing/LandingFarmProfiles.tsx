@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
-import { ArrowRight, ChevronDown, Maximize2, LocateFixed, MapPin, Minus, X, Plus, Sprout, Star } from '../../shared/ui/icons'
+import { ArrowRight, ChevronDown, Maximize2, LocateFixed, MapPin, Minus, X, Plus, Sprout } from '../../shared/ui/icons'
 import type { LandingBatch, LandingBatchesData, LandingProductionGroup, LandingPublicFarm } from './LandingBatches'
 import './farm-profiles.css'
 
@@ -34,20 +34,6 @@ const HOME_FARMS = 3
 const TOP_FARMS = 6
 /** Khối lượng: từ 1.000 kg trở lên ghi theo tấn. */
 const weight = (kg: number) => (kg >= 1000 ? `${fmt(kg / 1000)} tấn` : `${fmt(kg)} kg`)
-
-/** Năm ngôi sao tô theo điểm, cùng điểm số và số lượt. Không ghi dạng "x / 5". */
-function Stars({ average, count }: { average: number; count: number }) {
-  return (
-    <span className="lfp-stars">
-      <span className="lfp-stars__icons" aria-hidden="true">
-        <span className="lfp-stars__base">{[0, 1, 2, 3, 4].map((i) => <Star key={i} weight="fill" />)}</span>
-        <span className="lfp-stars__fill" style={{ width: `${(average / 5) * 100}%` }}>{[0, 1, 2, 3, 4].map((i) => <Star key={i} weight="fill" />)}</span>
-      </span>
-      <b>{fmt(average)}</b>
-      <small>{fmt(count, 0)} lượt đánh giá</small>
-    </span>
-  )
-}
 
 /* ---------- bản đồ ---------- */
 const TILE = 256
@@ -174,7 +160,6 @@ function FarmPopover({ item, actions, x, y, width, height }: { item: Located; ac
       </div>
       <div className="lfp-pop__body">
         {place(farm) && <small className="lfp-pop__place"><MapPin aria-hidden="true" />{place(farm)}</small>}
-        {farm.ratingAverage !== undefined && farm.ratingCount !== undefined && <Stars average={farm.ratingAverage} count={farm.ratingCount} />}
         <ul>
           {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && <li>Đã giao <b>{weight(farm.deliveredKg)}</b></li>}
           <li>Đang chạy <b>{fmt(batches.length, 0)} lô</b></li>
@@ -465,7 +450,6 @@ function FarmsSection({ data }: { data: LandingBatchesData }) {
                     }}>{located.findIndex(item => item.farm.id === farm.id) + 1}. {farm.name}</button> : <><b>{farm.name}</b><small>Chưa xác nhận vị trí</small></>}
                     {farm.ownerName && <small>Chủ trại {farm.ownerName}</small>}
                     {place(farm) && <small>{place(farm)}</small>}
-                    {farm.ratingAverage !== undefined && farm.ratingCount !== undefined && <Stars average={farm.ratingAverage} count={farm.ratingCount} />}
                   </div>
                   {farm.deliveredKg !== undefined && farm.deliveredKg > 0 && (
                     <span className="lfp-list__kg"><b>{weight(farm.deliveredKg)}</b><small>đã giao</small></span>
@@ -511,9 +495,6 @@ function AchievementCard({ group }: { group: LandingProductionGroup }) {
         {farm && farm.deliveredKg !== undefined && farm.deliveredKg > 0 && (
           <p className="lfp-card__delivered"><small>Đã giao cho khách</small><b>{weight(farm.deliveredKg)}</b></p>
         )}
-        {farm?.ratingAverage !== undefined && farm.ratingCount !== undefined && (
-          <div className="lfp-card__rating"><small>Khách mua đánh giá</small><Stars average={farm.ratingAverage} count={farm.ratingCount} /></div>
-        )}
         <dl className="lfp-card__facts">
           {projectedKg !== null && projectedKg > 0 && <div><dt>Sản lượng dự kiến</dt><dd>{weight(projectedKg)}</dd></div>}
           {live !== undefined && live !== null && live > 0 && <div><dt>Cua đang nuôi</dt><dd>{fmt(live, 0)} con</dd></div>}
@@ -555,9 +536,6 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
   // Số tổng chỉ tính khi đủ dữ liệu: trại nào chưa công bố số kg đã giao hay điểm thì không cộng.
   const farms = data.farms.map((f) => f.farm)
   const delivered = farms.length && farms.every((f) => f.deliveredKg !== undefined) ? farms.reduce((s, f) => s + f.deliveredKg!, 0) : null
-  const rated = farms.filter((f) => f.ratingAverage !== undefined && f.ratingCount)
-  const ratingCount = rated.reduce((s, f) => s + f.ratingCount!, 0)
-  const ratingAverage = ratingCount ? rated.reduce((s, f) => s + f.ratingAverage! * f.ratingCount!, 0) / ratingCount : null
   return (
     <section className="lfp-achieve" id="san-luong" aria-labelledby="lfp-achieve-title">
       <div className="ld-wrap">
@@ -568,7 +546,6 @@ function AchievementsSection({ data }: { data: LandingBatchesData }) {
           {delivered !== null && delivered > 0 && <div className="is-main"><dt>Khách đã nhận</dt><dd>{weight(delivered)}</dd></div>}
           {data.productionProjectionKg !== null && data.productionProjectionKg > 0 && <div><dt>Đang nuôi theo kế hoạch</dt><dd>{weight(data.productionProjectionKg)}</dd></div>}
           {data.productionLiveCount !== null && data.productionLiveCount > 0 && <div><dt>Cua đang nuôi</dt><dd>{fmt(data.productionLiveCount, 0)}<small> con</small></dd></div>}
-          {ratingAverage !== null && <div><dt>Khách mua đánh giá</dt><dd>{fmt(ratingAverage)}<small> sao · {fmt(ratingCount, 0)} lượt</small></dd></div>}
         </dl>
         <div className="lfp-cards">{cards.map((g) => <AchievementCard key={g.key} group={g} />)}</div>
         <p className="lfp-note">{groups.length > TOP_FARMS && `Hiện ${TOP_FARMS} hộ cao nhất. `}Sản lượng dự kiến tính từ số con trong kế hoạch nhân khối lượng bình quân mỗi con. Điểm đánh giá lấy từ khách đã nhận hàng.{cards.some((g) => isIllustrative(g.farm)) && ` ${ILLUSTRATIVE_NOTE}`}</p>

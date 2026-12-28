@@ -143,19 +143,16 @@ public sealed record QcProfileSummary(
     int AcceptedClaimsCount,
     int CompletedSiteVisitsCount);
 
-public sealed record ReviewerProfileSummary(
+public sealed record AdminProfileSummary(
     DateTimeOffset GrantedAt,
+    int AuditActionsCount,
+    int VerifiedPartiesCount,
+    int ApprovedOperatorsCount,
     int PendingFlaggedCount,
     int ReviewedTotalCount,
     int PassCount,
     int NeedMoreEvidenceCount,
     int FailCount);
-
-public sealed record AdminProfileSummary(
-    DateTimeOffset GrantedAt,
-    int AuditActionsCount,
-    int VerifiedPartiesCount,
-    int ApprovedOperatorsCount);
 
 public sealed record AccountProfileResponse(
     long UserId,
@@ -169,5 +166,4 @@ public sealed record AccountProfileResponse(
     string? PartyCode,
     IReadOnlyList<RoleGrantResponse> RoleGrants,
     QcProfileSummary? QcSummary = null,
-    ReviewerProfileSummary? ReviewerSummary = null,
     AdminProfileSummary? AdminSummary = null);

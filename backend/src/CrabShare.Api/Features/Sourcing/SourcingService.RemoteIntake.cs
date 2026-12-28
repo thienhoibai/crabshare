@@ -131,7 +131,7 @@ public sealed partial class SourcingService
                 if (intakeEvidence.BatchId != batch.BatchId || intakeEvidence.Source != "InAppCapture")
                     throw new BusinessRuleException("sourcing.remote_photo_invalid", "Ảnh kiểm đầu vào từ xa phải chụp trực tiếp trong ứng dụng cho đúng Lô này.");
                 if (intakeEvidence.ReviewStatus == "Rejected")
-                    throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
+                    throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Quản trị viên loại.");
                 if (intakeEvidence.ReviewStatus == "Flagged")
                     throw new BusinessRuleException("holding.photo_flagged", "Ảnh đang bị gắn cờ bất thường; vui lòng chụp lại ảnh rõ cua và số cân.");
                 if (intakeEvidence.EvidenceKind is not (null or "ScaleTicket"))
@@ -338,7 +338,7 @@ public sealed partial class SourcingService
             if (e.Source is not ("InAppCapture" or "FarmApi"))
                 throw new BusinessRuleException("holding.photo_not_in_app", "Chỉ nhận ảnh chụp trong ứng dụng hoặc camera trại (BR-130).");
             if (e.ReviewStatus == "Rejected")
-                throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Người thẩm định loại.");
+                throw new BusinessRuleException("holding.photo_rejected", "Ảnh đã bị Quản trị viên loại.");
             if (e.ReviewStatus == "Flagged")
                 throw new BusinessRuleException("holding.photo_flagged", "Ảnh đang bị gắn cờ bất thường; vui lòng chụp lại ảnh hộp mới.");
             if (e.EvidenceKind is not null && e.EvidenceKind != expectedBoxKind)
@@ -608,7 +608,7 @@ public sealed partial class SourcingService
             var batch = await db.Batches
                             .FromSqlInterpolated($"SELECT * FROM dbo.batch WITH (UPDLOCK, HOLDLOCK) WHERE batch_id = {receipt.BatchId}")
                             .SingleAsync(ct);
-            await RequireRemoteReviewerAsync(receipt, batch, ct);
+            await RequireRemoteReviewerAsync(receipt, ct);
 
             var now = clock.GetUtcNow();
             var note = req.Note?.Trim();
@@ -914,24 +914,14 @@ public sealed partial class SourcingService
     {
         var isAdmin = me.IsInRole(Roles.PlatformAdmin);
         var isQc = me.IsInRole(Roles.QcInspector);
-        var isReviewer = await IsActiveReviewerAsync(ct);
-        if (!isAdmin && !isQc && !isReviewer)
-            throw new ForbiddenException("sourcing.reviewer_required", "Chỉ Nhân viên kiểm phẩm, Kiểm định viên hoặc Admin mới xem hàng đợi kiểm từ xa.");
+        if (!isAdmin && !isQc)
+            throw new ForbiddenException("sourcing.reviewer_required", "Chỉ Nhân viên kiểm phẩm hoặc Admin mới xem hàng đợi kiểm từ xa.");
 
         var query = db.GoodsReceipts.AsNoTracking()
             .Where(r => r.InspectionMode == "Remote" && (r.Status == "PendingVerification" || r.Status == "Flagged"));
 
         if (!isAdmin)
-        {
-            if (isQc && !isReviewer)
-                query = query.Where(r => r.QcUserId == me.UserId);
-            else if (isReviewer && !isQc)
-            {
-                query = query.Where(r =>
-                    !db.CapitalShares.Any(s => s.BatchId == r.BatchId && s.InvestorId == me.UserId) &&
-                    !db.Contributions.Any(c => c.BatchId == r.BatchId && c.InvestorId == me.UserId && (c.Status == "Confirmed" || c.ConfirmedAt != null)));
-            }
-        }
+            query = query.Where(r => r.QcUserId == me.UserId);
 
         return await ReceiptResponsesAsync(await query.OrderBy(r => r.RemoteReviewDueAt ?? r.CreatedAt).ThenBy(r => r.SupplyRecordId).ToListAsync(ct), ct);
     }
@@ -940,11 +930,10 @@ public sealed partial class SourcingService
     {
         if (me.IsInRole(Roles.PlatformAdmin) || me.IsInRole(Roles.QcInspector)) return;
         if (me.OperatorId == batch.OperatorId || await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == batch.OperatorId, ct)) return;
-        if (await IsActiveReviewerAsync(ct) && !await HasReviewerConflictAsync(batch.BatchId, batch.OperatorId, ct)) return;
         throw new ForbiddenException("batch.not_operator", "Bạn không có quyền xem phiếu nhận hàng này.");
     }
 
-    private async Task RequireRemoteReviewerAsync(GoodsReceipt receipt, Batch batch, CancellationToken ct)
+    private async Task RequireRemoteReviewerAsync(GoodsReceipt receipt, CancellationToken ct)
     {
         if (me.IsInRole(Roles.QcInspector))
         {
@@ -953,23 +942,6 @@ public sealed partial class SourcingService
                 && a.TargetId == receipt.SupplyRecordId && a.Status == "Assigned" && a.QcUserId == me.UserId, ct);
             if (assigned) return;
         }
-        if (await IsActiveReviewerAsync(ct))
-        {
-            if (await HasReviewerConflictAsync(batch.BatchId, batch.OperatorId, ct))
-                throw new ForbiddenException("evidence.reviewer_conflict", "Không được duyệt kiểm từ xa cho Lô mà bạn có quyền lợi liên quan.");
-            return;
-        }
         throw new ForbiddenException("qc.not_assigned", "Bạn không được phân công duyệt phiếu kiểm đầu vào từ xa này (BR-017).");
     }
-
-    private Task<bool> IsActiveReviewerAsync(CancellationToken ct)
-        => !me.IsInRole(Roles.EvidenceReviewer)
-            ? Task.FromResult(false)
-            : db.AppUsers.AnyAsync(u => u.UserId == me.UserId && u.Status == "Active"
-                && u.AppUserRoles.Any(r => r.RoleCode == Roles.EvidenceReviewer), ct);
-
-    private async Task<bool> HasReviewerConflictAsync(long batchId, long operatorId, CancellationToken ct)
-        => await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == operatorId, ct)
-           || await db.CapitalShares.AnyAsync(s => s.BatchId == batchId && s.InvestorId == me.UserId, ct)
-           || await db.Contributions.AnyAsync(c => c.BatchId == batchId && c.InvestorId == me.UserId && (c.Status == "Confirmed" || c.ConfirmedAt != null), ct);
 }

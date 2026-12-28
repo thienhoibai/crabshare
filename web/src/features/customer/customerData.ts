@@ -1,14 +1,14 @@
 /* Phần dùng chung của cổng khách hàng: truy vấn đơn và chuyến giao, cách đọc số lượng, trạng thái cọc,
-   và ghi nhớ trên máy những mã mà API chưa có danh sách (mã khiếu nại, đánh giá đã gửi). */
+   và ghi nhớ trên máy những mã mà API chưa có danh sách (mã khiếu nại). */
 import { useQueries } from '@tanstack/react-query'
 import type {
   CustomerOrderPage,
-  OrderDeliveriesResponse, OrderRatingResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
+  OrderDeliveriesResponse, PreorderLineResponse, PreorderResponse, ShipmentResponse, TrancheResponse,
 } from '../../shared/api/api.gen'
 import { useAuthStore } from '../../shared/auth/authStore'
 import { http, useGet } from '../../shared/ui/console'
 
-/** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (deposit, tranches, shipment-<mã chuyến>, invoices, claims, rating). */
+/** Đường dẫn trang chi tiết đơn, kèm neo tới một mục (deposit, tranches, shipment-<mã chuyến>, invoices, claims). */
 /** Các trang đơn dùng chung cho hai cổng: nhà đầu tư xem đơn bao tiêu trong cổng của mình, không sang giao diện khách hàng. */
 export const inInvestorPortal = () => window.location.pathname.startsWith('/investor')
 export const ordersHref = () => (inInvestorPortal() ? '/investor/portfolio' : '/customer')
@@ -146,7 +146,7 @@ export function useDeliveriesOf(orderNos: string[]) {
 }
 
 /* ---------- ghi nhớ trên máy ----------
-   API chưa có danh sách khiếu nại của khách và chưa trả lại đánh giá đã gửi, nên trang nhớ mã khiếu nại và đánh giá
+   API chưa có danh sách khiếu nại của khách, nên trang nhớ mã khiếu nại
    vừa gửi trong localStorage của trình duyệt này. Dữ liệu thật vẫn lấy từ API theo mã. */
 
 const read = <T,>(key: string, fallback: T): T => {
@@ -167,7 +167,6 @@ const write = (key: string, value: unknown) => {
 }
 
 const claimKey = (userId: number) => `crabshare-claims-${userId}`
-const ratingKey = (userId: number) => `crabshare-ratings-${userId}`
 
 export const rememberedClaims = (userId: number, orderNo: string): string[] => read<Record<string, string[]>>(claimKey(userId), {})[orderNo] ?? []
 
@@ -176,11 +175,4 @@ export function rememberClaim(userId: number, orderNo: string, claimNo: string):
   const list = [...new Set([...(all[orderNo] ?? []), claimNo])]
   write(claimKey(userId), { ...all, [orderNo]: list })
   return list
-}
-
-export const rememberedRating = (userId: number, orderNo: string): OrderRatingResponse | null =>
-  read<Record<string, OrderRatingResponse>>(ratingKey(userId), {})[orderNo] ?? null
-
-export function rememberRating(userId: number, rating: OrderRatingResponse) {
-  write(ratingKey(userId), { ...read<Record<string, OrderRatingResponse>>(ratingKey(userId), {}), [rating.orderNo]: rating })
 }

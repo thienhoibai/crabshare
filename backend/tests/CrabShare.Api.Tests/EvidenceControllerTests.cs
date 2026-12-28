@@ -48,7 +48,7 @@ public class EvidenceControllerTests(WebApplicationFactory<Program> factory) : I
         return form;
     }
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.QcInspector)]
     public async Task Upload_is_only_for_authenticated_farm_members(string? role)
     {
         using var form = Upload(); Assert.Equal(role is null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden, (await Client(role).PostAsync("/api/evidence", form)).StatusCode);

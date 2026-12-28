@@ -1,6 +1,4 @@
 import 'package:crabshare_mobile/app/routes.dart';
-import 'package:crabshare_mobile/features/operator/data/operator_extended_models.dart';
-import 'package:crabshare_mobile/features/operator/data/operator_extended_repository.dart';
 import 'package:crabshare_mobile/shared/widgets/app_parts.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -140,24 +138,6 @@ void main() {
     await tester.tap(find.text('Cua thịt hộp RAS'));
     await tester.settle();
     expect(router.state.uri.path, Routes.operatorBatch('CS-P1'));
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('Lô: nhân viên trại không thấy nút Tạo Lô P mới (chỉ chủ hộ được tạo)', (tester) async {
-    final server = FarmServer()..batches = [];
-    await pumpFarmApp(
-      tester,
-      server,
-      location: Routes.operatorBatches,
-      overrides: [
-        operatorProfileProvider.overrideWith(
-          (ref) async => OperatorProfile.fromJson({'operatorId': 1, 'legalName': 'HTX', 'status': 'Approved', 'memberRole': 'Staff'}),
-        ),
-      ],
-    );
-
-    expect(find.text('Tạo Lô P mới'), findsNothing);
-    expect(find.text('Chủ hộ nuôi tạo Lô mới.'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

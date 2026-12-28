@@ -1115,11 +1115,14 @@ public sealed class SourcingHoldingTests(Br15Fixture f) : IClassFixture<Br15Fixt
         // Chưa chụp ảnh mới sau khi bị gắn cờ -> chặn gửi duyệt lại.
         Assert.Equal("sourcing.retake_evidence_required", await Br15Fixture.ErrorCode(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null)));
 
-        // Chụp lại ảnh mới cho hộp 0001 -> gửi lại và duyệt qua Kiểm định viên -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
+        // Chụp lại ảnh mới cho hộp 0001 -> gửi lại và đúng QC được giao duyệt (Admin không duyệt thay, BR-245) -> cua chuyển sang Holding, phiếu Completed, xem được ảnh.
         await Br15Fixture.Body(await UploadRemoteEvidenceAsync(o.Batch.Code, 8.7600m, 105.0500m, 920099, "Retake", "0001"));
-        await Br15Fixture.Body(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null));
-        var reviewerId = await f.CreateUserAsync("Kiểm định viên từ xa", Roles.EvidenceReviewer);
-        using var reviewerClient = f.Client(reviewerId, Roles.EvidenceReviewer);
+        var resubmitted = await Br15Fixture.Body(await o.Farmer.PostAsync($"/api/goods-receipts/{r1No}/submit-remote", null));
+        using var reviewerClient = f.Client(resubmitted.GetProperty("qcUserId").GetInt64(), Roles.QcInspector);
+        using var adminClient = f.Client(await f.CreateUserAsync("Admin từ xa", Roles.PlatformAdmin), Roles.PlatformAdmin);
+        using var otherQc = f.Client(await f.CreateUserAsync("QC không được giao", Roles.QcInspector), Roles.QcInspector);
+        foreach (var wrong in new[] { adminClient, otherQc })
+            Assert.Equal(HttpStatusCode.Forbidden, (await Br15Fixture.PostJson(wrong, $"/api/goods-receipts/{r1No}/remote-review", new { decision = "Approve", note = "Duyệt thay" })).StatusCode);
         var pendingList = await Br15Fixture.Body(await reviewerClient.GetAsync("/api/goods-receipts/remote-pending"));
         Assert.Contains(pendingList.EnumerateArray(), x => x.GetProperty("receiptNo").GetString() == r1No);
         var imgResp = await reviewerClient.GetAsync($"/api/goods-receipts/{r1No}/evidence/{ev1Id}/image");

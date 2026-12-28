@@ -232,7 +232,7 @@ void main() {
     expect(find.text('Huỷ đơn'), findsNothing);
   });
 
-  testWidgets('delivered order: rate once, report a problem, invoices and trace behind "Xem thêm"', (tester) async {
+  testWidgets('delivered order: no rating, report a problem, invoices and trace behind "Xem thêm"', (tester) async {
     _tallPhone(tester);
     final h = CustomerHarness();
     h.repository.orderList = [orderJson(status: 'Delivered')];
@@ -243,18 +243,7 @@ void main() {
 
     expect(find.text('Đã giao đủ'), findsOneWidget);
     expect(find.text('Báo vấn đề về hàng đã nhận'), findsOneWidget);
-    expect(find.text('Đánh giá đơn'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('4 sao'));
-    await tester.pumpAndSettle();
-    expect(find.text('Gửi đánh giá 4 sao'), findsOneWidget);
-    expect(find.text('Mỗi đơn đánh giá một lần, gửi rồi không sửa được.'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), 'Cua chắc');
-    await tester.tap(find.text('Gửi đánh giá'));
-    await tester.pumpAndSettle();
-    expect(h.repository.calls, ['rate OD1 4 Cua chắc']);
-    expect(h.memory.ratings, {'$customerUserId/OD1': 4});
-    expect(find.text('Bạn đã đánh giá'), findsOneWidget);
+    expect(find.textContaining('ánh giá'), findsNothing);
 
     await tester.tap(find.text('Xem thêm'));
     await tester.pumpAndSettle();

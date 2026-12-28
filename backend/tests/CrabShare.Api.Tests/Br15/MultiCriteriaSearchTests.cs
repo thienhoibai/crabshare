@@ -202,12 +202,11 @@ public sealed class MultiCriteriaSearchTests(ListFixture f) : IClassFixture<List
             new HoldingScheduleChange { BatchId = lot.Batch.BatchId, Kind = "Extension", Status = "Pending", Days = 5, ReasonCode = "Weather", ReasonNote = "Mưa", PreviousEndDate = Today, NewEndDate = Today.AddDays(5), RequestedAt = now },
             new HarvestIncident { BatchId = lot.Batch.BatchId, Kind = "QcNoShow", Status = "Open", Severity = "Normal", ReporterRole = "System", OpenedAt = now, UpdatedAt = now },
             new Evidence { BatchId = lot.Batch.BatchId, MediaType = "Photo", FileUri = "test/ev.jpg", Sha256 = new string('c', 64), ReceivedAt = now, Source = "InAppCapture", ReviewStatus = "Flagged", CreatedAt = now });
-        using var reviewer = f.Client(await f.CreateUserAsync("Kiểm định viên", Roles.EvidenceReviewer), Roles.EvidenceReviewer);
         using var farmer = farm.Farmer.Client(f);
         var both = Esc($"{farm.Search} {lot.Search}");
 
         Assert.Equal(1, Total(await Get(admin, $"/api/admin/harvest-incidents?q={both}")));
-        foreach (var (who, path) in new[] { (admin, "/api/admin/holding-extensions"), (reviewer, "/api/review/evidence"), (farmer, "/api/operators/me/evidence") })
+        foreach (var (who, path) in new[] { (admin, "/api/admin/holding-extensions"), (admin, "/api/review/evidence"), (farmer, "/api/operators/me/evidence") })
         {
             Assert.Equal((path, 1), (path, Total(await Get(who, $"{path}?q={both}{Recent}"))));
             Assert.Equal((path, 0), (path, Total(await Get(who, $"{path}?q={both}{Later}"))));
