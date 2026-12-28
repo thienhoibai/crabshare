@@ -75,7 +75,8 @@ public sealed class ParameterAdminService(AppDbContext db, ICurrentUser me, Time
     public async Task<IReadOnlyDictionary<string, decimal>> PublicAsync(CancellationToken ct)
     {
         var all = await parameters.SnapshotAsync(null, ct);
-        string[] shown = [ParamKeys.PlatformFeeRatePct, ParamKeys.MinContributionVnd, ParamKeys.ContributionHoldMinutes, ParamKeys.OrderHoldMinutes,
+        string[] shown = [ParamKeys.PlatformFeeRatePct, ParamKeys.MinContributionVnd, ParamKeys.MaxInvestorsPerBatch, ParamKeys.MaxInvestorPct,
+            ParamKeys.ContributionHoldMinutes, ParamKeys.OrderHoldMinutes,
             ParamKeys.DepositRatePct, ParamKeys.MinOrderCrabs, ParamKeys.ReturnWindowHours, ParamKeys.BalancePaymentHours,
             ParamKeys.SupplierReplacementWindowHours, ParamKeys.SupplierCreditDays,
             ParamKeys.Grade2DiscountMinPct, ParamKeys.Grade2DiscountMaxPct, ParamKeys.Grade2DiscountDefaultPct];

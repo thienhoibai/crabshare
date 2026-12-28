@@ -734,6 +734,9 @@ export function mockOperator(api: Api): void {
     SupplierCreditDays: 7,
     SupplierPayableReminderDays: 2,
     RemoteIntakeSlaHours: 24,
+    MinContributionVnd: 1_000_000,
+    MaxInvestorsPerBatch: 10,
+    MaxInvestorPct: 40,
   })
   api.get('/api/parties/directory', (call) => (call.query.roleType === 'Supplier' ? crabSuppliers : offtakeBuyers))
   api.get('/api/specs', (call) => roeSpecs.filter((s) => !call.query.crabType || s.crabType === call.query.crabType))
