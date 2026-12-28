@@ -114,6 +114,38 @@ public class PortfolioDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<
         Assert.Equal(test.Contribution, Assert.Single(detail.Contributions).Id); Assert.Equal("FullySigned", Assert.Single(detail.Contributions).ContractStatus); Assert.DoesNotContain("private/contract.pdf", await response.Content.ReadAsStringAsync()); Assert.Equal(7.8m, detail.LatestProduction!.Ph); Assert.Contains(detail.Timeline, e => e.Type == "Contract"); Assert.Contains(detail.Timeline, e => e.Type == "Production"); Assert.Equal(before, await Db(db => db.AuditLogs.CountAsync()));
     }
     [Fact]
+    public async Task Refunded_capital_of_a_cancelled_batch_stays_visible_without_counting_as_invested()
+    {
+        var test = await Setup(status: "Cancelled");
+        await Db(async db =>
+        {
+            var own = await db.Contributions.SingleAsync(c => c.ContributionId == test.Contribution);
+            own.Status = "Refunded"; own.RefundedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(); return true;
+        });
+        using var client = Client(test.Investor);
+
+        // Nút "Theo dõi hoàn tiền" trong email mở đúng trang này.
+        var detail = (await client.GetFromJsonAsync<PortfolioDetail>($"/api/investor/portfolio/{test.Code}"))!;
+        Assert.Equal("Refunded", detail.Position.CapitalBasis);
+        Assert.Equal(20000001, detail.Position.RefundedAmount);
+        Assert.NotNull(detail.Position.RefundedAt);
+        Assert.Equal(0, detail.Position.ConfirmedAmount);
+        Assert.Equal("Refunded", Assert.Single(detail.Contributions).Status);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync($"/api/investor/portfolio/{test.Code}/overview")).StatusCode);
+
+        var page = (await client.GetFromJsonAsync<PortfolioPage>("/api/investor/portfolio?status=Cancelled"))!;
+        Assert.Equal(test.Code, Assert.Single(page.Items).Batch.Code);
+        Assert.Equal(0, page.Summary.TotalConfirmedAmount);
+        Assert.Equal(0, page.Summary.TotalBatches);
+
+        // Người khác không góp vào Lô thì vẫn không biết Lô này.
+        var outsider = await Setup();
+        using var other = Client(outsider.Investor);
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync($"/api/investor/portfolio/{test.Code}")).StatusCode);
+    }
+
+    [Fact]
     public async Task Reserved_only_and_confirmed_without_frozen_share_do_not_create_positions()
     {
         var reserved = await Setup();

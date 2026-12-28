@@ -139,6 +139,14 @@ function LateDelivery({ tranche: t }: { tranche: PreorderResponse['tranches'][nu
   </OpNote>
 }
 
+/** Trại xin huỷ đợt và đang chờ Quản trị viên: khách chỉ cần đợi, không phải huỷ và mất cọc. */
+function FarmCancelPending({ tranche: t }: { tranche: PreorderResponse['tranches'][number] }) {
+  if (!t.farmCancelRequestedAt) return null
+  return <OpNote tone="warn">
+    <strong>Trại xin huỷ đợt {t.seq}. </strong>Quản trị viên đang xem lý do của trại. Nếu được duyệt, bạn nhận lại đủ cọc của đợt này; nếu không, trại giao như đã hẹn. Bạn chưa cần làm gì.
+  </OpNote>
+}
+
 /** Các mốc giờ nhận hàng trong ngày, máy chủ kiểm lại khung giờ. */
 const RECEIVE_TIMES = Array.from({ length: 27 }, (_, i) => `${String(7 + Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`)
 
@@ -300,6 +308,7 @@ export default function OrderDetailPage() {
         <OpNote tone="info">Trại hết cua để giao. Trại xử lý xong các đợt thì phần cọc chưa dùng được hoàn lại.</OpNote>
       )}
       {o.tranches.map((t) => <LateDelivery key={t.trancheId} tranche={t} />)}
+      {o.tranches.map((t) => <FarmCancelPending key={t.trancheId} tranche={t} />)}
       {o.tranches.map((t) => <HarvestTime key={t.trancheId} tranche={t} />)}
       {(shortages.data ?? []).map((s) => (
         <ShortageAlertCard key={s.shortageId} orderNo={o.orderNo} shortage={s} onDone={() => { void shortages.refetch(); void order.refetch(); void deliveries.refetch() }} />
@@ -401,7 +410,7 @@ export default function OrderDetailPage() {
           <a className="op-link" href={`${inInvestorPortal() ? '/investor/portfolio' : '/batches'}/${encodeURIComponent(o.batchCode)}`}>Xem <LotName code={o.batchCode} /></a>
           {!o.isPrepaidResale && CANCELLABLE.includes(o.status) && (!d?.batchHasNoStock || o.status === 'PendingDeposit') && <>
             {cutoffText && <OpNote tone={cancellationClosed ? 'danger' : 'info'}>{cutoffText}</OpNote>}
-            {!o.tranches.some((t) => t.canCancelLate) && <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>}
+            {!o.tranches.some((t) => t.canCancelLate || t.farmCancelRequestedAt) && <OpBtn variant="ghost" sm disabled={cancellationClosed} onClick={() => { setReason(''); cancel.reset(); setCancelling(true) }}>{consequence.tone === 'danger' ? 'Huỷ đơn, mất cọc' : 'Huỷ đơn'}</OpBtn>}
           </>}
         </OpAside>
       </div>

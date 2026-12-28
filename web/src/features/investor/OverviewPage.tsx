@@ -125,7 +125,7 @@ export default function OverviewPage() {
                           {p.batch.openAlerts > 0 && <OpBadge tone="danger">{p.batch.openAlerts} cảnh báo</OpBadge>}
                         </span>
                       }
-                      end={<><b>{formatVnd(p.confirmedAmount)}</b><small>{ratioText(p.capitalRatio)} vốn của Lô</small></>}
+                      end={<><b>{formatVnd(p.refundedAmount ?? p.confirmedAmount)}</b><small>{p.capitalBasis === 'Refunded' ? 'Đã hoàn đủ vốn' : `${ratioText(p.capitalRatio)} vốn của Lô`}</small></>}
                     />
                   ))}
                 </div>

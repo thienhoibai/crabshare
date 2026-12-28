@@ -91,7 +91,9 @@ public sealed record TrancheResponse(long TrancheId, byte Seq, DateOnly DueDate,
     /// Giờ đang đề nghị là giờ chốt lại sau phân hạng: đồng ý hoặc chọn giờ khác trước hạn này, im lặng thì theo giờ của trại.
     /// Null khi là đổi lịch thường (không đồng ý thì huỷ đợt, nhận lại cọc).
     /// </summary>
-    DateTimeOffset? ScheduleReplyDueAt = null);
+    DateTimeOffset? ScheduleReplyDueAt = null,
+    /// <summary>Trại xin huỷ đợt từ lúc này và đang chờ Quản trị viên duyệt; khách chưa huỷ đơn được để không mất cọc oan.</summary>
+    DateTimeOffset? FarmCancelRequestedAt = null);
 public sealed record DepositPaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string BatchAccountNo, string Status);
 public sealed record DeliveryBasis(string OriginName, string OriginAddress, decimal OriginLat, decimal OriginLng,

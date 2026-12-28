@@ -50,7 +50,10 @@ function Summary({ detail }: { detail: PortfolioDetail }) {
   return (
     <div className="op-grid inv-position">
       <div className="op-span-7">
-        {paid ? (
+        {position.capitalBasis === 'Refunded' ? (
+          <OpStat label="Đã hoàn cho tôi" value={new Intl.NumberFormat('vi-VN').format(position.refundedAmount ?? 0)} unit="đ"
+            sub={`Lô đã huỷ, hoàn đủ vốn góp${position.refundedAt ? ` lúc ${formatDateTime(position.refundedAt)}` : ''}`} />
+        ) : paid ? (
           // Lô đã quyết toán: điều nhà đầu tư cần là góp bao nhiêu, nhận về bao nhiêu, không phải số đã giải ngân theo mốc.
           <OpStat className="inv-money" label="Tôi nhận về từ Lô này" value={new Intl.NumberFormat('vi-VN').format(paid.netPayout)} unit="đ"
             sub={`Đã góp ${formatVnd(position.confirmedAmount)}, ${share}`}>

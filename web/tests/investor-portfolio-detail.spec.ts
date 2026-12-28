@@ -368,3 +368,15 @@ test('mục Quyết toán khi máy chủ không cho xem trạng thái: vẫn li�
   await expect(conditions.getByText('✓')).toHaveCount(0)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })
+
+test('Lô đã huỷ và hoàn tiền: mở được từ email, thấy số tiền đã hoàn thay cho số đã góp', async ({ page, api }) => {
+  const at = daysFromNow(-1)
+  const position = { ...open, batch: { ...open.batch, status: 'Cancelled' }, confirmedAmount: 0, capitalRatio: null, capitalBasis: 'Refunded', refundedAmount: 20_000_000, refundedAt: at }
+  api.get(`/api/investor/portfolio/${OPEN}`, { ...detailOpen, position } satisfies PortfolioDetail)
+  await page.goto(lot(OPEN, 'contributions'))
+  await expect(page.getByRole('heading', { name: open.batch.title, level: 1 })).toBeVisible()
+  await expect(page.getByText('Đã hoàn cho tôi')).toBeVisible()
+  await expect(page.getByText('20.000.000đ')).toBeVisible()
+  await expect(page.getByText('Lô đã huỷ, hoàn đủ vốn góp', { exact: false })).toContainText(viDateTime(at))
+  await expect(page.getByText('Tôi đã góp vào Lô này')).toHaveCount(0)
+})
