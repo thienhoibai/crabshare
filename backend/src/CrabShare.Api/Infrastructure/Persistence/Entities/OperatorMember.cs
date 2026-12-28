@@ -16,7 +16,7 @@ public partial class OperatorMember
     public long OperatorId { get; set; }
 
     /// <summary>
-    /// Giá trị: Owner, Staff
+    /// Giá trị: Owner (mỗi trại chỉ có tài khoản chủ trại, BR-007)
     /// </summary>
     public string MemberRole { get; set; } = null!;
 

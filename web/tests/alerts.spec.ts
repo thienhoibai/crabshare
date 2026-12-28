@@ -255,8 +255,8 @@ test.describe('Quản trị', () => {
   })
 })
 
-test('Kiểm định bằng chứng không mở được trang cảnh báo của Quản trị và trang không gọi API', async ({ page, api }) => {
-  await signIn(page, 'EvidenceReviewer')
-  await expectTurnedAway(page, api, 'EvidenceReviewer', '/admin/alerts')
+test('Nhân viên kiểm phẩm không mở được trang cảnh báo của Quản trị và trang không gọi API', async ({ page, api }) => {
+  await signIn(page, 'QcInspector')
+  await expectTurnedAway(page, api, 'QcInspector', '/admin/alerts')
   expect(api.calls.filter((call) => call.path.startsWith('/api/admin/alerts'))).toEqual([])
 })

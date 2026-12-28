@@ -54,7 +54,18 @@ public sealed class DeliveryTranche : DeliveryRecord
     [Column("schedule_reason"), MaxLength(300)] public string? ScheduleReason { get; set; }
     [Column("schedule_check_at")] public DateTimeOffset? ScheduleCheckAt { get; set; }
     [Column("schedule_version")] public Guid? ScheduleVersion { get; set; }
+    /// <summary>Tiền cọc của đợt đã hoàn vì lỗi của trại: trễ lịch hoặc trại huỷ đợt.</summary>
     [Column("schedule_refund"), Precision(18,0)] public decimal? ScheduleRefund { get; set; }
+    /// <summary>Lúc giờ giao được chốt lại sau phân hạng; đơn bao tiêu chỉ tính trễ từ mốc này.</summary>
+    [Column("schedule_confirmed_at"), Precision(3)] public DateTimeOffset? ScheduleConfirmedAt { get; set; }
+    /// <summary>
+    /// Có giá trị khi đề nghị đang chờ là lần chốt lại giờ đầu tiên sau phân hạng (không phải lỗi của trại): nhà đầu tư đồng ý hoặc chọn giờ khác,
+    /// im lặng tới hạn này thì theo giờ của trại. Hệ thống chốt thay thì giữ nguyên giá trị để biết là tự động.
+    /// </summary>
+    [Column("schedule_reply_due_at"), Precision(3)] public DateTimeOffset? ScheduleReplyDueAt { get; set; }
+    /// <summary>Trại xin huỷ đợt khi vẫn còn đủ cua, chờ Quản trị viên duyệt.</summary>
+    [Column("cancel_requested_at"), Precision(3)] public DateTimeOffset? CancelRequestedAt { get; set; }
+    [Column("cancel_request_reason"), MaxLength(300)] public string? CancelRequestReason { get; set; }
     [Column("order_id")] public long OrderId { get; set; }
     [Column("seq")] public byte Seq { get; set; }
     [Column("due_date")] public DateOnly DueDate { get; set; }

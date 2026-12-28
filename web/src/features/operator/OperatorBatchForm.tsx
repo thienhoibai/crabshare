@@ -376,15 +376,13 @@ export default function OperatorBatchForm() {
   )
 
   if (!code) {
-    const blocked = Boolean(op && (op.status !== 'Approved' || op.memberRole !== 'Owner'))
+    const blocked = Boolean(op && op.status !== 'Approved')
     const blockedText =
       op?.status === 'Suspended'
         ? 'Hộ nuôi đang bị tạm dừng nên không tạo được Lô mới (các Lô đang chạy vẫn tiếp tục tới quyết toán).'
         : op?.status === 'Rejected'
           ? `Hồ sơ hộ nuôi đã bị từ chối${op.rejectionReason ? ` (${op.rejectionReason})` : ''} nên không tạo được Lô.`
-          : op?.memberRole && op.memberRole !== 'Owner'
-            ? 'Chỉ chủ hộ nuôi mới được tạo Lô.'
-            : 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.'
+          : 'Hồ sơ hộ nuôi chưa được duyệt nên chưa tạo được Lô.'
 
     if (blocked) {
       return (

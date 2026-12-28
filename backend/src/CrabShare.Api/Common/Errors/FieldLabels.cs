@@ -117,7 +117,6 @@ public static class FieldLabels
         ["Days"] = "Số ngày",
         ["Items"] = "Danh sách",
         ["Lines"] = "Danh sách",
-        ["Stars"] = "Số sao",
 
         // Tệp và ảnh
         ["File"] = "Tệp",

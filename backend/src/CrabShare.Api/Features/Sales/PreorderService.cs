@@ -480,6 +480,7 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
                 case PreorderStatus.Confirmed:
                     if (await db.Batches.AnyAsync(b => b.BatchId == order.BatchId && b.Status == "ClosingNoStock", ct))
                         throw new BusinessRuleException("preorder.farm_shortage", "Lô hết cua để giao. Trại xử lý huỷ đợt và hoàn phần cọc chưa dùng.");
+                    await Delivery.DeliveryLateness.RequireNotLateAsync(db, parameters, order, null, now, ct);
                     var cutoff = await CancellationClosesAtAsync(order.OrderId, ct);
                     if (cutoff.HasValue && clock.GetUtcNow() >= cutoff.Value)
                         throw new BusinessRuleException("preorder.cancellation_closed", "Đã hết hạn huỷ đơn. Bạn chỉ được huỷ khi còn hơn 12 giờ trước chuyến xuất sớm nhất.");
@@ -667,10 +668,14 @@ public sealed partial class PreorderService(AppDbContext db, ICurrentUser me, Ti
     {
         var specs = await db.SalesOrderLines.AsNoTracking().Where(l => orderIds.Contains(l.OrderId))
             .Select(l => new { LineId = l.SalesRecordId, SpecCode = Wholesale.LineCode(l.Spec.SpecCode, l.MinGradeCode) }).ToDictionaryAsync(l => l.LineId, l => l.SpecCode, ct);
+        var now = clock.GetUtcNow();
+        var late = await Delivery.DeliveryLateness.ForOrdersAsync(db, parameters, orderIds, now, ct);
         return (await db.DeliveryTranches.AsNoTracking().Include(t => t.Lines).Where(t => orderIds.Contains(t.OrderId)).OrderBy(t => t.Seq).ToListAsync(ct))
             .ToLookup(t => t.OrderId, t => new TrancheResponse(t.DeliveryRecordId, t.Seq, t.DueDate, t.Status,
                 t.Lines.Select(l => new TrancheLineResponse(specs.GetValueOrDefault(l.LineId, ""), l.QtyCrabs, l.QtyKg, l.ConvertedCrabs)).ToList(),
-                t.DeliveryFee is { } df ? (long)df : null, t.PromisedAt, t.ProposedAt, t.ScheduleReason, t.ScheduleVersion, (long?)t.ScheduleRefund));
+                t.DeliveryFee is { } df ? (long)df : null, t.PromisedAt, Delivery.DeliveryLateness.OpenProposal(t, now), t.ScheduleReason, t.ScheduleVersion, (long?)t.ScheduleRefund,
+                late.TryGetValue(t.DeliveryRecordId, out var l8) ? l8.From : null, late.TryGetValue(t.DeliveryRecordId, out var l9) && l9.CanCancel,
+                Delivery.DeliveryLateness.IsFirstTime(t, now) ? t.ScheduleReplyDueAt : null));
     }
 
     private async Task<PreorderResponse> ResponseAsync(SalesOrder o, CancellationToken ct, bool includeCancellation = false)

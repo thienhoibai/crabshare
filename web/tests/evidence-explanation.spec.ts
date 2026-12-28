@@ -1,5 +1,5 @@
 /* Ảnh bằng chứng cần giải trình của hộ nuôi: danh sách (/operator/evidence), chụp hộp theo yêu cầu và trang một ảnh với ô giải trình
-   (/operator/evidence/:id). Phần thẩm định của Người thẩm định nằm ở evidence-review.spec.ts. */
+   (/operator/evidence/:id). Phần thẩm định của Quản trị viên nằm ở evidence-review.spec.ts. */
 import { utimesSync, writeFileSync } from 'node:fs'
 import type { EvidenceExplanationRequest, EvidenceResponse, OperatorEvidenceItem } from '../src/shared/api/api.gen'
 import { PNG, TOKEN, daysFromNow, expect, paged, photo, reply, signIn, test, type Page, type Role } from './support/app'
@@ -137,7 +137,7 @@ test.describe('một ảnh bằng chứng', () => {
     await page.goto(DETAIL_URL)
     await expect(page.getByRole('heading', { name: `Hộp 0101 · Lô ${CODE}`, level: 1 })).toBeVisible()
     await expect(page.locator('.op-heading').getByText('Gắn cờ')).toBeVisible()
-    await expect(page.getByText('Người thẩm định: Cần bổ sung')).toBeVisible()
+    await expect(page.getByText('Quản trị viên: Cần bổ sung')).toBeVisible()
     await expect(page.getByText('Ảnh trùng với ảnh hộp 0102, cần giải thích.')).toBeVisible()
 
     // Ảnh lấy qua API cần đăng nhập rồi hiện bằng blob.
@@ -194,7 +194,7 @@ test.describe('một ảnh bằng chứng', () => {
     await context.grantPermissions(['geolocation'])
     await context.setGeolocation({ latitude: 8.7601, longitude: 104.9903 })
     await page.goto(DETAIL_URL)
-    await expect(page.getByText(/Cờ chỉ được gỡ khi Người thẩm định kết luận/)).toBeVisible()
+    await expect(page.getByText(/Cờ chỉ được gỡ khi Quản trị viên kết luận/)).toBeVisible()
     await page.getByRole('button', { name: 'Gửi ảnh chụp lại' }).click()
 
     // Ảnh chụp trước khi ảnh bị cờ được gửi thì không thay được: báo ngay, không gọi API.
@@ -206,7 +206,7 @@ test.describe('một ảnh bằng chứng', () => {
 
     await input.setInputFiles(photo('hop-0101-moi.png'))
     await page.getByRole('button', { name: 'Gửi ảnh', exact: true }).click()
-    await expect(page.getByText('Bằng chứng #57 vẫn giữ trạng thái cũ tới khi Người thẩm định xem ảnh thay thế và kết luận.')).toBeVisible()
+    await expect(page.getByText('Bằng chứng #57 vẫn giữ trạng thái cũ tới khi Quản trị viên xem ảnh thay thế và kết luận.')).toBeVisible()
     expect(api.sent('POST', '/api/evidence').map((c) => c.body)).toEqual([{
       BatchCode: CODE, SlotCode: '0101', CapturedAt: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), Latitude: '8.760100', Longitude: '104.990300', ParentEvidenceId: '57', Image: 'file:hop-0101-moi.png',
     }])
@@ -271,7 +271,7 @@ test.describe('một ảnh bằng chứng', () => {
     api.get(DETAIL, evidenceOf({ reviewStatus: 'Accepted', canExplain: false, canReplace: false, latestReview: { verdict: 'Pass', note: 'Ảnh rõ, đúng hộp.', reviewedAt: daysFromNow(-1) } }))
     await page.goto(DETAIL_URL)
     await expect(page.locator('.op-heading').getByText('Chấp nhận')).toBeVisible()
-    await expect(page.getByText('Người thẩm định: Đạt')).toBeVisible()
+    await expect(page.getByText('Quản trị viên: Đạt')).toBeVisible()
     await expect(page.getByText('Ảnh này không cần giải trình.')).toBeVisible()
     await expect(page.getByLabel('Giải trình của người nuôi')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /Gửi/ })).toHaveCount(0)
@@ -291,7 +291,7 @@ test.describe('một ảnh bằng chứng', () => {
   })
 })
 
-for (const role of ['Investor', 'Customer', 'PlatformAdmin', 'EvidenceReviewer'] satisfies Role[]) {
+for (const role of ['Investor', 'Customer', 'PlatformAdmin', 'QcInspector'] satisfies Role[]) {
   test(`${role} không mở được bằng chứng của hộ nuôi và trang không gọi API`, async ({ page, api }) => {
     await signIn(page, role)
     await page.goto(DETAIL_URL)

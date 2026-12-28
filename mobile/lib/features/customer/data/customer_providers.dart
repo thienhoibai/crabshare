@@ -61,12 +61,6 @@ final orderClaimsProvider = FutureProvider.autoDispose.family<List<Claim>, Strin
   return claims;
 }, retry: (_, _) => null);
 
-/// Số sao đã đánh giá của đơn mà máy này còn nhớ; null là chưa đánh giá trên máy này.
-final orderRatingProvider = FutureProvider.autoDispose.family<int?, String>((ref, orderNo) async {
-  final userId = _userId(ref);
-  return userId == null ? null : ref.watch(claimMemoryProvider).rating(userId, orderNo);
-}, retry: (_, _) => null);
-
 /// Lỗi có sẵn câu báo cho người dùng (không đến từ máy chủ).
 class CustomerMessage implements Exception {
   const CustomerMessage(this.message);
@@ -123,13 +117,6 @@ class CustomerActions {
     _ref.invalidate(claimProvider(claim.claimNo));
     _ref.invalidate(orderClaimsProvider(claim.orderNo));
     return updated;
-  }
-
-  Future<void> rate(String orderNo, {required int stars, String? comment}) async {
-    final rating = await _repo.rate(orderNo, stars: stars, comment: comment);
-    final userId = _user;
-    if (userId != null) await _ref.read(claimMemoryProvider).rememberRating(userId, orderNo, rating.stars);
-    _ref.invalidate(orderRatingProvider(orderNo));
   }
 
   Future<void> _remember(String orderNo, String claimNo) async {

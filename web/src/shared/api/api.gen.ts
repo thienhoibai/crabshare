@@ -34,7 +34,6 @@ export interface AccountProfileResponse {
   partyCode: string | null
   roleGrants: RoleGrantResponse[]
   qcSummary?: QcProfileSummary | null
-  reviewerSummary?: ReviewerProfileSummary | null
   adminSummary?: AdminProfileSummary | null
 }
 
@@ -235,6 +234,11 @@ export interface AdminProfileSummary {
   auditActionsCount: number
   verifiedPartiesCount: number
   approvedOperatorsCount: number
+  pendingFlaggedCount: number
+  reviewedTotalCount: number
+  passCount: number
+  needMoreEvidenceCount: number
+  failCount: number
 }
 
 export interface AdminQcInspectorRegionsResponse {
@@ -2857,13 +2861,7 @@ export interface OrderDeliveriesResponse {
   refundPending?: number
   refundPaid?: number
   wrongDepositReceived?: number
-}
-
-export interface OrderRatingResponse {
-  orderNo: string
-  stars: number
-  comment: string | null
-  createdAt: string
+  cancelRequested?: boolean
 }
 
 export interface OrderTraceResponse {
@@ -2876,6 +2874,16 @@ export interface OrderTraceResponse {
   lines: TraceLine[]
   deliveries: string[]
   standardNote: string
+}
+
+export interface OverdueCrabReturnResponse {
+  shipmentNo: string
+  orderNo: string
+  batchCode: string
+  farmName: string
+  crabs: number
+  hasPhoto: boolean
+  dueAt: string
 }
 
 export interface OverviewCost {
@@ -3890,8 +3898,6 @@ export interface PublicFarmProfile {
   boxCount: number | null
   liveCrabCount: number | null
   completedBatchCount: number | null
-  ratingAverage: number | null
-  ratingCount: number | null
   ownerName?: string | null
   deliveredKg?: number | null
   ownerPhotoUrl?: string | null
@@ -4106,11 +4112,6 @@ export interface RailCameraLayoutDto {
   tiers: number
   columns: number
   boxMap: string[][]
-}
-
-export interface RateOrderRequest {
-  stars?: number
-  comment?: string | null
 }
 
 export interface ReadinessCondition {
@@ -4411,15 +4412,6 @@ export interface ReviewDetection {
   detectedAt: string
 }
 
-export interface ReviewerProfileSummary {
-  grantedAt: string
-  pendingFlaggedCount: number
-  reviewedTotalCount: number
-  passCount: number
-  needMoreEvidenceCount: number
-  failCount: number
-}
-
 export interface ReviewEvidenceDetail {
   evidence: ReviewEvidenceSummary
   source: string
@@ -4538,6 +4530,7 @@ export interface ScheduleProcurementOrderRequest {
 export interface ScheduleReplyRequest {
   version: string
   accept: boolean
+  chosenAt?: string | null
 }
 
 export interface ScheduleSlotsResponse {
@@ -4816,6 +4809,10 @@ export interface ShipmentResponse {
   transportLossAlertPct?: number
   arrivedAt?: string | null
   depositShare?: number | null
+  hasArrivalPhoto?: boolean
+  hasReturnPhoto?: boolean
+  returnConfirmBy?: string | null
+  buyerForfeited?: boolean
 }
 
 export interface ShipmentReviewDto {
@@ -5532,6 +5529,22 @@ export interface TraceSourceLot {
   originNeedsReview?: boolean
 }
 
+export interface TrancheCancellationResponse {
+  trancheId: number
+  orderNo: string
+  seq: number
+  batchCode: string
+  farmName: string
+  customerName: string
+  customerPhone: string
+  crabs: number
+  promisedAt: string | null
+  reason: string
+  depositRefund: number
+  requestedAt: string
+  readyCrabs?: number
+}
+
 export interface TrancheDecisionRequest {
   reason: string
 }
@@ -5590,6 +5603,9 @@ export interface TrancheResponse {
   scheduleReason?: string | null
   scheduleVersion?: string | null
   scheduleRefund?: number | null
+  lateFrom?: string | null
+  canCancelLate?: boolean
+  scheduleReplyDueAt?: string | null
 }
 
 export interface TrancheStatusResponse {
@@ -5625,6 +5641,10 @@ export interface TrancheStatusResponse {
   receiveMinuteStep?: number | null
   shipmentArrivedAt?: string | null
   earliestDispatchAt?: string | null
+  cancelRequestedAt?: string | null
+  needsScheduleConfirmation?: boolean
+  lateFrom?: string | null
+  scheduleReplyDueAt?: string | null
 }
 
 export interface TrancheSummary {

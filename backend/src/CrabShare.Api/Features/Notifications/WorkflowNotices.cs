@@ -20,7 +20,7 @@ public enum Notice
 {
     OperatorSubmitted, BatchSubmitted, TrancheRequested, EvidenceExplained,
     ClaimCreated, ClaimCustomerReplied, OrderCancelled, TrancheCancelled,
-    ScheduleReplied, DispatchShortage, ShipmentArrived, ShortageReplied, BuyerReceipt, BuyerReceiptReplied, ReturnDecided, AcceptanceConfirmed, AcceptanceRefused, HandoverExtended, OfftakeShortageAnswered,
+    ScheduleReplied, ScheduleConfirmed, LateTrancheCancelled, TrancheCancelDecided, DispatchShortage, ShipmentArrived, ShortageReplied, BuyerReceipt, BuyerReceiptReplied, ReturnDecided, AcceptanceConfirmed, AcceptanceRefused, HandoverExtended, OfftakeShortageAnswered,
     SettlementFeedback, SettlementAnswered, SettlementApproved,
     SupplierPaymentReported, SupplierPayableRequested, SupplierPaymentReviewed, SupplierReportReviewed, SupplierAdjustmentReviewed, IntakeExceptionReviewed,
     SupplierAccountDeclared, SupplierAccountReviewed,
@@ -156,15 +156,46 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                     $"/operator/batches/{Uri.EscapeDataString(o.BatchCode)}/deliveries", EmailTone.Warning, $"order-cancel:{id}"), mail: false, ct);
                 return;
             }
-            case Notice.TrancheCancelled or Notice.ScheduleReplied:
+            case Notice.TrancheCancelled or Notice.ScheduleReplied or Notice.ScheduleConfirmed or Notice.LateTrancheCancelled or Notice.TrancheCancelDecided:
             {
                 var key = long.Parse(id, CultureInfo.InvariantCulture);
                 var t = await db.DeliveryTranches.AsNoTracking().Where(x => x.DeliveryRecordId == key)
-                    .Join(db.SalesOrders, x => x.OrderId, o => o.OrderId, (x, o) => new { x.Seq, x.Status, x.PromisedAt, x.UpdatedAt, x.ScheduleRefund, o.OrderNo, o.CustomerId, o.Batch.OperatorId })
+                    .Join(db.SalesOrders, x => x.OrderId, o => o.OrderId, (x, o) => new { x.Seq, x.Status, x.PromisedAt, x.UpdatedAt, x.ScheduleRefund, x.CancelRequestedAt, x.CancelRequestReason, o.OrderNo, o.CustomerId, o.Batch.OperatorId })
                     .FirstOrDefaultAsync(ct);
                 if (t is null) return;
+                var refund = t.ScheduleRefund is > 0 ? $" Tiền cọc hoàn lại: {Vnd(t.ScheduleRefund.Value)}." : "";
+                if (notice == Notice.TrancheCancelled && t.Status != "Cancelled")
+                {
+                    if (t.CancelRequestedAt is null) return;
+                    await SendAsync(await AdminsAsync(ct), new("Giao hàng", $"Trại xin huỷ đợt {t.Seq} đơn {t.OrderNo} khi còn đủ cua", $"Lý do của trại: {t.CancelRequestReason}. Duyệt thì khách được hoàn cọc của đợt.",
+                        "/admin/claims", EmailTone.Warning, Key("tranche-cancel-request", key, t.CancelRequestedAt)), mail: true, ct);
+                    return;
+                }
+                if (notice == Notice.TrancheCancelDecided)
+                {
+                    var approved = t.Status == "Cancelled";
+                    await SendAsync(await OwnerAsync(t.OperatorId, ct), new("Giao hàng", approved ? $"Quản trị viên đã duyệt huỷ đợt {t.Seq} đơn {t.OrderNo}" : $"Quản trị viên không duyệt huỷ đợt {t.Seq} đơn {t.OrderNo}",
+                        approved ? "Cua của đợt được trả về để bán tiếp." : $"{t.CancelRequestReason?.TrimEnd('.')}. Giao đúng giờ đã hẹn hoặc đề nghị khách giờ mới.", "/operator/deliveries",
+                        approved ? EmailTone.Success : EmailTone.Danger, Key("tranche-cancel-decided", key, t.UpdatedAt)), mail: true, ct);
+                    if (approved)
+                        await SendAsync([t.CustomerId], new("Giao hàng", $"Trại huỷ đợt giao {t.Seq} của đơn {t.OrderNo}", $"Quản trị viên đã duyệt.{refund}",
+                            $"/customer/orders/{t.OrderNo}", EmailTone.Danger, $"tranche-cancel:{key}"), mail: true, ct);
+                    return;
+                }
+                if (notice == Notice.ScheduleConfirmed)
+                {
+                    await SendAsync([t.CustomerId], new("Giao hàng", $"Trại chốt giờ giao đợt {t.Seq} đơn {t.OrderNo}", $"Lô đã phân hạng xong. Trại giao lúc {Time(t.PromisedAt)} như đã hẹn.",
+                        $"/customer/orders/{t.OrderNo}", EmailTone.Success, $"schedule-confirmed:{key}"), mail: true, ct);
+                    return;
+                }
+                if (notice == Notice.LateTrancheCancelled)
+                {
+                    await SendAsync(await OwnerAsync(t.OperatorId, ct), new("Giao hàng", $"Khách huỷ đợt {t.Seq} đơn {t.OrderNo} vì trại trễ hẹn", $"Khách được hoàn đủ cọc của đợt.{refund} Cua đã lên xe thì mang về rồi xác nhận từng con.",
+                        "/operator/deliveries", EmailTone.Danger, $"late-cancel:{key}"), mail: true, ct);
+                    return;
+                }
                 if (notice == Notice.TrancheCancelled)
-                    await SendAsync([t.CustomerId], new("Giao hàng", $"Trại huỷ đợt giao {t.Seq} của đơn {t.OrderNo}", "Trại không đủ cua cho đợt này. Tiền cọc chưa dùng của phần bị huỷ được hoàn lại.",
+                    await SendAsync([t.CustomerId], new("Giao hàng", $"Trại huỷ đợt giao {t.Seq} của đơn {t.OrderNo}", $"Trại không đủ cua cho đợt này.{refund}",
                         $"/customer/orders/{t.OrderNo}", EmailTone.Danger, $"tranche-cancel:{key}"), mail: true, ct);
                 else if (t.Status == "Cancelled")
                     await SendAsync(await OwnerAsync(t.OperatorId, ct), new("Giao hàng", $"Khách không nhận giờ mới, đợt {t.Seq} đơn {t.OrderNo} đã huỷ",
@@ -194,6 +225,50 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
             default:
                 await SupplierAsync(notice, id, ct);
                 return;
+        }
+    }
+
+    /// <summary>Trại vừa trễ hẹn, và cua khách không nhận mà trại quá hạn xác nhận. Khoá sự kiện giữ mỗi việc chỉ báo một lần.</summary>
+    private async Task LateDeliverySweepAsync(CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        var open = await (from t in db.DeliveryTranches.AsNoTracking()
+                          join o in db.SalesOrders on t.OrderId equals o.OrderId
+                          where t.PromisedAt < now && t.PromisedAt > now.AddDays(-30) && (t.Status == "Planned" || t.Status == "Allocated" || t.Status == "Dispatched")
+                                && (o.Status == "Confirmed" || o.Status == "Delivering")
+                          select new { t.DeliveryRecordId, t.Seq, t.PromisedAt, o.OrderId, o.OrderNo, o.CustomerId, o.Batch.OperatorId }).ToListAsync(ct);
+        var late = await DeliveryLateness.ForOrdersAsync(db, parameters, open.Select(x => x.OrderId).Distinct().ToList(), now, ct);
+        foreach (var x in open.Where(x => late.TryGetValue(x.DeliveryRecordId, out var s) && s.CanCancel))
+        {
+            var key = Key("delivery-late", x.DeliveryRecordId, x.PromisedAt);
+            await SendAsync([x.CustomerId], new("Giao hàng", $"Trại trễ hẹn đợt {x.Seq} đơn {x.OrderNo}", "Bạn có thể chờ thêm, hoặc huỷ đợt này và nhận lại đủ cọc của đợt.",
+                $"/customer/orders/{x.OrderNo}", EmailTone.Warning, key), mail: true, ct);
+            await SendAsync(await OwnerAsync(x.OperatorId, ct), new("Giao hàng", $"Bạn đã trễ hẹn đợt {x.Seq} đơn {x.OrderNo}", "Khách được huỷ và nhận lại đủ cọc. Tới nơi thì chụp ảnh báo đã tới, chưa đi được thì đề nghị giờ mới ngay.",
+                "/operator/deliveries", EmailTone.Danger, key), mail: true, ct);
+        }
+        // Nhà đầu tư không trả lời giờ chốt lại sau phân hạng: hệ thống đã theo giờ của trại.
+        foreach (var x in await (from t in db.DeliveryTranches.AsNoTracking()
+                                 join o in db.SalesOrders on t.OrderId equals o.OrderId
+                                 where t.ScheduleReplyDueAt != null && t.ProposedAt == null && t.ScheduleConfirmedAt > now.AddDays(-1) && t.Status != "Cancelled"
+                                 select new { t.DeliveryRecordId, t.Seq, t.PromisedAt, o.OrderNo, o.CustomerId, o.Batch.OperatorId }).ToListAsync(ct))
+        {
+            var key = $"schedule-auto:{x.DeliveryRecordId}";
+            await SendAsync([x.CustomerId], new("Giao hàng", $"Giờ nhận đợt {x.Seq} đơn {x.OrderNo} đã chốt: {Time(x.PromisedAt)}", "Bạn không trả lời đúng hạn nên hệ thống lấy theo giờ trại đề nghị.",
+                $"/customer/orders/{x.OrderNo}", EmailTone.Brand, key), mail: true, ct);
+            await SendAsync(await OwnerAsync(x.OperatorId, ct), new("Giao hàng", $"Giờ giao đợt {x.Seq} đơn {x.OrderNo} đã chốt: {Time(x.PromisedAt)}", "Nhà đầu tư không trả lời đúng hạn nên tính theo giờ bạn đề nghị. Lập chuyến theo giờ này.",
+                "/operator/deliveries", EmailTone.Success, key), mail: true, ct);
+        }
+        var before = now.AddHours(-(double)await parameters.GetOrDefaultAsync(ParamKeys.CrabReturnConfirmHours, 12m, now, ct));
+        foreach (var x in await (from s in db.Shipments.AsNoTracking()
+                                 join o in db.SalesOrders on s.OrderId equals o.OrderId
+                                 where (s.Status == "Refused" || s.Status == "Accepted") && s.UpdatedAt < before
+                                       && db.InventoryAllocations.Any(a => a.TrancheId == s.TrancheId && a.Status == "Shipped" && a.ReleasedAt == null)
+                                 select new { s.ShipmentNo, o.OrderNo, o.Batch.OperatorId }).ToListAsync(ct))
+        {
+            await SendAsync(await AdminsAsync(ct), new("Giao hàng", $"Đơn {x.OrderNo}: trại chưa xác nhận cua về", "Cua khách không nhận đã quá hạn xác nhận. Hỏi trại rồi chốt từng con để Lô quyết toán được.",
+                "/admin/claims", EmailTone.Danger, $"crab-return-overdue:{x.ShipmentNo}"), mail: true, ct);
+            await SendAsync(await OwnerAsync(x.OperatorId, ct), new("Giao hàng", $"Đơn {x.OrderNo}: quá hạn xác nhận cua về trại", "Mở chuyến và ghi kết quả từng con. Chưa xác nhận thì cua chưa bán lại được.",
+                $"/operator/deliveries/{Uri.EscapeDataString(x.ShipmentNo)}", EmailTone.Warning, $"crab-return-overdue:{x.ShipmentNo}"), mail: true, ct);
         }
     }
 
@@ -385,6 +460,7 @@ public sealed class WorkflowNotices(AppDbContext db, InboxWriter inbox, IEmailSe
                 : new("Nghiệm thu", $"Khách chưa trả tiền đơn {d.OrderNo}, đã quá hạn", $"Khách còn phải trả {Vnd(d.BalanceDue!.Value)}. Mở chuyến để chọn chờ thêm hoặc mang cua về.",
                     $"/operator/deliveries/{Uri.EscapeDataString(d.ShipmentNo)}", EmailTone.Warning, Key("handover-overdue", d.DeliveryRecordId, d.BalanceDueAt)), mail: false, ct);
 
+        await LateDeliverySweepAsync(ct);
         await DistributionSweepAsync(since, ct);
 
         foreach (var s in await db.ShortageResponses.AsNoTracking().Where(s => s.Status == "Pending" && s.IssuedAt >= since)

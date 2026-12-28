@@ -14,20 +14,9 @@
 .lfp-avatar.is-farm { background: var(--tint, #e4ead6); color: var(--forest-800, #22351f); }
 .lfp-avatar.is-farm svg { width: 45%; height: 45%; }
 
-/* sao đánh giá */
-.lfp-stars { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
-.lfp-stars__icons { position: relative; display: inline-block; line-height: 0; }
-.lfp-stars__base, .lfp-stars__fill { display: inline-flex; gap: 1px; white-space: nowrap; }
-.lfp-stars__base { color: rgb(201 194 177 / 70%); }
-.lfp-stars__fill { position: absolute; inset: 0 auto 0 0; overflow: hidden; color: #f2a93b; }
-.lfp-stars svg { width: 16px; height: 16px; fill: currentColor; stroke: none; }
-.lfp-stars b { font-weight: 700; }
-.lfp-stars small { font-size: 12px; color: var(--muted, #5c6654); }
-
 /* ---------- hộ nuôi và bản đồ ---------- */
 .lfp-farms { padding: clamp(66px, 8vw, 112px) 0; scroll-margin-top: 84px; color: var(--paper, #f6f2e9);
   background: var(--forest-900, #193d30); }
-.lfp-farms .lfp-stars small { color: rgb(246 242 233 / 66%); }
 .lfp-farms__grid { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 22px; align-items: stretch; }
 .lfp-farms__grid.is-list-only { grid-template-columns: minmax(0, 1fr); }
 
@@ -65,8 +54,6 @@
 .lfp-pop__body > small { font-size: 12px; color: var(--muted, #5c6654); }
 .lfp-pop__place { display: flex; align-items: center; gap: 4px; }
 .lfp-pop__place svg { width: 13px; height: 13px; flex: none; }
-.lfp-pop .lfp-stars svg { width: 13px; height: 13px; }
-.lfp-farms .lfp-pop .lfp-stars small { color: var(--muted, #5c6654); }
 .lfp-pop ul { display: grid; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; font-size: 13px; }
 .lfp-pop ul b { font-weight: 700; }
 .lfp-pop a { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; font-size: 13px; font-weight: 700; color: var(--accent-ink, #a43514); }
@@ -133,8 +120,6 @@
 .lfp-card__owner { font-size: 14px; font-weight: 600; color: var(--forest-600, #42563a); }
 .lfp-card__place { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, #5c6654); }
 .lfp-card__place svg { width: 14px; height: 14px; flex: none; }
-.lfp-card__rating { display: grid; gap: 4px; margin-top: 8px; padding: 10px 12px; border-radius: 14px; background: #fff6e6; }
-.lfp-card__rating > small { font-size: 12px; color: var(--muted, #5c6654); }
 .lfp-card__facts { display: grid; gap: 7px; margin: 12px 0 0; font-size: 14px; }
 .lfp-card__facts > div { display: flex; justify-content: space-between; gap: 10px; }
 .lfp-card__facts dt { color: var(--muted, #5c6654); }
@@ -277,7 +262,7 @@
 .lfp-side .lfp-avatar { width: 42px; height: 42px; font-size: 15px; box-shadow: none; }
 .lfp-list__locate { display: block; min-height: 27px; font-size: 16px; line-height: 1.3; }
 .lfp-list__locate:hover { text-decoration: underline; text-underline-offset: 3px; }
-.lfp-side .lfp-list small, .lfp-farms .lfp-side .lfp-stars small { color: #405b4e; line-height: 1.4; }
+.lfp-side .lfp-list small { color: #405b4e; line-height: 1.4; }
 .lfp-side .lfp-list__kg b { color: #214b3b; font-size: 17px; }
 .lfp-side .lfp-more { display: flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 6px; border: 0; padding: 6px 2px; border-radius: 0; color: #164637; }
 .lfp-more svg { width: 16px; height: 16px; }

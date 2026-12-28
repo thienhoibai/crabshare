@@ -113,8 +113,6 @@ public sealed class ContractService(
             .SingleOrDefaultAsync(c => c.ContractRecordId == contractId, ct)
             ?? throw ContractNotFound();
         var role = await SignerRoleAsync(contract, ct);
-        if (role == StaffOnly)
-            throw new ForbiddenException("contract.owner_only", "Chỉ chủ hộ nuôi mới ký hợp đồng thay hộ nuôi.");
         if (role is null)
             throw new ForbiddenException("contract.not_party", "Bạn không phải một bên ký của hợp đồng này.");
         var now = Now();
@@ -268,8 +266,6 @@ public sealed class ContractService(
             await audit.LockAsync(ct);
             var contract = await LoadForScanAsync(contractId, ct);
             var role = await SignerRoleAsync(contract, ct);
-            if (role == StaffOnly)
-                throw new ForbiddenException("contract.owner_only", "Chỉ chủ hộ nuôi mới tải bản ký tay thay hộ nuôi.");
             if (role is null)
                 throw new ForbiddenException("contract.not_party", "Bạn không phải một bên ký của hợp đồng này.");
             var now = Now();
@@ -577,12 +573,8 @@ public sealed class ContractService(
         return allowed ? contract : throw ContractNotFound();
     }
 
-    /// <summary>Nhân viên (Staff) của hộ nuôi xem được hợp đồng nhưng không ký thay hộ nuôi.</summary>
-    private const string StaffOnly = "Staff";
-
     /// <summary>
-    /// Vai trò ký của người đang đăng nhập với hợp đồng này: Investor (nhà đầu tư của khoản góp), Operator (chủ hộ nuôi của lô),
-    /// <see cref="StaffOnly"/> (nhân viên hộ nuôi), hoặc null (không phải một bên).
+    /// Vai trò ký của người đang đăng nhập với hợp đồng này: Investor (nhà đầu tư của khoản góp), Operator (chủ hộ nuôi của lô), hoặc null (không phải một bên).
     /// </summary>
     private async Task<string?> SignerRoleAsync(InvestmentContract contract, CancellationToken ct)
     {
@@ -590,7 +582,7 @@ public sealed class ContractService(
         if (me.IsInRole(Roles.Investor) && contract.Contribution.InvestorId == me.UserId) return ContractStatuses.Investor;
         if (me.OperatorId is not { } operatorId || operatorId != contract.Contribution.Batch.OperatorId) return null;
         var isOwner = await db.OperatorMembers.AnyAsync(m => m.UserId == me.UserId && m.OperatorId == operatorId && m.MemberRole == "Owner", ct);
-        return isOwner ? ContractStatuses.Operator : StaffOnly;
+        return isOwner ? ContractStatuses.Operator : null;
     }
 
     internal static string CurrentHash(InvestmentContract c)

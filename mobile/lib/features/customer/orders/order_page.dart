@@ -16,7 +16,6 @@ import '../data/customer_providers.dart';
 import '../preorder/tranche_editor_sheet.dart';
 import 'order_actions.dart';
 import 'order_more.dart';
-import 'order_rating.dart';
 
 /// Màn một đơn đặt trước. Đầu màn là việc khách cần làm ngay (chuyển cọc, xác nhận nghiệm thu, trả phần còn lại),
 /// rồi bốn con số, quy cách đã đặt và các đợt giao; hoá đơn, khiếu nại đã gửi và huỷ đơn nằm trong "Xem thêm".
@@ -206,7 +205,6 @@ class _OrderBody extends ConsumerWidget {
           const SizedBox(height: 14),
           AddBar(label: 'Báo vấn đề về hàng đã nhận', onTap: () => context.push(CustomerRoutes.claimNew(o.orderNo))),
         ],
-        if (o.isDelivered) ...[const SizedBox(height: 14), OrderRatingCard(orderNo: o.orderNo)],
         const SizedBox(height: 8),
         OrderMore(order: o),
       ],

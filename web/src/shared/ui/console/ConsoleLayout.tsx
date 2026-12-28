@@ -102,9 +102,9 @@ const OPERATOR_ACCOUNT_PATHS = ['/operator/profile', '/operator/register', '/ope
 
 /** Tên hộ nuôi ở thẻ đầu menu của cổng người nuôi; bấm vào thì mở hồ sơ hộ nuôi. */
 function OperatorCard({ current }: { current: boolean }) {
-  const me = useGet<{ legalName?: string | null; memberRole?: string | null; status?: string | null }>('/api/operators/me', undefined, { retry: false })
+  const me = useGet<{ legalName?: string | null; status?: string | null }>('/api/operators/me', undefined, { retry: false })
   const name = me.isPending ? 'Đang tải hồ sơ…' : me.data?.legalName ?? 'Chưa có hồ sơ hộ nuôi'
-  const role = me.data ? (me.data.memberRole === 'Owner' ? 'Chủ hộ nuôi' : 'Nhân viên hộ nuôi') : 'Người nuôi'
+  const role = me.data ? 'Chủ hộ nuôi' : 'Người nuôi'
   return (
     <a className="o2-farm" href="/operator/register" aria-current={current ? 'page' : undefined}>
       <small>Hồ sơ hộ nuôi</small>

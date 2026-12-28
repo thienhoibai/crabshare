@@ -1,6 +1,6 @@
 /* /operator/evidence/:id — Một ảnh bằng chứng, giải trình của người nuôi (UC48) và ảnh chụp lại để thay.
    GET /api/operators/me/evidence/{id}, ảnh ở /api/operators/me/evidence/{id}/image, POST /api/evidence/{id}/explanation { text }.
-   Giải trình hay gửi ảnh thay thế đều không tự gỡ cờ: ảnh vẫn bị gắn cờ cho tới khi Người thẩm định kết luận. */
+   Giải trình hay gửi ảnh thay thế đều không tự gỡ cờ: ảnh vẫn bị gắn cờ cho tới khi Quản trị viên kết luận. */
 import { useState } from 'react'
 import { useParams } from 'react-router'
 import { ArrowLeft, Camera, ImageIcon, Send } from '../../shared/ui/icons'
@@ -85,13 +85,13 @@ export default function OperatorEvidenceDetail() {
               <OpAside>
                 {e.latestReview && (
                   <OpNote tone={e.latestReview.verdict === 'Pass' ? 'ok' : e.latestReview.verdict === 'Fail' ? 'danger' : 'info'}>
-                    <b>Người thẩm định: {verdictLabel(e.latestReview.verdict)}</b><br />{e.latestReview.note}
+                    <b>Quản trị viên: {verdictLabel(e.latestReview.verdict)}</b><br />{e.latestReview.note}
                   </OpNote>
                 )}
                 {e.replacesEvidenceId !== null && <OpNote tone="info">Ảnh này gửi để thay <a className="op-link" href={`/operator/evidence/${e.replacesEvidenceId}`}>bằng chứng #{e.replacesEvidenceId}</a>.</OpNote>}
                 {(e.reviewStatus === 'Flagged' || e.canReplace || e.replacements.length > 0) && <b>Ảnh thay thế</b>}
                 <Replacements item={e} />
-                {e.reviewStatus === 'Flagged' && <small className="rd-muted">Cờ chỉ được gỡ khi Người thẩm định kết luận, kể cả sau khi bạn đã gửi ảnh mới hoặc giải trình.</small>}
+                {e.reviewStatus === 'Flagged' && <small className="rd-muted">Cờ chỉ được gỡ khi Quản trị viên kết luận, kể cả sau khi bạn đã gửi ảnh mới hoặc giải trình.</small>}
                 <b>Giải trình</b>
                 {e.canExplain ? <ExplanationForm key={e.explainedAt ?? 'new'} item={e} /> : <span className="rd-muted">{e.explanation ?? 'Ảnh này không cần giải trình.'}</span>}
                 {e.explainedAt && <small className="rd-muted">Đã gửi lúc {formatDateTime(e.explainedAt)}</small>}

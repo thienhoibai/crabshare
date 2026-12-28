@@ -15,7 +15,7 @@ public class EvidenceExplanationControllerTests(WebApplicationFactory<Program> f
         return client;
     }
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.Customer)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.QcInspector)]
     public async Task All_explanation_routes_require_operator_role(string? role)
     {
         using var client = Client(role); var expected = role == null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden;

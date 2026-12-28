@@ -7,7 +7,7 @@ import '../../../core/api/api_client.dart';
 import '../../../core/api/json.dart';
 import '../data/operator_repository.dart';
 
-/// Ảnh chụp tại hộp bị gắn cờ, chờ người nuôi giải trình và người thẩm định kết luận.
+/// Ảnh chụp tại hộp bị gắn cờ, chờ người nuôi giải trình và quản trị viên kết luận.
 class FlaggedEvidence {
   const FlaggedEvidence({
     required this.id,

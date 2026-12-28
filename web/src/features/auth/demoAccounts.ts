@@ -15,5 +15,4 @@ export const DEMO_ACCOUNTS = [
   { label: 'Người nuôi', hint: 'Lô, lưu nuôi, phân hạng, giao hàng', email: 'operator@crabshare.local', password },
   { label: 'Nhân viên kiểm phẩm', hint: 'Kiểm đầu vào, duyệt hạng, thăm trại', email: 'qc1@crabshare.local', password },
   { label: 'Quản trị', hint: 'Duyệt Lô, tham số, giải ngân, quyết toán', email: 'admin@crabshare.local', password },
-  { label: 'Kiểm định bằng chứng', hint: 'Thẩm định ảnh bằng chứng', email: 'reviewer@crabshare.local', password },
 ] as const

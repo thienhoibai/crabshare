@@ -90,6 +90,9 @@ public static class ParamKeys
     public const string DispatchMaxEarlyHours = "DispatchMaxEarlyHours";
     public const string WholesaleMaxDeliveries = "WholesaleMaxDeliveries";
     public const string HandoverPaymentMinutes = "HandoverPaymentMinutes";
+    public const string DeliveryLateGraceMinutes = "DeliveryLateGraceMinutes";
+    public const string LateRescheduleExtraHours = "LateRescheduleExtraHours";
+    public const string CrabReturnConfirmHours = "CrabReturnConfirmHours";
     public const string MaxInvestorsPerBatch = "MaxInvestorsPerBatch";
     public const string MaxInvestorPct = "MaxInvestorPct";
     public const string WholesaleLastPackCrabs = "WholesaleLastPackCrabs";
@@ -147,6 +150,9 @@ public static class ParamKeys
         DispatchMaxEarlyHours,
         WholesaleMaxDeliveries,
         HandoverPaymentMinutes,
+        DeliveryLateGraceMinutes,
+        LateRescheduleExtraHours,
+        CrabReturnConfirmHours,
         MaxInvestorsPerBatch,
         WholesaleLastPackCrabs,
         SurplusVoteHours,
@@ -248,6 +254,9 @@ public static class ParamKeys
         [DispatchMaxEarlyHours] = (1, 168, "Xuất hàng sớm nhất bao nhiêu giờ trước giờ khách hẹn nhận"),
         [WholesaleMaxDeliveries] = (1, 2, "Số đợt giao tối đa của một đơn mua sỉ"),
         [HandoverPaymentMinutes] = (5, 240, "Thời gian khách trả phần còn lại tại điểm hẹn (phút)"),
+        [DeliveryLateGraceMinutes] = (15, 1440, "Quá giờ hẹn bao nhiêu phút mà trại chưa tới thì khách được huỷ đợt và nhận lại đủ cọc"),
+        [LateRescheduleExtraHours] = (1, 72, "Đơn sỉ: trại dời lịch quá hạn nhận tối đa một lần, thêm nhiều nhất bao nhiêu giờ so với giờ đang hẹn"),
+        [CrabReturnConfirmHours] = (1, 168, "Hạn trại xác nhận từng con cua khách không nhận đã về trại, quá hạn thì báo Quản trị viên (giờ)"),
         [MaxInvestorsPerBatch] = (2, 100, "Số người góp tối đa mỗi Lô"),
         [MaxInvestorPct] = (10, 50, "Mức góp tối đa mỗi người (% vốn mục tiêu)"),
         [WholesaleLastPackCrabs] = (1, 100_000, "Lô còn từ bao nhiêu con trở xuống thì bán nguyên gói cuối"),

@@ -49,7 +49,7 @@ void main() {
 
     expect(find.text('Hộp 1703 · CS-P1'), findsOneWidget);
     expect(find.widgetWithText(StatusPill, 'Gắn cờ'), findsOneWidget);
-    expect(find.text('Người thẩm định hỏi'), findsOneWidget);
+    expect(find.text('Quản trị viên hỏi'), findsOneWidget);
     expect(find.text('Ảnh giống ảnh hôm trước, vì sao?'), findsOneWidget);
     // Giờ chụp, vị trí nằm trong khối gấp.
     expect(find.text('Vị trí chụp'), findsNothing);
@@ -82,7 +82,7 @@ void main() {
     await tester.enterText(find.byType(TextField), 'Giải trình');
     await tester.pump();
     await tester.ensureVisible(find.text('Gửi giải trình'));
-    // Trong lúc người nuôi gõ, người thẩm định đã kết luận xong.
+    // Trong lúc người nuôi gõ, quản trị viên đã kết luận xong.
     server.flagged = [flaggedJson(status: 'Accepted')];
     await tester.tap(find.text('Gửi giải trình'));
     await tester.settle();

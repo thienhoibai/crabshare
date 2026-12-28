@@ -25,7 +25,7 @@ public class AdminAccountTests(WebApplicationFactory<Program> factory) : IClassF
     [InlineData("POST", "/api/admin/investors/1/release-id-number")]
     public async Task Anonymous_is_401_and_every_non_admin_role_is_403(string method, string path)
     {
-        foreach (var role in new string?[] { null, Roles.Investor, Roles.Customer, Roles.OperatorMember, Roles.EvidenceReviewer })
+        foreach (var role in new string?[] { null, Roles.Investor, Roles.Customer, Roles.OperatorMember, Roles.QcInspector })
         {
             using var client = Client(role);
             using var request = new HttpRequestMessage(new HttpMethod(method), path) { Content = JsonContent.Create(new { reason = "Test" }) };
@@ -34,6 +34,7 @@ public class AdminAccountTests(WebApplicationFactory<Program> factory) : IClassF
     }
     [Theory]
     [InlineData("/api/admin/users?role=Operator")]
+    [InlineData("/api/admin/users?role=EvidenceReviewer")]
     [InlineData("/api/admin/users?status=Approved")]
     [InlineData("/api/admin/users?page=0")]
     [InlineData("/api/admin/users?pageSize=101")]

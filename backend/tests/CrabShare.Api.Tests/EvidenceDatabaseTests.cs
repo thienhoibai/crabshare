@@ -62,7 +62,6 @@ public class EvidenceDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<K
 
     [Theory]
     [InlineData("Owner")]
-    [InlineData("Staff")]
     public async Task Photo_stores_original_bytes_metadata_nullable_detection_and_lowercase_audit(string role)
     {
         var farm = await Setup(role); var bytes = EvidenceImages.Png(reverse: true); var before = DateTimeOffset.UtcNow;

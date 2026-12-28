@@ -3,19 +3,18 @@
 import { OpEmpty, OpFacts, OpHeading, OpMeter, OpMore, OpPanel, QueryView, formatVnd, useGet } from '../../../shared/ui/console'
 import { lotLabel } from '../../../shared/lots/lots'
 import { MilestoneFlow, needsAction } from './MilestoneFlow'
-import { batchHref, operatorAmount, useIsOwner, type MilestoneTranche } from './common'
+import { batchHref, operatorAmount, type MilestoneTranche } from './common'
 
 const sum = (rows: MilestoneTranche[]) => rows.reduce((total, t) => total + operatorAmount(t), 0)
 const released = (rows: MilestoneTranche[]) => rows.filter((t) => t.status === 'Released')
 
 export default function DisbursementsPage() {
   const tranches = useGet<MilestoneTranche[]>('/api/operator/tranches')
-  const { owner } = useIsOwner()
 
   const panel = (code: string, rows: MilestoneTranche[], accent: boolean) => (
     <OpPanel key={code} accent={accent} title={lotLabel(rows[0].batchTitle)} action={<a className="op-link" href={batchHref(code, 'money')}>Mở Lô</a>}>
       <OpMeter label="Đã giải ngân" value={sum(released(rows))} max={sum(rows)} display={`${formatVnd(sum(released(rows)))} / ${formatVnd(sum(rows))}`} />
-      <MilestoneFlow rows={rows} owner={owner} />
+      <MilestoneFlow rows={rows} />
     </OpPanel>
   )
 

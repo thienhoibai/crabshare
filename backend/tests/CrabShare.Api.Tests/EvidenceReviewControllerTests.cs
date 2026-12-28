@@ -15,8 +15,8 @@ public class EvidenceReviewControllerTests(WebApplicationFactory<Program> factor
         return client;
     }
     [Theory]
-    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.PlatformAdmin)] [InlineData(Roles.Customer)]
-    public async Task All_review_routes_require_reviewer_role(string? role)
+    [InlineData(null)] [InlineData(Roles.Investor)] [InlineData(Roles.OperatorMember)] [InlineData(Roles.QcInspector)] [InlineData(Roles.Customer)]
+    public async Task All_review_routes_require_platform_admin(string? role)
     {
         using var client = Client(role);
         var expected = role == null ? HttpStatusCode.Unauthorized : HttpStatusCode.Forbidden;
@@ -26,12 +26,12 @@ public class EvidenceReviewControllerTests(WebApplicationFactory<Program> factor
     [Theory]
     [InlineData("status=Invalid")] [InlineData("page=0")] [InlineData("pageSize=101")]
     public async Task Invalid_filters_are_400(string query)
-    { using var client = Client(Roles.EvidenceReviewer); Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/review/evidence?" + query)).StatusCode); }
+    { using var client = Client(Roles.PlatformAdmin); Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync("/api/review/evidence?" + query)).StatusCode); }
     [Theory]
     [InlineData("Accepted", "note")] [InlineData("pass", "note")] [InlineData("Pass", "")] [InlineData("Fail", "   ")] [InlineData(null, "note")]
     public async Task Invalid_verdict_or_note_is_400(string? verdict, string note)
-    { using var client = Client(Roles.EvidenceReviewer); Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/review/evidence/1/verdict", new { verdict, note })).StatusCode); }
+    { using var client = Client(Roles.PlatformAdmin); Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/review/evidence/1/verdict", new { verdict, note })).StatusCode); }
     [Fact]
     public async Task Oversized_note_is_400()
-    { using var client = Client(Roles.EvidenceReviewer); Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/review/evidence/1/verdict", new { verdict = "Pass", note = new string('x', 501) })).StatusCode); }
+    { using var client = Client(Roles.PlatformAdmin); Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/review/evidence/1/verdict", new { verdict = "Pass", note = new string('x', 501) })).StatusCode); }
 }

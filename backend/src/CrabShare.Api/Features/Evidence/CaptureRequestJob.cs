@@ -12,7 +12,7 @@ public sealed class CaptureRequestOptions
 {
     public const string Section = "Evidence:CaptureRequests";
     public bool Enabled { get; init; } = true;
-    /// <summary>BR-135: không có yêu cầu chụp chọn hộp ngẫu nhiên; yêu cầu chụp chỉ phát khi có cảnh báo về hộp hoặc Người thẩm định cần ảnh.
+    /// <summary>BR-135: không có yêu cầu chụp chọn hộp ngẫu nhiên; yêu cầu chụp chỉ phát khi có cảnh báo về hộp hoặc Quản trị viên cần ảnh.
     /// Giữ cờ để bật lại cho dữ liệu cũ khi cần; mặc định tắt.</summary>
     public bool RandomDailyRequests { get; init; } = false;
     public int IntervalMinutes { get; init; } = 5;

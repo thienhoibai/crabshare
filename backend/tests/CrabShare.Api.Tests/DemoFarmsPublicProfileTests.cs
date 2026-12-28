@@ -14,7 +14,7 @@ public class DemoFarmsPublicProfileTests
         var settings = DemoFarmsSeeder.PublicProfileSettings().ToDictionary(s => s.Key, s => s.Value);
 
         Assert.Equal(PhotoFiles.Length, DemoFarmsSeeder.Farms.Count + 1);
-        Assert.Equal(PhotoFiles.Length * 10, settings.Count);
+        Assert.Equal(PhotoFiles.Length * 9, settings.Count);
         Assert.Equal(DemoFarmsSeeder.SampleFarmOwnerName, settings["PublicFarmProfiles:Profiles:0:OwnerName"]);
         for (var i = 0; i < PhotoFiles.Length; i++)
         {

@@ -9,7 +9,7 @@ public class SecurityRoleTests(WebApplicationFactory<Program> factory) : IClassF
 {
     public static IEnumerable<object[]> DeniedRoles()
     {
-        var roles = new[] { Roles.PlatformAdmin, Roles.Customer, Roles.Investor, Roles.OperatorMember, Roles.EvidenceReviewer };
+        var roles = new[] { Roles.PlatformAdmin, Roles.Customer, Roles.Investor, Roles.OperatorMember, Roles.QcInspector };
         var policies = new (string Path, string[] Allowed)[] {
             ("/api/admin/users", [Roles.PlatformAdmin]),
             ("/api/boxes", [Roles.OperatorMember]),

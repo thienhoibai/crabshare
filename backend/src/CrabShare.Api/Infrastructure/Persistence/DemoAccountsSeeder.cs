@@ -28,9 +28,6 @@ public static class DemoAccountsSeeder
     [
         new("admin2@crabshare.local", "Quản trị viên Hai", null, "Admin"),
         new("admin3@crabshare.local", "Quản trị viên Ba", null, "Admin"),
-        new("reviewer2@crabshare.local", "Kiểm định viên Hai", null, "Reviewer"),
-        new("staff2@crabshare.local", "Phan Văn Trại", "0913000333", "Staff"),
-        new("staff3@crabshare.local", "Đinh Thị Lưu", "0913000444", "Staff"),
         new("investor7@crabshare.local", "Trịnh Minh Châu", "0909111999", "Investor"),
         new("investor8@crabshare.local", "Lý Thanh Tâm", "0909222888", "Investor"),
         new("customer2@crabshare.local", "Bùi Ngọc Ánh", "0901555777", "Customer"),
@@ -40,9 +37,6 @@ public static class DemoAccountsSeeder
     /// <summary>Nhà đầu tư mẫu của mọi bộ dữ liệu demo.</summary>
     private static readonly string[] InvestorEmails =
         [.. DevDataSeeder.InvestorEmails, .. Accounts.Where(a => a.Kind == "Investor").Select(a => a.Email), Demo12Seeder.InvestorEmail];
-
-    /// <summary>Chủ trại mẫu của <see cref="DevDataSeeder"/>; nhân viên mới vào làm ở trại của người này.</summary>
-    private const string SampleFarmOwnerEmail = "operator@crabshare.local";
 
     public static async Task SeedAsync(IServiceProvider services, CancellationToken ct = default)
     {
@@ -62,25 +56,13 @@ public static class DemoAccountsSeeder
                 await Task.Delay(TimeSpan.FromSeconds(5), ct);
             }
 
-            // Trại mẫu: trại do operator@ làm chủ (dữ liệu demo đã nạp trên máy chủ), không có thì tìm theo mã số thuế của bản seed mới.
-            var farmId = await db.OperatorMembers.Where(m => m.MemberRole == "Owner" && m.User.Email == SampleFarmOwnerEmail)
-                             .OrderBy(m => m.OperatorId).Select(m => (long?)m.OperatorId).FirstOrDefaultAsync(ct)
-                         ?? await db.Operators.Where(o => o.TaxCode == DemoFarmsSeeder.SampleFarmTaxCode)
-                             .Select(o => (long?)o.OperatorId).FirstOrDefaultAsync(ct);
-
             var added = new List<string>();
-            var skipped = new List<string>();
             foreach (var account in Accounts)
             {
                 if (await db.AppUsers.AnyAsync(u => u.Email == account.Email, ct)) continue;
-                if (account.Kind == "Staff" && farmId is null)
-                {
-                    skipped.Add(account.Email);
-                    continue;
-                }
                 await db.InTransactionAsync(async () =>
                 {
-                    await AddAsync(db, parties, farmId, account, ct);
+                    await AddAsync(db, parties, account, ct);
                     return true;
                 }, ct);
                 db.ChangeTracker.Clear();
@@ -94,8 +76,6 @@ public static class DemoAccountsSeeder
                 return missing.Count;
             }, ct);
             if (filled > 0) logger.LogInformation("Đã gắn số CCCD giả cho {Count} nhà đầu tư mẫu.", filled);
-            if (skipped.Count > 0)
-                logger.LogWarning("Chưa có trại mẫu (chủ trại {Owner}) nên chưa thêm nhân viên: {Emails}.", SampleFarmOwnerEmail, string.Join(", ", skipped));
             logger.LogInformation(added.Count == 0
                 ? "Tài khoản mẫu bổ sung đã có đủ, không thêm gì."
                 : $"Đã thêm {added.Count} tài khoản mẫu: {string.Join(", ", added)}.");
@@ -112,7 +92,7 @@ public static class DemoAccountsSeeder
     internal static string DemoIdNumber(string email)
         => $"000{BinaryPrimitives.ReadUInt32BigEndian(SHA256.HashData(Encoding.UTF8.GetBytes(email.ToLowerInvariant()))) % 1_000_000_000:D9}";
 
-    internal static async Task AddAsync(AppDbContext db, PartyDirectory parties, long? farmId, Account a, CancellationToken ct)
+    internal static async Task AddAsync(AppDbContext db, PartyDirectory parties, Account a, CancellationToken ct)
     {
         var now = DateTimeOffset.UtcNow;
         var user = new AppUser { Email = a.Email, FullName = a.FullName, Phone = a.Phone, Status = "Active", CreatedAt = now.AddDays(-30), UpdatedAt = now };
@@ -122,8 +102,6 @@ public static class DemoAccountsSeeder
         switch (a.Kind)
         {
             case "Admin": Role(Roles.PlatformAdmin); break;
-            case "Reviewer": Role(Roles.EvidenceReviewer); break;
-            case "Staff": Role(Roles.OperatorMember); break;
             case "Investor":
                 Role(Roles.Investor);
                 Role(Roles.Customer);
@@ -141,9 +119,6 @@ public static class DemoAccountsSeeder
         await db.SaveChangesAsync(ct);
         // Nhà đầu tư đã Verified nên đối tác cá nhân cũng được lập ở trạng thái đã xác minh, tên pháp lý = họ tên.
         var party = await parties.EnsureForUserAsync(user.UserId, ct);
-
-        if (a.Kind == "Staff")
-            db.OperatorMembers.Add(new OperatorMember { OperatorId = farmId!.Value, UserId = user.UserId, MemberRole = "Staff", JoinedAt = now, CreatedAt = now });
 
         if (a.Kind == "Investor")
         {

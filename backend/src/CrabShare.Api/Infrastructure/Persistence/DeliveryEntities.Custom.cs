@@ -67,6 +67,10 @@ public sealed class Shipment : DeliveryRecord
     [Column("dispatched_at"), Precision(3)] public DateTimeOffset? DispatchedAt { get; set; }
     /// <summary>Xe của trại tới điểm hẹn; có mốc này trại mới được cân lần hai và lập biên bản.</summary>
     [Column("arrived_at"), Precision(3)] public DateTimeOffset? ArrivedAt { get; set; }
+    /// <summary>Ảnh trại chụp tại điểm hẹn. Có ảnh thì khách không huỷ đợt vì trễ được nữa.</summary>
+    [Column("arrival_photo_uri"), MaxLength(500)] public string? ArrivalPhotoUri { get; set; }
+    /// <summary>Ảnh cua chết hoặc mất mà trại chụp khi đối soát cua khách không nhận.</summary>
+    [Column("return_photo_uri"), MaxLength(500)] public string? ReturnPhotoUri { get; set; }
     [Column("delivered_at"), Precision(3)] public DateTimeOffset? DeliveredAt { get; set; }
     [Column("return_window_ends_at"), Precision(3)] public DateTimeOffset? ReturnWindowEndsAt { get; set; }
     [Column("transport_condition"), MaxLength(300)] public string? TransportCondition { get; set; }
@@ -141,7 +145,7 @@ public sealed class Invoice : DeliveryRecord
     [Column("cancel_reason"), MaxLength(300)] public string? CancelReason { get; set; }
 }
 
-/// <summary>Bảng gộp sales_record (V050): dòng đơn hàng (Line), khiếu nại (Claim), đánh giá đơn (Rating) và dòng doanh thu (Revenue) nằm chung một bảng, phân biệt bằng cột record_type.</summary>
+/// <summary>Bảng gộp sales_record (V050): dòng đơn hàng (Line), khiếu nại (Claim) và dòng doanh thu (Revenue) nằm chung một bảng, phân biệt bằng cột record_type.</summary>
 [Table("sales_record")]
 public abstract class SalesRecord
 {
@@ -179,15 +183,6 @@ public sealed class CustomerClaim : SalesRecord
     [Column("created_by")] public long CreatedBy { get; set; }
     [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
     [Column("updated_at"), Precision(3)] public DateTimeOffset UpdatedAt { get; set; }
-}
-
-public sealed class OrderRating : SalesRecord
-{
-    [Column("order_id")] public long OrderId { get; set; }
-    [Column("stars")] public byte Stars { get; set; }
-    [Column("comment"), MaxLength(1000)] public string? Comment { get; set; }
-    [Column("created_by")] public long CreatedBy { get; set; }
-    [Column("created_at"), Precision(3)] public DateTimeOffset CreatedAt { get; set; }
 }
 
 public sealed class RevenueLine : SalesRecord

@@ -2,9 +2,9 @@
    Gộp từ GET /api/batches/{code}/delivery-tranches của từng Lô đã mở (BR-160, BR-164, BR-165). */
 import { useState } from 'react'
 import type { TrancheStatusResponse } from '../../../shared/api/api.gen'
-import { Input, OpEmpty, OpError, OpHeading, OpLoading, OpNote, OpPanel, OpTabs, QueryView } from '../../../shared/ui/console'
+import { Input, OpEmpty, OpError, OpHeading, OpLoading, OpPanel, OpTabs, QueryView } from '../../../shared/ui/console'
 import { TrancheTable, needsShipment, type TrancheRow } from './TrancheTable'
-import { enc, isOpened, useGetMany, useIsOwner, useMyBatches } from './common'
+import { enc, isOpened, useGetMany, useMyBatches } from './common'
 
 type Tab = 'create' | 'scheduled' | 'dispatched' | 'accepted' | 'all'
 
@@ -44,11 +44,9 @@ const EMPTY: Record<Tab, string> = {
 
 export default function DeliveriesPage() {
   const batches = useMyBatches()
-  const { known, owner } = useIsOwner()
   return (
     <>
       <OpHeading eyebrow="Bán và giao" title="Giao hàng" />
-      {known && !owner && <OpNote tone="info">Chỉ chủ hộ nuôi lập chuyến và xuất hàng.</OpNote>}
       <QueryView query={batches}>
         {(page) => <Board batches={page.items.filter((b) => isOpened(b.status))} />}
       </QueryView>

@@ -11,7 +11,6 @@ import '../../../shared/widgets/app_parts.dart';
 import '../../../shared/widgets/app_ui.dart';
 import '../../../shared/widgets/nav_shell.dart';
 import '../data/holding_repository.dart';
-import '../data/operator_extended_repository.dart';
 import '../data/operator_models.dart';
 import '../data/operator_repository.dart';
 
@@ -78,22 +77,18 @@ class _OperatorBatchesPageState extends ConsumerState<OperatorBatchesPage> {
             final others = [for (final b in list) if (!b.onFarm) b];
             final hasMore = _total == null ? firstPage.length >= 100 : list.length < _total!;
 
-            // Chỉ chủ hộ nuôi được tạo Lô (backend chặn nhân viên trại), nên nhân viên không thấy nút.
-            final canCreate = ref.watch(operatorProfileProvider).value?.isOwner ?? true;
             return ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 0, 20, kNavBarClearance),
               children: [
                 const _Title(padded: false),
-                if (canCreate) ...[
-                  AddBar(label: 'Tạo Lô P mới', onTap: () => context.push(Routes.operatorBatchNew)),
-                  const SizedBox(height: 12),
-                ],
+                AddBar(label: 'Tạo Lô P mới', onTap: () => context.push(Routes.operatorBatchNew)),
+                const SizedBox(height: 12),
                 if (onFarm.isEmpty && others.isEmpty)
                   EmptyState(
                     icon: Icons.grid_view_rounded,
                     title: 'Chưa có Lô nào',
-                    message: canCreate ? 'Bấm "Tạo Lô P mới" ở trên để bắt đầu.' : 'Chủ hộ nuôi tạo Lô mới.',
+                    message: 'Bấm "Tạo Lô P mới" ở trên để bắt đầu.',
                   )
                 else if (onFarm.isEmpty)
                   const Padding(

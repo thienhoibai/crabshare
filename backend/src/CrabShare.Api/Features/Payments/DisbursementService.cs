@@ -374,7 +374,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
         if (evidence is null || evidence.Passed == 0)
             return new GateResult("tranche.evidence_missing", "Chưa có bằng chứng nuôi đạt yêu cầu kể từ đợt trước.", "Operator");
         if (evidence.Flagged > 0)
-            return new GateResult("tranche.evidence_flagged", $"Còn {evidence.Flagged} bằng chứng bị gắn cờ, chờ kiểm định viên thẩm định.", "Admin");
+            return new GateResult("tranche.evidence_flagged", $"Còn {evidence.Flagged} bằng chứng bị gắn cờ, chờ Admin thẩm định.", "Admin");
         if (tranche.TrancheNo >= 3 && batch.ExpectedHarvestDate is null)
             return new GateResult("tranche.no_harvest_plan", "Chưa khai báo kế hoạch thu hoạch (ngày dự kiến).", "Operator");
         return new GateResult(null, null, null);
@@ -564,7 +564,7 @@ public sealed partial class DisbursementService(AppDbContext db, ICurrentUser me
                     .ToListAsync(ct);
                 if (flagged.Count > 0)
                     return new GateResult("tranche.evidence_flagged",
-                        $"Lô đang có {flagged.Count} bằng chứng bị gắn cờ chờ Kiểm định viên xử lý trước khi giải ngân giữa vụ: "
+                        $"Lô đang có {flagged.Count} bằng chứng bị gắn cờ chờ Admin xử lý trước khi giải ngân giữa vụ: "
                         + $"{FirstFew([.. flagged.Select(e => e.SlotCode is null ? $"#{e.EvidenceRecordId}" : $"#{e.EvidenceRecordId} hộp {e.SlotCode}")])}.",
                         "Admin", Payables: payables, M1InstructionStatus: m1Status);
 

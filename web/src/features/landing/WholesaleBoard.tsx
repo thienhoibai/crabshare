@@ -2,7 +2,7 @@
    từ lúc thả nuôi tới ngày dự kiến có cua (vạch cam là hôm nay), bên phải là giá từng quy cách và nút đặt mua.
    Số còn đặt chỉ lấy từ availability; thiếu dữ liệu thì để trống, không đoán. */
 import { useState } from 'react'
-import { ArrowRight, Star } from '../../shared/ui/icons'
+import { ArrowRight } from '../../shared/ui/icons'
 import type { LandingBatch, LandingWholesaleRow } from './LandingBatches'
 import { Avatar } from './LandingFarmProfiles'
 import { formatDate, formatVnd } from '../../shared/lib/format'
@@ -15,7 +15,6 @@ const TYPES: Record<string, string> = {
 const SHOWN = 4
 const DAY = 86_400_000
 const number = (value: number) => new Intl.NumberFormat('vi-VN').format(value)
-const decimal = (value: number) => new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(value)
 const href = (code: string) => `/batches/${encodeURIComponent(code)}`
 const time = (iso: string | null) => (iso ? Date.parse(iso) : Number.POSITIVE_INFINITY)
 const dayMonth = (ms: number) => new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Ho_Chi_Minh', day: 'numeric', month: 'numeric' }).format(new Date(ms))
@@ -100,7 +99,6 @@ function Who({ lot }: { lot: SaleLot }) {
         : isTemporarilyFull(lot)
           ? 'Đã bao tiêu hết phần có vốn'
           : 'Đã bao tiêu hết'
-  const rated = farm?.ratingAverage !== undefined && !!farm.ratingCount
   return <div className="wb-who">
     <Avatar name={farm?.ownerName} photo={farm?.ownerPhotoUrl} size="sm" />
     <div className="wb-who__text">
@@ -108,7 +106,6 @@ function Who({ lot }: { lot: SaleLot }) {
       <h3><a href={href(batch.batchCode)}>{batch.title}</a></h3>
       {farmName && <p className="wb-who__farm">
         <span>{farmName}{farm?.ownerName && ` · ${farm.ownerName}`}</span>
-        {rated && <span className="wb-rate" aria-label={`Khách mua đánh giá ${decimal(farm!.ratingAverage!)} sao`}><Star weight="fill" aria-hidden="true" />{decimal(farm!.ratingAverage!)}</span>}
       </p>}
     </div>
   </div>

@@ -10,6 +10,8 @@ import {
 test.beforeEach(async ({ page, api }) => {
   mockAdmin(api)
   api.get('/api/admin/shipment-returns', [])
+  api.get('/api/admin/tranche-cancellations', [])
+  api.get('/api/admin/crab-returns', [])
   await signIn(page, 'PlatformAdmin')
 })
 

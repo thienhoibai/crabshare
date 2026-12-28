@@ -23,4 +23,4 @@
 
 ## Ghi chú
 - Tài khoản demo do `Infrastructure/Persistence/DevDataSeeder.cs` tạo khi chạy môi trường Development.
-- Token chứa claim `role` (nhiều giá trị) và `operator_id` (nếu là nhân viên hộ nuôi).
+- Token chứa claim `role` (nhiều giá trị) và `operator_id` (nếu là chủ hộ nuôi).

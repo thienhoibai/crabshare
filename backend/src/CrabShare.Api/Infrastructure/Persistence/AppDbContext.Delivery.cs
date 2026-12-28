@@ -11,18 +11,17 @@ public partial class AppDbContext
     public DbSet<DeliveryAcceptance> DeliveryAcceptances => Set<DeliveryAcceptance>();
     public DbSet<Invoice> Invoices => Set<Invoice>();
     public DbSet<CustomerClaim> CustomerClaims => Set<CustomerClaim>();
-    public DbSet<OrderRating> OrderRatings => Set<OrderRating>();
     public DbSet<RevenueLine> RevenueLines => Set<RevenueLine>();
     public DbSet<PreorderDeliveryQuote> PreorderDeliveryQuotes => Set<PreorderDeliveryQuote>();
 
     private static void ConfigureDelivery(ModelBuilder model)
     {
-        // sales_record gộp dòng đơn hàng, khiếu nại, đánh giá, dòng doanh thu và báo phí giao xa (V050, V055). Dòng doanh thu có trigger chỉ ghi thêm: không dùng OUTPUT.
+        // sales_record gộp dòng đơn hàng, khiếu nại, dòng doanh thu và báo phí giao xa (V050, V055). Dòng doanh thu có trigger chỉ ghi thêm: không dùng OUTPUT.
         var salesRecord = model.Entity<SalesRecord>();
         salesRecord.ToTable(t => t.UseSqlOutputClause(false));
         salesRecord.Property<string>("record_type").HasMaxLength(30).IsUnicode(false);
         salesRecord.HasDiscriminator<string>("record_type")
-            .HasValue<SalesOrderLine>("Line").HasValue<CustomerClaim>("Claim").HasValue<OrderRating>("Rating")
+            .HasValue<SalesOrderLine>("Line").HasValue<CustomerClaim>("Claim")
             .HasValue<RevenueLine>("Revenue").HasValue<PreorderDeliveryQuote>("DeliveryQuote");
         model.Entity<PreorderDeliveryQuote>().HasOne(q => q.Batch).WithMany().HasForeignKey(q => q.BatchId);
         // delivery_record gộp đợt giao, dòng đợt giao, chuyến hàng, dòng chuyến hàng, biên bản nhận và hoá đơn (V039).

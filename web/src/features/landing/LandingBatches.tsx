@@ -62,8 +62,6 @@ export interface LandingPublicFarm {
   boxCount?: number
   liveCrabCount?: number
   completedBatchCount?: number
-  ratingAverage?: number
-  ratingCount?: number
   /** Họ tên chủ trại, chỉ có khi chủ trại đồng ý công khai. */
   ownerName?: string
   /** Ảnh đại diện của chủ trại, chỉ có khi đã công khai họ tên. */
@@ -89,8 +87,6 @@ function parsePublicFarm(value: unknown): LandingPublicFarm | null {
       ? f.longitude
       : undefined
   const photo = text(f.photoUrl)
-  const ratingCount = count(f.ratingCount)
-  const ratingAverage = positive(f.ratingAverage)
   return {
     id,
     name,
@@ -105,8 +101,6 @@ function parsePublicFarm(value: unknown): LandingPublicFarm | null {
     boxCount: count(f.boxCount) ?? undefined,
     liveCrabCount: count(f.liveCrabCount) ?? undefined,
     completedBatchCount: count(f.completedBatchCount) ?? undefined,
-    ratingCount: ratingCount ?? undefined,
-    ratingAverage: ratingCount !== null && ratingCount > 0 && ratingAverage !== null && ratingAverage <= 5 ? ratingAverage : undefined,
     ownerName: text(f.ownerName) ?? undefined,
     ownerPhotoUrl: safeImage(text(f.ownerName) ? text(f.ownerPhotoUrl) : null),
     deliveredKg: nonnegative(f.deliveredKg) ?? undefined,

@@ -74,7 +74,7 @@ class FlaggedEvidencePage extends ConsumerWidget {
   }
 }
 
-/// Một ảnh bị gắn cờ: xem ảnh, câu hỏi của người thẩm định và gửi giải trình.
+/// Một ảnh bị gắn cờ: xem ảnh, câu hỏi của quản trị viên và gửi giải trình.
 class EvidenceExplanationPage extends ConsumerWidget {
   const EvidenceExplanationPage({super.key, required this.id});
   final int id;
@@ -126,7 +126,7 @@ class EvidenceExplanationPage extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text('Người thẩm định hỏi', style: Theme.of(context).textTheme.titleMedium),
+                      Text('Quản trị viên hỏi', style: Theme.of(context).textTheme.titleMedium),
                       const SizedBox(height: 6),
                       Text(item.reviewNote!),
                     ],

@@ -51,8 +51,6 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
     final palette = AppPalette.of(context);
     final async = ref.watch(operatorTranchesProvider);
     final rows = async.value ?? const <MilestoneTrancheItem>[];
-    final profile = ref.watch(operatorProfileProvider).value;
-    final isOwner = profile?.isOwner ?? true;
 
     final grouped = <String, List<MilestoneTrancheItem>>{};
     for (final t in rows) {
@@ -99,7 +97,6 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
                   _BatchMilestonePanel(
                     code: code,
                     rows: grouped[code]!,
-                    isOwner: isOwner,
                     onRequest: _request,
                     onOpenBatch: () => context.push(Routes.operatorBatchMoney(code)),
                   ),
@@ -110,7 +107,6 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
                     _BatchMilestonePanel(
                       code: code,
                       rows: grouped[code]!,
-                      isOwner: isOwner,
                       onRequest: _request,
                       onOpenBatch: () => context.push(Routes.operatorBatchMoney(code)),
                     ),
@@ -124,7 +120,6 @@ class _DisbursementsPageState extends ConsumerState<DisbursementsPage> {
                         _BatchMilestonePanel(
                           code: code,
                           rows: grouped[code]!,
-                          isOwner: isOwner,
                           onRequest: _request,
                           onOpenBatch: () => context.push(Routes.operatorBatchMoney(code)),
                         ),
@@ -145,14 +140,12 @@ class _BatchMilestonePanel extends StatelessWidget {
   const _BatchMilestonePanel({
     required this.code,
     required this.rows,
-    required this.isOwner,
     required this.onRequest,
     required this.onOpenBatch,
   });
 
   final String code;
   final List<MilestoneTrancheItem> rows;
-  final bool isOwner;
   final Future<void> Function(MilestoneTrancheItem) onRequest;
   final VoidCallback onOpenBatch;
 
@@ -225,13 +218,11 @@ class _BatchMilestonePanel extends StatelessWidget {
             const SizedBox(height: 8),
           ],
           if (ready != null)
-            isOwner
-                ? FilledButton.icon(
+            FilledButton.icon(
                     onPressed: () => onRequest(ready),
                     icon: const Icon(Icons.payments_outlined, size: 18),
                     label: Text('${ready.status == 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc ${ready.trancheNo}'),
-                  )
-                : Text('Chủ hộ nuôi mới gửi được yêu cầu giải ngân.', style: Theme.of(context).textTheme.bodySmall),
+                  ),
         ],
       ),
     );

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router'
 import { Ban, Truck } from '../../../shared/ui/icons'
 import type { AllocationResponse, CreateShipmentRequest, OrderDeliveriesResponse, ShipmentResponse, TrancheStatusResponse } from '../../../shared/api/api.gen'
-import { Checkbox, Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpKv, OpModal, OpMore, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../../shared/ui/console'
+import { Checkbox, ErrorNote, Field, Input, Money, OpBadge, OpBtn, OpConfirm, OpKv, OpModal, OpMore, OpTable, StatusBadge, TextArea, formatDate, formatDateTime, useGet, useSend } from '../../../shared/ui/console'
 import { useSpecName } from '../../../shared/api/useSizeName'
 import { AllocatedCrabs, crabsOf } from './AllocatedCrabs'
 import { batchHref, dispatchDelay, shipmentBadge, enc, fmtNum, toLocalInput } from './common'
@@ -21,17 +21,22 @@ const receiptTime = (t: TrancheStatusResponse) => Date.parse(t.promisedAt ?? t.d
 
 const vietnamDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' })
 
+/** Giờ muộn hơn phải chờ người mua đồng ý. Đề nghị giao sớm thì không: họ im lặng là giữ giờ cũ. */
+const waitsForBuyer = (t: TrancheStatusResponse) => !!t.proposedAt && Date.parse(t.proposedAt) > receiptTime(t)
+
 function timing(t: TrancheStatusResponse, now: number) {
   if (!isOpen(t) || (t.shipmentStatus && t.shipmentStatus !== 'Scheduled')) return 'other'
-  if (dispatchDelay(t, now)) return 'late'
-  if (t.proposedAt) return 'pending'
+  // Đơn bao tiêu hẹn giờ từ lúc góp vốn: phân hạng xong mà chưa chốt lại giờ thì chưa phải trễ hẹn.
+  if (dispatchDelay(t, now) && !(t.needsScheduleConfirmation && !(t.lateFrom && Date.parse(t.lateFrom) <= now))) return 'late'
+  if (t.needsScheduleConfirmation && !t.proposedAt) return 'confirm'
+  if (waitsForBuyer(t)) return 'pending'
   const at = receiptTime(t)
   if (at > now && t.lines.length && t.lines.every(l => l.orderedCrabs > 0 && l.allocatedCrabs >= l.orderedCrabs)) return 'ready'
   if (Number.isFinite(at) && vietnamDate.format(at) === vietnamDate.format(now)) return 'today'
   return 'other'
 }
 
-const timingLabels = { late: 'Quá hẹn', today: 'Sắp giao hôm nay', ready: 'Đủ cua · Có thể đề nghị giao sớm', pending: 'Chờ người mua xác nhận lịch' }
+const timingLabels = { late: 'Quá hẹn', confirm: 'Cần chốt giờ giao', today: 'Sắp giao hôm nay', ready: 'Đủ cua · Có thể đề nghị giao sớm', pending: 'Chờ người mua xác nhận lịch' }
 
 /** Đợt còn chờ lập chuyến giao. */
 export const needsShipment = (t: TrancheStatusResponse) => isOpen(t) && !t.shipmentNo
@@ -70,10 +75,12 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
             key: 'order', header: 'Đợt giao', cell: (t) => (
               <>
                 <b className="os-appointment">Hẹn giao đến người mua: <time>{t.promisedAt ? formatDateTime(t.promisedAt) : formatDate(t.dueDate)}</time></b>
-                {timing(t, now) === 'late' && <><span className="os-timing os-timing--late">{dispatchDelay(t, now)}</span><small className="os-sub">Cần chốt lại giờ giao.</small></>}
+                {timing(t, now) === 'late' && <><span className="os-timing os-timing--late">{dispatchDelay(t, now)}</span><small className="os-sub">{t.lateFrom && Date.parse(t.lateFrom) <= now ? 'Khách đã có quyền huỷ và nhận lại đủ cọc.' : t.lateFrom ? `Sau ${formatDateTime(t.lateFrom)} khách được huỷ và nhận lại đủ cọc.` : 'Cần chốt lại giờ giao.'}</small></>}
+                {timing(t, now) === 'confirm' && <><button className="os-timing os-timing--today" onClick={() => setDetailId(t.trancheId)}>{timingLabels.confirm}</button>{t.lateFrom && <small className="os-sub">Chốt trước {formatDateTime(t.lateFrom)}.</small>}</>}
+                {t.cancelRequestedAt && <small className="os-sub"><OpBadge tone="warn">Chờ Quản trị viên duyệt huỷ</OpBadge></small>}
                 {timing(t, now) === 'ready' && <button className="os-timing os-timing--ready" onClick={() => setDetailId(t.trancheId)}>{timingLabels.ready}</button>}
                 {timing(t, now) === 'today' && <span className="os-timing os-timing--today">{timingLabels.today}</span>}
-                {t.proposedAt ? <small className="os-sub">Chờ người mua xác nhận lịch</small> : isOpen(t) && t.promisedAt && Date.parse(t.promisedAt) >= now && Date.parse(t.promisedAt) - now <= 48 * 3600000 && <small className="os-sub">Kiểm tra khả năng giao đúng hẹn</small>}
+                {t.proposedAt ? <small className="os-sub">{t.scheduleReplyDueAt ? `Chờ nhà đầu tư trả lời trước ${formatDateTime(t.scheduleReplyDueAt)}. Im lặng thì theo giờ bạn đề nghị.` : 'Chờ người mua xác nhận lịch'}</small> : isOpen(t) && t.promisedAt && Date.parse(t.promisedAt) >= now && Date.parse(t.promisedAt) - now <= 48 * 3600000 && <small className="os-sub">Kiểm tra khả năng giao đúng hẹn</small>}
                 <span className="os-sub">Đặt lúc {formatDateTime(t.placedAt)}</span>
                 <span className="os-sub os-order-ref"><button type="button" className="os-order-link" aria-label={`Xem đơn ${shortCode(t.orderNo)}, đợt ${t.seq}`}
                   onClick={e => { e.stopPropagation(); setDetailId(t.trancheId) }}>Đơn {shortCode(t.orderNo)}</button><br />Đợt {t.seq}{showBatch && <> · <a href={batchHref(t.batchCode, 'deliveries')} onClick={e => e.stopPropagation()}><LotName code={t.batchCode} /></a></>}</span>
@@ -98,9 +105,9 @@ export function TrancheTable({ rows, showBatch = false, empty = 'Chưa có đợ
             key: 'act', header: '', cell: (t) => (
               <div className="os-cellbtns" onClick={e => e.stopPropagation()}>
                 {t.shipmentNo && <a className="rd-btn rd-btn--ghost rd-btn--sm" href={`/operator/deliveries/${enc(t.shipmentNo)}`}><Truck size={15} /> {t.shipmentStatus === 'Scheduled' ? 'Cân xuất giao' : 'Mở chuyến'}</a>}
-                {(timing(t, now) === 'late' || (needsShipment(t) && receiptTime(t) < now + noticeMs)) && <OpBtn sm variant="ink" onClick={() => setDetailId(t.trancheId)}>{t.proposedAt ? 'Xem đề nghị đổi lịch' : 'Đề nghị đổi lịch giao'}</OpBtn>}
-                {receiptTime(t) >= now + noticeMs && !t.proposedAt && !t.noStock && needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
-                {isOpen(t) && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} />{t.noStock && ' Huỷ vì thiếu cua'}</OpBtn>}
+                {(['late', 'confirm'].includes(timing(t, now)) || (needsShipment(t) && receiptTime(t) < now + noticeMs)) && <OpBtn sm variant="ink" onClick={() => setDetailId(t.trancheId)}>{t.proposedAt ? 'Xem đề nghị đổi lịch' : timing(t, now) === 'confirm' ? 'Chốt giờ giao' : 'Đề nghị đổi lịch giao'}</OpBtn>}
+                {receiptTime(t) >= now + noticeMs && !waitsForBuyer(t) && !t.noStock && needsShipment(t) && <OpBtn sm variant="ink" onClick={() => setShip(t)}><Truck size={15} /> Lập chuyến</OpBtn>}
+                {isOpen(t) && !t.cancelRequestedAt && <OpBtn sm variant="ghost" onClick={() => setCancel(t)} aria-label="Huỷ đợt giao" title="Huỷ đợt giao"><Ban size={15} />{t.noStock && ' Huỷ vì thiếu cua'}</OpBtn>}
               </div>
             ),
           },
@@ -130,10 +137,23 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
   const slots = t.receiveOpenHour != null && t.receiveCloseHour != null ? receiveSlots(t.receiveOpenHour, t.receiveCloseHour, t.receiveMinuteStep ?? 30) : null
   const [day, slot = ''] = when.split('T')
   const soonest = Date.now() + noticeMs
-  const invalid = !day || !slot || Date.parse(when + ':00+07:00') < soonest
+  const at = Date.parse(when + ':00+07:00')
+  // Chốt lại giờ sau phân hạng: nhà đầu tư có 24 giờ trả lời nên giờ mới phải cách lúc này ít nhất 27 giờ.
+  const replyMs = 24 * 3600_000
+  const tooSoonToReply = !!t.needsScheduleConfirmation && !(t.lateFrom && Date.parse(t.lateFrom) <= Date.now()) && at > receiptTime(t) && at < soonest + replyMs
+  const invalid = !day || !slot || at < soonest || tooSoonToReply
   const change = useSend<void,{ proposedAt: string; reason: string }>('post', `/api/delivery-tranches/${t.trancheId}/schedule`, { success: 'Đã gửi đề nghị tới người mua.', onSuccess: onClose })
+  const keep = useSend<void, void>('post', `/api/delivery-tranches/${t.trancheId}/schedule/confirm`, { success: 'Đã chốt giờ giao và báo người mua.', quietError: true, onSuccess: onClose })
   return (
     <OpModal title={`Đơn ${shortCode(t.orderNo)}`} sub={<><LotName code={t.batchCode} /> · Đợt {t.seq} · Hạn giao {formatDate(t.dueDate)}</>} onClose={onClose} wide>
+      {t.needsScheduleConfirmation && !t.proposedAt && <section className="os-proposal">
+        <div className="os-proposal__head"><strong>Chốt giờ giao đơn bao tiêu</strong><OpBadge tone="warn">Chưa chốt</OpBadge></div>
+        <p>Khách hẹn nhận lúc {formatDateTime(t.promisedAt ?? undefined)} từ khi góp vốn, lúc đó chưa biết ngày thu hoạch. Nay Lô đã phân hạng xong, bạn báo lại là có giao đúng giờ này không{t.lateFrom ? `, trước ${formatDateTime(t.lateFrom)}` : ''}. Quá hạn mà chưa báo thì tính là trại trễ hẹn.</p>
+        <ErrorNote error={keep.error} />
+        {receiptTime(t) >= soonest
+          ? <OpBtn sm disabled={keep.isPending} onClick={() => keep.mutate()}>Giữ giờ đã hẹn</OpBtn>
+          : <p className="rd-muted">Giờ này đã qua hoặc còn dưới 3 giờ. Đề nghị giờ mới ở bên dưới.</p>}
+      </section>}
       {isOpen(t) && t.proposedAt && <section className="os-proposal">
         <div className="os-proposal__head"><strong>Đề nghị đổi lịch giao</strong><OpBadge tone="warn">Chờ người mua trả lời</OpBadge></div>
         <OpKv items={[
@@ -141,7 +161,8 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
           { label: 'Giờ đề nghị', value: formatDateTime(t.proposedAt) },
           { label: 'Lý do đã gửi', value: t.scheduleReason ?? '—' },
         ]} />
-        {!editing && <OpBtn sm variant="ghost" onClick={() => setEditing(true)}>Đổi đề nghị khác</OpBtn>}
+        {t.scheduleReplyDueAt && <p>Nhà đầu tư trả lời trước {formatDateTime(t.scheduleReplyDueAt)}: đồng ý, hoặc chọn giờ khác trong 48 giờ sau giờ bạn đề nghị. Không trả lời thì tính theo giờ của bạn.</p>}
+        {!editing && !t.scheduleReplyDueAt && <OpBtn sm variant="ghost" onClick={() => setEditing(true)}>Đổi đề nghị khác</OpBtn>}
       </section>}
       {isOpen(t) && (!t.proposedAt || editing) && <details className="os-proposal" open={editing || receiptTime(t) < soonest || timing(t, Date.now()) === 'ready'}>
         <summary>Đề nghị đổi lịch giao</summary>
@@ -154,6 +175,7 @@ function TrancheDetail({ tranche: t, onClose }: { tranche: TrancheRow; onClose: 
             </select>
           </Field>
         </div> : <Field name="proposedAt" label="Giờ nhận mới (giờ Việt Nam, báo trước ít nhất 3 giờ)"><Input type="datetime-local" value={when} onChange={e => setWhen(e.target.value)} /></Field>}
+        {t.needsScheduleConfirmation && <p className="rd-muted">Nhà đầu tư có 24 giờ để trả lời, nên chọn giờ từ {formatDateTime(new Date(soonest + replyMs).toISOString())} trở đi. Họ đồng ý hoặc chọn giờ khác, không được huỷ để lấy lại cọc.</p>}
         <Field name="reason" label="Lý do"><TextArea value={reason} maxLength={300} onChange={e => setReason(e.target.value)} /></Field>
         <OpBtn sm disabled={invalid || reason.trim().length < 3 || change.isPending} onClick={() => change.mutate({ proposedAt: when + ':00+07:00', reason: reason.trim() })}>Gửi cho người mua</OpBtn>
       </details>}
@@ -230,15 +252,15 @@ function CreateShipmentDialog({ tranche, onClose }: { tranche: TrancheRow; onClo
 function CancelTrancheDialog({ tranche, onClose }: { tranche: TrancheRow; onClose: () => void }) {
   const [reason, setReason] = useState('')
   const cancel = useSend<OrderDeliveriesResponse, { reason: string }>('post', `/api/delivery-tranches/${tranche.trancheId}/cancel`, {
-    success: 'Đã huỷ đợt giao.',
+    success: (r) => r.cancelRequested ? 'Đã gửi Quản trị viên duyệt. Đợt giao vẫn còn hiệu lực cho tới khi được duyệt.' : 'Đã huỷ đợt giao và lập lệnh hoàn cọc.',
     quietError: true,
     onSuccess: onClose,
   })
   return (
     <OpConfirm
-      title="Huỷ đợt giao vì thiếu cua"
+      title="Huỷ đợt giao"
       sub={`Đơn ${shortCode(tranche.orderNo)} · đợt ${tranche.seq}`}
-      confirmLabel="Huỷ đợt giao"
+      confirmLabel="Gửi yêu cầu huỷ"
       variant="danger"
       pending={cancel.isPending}
       error={cancel.error}
@@ -246,7 +268,12 @@ function CancelTrancheDialog({ tranche, onClose }: { tranche: TrancheRow; onClos
       onConfirm={() => cancel.mutate({ reason: reason.trim() })}
       onClose={onClose}
     >
-      <p>Cua đã phân bổ quay về tồn. Đợt cuối thì hoàn cọc chưa dùng.</p>
+      <p>Chỉ huỷ khi trại không giao được. Khách đổi ý thì để khách tự huỷ trên trang đơn của họ.</p>
+      <ul style={{ margin: 0, paddingLeft: 20, listStyle: 'disc' }}>
+        <li><b>Thiếu từ 25% số cua của đợt:</b> đợt giao huỷ ngay.</li>
+        <li><b>Thiếu ít hơn, còn đủ cua, hoặc Lô chưa phân hạng xong:</b> Quản trị viên xem lý do rồi mới quyết định. Trong lúc chờ, đợt giao vẫn còn hiệu lực. Thiếu ít thì bạn vẫn lập chuyến được, hệ thống sẽ hỏi khách có nhận phần đang có không.</li>
+      </ul>
+      <p>Đợt đã huỷ thì khách được hoàn lại cọc của đợt đó.</p>
       <Field name="reason" label="Lý do" required>
         <TextArea value={reason} onChange={(e) => setReason(e.target.value)} maxLength={300} required />
       </Field>

@@ -82,7 +82,16 @@ public sealed record PreorderLineResponse(long LineId, string SpecCode, string S
     int ConvertedCrabs, long PricePerKg, int ConversionWeightG, string? MinGrade, decimal EstimatedKg, long EstimatedValue);
 public sealed record TrancheLineResponse(string SpecCode, int? QtyCrabs, decimal? QtyKg, int ConvertedCrabs);
 public sealed record TrancheResponse(long TrancheId, byte Seq, DateOnly DueDate, string Status, IReadOnlyList<TrancheLineResponse> Lines,
-    long? DeliveryFee = null, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, long? ScheduleRefund = null);
+    long? DeliveryFee = null, DateTimeOffset? PromisedAt = null, DateTimeOffset? ProposedAt = null, string? ScheduleReason = null, Guid? ScheduleVersion = null, long? ScheduleRefund = null,
+    /// <summary>Từ mốc này khách được huỷ đợt vì trại trễ và nhận lại đủ cọc; null khi đợt chưa tính trễ.</summary>
+    DateTimeOffset? LateFrom = null,
+    /// <summary>Đang trễ và khách bấm huỷ nhận lại cọc được ngay.</summary>
+    bool CanCancelLate = false,
+    /// <summary>
+    /// Giờ đang đề nghị là giờ chốt lại sau phân hạng: đồng ý hoặc chọn giờ khác trước hạn này, im lặng thì theo giờ của trại.
+    /// Null khi là đổi lịch thường (không đồng ý thì huỷ đợt, nhận lại cọc).
+    /// </summary>
+    DateTimeOffset? ScheduleReplyDueAt = null);
 public sealed record DepositPaymentResponse(long PaymentRequestId, string ReferenceCode, long Amount, string QrContent, DateTimeOffset ExpiresAt,
     string BatchAccountNo, string Status);
 public sealed record DeliveryBasis(string OriginName, string OriginAddress, decimal OriginLat, decimal OriginLng,

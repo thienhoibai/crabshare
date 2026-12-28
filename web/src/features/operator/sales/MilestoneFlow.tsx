@@ -63,10 +63,8 @@ function fixLink(t: MilestoneTranche | undefined): { href: string; text: string 
   return null
 }
 
-export function MilestoneFlow({ rows, owner, names }: {
+export function MilestoneFlow({ rows, names }: {
   rows: MilestoneTranche[]
-  /** Chỉ chủ hộ nuôi xin giải ngân được. */
-  owner: boolean
   /** Tên mốc theo số thứ tự, lấy từ kế hoạch chi phí của Lô (nếu có). */
   names?: Record<number, string>
 }) {
@@ -91,9 +89,7 @@ export function MilestoneFlow({ rows, owner, names }: {
     <>
       <OpFlow steps={rows.map((t) => step(t, t === next, names?.[t.trancheNo]))} />
       {fix && <a className="op-link" href={fix.href}>{fix.text}</a>}
-      {ready && (owner
-        ? <div><OpBtn onClick={() => { request.reset(); setExplanationNote(''); setTarget(ready) }}><HandCoins size={17} /> {ready.status === 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc {ready.trancheNo}</OpBtn></div>
-        : <small className="rd-muted">Chủ hộ nuôi mới gửi được yêu cầu giải ngân.</small>)}
+      {ready && <div><OpBtn onClick={() => { request.reset(); setExplanationNote(''); setTarget(ready) }}><HandCoins size={17} /> {ready.status === 'NeedsExplanation' ? 'Xin lại' : 'Xin giải ngân'} mốc {ready.trancheNo}</OpBtn></div>}
 
       {target && (
         <OpConfirm

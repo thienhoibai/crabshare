@@ -5,7 +5,6 @@ import { availabilityP, batchP, mockPublic, progressP, trace } from './support/p
 
 type PublicBatch = ExploreBatchResponse & { publicFarm?: {
   id: string; name: string; latitude: number; longitude: number; province: string
-  ratingAverage?: number | null; ratingCount?: number | null
   ownerName?: string; ownerPhotoUrl?: string; deliveredKg?: number
 } }
 const openBatch = (code: string, extra: Partial<PublicBatch> = {}): PublicBatch => ({
@@ -105,15 +104,14 @@ test('trại chỉ lấy từ publicFarm, không biến tên pháp nhân thành 
   await expect(page.locator('#trai-nuoi')).not.toContainText(noFarm.executorName)
 })
 
-test('hồ sơ trại hiển thị vị trí cùng điểm và số lượt đánh giá đã công bố', async ({ page, api }) => {
+test('hồ sơ trại hiển thị vị trí, không hiện sao hay lượt đánh giá kể cả khi máy chủ cũ còn trả về', async ({ page, api }) => {
   const farm = { ...first.publicFarm!, ratingAverage: 4.6, ratingCount: 17 }
   mockLanding(api, [openBatch('P-FARM-RATED', { status: 'InProduction', publicFarm: farm })])
   await page.goto('/#san-luong')
   const section = page.locator('#san-luong')
   await expect(section).toContainText(farm.name)
   await expect(section).toContainText(farm.province)
-  await expect(section).toContainText(/4[,.]6/)
-  await expect(section).toContainText(/17\s*(lượt|đánh giá)/)
+  await expect(page.locator('main')).not.toContainText(/đánh giá đơn|lượt đánh giá|Khách mua đánh giá/)
 })
 
 test('trại công bố chủ trại kèm ảnh minh hoạ: hiện tên, ảnh tải được và ghi rõ là ảnh minh hoạ; trại không công bố thì không ghi', async ({ page, api }) => {

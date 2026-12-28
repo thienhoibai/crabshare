@@ -67,7 +67,7 @@ public class KycControllerTests(WebApplicationFactory<Program> factory) : IClass
     [InlineData(Roles.Customer)]
     [InlineData(Roles.OperatorMember)]
     [InlineData(Roles.PlatformAdmin)]
-    [InlineData(Roles.EvidenceReviewer)]
+    [InlineData(Roles.QcInspector)]
     public async Task Other_roles_cannot_read_or_submit_kyc(string role)
     {
         using var client = Client(role);

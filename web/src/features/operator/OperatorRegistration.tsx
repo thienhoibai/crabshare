@@ -188,7 +188,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   })
   const [errors, setErrors] = useState<RegistrationErrors>({})
   // Hồ sơ bị từ chối thì tài khoản ngân hàng vẫn sửa được dù Admin góp ý phần nào.
-  const canEditBank = !app || (app.canEdit && app.memberRole === 'Owner')
+  const canEditBank = !app || app.canEdit
   const canReadBank = useAuthStore((s) => !!s.user?.roles.includes('OperatorMember'))
   const savedBank = usePayoutProfile(canEditBank && !!app && canReadBank && 'Operator').data?.account ?? null
   // Chỉ giữ phần người dùng vừa gõ; ô chưa động tới lấy theo tài khoản đã lưu. Không ghi số tài khoản vào localStorage.
@@ -234,7 +234,7 @@ function ApplicationForm({ app, party }: { app: OperatorResponse | null; party: 
   const canEditLegal = sectionOpen('Legal')
   const canEditDocuments = sectionOpen('Documents')
   const canEditLocation = sectionOpen('Location')
-  const canUploadFarmPhoto = sectionOpen('Photos') && (!app || app.memberRole === 'Owner')
+  const canUploadFarmPhoto = sectionOpen('Photos')
   // Loại hình đã nhận (partyType) chỉ đổi khi rời ô mã số thuế, để form không nhảy khi mới gõ tới số thứ 10 của CCCD.
   const detectedType = partyTypeOfTaxCode(f.taxCode)
   const submitType = canEditLegal ? detectedType ?? partyType : partyType
@@ -997,7 +997,7 @@ function OperatorReadOnlyDossier({ app, party }: { app: OperatorResponse; party:
     retry: false,
   })
   const cert = latestCertificate(documents.data)
-  const account = usePayoutProfile(app.memberRole === 'Owner' && 'Operator').data?.account
+  const account = usePayoutProfile('Operator').data?.account
   const photos = app.farmPhotos ?? []
   const legacyOnlyPhoto = Boolean(app.hasFarmPhoto && photos.length === 0)
   const photoCount = photos.length + (legacyOnlyPhoto ? 1 : 0)
@@ -1180,7 +1180,7 @@ export default function OperatorRegistration() {
         )}
       </OpPanel>
 
-      {app?.status === 'Approved' && app.memberRole === 'Owner' && <PrimaryFarmLocation application={app} />}
+      {app?.status === 'Approved' && <PrimaryFarmLocation application={app} />}
       {/* Tạm ẩn UI Bên liên quan (BR-008) theo chốt ngày 2026-12-03 vì dễ khai gian và khó kiểm soát; DB và logic chặn phía backend giữ nguyên. */}
     </div>
   )

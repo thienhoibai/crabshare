@@ -31,7 +31,7 @@ function PhotoResult({ result, replaces }: { result: EvidenceResponse; replaces?
       ) : replaces === undefined ? (
         <OpNote tone="ok">Ảnh đã vào hồ sơ của hộp.</OpNote>
       ) : null}
-      {replaces !== undefined && <OpNote tone="info">Bằng chứng #{replaces} vẫn giữ trạng thái cũ tới khi Người thẩm định xem ảnh thay thế và kết luận.</OpNote>}
+      {replaces !== undefined && <OpNote tone="info">Bằng chứng #{replaces} vẫn giữ trạng thái cũ tới khi Quản trị viên xem ảnh thay thế và kết luận.</OpNote>}
     </>
   )
 }

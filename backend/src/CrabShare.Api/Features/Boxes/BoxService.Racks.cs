@@ -172,7 +172,7 @@ public sealed partial class BoxService
     /// <summary>Mục lục kệ của trại: đủ để vẽ các ô chọn kệ, số liệu đầu trang và tính trang, không kèm từng hộp.</summary>
     public async Task<BoxRackIndexResponse> RackIndexAsync(BoxRackIndexQuery query, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var capacity = await db.Operators.AsNoTracking().Where(o => o.OperatorId == member.OperatorId).Select(o => o.ApprovedSlotCapacity).SingleAsync(ct);
         var batch = await FilterBatchAsync(member.OperatorId, query.BatchCode, ct);
         var usableFor = query.UsableFor?.Trim();
@@ -197,7 +197,7 @@ public sealed partial class BoxService
     /// <summary>Một trang sơ đồ, đếm theo kệ. Thứ tự kệ giống <see cref="RackIndexAsync"/> nên web tính được kệ nằm ở trang nào.</summary>
     public async Task<PagedResult<BoxRackResponse>> RackPageAsync(BoxRackPageQuery query, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var batch = await FilterBatchAsync(member.OperatorId, query.BatchCode, ct);
         var slots = await FarmSlotsAsync(member.OperatorId, ct);
         var usableFor = string.IsNullOrWhiteSpace(query.UsableFor) ? null : query.UsableFor.Trim();
@@ -226,7 +226,7 @@ public sealed partial class BoxService
     /// <summary>Tìm hộp theo số trong cả trại: đúng số trước, chứa số sau; ưu tiên hộp thuộc trạng thái đang lọc.</summary>
     public async Task<BoxFindResponse> FindAsync(BoxFindQuery query, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var batch = await FilterBatchAsync(member.OperatorId, query.BatchCode, ct);
         var term = query.Code.Trim();
         var slots = await FarmSlotsAsync(member.OperatorId, ct);
@@ -243,7 +243,7 @@ public sealed partial class BoxService
     /// <summary>Hộp trống đã đánh số, chưa thuộc Lô nào, đứng ngay sau hộp đang chọn; hết trại thì quay lại từ đầu. Dùng khi thả cua liên tục.</summary>
     public async Task<BoxFindResponse> NextFreeAsync(long slotId, CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         var slots = await FarmSlotsAsync(member.OperatorId, ct);
         var ordered = GroupRacks(slots).SelectMany(r => r.Slots.Select(s => (Rack: r, Slot: s))).ToList();
         var at = ordered.FindIndex(x => x.Slot.SlotId == slotId);
@@ -260,7 +260,7 @@ public sealed partial class BoxService
     /// <summary>Mọi số hộp đã dùng trong trại, chỉ là chuỗi số, để báo trùng ngay lúc gõ. Máy chủ vẫn kiểm tra lại khi lưu.</summary>
     public async Task<IReadOnlyList<string>> CodesAsync(CancellationToken ct)
     {
-        var member = await MemberAsync(false, ct);
+        var member = await MemberAsync(ct);
         return await db.PhysicalSlots.AsNoTracking().Where(s => s.OperatorId == member.OperatorId && !s.SlotCode.StartsWith("~"))
             .OrderBy(s => s.SlotCode).Select(s => s.SlotCode).ToListAsync(ct);
     }

@@ -896,7 +896,7 @@ function ReceiptDetail({ receiptNo, batchCode, hasHolding, onClose }: { receiptN
   })
 
   const submitRemote = useSend<GoodsReceiptResponse, SubmitRemoteReceiptRequest | undefined>('post', `${path}/submit-remote`, {
-    success: 'Đã gửi phiếu kiểm từ xa lên QC / Kiểm định viên duyệt.',
+    success: 'Đã gửi phiếu kiểm từ xa cho nhân viên kiểm phẩm duyệt.',
     onSuccess: () => {
       setShortReason('')
       setRetakeUploaded(false)

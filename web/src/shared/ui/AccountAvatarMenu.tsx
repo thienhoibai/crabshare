@@ -29,7 +29,6 @@ export interface AccountAvatarMenuProps {
 
 const ROLE_LABELS: Record<Role, string> = {
   PlatformAdmin: 'Quản trị nền tảng',
-  EvidenceReviewer: 'Thẩm định bằng chứng',
   QcInspector: 'Nhân viên kiểm phẩm',
   OperatorMember: 'Người nuôi',
   Investor: 'Nhà đầu tư',
@@ -38,7 +37,6 @@ const ROLE_LABELS: Record<Role, string> = {
 
 const ROLE_PRIORITY: Role[] = [
   'PlatformAdmin',
-  'EvidenceReviewer',
   'QcInspector',
   'OperatorMember',
   'Investor',
@@ -65,9 +63,6 @@ function shortDisplayName(name: string): string {
 
 function activeRoleLabel(user: Me, area?: Area): string {
   if (area) {
-    if (area === 'admin' && !user.roles.includes('PlatformAdmin') && user.roles.includes('EvidenceReviewer')) {
-      return ROLE_LABELS.EvidenceReviewer
-    }
     return AREAS[area].title
   }
   const primary = ROLE_PRIORITY.find((r) => user.roles.includes(r))
@@ -118,8 +113,7 @@ export function AccountAvatarMenu({
     !user.roles.includes('OperatorMember') &&
     !user.roles.includes('Investor') &&
     !user.roles.includes('QcInspector') &&
-    !user.roles.includes('PlatformAdmin') &&
-    !user.roles.includes('EvidenceReviewer')
+    !user.roles.includes('PlatformAdmin')
 
   return (
     <div ref={setHostRef} className={cn('cs-acct', tone === 'dark' ? 'cs-acct--dark' : 'cs-acct--light')}>
@@ -237,15 +231,10 @@ export function AccountAvatarMenu({
                   </DropdownMenu.Item>
                 )}
                 {portalItems.map((a) => {
-                  const isReviewerOnly =
-                    a === 'admin' && !user.roles.includes('PlatformAdmin') && user.roles.includes('EvidenceReviewer')
-                  const href = isReviewerOnly ? '/admin/evidence' : AREAS[a].home
-                  const portalLabel = isReviewerOnly
-                    ? 'Cổng thẩm định bằng chứng'
-                    : `Cổng ${AREAS[a].title.toLowerCase()}`
+                  const portalLabel = `Cổng ${AREAS[a].title.toLowerCase()}`
                   return (
                     <DropdownMenu.Item key={a} asChild>
-                      <a className="cs-acct__item" href={href}>
+                      <a className="cs-acct__item" href={AREAS[a].home}>
                         <ArrowLeftRight size={16} aria-hidden="true" />
                         <span>{portalLabel}</span>
                       </a>

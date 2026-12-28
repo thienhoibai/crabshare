@@ -58,16 +58,16 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         return (client, userId);
     }
 
-    /// <summary>Thành viên của hộ nuôi trong fixture (Owner được ký, Staff chỉ xem).</summary>
-    private async Task<HttpClient> OperatorMemberAsync(string memberRole)
+    /// <summary>Thành viên của hộ nuôi trong fixture (chỉ có chủ trại).</summary>
+    private async Task<HttpClient> OperatorMemberAsync(string name, bool member = true)
     {
-        var email = await RegisterAsync("Customer", $"Thành viên {memberRole}");
+        var email = await RegisterAsync("Customer", name);
         await using (var db = fixture.OpenDb())
         {
             var userId = await db.AppUsers.Where(u => u.Email == email).Select(u => u.UserId).SingleAsync();
             var now = DateTimeOffset.UtcNow;
             db.AppUserRoles.Add(new AppUserRole { UserId = userId, RoleCode = Roles.OperatorMember, GrantedAt = now, CreatedAt = now });
-            db.OperatorMembers.Add(new OperatorMember { UserId = userId, OperatorId = fixture.OperatorId, MemberRole = memberRole, JoinedAt = now, CreatedAt = now });
+            if (member) db.OperatorMembers.Add(new OperatorMember { UserId = userId, OperatorId = fixture.OperatorId, MemberRole = "Owner", JoinedAt = now, CreatedAt = now });
             await db.SaveChangesAsync();
         }
         return (await LoginAsync(email)).Client;
@@ -129,12 +129,10 @@ public class ContractDatabaseTests(FundingDatabaseFixture fixture) : IClassFixtu
         Assert.Equal("%PDF", System.Text.Encoding.ASCII.GetString(draftPdf, 0, 4));
         Assert.Equal(draft.DraftHash, Convert.ToHexStringLower(SHA256.HashData(draftPdf)));
 
-        // Nhân viên hộ nuôi xem được nhưng không ký thay
-        var staff = await OperatorMemberAsync("Staff");
-        Assert.Equal(HttpStatusCode.OK, (await staff.GetAsync($"/api/contracts/{draft.ContractId}")).StatusCode);
-        var staffSign = await staff.PostAsync($"/api/contracts/{draft.ContractId}/sign", null);
-        Assert.Equal(HttpStatusCode.Forbidden, staffSign.StatusCode);
-        Assert.Equal("contract.owner_only", await ErrorCode(staffSign));
+        // Người không thuộc hộ nuôi không xem được và không ký thay
+        var outsider = await OperatorMemberAsync("Người ngoài trại", member: false);
+        Assert.Equal(HttpStatusCode.NotFound, (await outsider.GetAsync($"/api/contracts/{draft.ContractId}")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsync($"/api/contracts/{draft.ContractId}/sign", null)).StatusCode);
 
         // Chủ hộ nuôi thấy hợp đồng chờ ký và ký trước
         var owner = await OperatorMemberAsync("Owner");
