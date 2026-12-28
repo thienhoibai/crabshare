@@ -1185,6 +1185,10 @@ public sealed class BatchService(AppDbContext db, ICurrentUser me, TimeProvider 
                         "Vui lòng khai tài khoản ngân hàng của nhà cung cấp. QC nhận cua xong, tiền cua được chuyển thẳng vào tài khoản này.");
             }
             await ValidateForReviewAsync(batch, cost, ct);
+            // Báo ngay cho người nuôi; để tới lúc duyệt thì Admin mới gặp lỗi mà người nuôi không biết.
+            if (batch.BatchMode == "P")
+                await Funding.FundingPolicy.RequireLimitsAsync(parameters, CostPerCrab(CostTotal(cost.StandardCostItems), batch.SeedQuantity) * batch.SeedQuantity,
+                    (long)batch.MinViableCapital, now, ct);
             if (cost.StandardCostItems.Any(i => i.Category == "Contingency")) throw ContingencyDisabled();
             if (batch.HasHolding) await EnsureUnreservedBoxesAsync(batch, includePending: true, ct);
             var before = await ResponseAsync(batch, ct);

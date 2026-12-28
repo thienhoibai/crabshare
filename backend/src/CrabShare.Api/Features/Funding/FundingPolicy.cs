@@ -1,3 +1,6 @@
+using CrabShare.Api.Common.Errors;
+using CrabShare.Api.Common.Parameters;
+
 namespace CrabShare.Api.Features.Funding;
 
 /// <summary>Quy tắc của Lô gọi vốn có funding_policy_version: giới hạn số người góp, trần mỗi người, ký hợp đồng trước trả tiền sau.
@@ -27,6 +30,19 @@ public static class FundingPolicy
     {
         var min = Math.Max(minParam, (target + maxInvestors - 1) / maxInvestors);
         var max = Math.Min((long)decimal.Round(target * maxPct / 100m, 0, MidpointRounding.AwayFromZero), minViable / 2);
+        return (min, max);
+    }
+
+    /// <summary><see cref="Limits"/> theo tham số có hiệu lực tại <paramref name="at"/>; Lô không chia được thì báo lỗi. Dùng cả lúc người nuôi gửi lẫn lúc Admin duyệt.</summary>
+    public static async Task<(long Min, long Max)> RequireLimitsAsync(PlatformParameters parameters, long target, long minViable, DateTimeOffset? at, CancellationToken ct)
+    {
+        var (min, max) = Limits(target, minViable,
+            await parameters.GetVndAsync(ParamKeys.MinContributionVnd, at, ct),
+            await parameters.GetIntAsync(ParamKeys.MaxInvestorsPerBatch, at, ct),
+            await parameters.GetAsync(ParamKeys.MaxInvestorPct, at, ct));
+        if (max < min)
+            throw new BusinessRuleException("batch.investor_limits_unreachable",
+                "Lô chưa chia được cho nhiều nhà đầu tư. Tăng số con hoặc nâng vốn tối thiểu mở Lô rồi gửi lại.");
         return (min, max);
     }
 

@@ -94,6 +94,23 @@ test('cân bằng trạm của trại: giữ trạm cho lô, mở lượt, bấm
   expect(api.sent('PUT', `${STATION}/work`).at(-1)!.body).toEqual({ expectedId: 'work-1', mode: null, reference: null })
 })
 
+test('con đã duyệt vẫn giữ số: con chờ cân chưa có mã nhận số kế tiếp, không trùng', async ({ page, api }) => {
+  const approved = crabOf('C-000103', '0103', { gradeAiPrefix: 'LA', gradeAiTag: 'LA-001', inventoryStatus: 'Graded' })
+  const waiting = [crabOf('C-000104', '0104', { gradeAiPrefix: 'LA' }), crabOf('C-000105', '0105', { gradeAiPrefix: 'LA' })]
+  // Máy chủ lọc theo status như thật: chỉ hỏi cua đang nuôi thì không thấy con đã duyệt.
+  api.get(`/api/batches/${CODE}/crab-units`, (call) => [approved, ...waiting].filter((c) => !call.query.status || c.inventoryStatus === call.query.status))
+  api.get(`/api/batches/${CODE}/grading`, { ...summary, received: 3, notMeasured: 2, draft: 0, hold: 0, approved: 1, rejected: 0, bySpec: [] })
+  api.get(`${STATION}/work`, { id: 'work-1', mode: 'Grading', reference: CODE })
+  api.post(SESSIONS, s({ crabCode: 'C-000104', gradeAiTag: 'LA-002' }))
+  await page.goto(PAGE)
+
+  await page.getByRole('button', { name: 'Mở lượt LA-002', exact: true }).click()
+  await expect.poll(() => api.sent('POST', SESSIONS)).toHaveLength(1)
+  expect(api.sent('POST', SESSIONS)[0].body).toMatchObject({ crabCode: 'C-000104', crabNumber: 2 })
+  // Con đã duyệt chỉ giữ số, không tính vào danh sách chờ cân.
+  await expect(page.locator('.ga-auto-pill')).toContainText('0/2')
+})
+
 for (const [name, work, text] of [
   ['hộ khác đang dùng', { busy: true }, 'Trạm ST-01 đang phục vụ hộ khác.'],
   ['đang cân nhập cua', { id: 'work-9', mode: 'Intake', reference: 'GR-01' }, 'Trạm ST-01 đang cân nhập cua.'],

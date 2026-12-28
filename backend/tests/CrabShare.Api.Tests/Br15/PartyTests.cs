@@ -301,6 +301,10 @@ public sealed class PartyTests(Br15Fixture f) : IClassFixture<Br15Fixture>
 
         var publicValues = await Br15Fixture.Body(await f.Factory.CreateClient().GetAsync("/api/parameters"));
         Assert.Equal(10m, publicValues.GetProperty("MinOrderCrabs").GetDecimal()); // giá trị mới chưa tới ngày hiệu lực
+        // Form tạo Lô cần đủ ba số này để báo sớm khi vốn chưa chia được cho nhiều nhà đầu tư.
+        Assert.Equal(1_000_000m, publicValues.GetProperty("MinContributionVnd").GetDecimal());
+        Assert.Equal(10m, publicValues.GetProperty("MaxInvestorsPerBatch").GetDecimal());
+        Assert.Equal(40m, publicValues.GetProperty("MaxInvestorPct").GetDecimal());
 
         await using var db = f.OpenDb();
         var update = () => db.Database.ExecuteSqlRawAsync("UPDATE dbo.platform_parameter SET value = 1 WHERE param_key = 'MinOrderCrabs'");
