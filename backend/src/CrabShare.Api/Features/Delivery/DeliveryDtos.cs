@@ -14,7 +14,15 @@ public sealed record TrancheStatusResponse(long TrancheId, string OrderNo, strin
     // Khung giờ nhận của đơn khách sỉ; đơn khác để null.
     int? ReceiveOpenHour = null, int? ReceiveCloseHour = null, int? ReceiveMinuteStep = null, DateTimeOffset? ShipmentArrivedAt = null,
     /// <summary>Trước mốc này trại chưa được xuất hàng (giờ hẹn trừ số giờ tối đa cho phép).</summary>
-    DateTimeOffset? EarliestDispatchAt = null);
+    DateTimeOffset? EarliestDispatchAt = null,
+    /// <summary>Trại xin huỷ đợt khi còn đủ cua, chờ Quản trị viên duyệt từ lúc này.</summary>
+    DateTimeOffset? CancelRequestedAt = null,
+    /// <summary>Đơn bao tiêu đã phân hạng xong nhưng trại chưa chốt lại giờ giao.</summary>
+    bool NeedsScheduleConfirmation = false,
+    /// <summary>Từ mốc này khách được huỷ đợt vì trại trễ và nhận lại đủ cọc.</summary>
+    DateTimeOffset? LateFrom = null,
+    /// <summary>Hạn nhà đầu tư trả lời giờ chốt lại sau phân hạng; im lặng thì theo giờ của trại.</summary>
+    DateTimeOffset? ScheduleReplyDueAt = null);
 
 public sealed class CreateShipmentRequest
 {
@@ -97,12 +105,19 @@ public sealed record ShipmentResponse(string ShipmentNo, string OrderNo, int Tra
     /// <summary>Giờ xe của trại tới điểm hẹn; null khi còn trên đường.</summary>
     DateTimeOffset? ArrivedAt = null,
     /// <summary>Tiền cọc sẽ trừ vào chuyến này khi chốt số cân; null khi đã chốt hoặc đơn trả trước.</summary>
-    long? DepositShare = null);
+    long? DepositShare = null,
+    bool HasArrivalPhoto = false, bool HasReturnPhoto = false,
+    /// <summary>Hạn trại xác nhận cua khách không nhận đã về; null khi không còn con nào chờ.</summary>
+    DateTimeOffset? ReturnConfirmBy = null,
+    /// <summary>Khách tự bỏ hàng và mất cọc (khác với chuyến huỷ do lỗi của trại).</summary>
+    bool BuyerForfeited = false);
 
 public sealed record OrderDeliveriesResponse(string OrderNo, string Status, long DepositAmount, long DepositApplied, string? TraceCode,
     IReadOnlyList<ShipmentResponse> Shipments, IReadOnlyList<InvoiceResponse> Invoices, DateTimeOffset? ReturnWindowEndsAt,
     bool OutsideRadius = false, string? DeliveryTerms = null, long? DeliveryFeeTotal = null,
-    bool BatchHasNoStock = false, long RefundPending = 0, long RefundPaid = 0, long WrongDepositReceived = 0);
+    bool BatchHasNoStock = false, long RefundPending = 0, long RefundPaid = 0, long WrongDepositReceived = 0,
+    /// <summary>Lần gọi này mới gửi yêu cầu huỷ đợt cho Quản trị viên, đợt chưa huỷ.</summary>
+    bool CancelRequested = false);
 
 public sealed record AllocationResponse(string CrabCode, string OrderNo, string OrderType, int? TrancheSeq, string? LineSpecCode, string? CrabSpecCode,
     bool IsSubstitution, string Status, DateTimeOffset AllocatedAt, DateTimeOffset? ReleasedAt, string? ReleaseReason,

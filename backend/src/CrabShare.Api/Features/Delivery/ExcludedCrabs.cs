@@ -10,10 +10,10 @@ namespace CrabShare.Api.Features.Delivery;
 public sealed partial class DeliveryService
 {
     /// <summary>
-    /// Đối soát cua bị nhà hàng trả hoặc thiếu khi nhận, sau khi chuyến đã chốt (nghiệm thu hoặc từ chối cả đợt).
+    /// Đối soát cua khách trả, thiếu khi nhận, hoặc cả chuyến khách không nhận, sau khi chuyến đã chốt.
     /// Không đối soát thì các con này giữ trạng thái Shipped mãi và Lô không quyết toán được.
     /// Returned: cua về lại trại còn sống, quay về tồn đã phân hạng (Nhân viên kiểm phẩm có thể đổi hạng hoặc loại sau).
-    /// Lost: cua chết hoặc mất khi vận chuyển, ghi chết và tính vào hao hụt.
+    /// Lost: cua chết hoặc mất khi vận chuyển, phải có ảnh. Khách tự bỏ chuyến thì ghi thất thoát, không tính vào tỷ lệ chết của trại.
     /// </summary>
     public async Task<ShipmentResponse> ResolveExcludedCrabsAsync(string shipmentNo, ResolveExcludedCrabsRequest req, CancellationToken ct)
     {
@@ -22,8 +22,10 @@ public sealed partial class DeliveryService
         await db.InTransactionAsync(async () =>
         {
             await audit.LockAsync(ct);
-            var (shipment, _, batch) = await LoadShipmentAsync(shipmentNo, ct);
-            await access.RequireOperatorAsync(batch, ct);
+            var (shipment, order, batch) = await LoadShipmentAsync(shipmentNo, ct);
+            // Trại mất giấy tờ hoặc không có ảnh thì Quản trị viên xem rồi chốt thay.
+            var byAdmin = me.IsInRole(CrabShare.Api.Common.Auth.Roles.PlatformAdmin);
+            if (!byAdmin) await access.RequireOperatorAsync(batch, ct);
             if (shipment.Status is not ("Accepted" or "Refused"))
                 throw new BusinessRuleException("delivery.excluded_not_closed", "Chỉ đối soát cua trả hoặc thiếu sau khi chuyến đã nghiệm thu hoặc bị từ chối.");
             var codes = req.Crabs.Select(c => c.CrabCode.Trim().ToUpperInvariant()).ToList();
@@ -36,6 +38,11 @@ public sealed partial class DeliveryService
             if (open.Count != codes.Count)
                 throw new BusinessRuleException("delivery.excluded_unknown", "Mã cua không thuộc chuyến này hoặc đã được đối soát.");
             var now = clock.GetUtcNow();
+            // Khách bỏ chuyến (đơn mất cọc): con chết trên đường về không do trại nuôi, ghi thất thoát để không hạ tỷ lệ sống của trại.
+            // Con khách đã loại lúc cân hai thì chết trên đường đi, vẫn tính là cua chết của trại.
+            var acceptance = await db.DeliveryAcceptances.AsNoTracking().SingleOrDefaultAsync(a => a.ShipmentId == shipment.DeliveryRecordId, ct);
+            var rejected = acceptance is null ? [] : SalesLedger.ExcludedCodes(acceptance);
+            var buyerFault = shipment.Status == "Refused" && order.Status == Sales.PreorderStatus.Forfeited;
             foreach (var input in req.Crabs)
             {
                 var row = open.Single(x => x.Crab.CrabCode == input.CrabCode.Trim().ToUpperInvariant());
@@ -47,16 +54,19 @@ public sealed partial class DeliveryService
                 }
                 if (string.IsNullOrEmpty(note))
                     throw new BusinessRuleException("delivery.loss_reason", "Ghi lý do cua chết hoặc mất khi vận chuyển.");
+                if (!byAdmin && shipment.ReturnPhotoUri is null)
+                    throw new BusinessRuleException("delivery.loss_photo_required", "Chụp ảnh cua chết hoặc thùng hàng trước khi báo chết, mất. Không có ảnh thì chờ Quản trị viên xem.");
+                var notFarm = buyerFault && !rejected.Contains(row.Crab.CrabCode);
                 var reason = $"Hao hụt vận chuyển chuyến {shipment.ShipmentNo}: {note}";
                 if (reason.Length > 300) reason = reason[..300];
                 row.Allocation.Status = "Returned";
                 row.Allocation.ReleasedAt = now;
                 row.Allocation.ReleaseReason = reason;
-                row.Crab.InventoryStatus = "Dead";
+                row.Crab.InventoryStatus = notFarm ? "Lost" : "Dead";
                 row.Crab.UpdatedAt = now;
                 db.InventoryEvents.Add(new InventoryEvent
                 {
-                    CrabUnitId = row.Crab.CrabUnitId, BatchId = row.Crab.BatchId, EventType = "Died", OccurredAt = now, Source = "App",
+                    CrabUnitId = row.Crab.CrabUnitId, BatchId = row.Crab.BatchId, EventType = notFarm ? "Lost" : "Died", OccurredAt = now, Source = "App",
                     ActorId = me.UserId, Reason = reason, CreatedAt = now,
                 });
             }

@@ -64,6 +64,8 @@ const MOCKS: Partial<Record<Role, (api: Api) => void>> = {
   PlatformAdmin: (api) => {
     mockAdmin(api)
     api.get('/api/admin/shipment-returns', [])
+    api.get('/api/admin/tranche-cancellations', [])
+    api.get('/api/admin/crab-returns', [])
     // Trang hai tab hỏi thêm số đếm của tab kia.
     api.get('/api/admin/payments/unmatched', listReply([]))
     api.get('/api/admin/supplier-payments', supplierPaymentListReply([]))
