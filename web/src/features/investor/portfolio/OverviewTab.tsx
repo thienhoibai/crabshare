@@ -97,7 +97,8 @@ const SALES: Column<OverviewSale>[] = [
   { key: 'amount', header: 'Tiền hàng', num: true, cell: (s) => <b>{formatVnd(s.amount)}</b> },
 ]
 
-export function OverviewTab({ code }: { code: string }) {
+/** cancelled: Lô đã huỷ thì không còn chặng nào đang diễn ra. */
+export function OverviewTab({ code, cancelled = false }: { code: string; cancelled?: boolean }) {
   const overview = useGet<PortfolioOverview>(`/api/investor/portfolio/${enc(code)}/overview`, undefined, { retry: false })
   if (overview.isPending) return <OpSkeleton variant="panel" rows={6} />
   if (overview.isError) return <OpError error={overview.error} onRetry={() => void overview.refetch()} />
@@ -117,7 +118,7 @@ export function OverviewTab({ code }: { code: string }) {
         <ol className="inv-story__stages">
           {stages(o, code).map((s) => (
             <li key={s.title} className={`is-${s.state}`}>
-              <div className="inv-story__when"><h3>{s.title}</h3>{s.when && <small>{s.when}</small>}{s.state === 'now' && <OpBadge tone="gold">Đang diễn ra</OpBadge>}</div>
+              <div className="inv-story__when"><h3>{s.title}</h3>{s.when && <small>{s.when}</small>}{s.state === 'now' && !cancelled && <OpBadge tone="gold">Đang diễn ra</OpBadge>}</div>
               <div className="inv-story__body">{s.body}</div>
             </li>
           ))}

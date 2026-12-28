@@ -15,8 +15,10 @@ public sealed record PortfolioBatch(string Code, string Title, string OperatorNa
     int? DayOfCycle, int? AliveCount, int OpenAlerts);
 public sealed record PortfolioSettlement(string Status, long CapitalReturn, long ProfitShare, long TaxWithheld,
     long NetPayout, decimal InKindQtyKg);
+/// <param name="CapitalBasis"><c>Frozen</c>, <c>LiveConfirmed</c>, hoặc <c>Refunded</c>: Lô đã huỷ và vốn đã hoàn hết, khi đó ConfirmedAmount = 0 và số hoàn nằm ở RefundedAmount.</param>
 public sealed record PortfolioItem(PortfolioBatch Batch, long ConfirmedAmount, decimal? CapitalRatio,
-    string CapitalBasis, DateTimeOffset? LastConfirmedAt, PortfolioSettlement? Settlement, PortfolioOfftake? Offtake = null);
+    string CapitalBasis, DateTimeOffset? LastConfirmedAt, PortfolioSettlement? Settlement, PortfolioOfftake? Offtake = null,
+    long? RefundedAmount = null, DateTimeOffset? RefundedAt = null);
 /// <summary>Số con đã được bao tiêu trong Lô và phần của chính người xem.</summary>
 public sealed record PortfolioOfftake(int Crabs, int MyCrabs);
 public sealed record PortfolioSummary(long TotalConfirmedAmount, long ActiveConfirmedAmount, int TotalBatches,

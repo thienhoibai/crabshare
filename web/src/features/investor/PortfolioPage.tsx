@@ -14,6 +14,7 @@ const PAGE_SIZE = 20
 
 const stage = (p: PortfolioItem) => {
   const b = p.batch
+  if (b.status === 'Cancelled') return p.refundedAt ? `Hoàn tiền ${formatDate(p.refundedAt)}` : 'Đang hoàn tiền'
   if (b.status === 'Funding') return b.fundingDeadline ? `Hạn góp vốn ${formatDate(b.fundingDeadline)}` : 'Đang gọi vốn'
   // Lô đã sang phân hạng hoặc bán thì không đếm ngày nuôi nữa (tránh "ngày 38 / 35").
   if (b.dayOfCycle !== null && ['Stocked', 'InProduction'].includes(b.status)) return `Ngày nuôi ${b.dayOfCycle} / ${b.cycleDays}`
@@ -76,8 +77,8 @@ export default function PortfolioPage() {
                       }
                       end={
                         <>
-                          <b>{formatVnd(p.confirmedAmount)}</b>
-                          <small>{p.settlement ? `${p.settlement.status === 'PaidOut' ? 'Thực nhận' : 'Số được nhận đã duyệt'} ${formatVnd(p.settlement.netPayout)}` : `${ratioText(p.capitalRatio)} vốn của Lô${isFrozen(p) ? '' : ', chưa chốt'}`}</small>
+                          <b>{formatVnd(p.refundedAmount ?? p.confirmedAmount)}</b>
+                          <small>{p.capitalBasis === 'Refunded' ? 'Đã hoàn đủ vốn' : p.settlement ? `${p.settlement.status === 'PaidOut' ? 'Thực nhận' : 'Số được nhận đã duyệt'} ${formatVnd(p.settlement.netPayout)}` : `${ratioText(p.capitalRatio)} vốn của Lô${isFrozen(p) ? '' : ', chưa chốt'}`}</small>
                         </>
                       }
                     />

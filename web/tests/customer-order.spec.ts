@@ -660,3 +660,23 @@ test('trại trễ hẹn: khách huỷ đợt nhận lại cọc, không còn n�
   await expect(page.getByText('Trại trễ hẹn đợt 1.')).toHaveCount(0)
   expect(api.sent('POST', late)).toHaveLength(1)
 })
+
+test('trại xin huỷ đợt, đang chờ Quản trị viên: khách được báo rõ và không có nút huỷ mất cọc', async ({ page, api }) => {
+  mockCustomer(api)
+  const base = { ...orderDelivering, status: 'Confirmed' as const }
+  const withRequest = (at: string | null): PreorderResponse => ({ ...base, tranches: base.tranches.map((t, i) => ({ ...t, status: 'Allocated', farmCancelRequestedAt: i === 0 ? at : null })) })
+  let order = withRequest(new Date().toISOString())
+  api.get(`/api/preorders/${base.orderNo}`, () => order)
+  api.get(`/api/preorders/${base.orderNo}/deliveries`, { ...deliveriesToAccept, status: 'Confirmed', shipments: [] })
+  await signIn(page, 'Customer')
+  await page.goto(`/customer/orders/${base.orderNo}`)
+  await expect(page.getByText('Trại xin huỷ đợt 1.')).toBeVisible()
+  await expect(page.getByText('Nếu được duyệt, bạn nhận lại đủ cọc của đợt này', { exact: false })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Huỷ đơn, mất cọc' })).toHaveCount(0)
+
+  // Quản trị viên không duyệt: đơn trở lại bình thường, khách lại tự huỷ được.
+  order = withRequest(null)
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Huỷ đơn, mất cọc' })).toBeVisible()
+  await expect(page.getByText('Trại xin huỷ đợt 1.')).toHaveCount(0)
+})

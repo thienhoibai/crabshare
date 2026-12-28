@@ -71,9 +71,15 @@ public sealed partial class DeliveryTests
             .Where(x => x.GetProperty("trancheId").GetInt64() == ids[0]).ToArray();
         Assert.Equal(202_500, Assert.Single(await Waiting()).GetProperty("depositRefund").GetInt64());
 
+        // Trại đang xin huỷ: khách thấy yêu cầu này và không bị mất cọc vì bấm huỷ trong lúc chờ.
+        Assert.NotEqual(JsonValueKind.Null, (await BuyerTrancheAsync(s)).GetProperty("farmCancelRequestedAt").ValueKind);
+        Assert.Equal("delivery.farm_cancel_pending", await Br15Fixture.ErrorCode(await Br15Fixture.PostJson(s.Buyer, $"/api/preorders/{s.OrderNo}/cancel", new { reason = "Khỏi chờ" })));
+        Assert.Empty(await RefundsAsync(s.OrderNo));
+
         // Không duyệt: đợt vẫn giao như cũ, trại xin lại được.
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, decide, new { accept = false, decision = "Còn đủ cua, giao đúng hẹn" }));
         Assert.Empty(await Waiting());
+        Assert.Equal(JsonValueKind.Null, (await BuyerTrancheAsync(s)).GetProperty("farmCancelRequestedAt").ValueKind);
         await Br15Fixture.Body(await Br15Fixture.PostJson(s.Farmer, cancel, new { reason = "Trại mất điện" }));
         await Br15Fixture.Body(await Br15Fixture.PostJson(admin, decide, new { accept = true, decision = "Đã gọi xác minh" }));
         Assert.Equal("Cancelled", (await BuyerTrancheAsync(s)).GetProperty("status").GetString());

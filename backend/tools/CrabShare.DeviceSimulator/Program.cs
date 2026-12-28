@@ -137,14 +137,21 @@ switch (options.Mode)
         for (var i = 0; i < count; i++)
         {
             var open = await SendAsync(HttpMethod.Get, $"/api/devices/{deviceCode}/open-session", null, null);
-            var crabTag = "CHUA-MO";
-            if (open.IsSuccessStatusCode)
-                crabTag = (await open.Content.ReadFromJsonAsync<JsonElement>(json)).GetProperty("crabTag").GetString() ?? crabTag;
+            if (!open.IsSuccessStatusCode)
+            {
+                Console.Error.WriteLine("Chưa mở lượt đo cho trạm này, hoặc sai mã trạm và khoá. Mở lượt trên web rồi chạy lại.");
+                exit = 1;
+                break;
+            }
+            // Máy chủ chỉ nhận bản tin ghi đúng lượt và mã cua đang mở, để số cân không vào nhầm con khác.
+            var session = await open.Content.ReadFromJsonAsync<JsonElement>(json);
+            var sessionNo = session.GetProperty("sessionNo").GetString();
+            var crabTag = session.GetProperty("crabTag").GetString();
             var id = Guid.NewGuid();
             var captured = DeviceNow();
             var meta = new
             {
-                messageId = id, deviceCode, deviceType = "Station", firmwareVersion = "sim-1.0", capturedAt = captured,
+                messageId = id, sessionNo, crabTag, deviceCode, deviceType = "Station", firmwareVersion = "sim-1.0", capturedAt = captured,
                 weightG = options.Decimal("weight", 380m + Random.Shared.Next(0, 120)), weightSamples = 10, weightRangeG = options.Decimal("range", 0.12m),
                 tofMm = 318, cameraHeightMm = options.Int("camera-height", 370),
                 lastCalibratedAt = captured.AddDays(-options.Int("calibrated-days-ago", 1)),
