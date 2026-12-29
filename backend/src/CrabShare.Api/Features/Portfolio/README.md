@@ -11,7 +11,7 @@ Both require an Investor JWT, an active user with the current Investor database 
 
 ## Capital and settlement
 
-- Frozen positions read `v_investor_portfolio`: `capital_share.confirmed_amount` and the view's decimal(9,6) ratio. Later contribution changes never replace frozen amounts. A missing denominator stays unknown.
+- Frozen positions read `v_investor_portfolio`: `capital_share.confirmed_amount` and the view's decimal(9,6) ratio. Later contribution changes never replace frozen amounts, except when the batch is cancelled and all of the investor's capital is refunded: the position becomes `Refunded` with amount 0 and the refund in `RefundedAmount`. A missing denominator stays unknown.
 - Before a batch has any capital shares or `capital_closed_at`, confirmed contributions aggregate into `LiveConfirmed` positions. Ratio = own confirmed / all confirmed, rounded to six decimals. Clients label it provisional. Reserved, expired and refunded money is excluded.
 - After freezing, a confirmed contribution without a capital share does not synthesize a position. The TH-07 freeze job remains owned by Funding.
 - Money is integer VND (`long` DTO fields); ratios are capital fractions, not returns. Summary is global even when the page has filters. Active capital excludes Closed/Cancelled batches.

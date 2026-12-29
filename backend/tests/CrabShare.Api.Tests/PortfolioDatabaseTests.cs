@@ -146,6 +146,43 @@ public class PortfolioDatabaseTests(KycDatabaseFixture fixture) : IClassFixture<
     }
 
     [Fact]
+    public async Task Refunded_capital_of_a_batch_cancelled_after_capital_closed_no_longer_counts_as_invested()
+    {
+        var test = await Setup(frozen: true, status: "Cancelled");
+        var second = await Db(async db =>
+        {
+            var own = await db.Contributions.SingleAsync(c => c.ContributionId == test.Contribution);
+            own.Status = "Refunded"; own.RefundedAt = DateTimeOffset.UtcNow;
+            var other = new Contribution { BatchId = test.Batch, InvestorId = test.Investor, Amount = 5000000, Status = "Confirmed", ReservedAt = own.ReservedAt, ExpiresAt = own.ExpiresAt, ConfirmedAt = own.ConfirmedAt, CreatedAt = own.CreatedAt, UpdatedAt = own.UpdatedAt };
+            db.Contributions.Add(other);
+            await db.SaveChangesAsync(); return other.ContributionId;
+        });
+        using var client = Client(test.Investor);
+
+        // Còn một khoản chưa hoàn: chưa báo đã hoàn đủ.
+        var waiting = Assert.Single((await client.GetFromJsonAsync<PortfolioPage>("/api/investor/portfolio"))!.Items);
+        Assert.Equal("Frozen", waiting.CapitalBasis);
+        Assert.Null(waiting.RefundedAmount);
+
+        await Db(async db =>
+        {
+            var last = await db.Contributions.SingleAsync(c => c.ContributionId == second);
+            last.Status = "Refunded"; last.RefundedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(); return true;
+        });
+        var page = (await client.GetFromJsonAsync<PortfolioPage>("/api/investor/portfolio"))!;
+        var item = Assert.Single(page.Items);
+        Assert.Equal("Refunded", item.CapitalBasis);
+        Assert.Equal(35000000, item.RefundedAmount);
+        Assert.NotNull(item.RefundedAt);
+        Assert.Equal(0, item.ConfirmedAmount);
+        Assert.Null(item.CapitalRatio);
+        Assert.Equal(0, page.Summary.TotalConfirmedAmount);
+        Assert.Equal(0, page.Summary.TotalBatches);
+        Assert.Equal(item, (await client.GetFromJsonAsync<PortfolioDetail>($"/api/investor/portfolio/{test.Code}"))!.Position);
+    }
+
+    [Fact]
     public async Task Reserved_only_and_confirmed_without_frozen_share_do_not_create_positions()
     {
         var reserved = await Setup();
