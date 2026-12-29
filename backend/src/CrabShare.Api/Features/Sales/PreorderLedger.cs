@@ -118,9 +118,15 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
             log.LogError("Khoản cọc {PaymentRequestId} đã Paid nhưng không có đơn #{OrderId}", request.PaymentRecordId, request.OrderId);
             return;
         }
-        var batchClosedForPreorders = order.Batch.Status is "Cancelled" or "Liquidating" or "ClosingNoStock" or "AwaitingSettlement" or "Settling" or "Settlement" or "Closed";
+        // Lô thanh lý sớm vẫn bán sỉ trong đợt giảm giá nên cọc đơn sỉ của Lô đó được nhận; đơn khác thì không.
+        var wholesale = SellingPolicy.IsWholesaleOrder(order);
+        var sellingInLiquidation = wholesale && order.Batch is { BatchMode: "P", Status: "Liquidating" };
+        var batchClosedForPreorders = !sellingInLiquidation && order.Batch.Status is "Cancelled" or "Liquidating" or "ClosingNoStock" or "AwaitingSettlement" or "Settling" or "Settlement" or "Closed";
         var holdExpiredBeforePayment = order.Status == PreorderStatus.PendingDeposit && order.HoldExpiresAt is { } holdAt && paidAt > holdAt;
-        if (order.Status != PreorderStatus.PendingDeposit || batchClosedForPreorders || holdExpiredBeforePayment)
+        // Đơn sỉ giữ đích danh từng con từ lúc đặt: chết hoặc mất hết trong lúc chờ cọc thì không còn gì để giao, phải hoàn tiền.
+        var noCrabLeft = wholesale && order.Status == PreorderStatus.PendingDeposit
+            && !await db.InventoryAllocations.AnyAsync(a => a.OrderId == order.OrderId && a.ReleasedAt == null, ct);
+        if (order.Status != PreorderStatus.PendingDeposit || batchClosedForPreorders || holdExpiredBeforePayment || noCrabLeft)
         {
             var before = order.Status;
             if (order.Status == PreorderStatus.PendingDeposit)
@@ -129,10 +135,15 @@ public sealed class PreorderDepositHandler(AppDbContext db, IAuditLog audit, Par
                 order.CancelledAt = paidAt;
                 order.CancelReason = holdExpiredBeforePayment
                     ? "Khoản cọc thanh toán sau khi đơn đã hết hạn giữ chỗ"
-                    : $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}";
+                    : batchClosedForPreorders ? $"Khoản cọc đến khi Lô đã chuyển sang {order.Batch.Status}"
+                    : "Cua giữ cho đơn không còn con nào khi khoản cọc tới";
                 order.UpdatedAt = paidAt;
                 await db.SaveChangesAsync(ct);
                 await allocations.ReleaseOrderAsync(order.OrderId, order.CancelReason, ct);
+                // Đơn không còn giữ con nào thì bước nhả cua ở trên bỏ qua, nên đóng đợt giao ở đây.
+                if (noCrabLeft)
+                    await db.DeliveryTranches.Where(t => t.OrderId == order.OrderId && (t.Status == "Planned" || t.Status == "Allocated"))
+                        .ExecuteUpdateAsync(u => u.SetProperty(t => t.Status, "Cancelled").SetProperty(t => t.UpdatedAt, paidAt), ct);
             }
             // Đơn đã huỷ hoặc Lô không còn nhận đặt trước khi tiền tới: hoàn lại khoản cọc (BR-091).
             await refunds.CreateRefundAsync(request.BatchAccountId, request.Amount, null, order.OrderId,
