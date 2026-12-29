@@ -16,7 +16,7 @@
 //   --key <khoá>           khoá thiết bị Admin cấp khi đăng ký
 //   --count <n>            số bản tin (railcam: số hộp; water: số lần đo), mặc định 1
 //   --interval <giây>      khoảng cách giữa hai bản tin, mặc định 0 (water thật là 300)
-//   --duplicate            gửi lại cùng mã bản tin lần hai (máy chủ phải trả 409)
+//   --duplicate            gửi lại cùng mã bản tin lần hai (trạm cân: máy chủ trả 202 với đúng lượt cũ; loại khác: 409)
 //   --offline-replay       giữ 3 bản tin cũ rồi gửi dồn (thời điểm chụp cũ, nhận mới)
 //   --unknown-device       dùng mã thiết bị ngẫu nhiên (máy chủ phải trả 403)
 //   --clock-skew <giây>    lệch đồng hồ thiết bị
@@ -106,9 +106,11 @@ async Task Deliver(Guid id, Func<Task<HttpResponseMessage>> send)
     if (!response.IsSuccessStatusCode && (int)response.StatusCode != 409) exit = 1;
     if (options.Has("duplicate"))
     {
-        Console.WriteLine("(gửi lặp cùng mã bản tin, máy chủ phải trả 409)");
+        // Trạm cân gửi lại nguyên bản tin thì máy chủ trả lại lượt đã nhận (202), không ghi thêm; các loại khác trả 409.
+        var expected = options.Mode == "station" ? 202 : 409;
+        Console.WriteLine($"(gửi lặp cùng mã bản tin, máy chủ phải trả {expected})");
         var again = await send();
-        if ((int)again.StatusCode != 409) exit = 1;
+        if ((int)again.StatusCode != expected) exit = 1;
     }
 }
 

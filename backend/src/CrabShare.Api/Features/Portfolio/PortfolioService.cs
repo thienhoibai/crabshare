@@ -180,8 +180,12 @@ public sealed partial class PortfolioService(AppDbContext db, ICurrentUser me, T
                 && c.Batch.Status == "Cancelled" && (code == null || c.Batch.BatchCode == code))
             .GroupBy(c => new { c.BatchId, c.Batch.BatchCode, c.Batch.Status })
             .Select(g => new { g.Key.BatchId, g.Key.BatchCode, g.Key.Status, Amount = g.Sum(c => c.Amount), At = g.Max(c => c.RefundedAt) }).ToListAsync(ct);
-        foreach (var p in refunded.Where(p => !positions.ContainsKey(p.BatchId)))
-            positions.Add(p.BatchId, new(p.BatchId, p.BatchCode, p.Status, 0, null, "Refunded", null, p.Amount, p.At));
+        // Lô huỷ sau khi chốt vốn (không mua được cua giống) vẫn còn bản chốt vốn: hoàn hết thì hiện số đã hoàn, còn khoản chưa hoàn thì giữ số đã góp.
+        var refundedIds = refunded.Select(p => p.BatchId).ToList();
+        var unpaid = await db.Contributions.AsNoTracking().Where(c => c.InvestorId == me.UserId && c.Status == "Confirmed" && refundedIds.Contains(c.BatchId))
+            .Select(c => c.BatchId).Distinct().ToListAsync(ct);
+        foreach (var p in refunded.Where(p => !unpaid.Contains(p.BatchId)))
+            positions[p.BatchId] = new(p.BatchId, p.BatchCode, p.Status, 0, null, "Refunded", null, p.Amount, p.At);
         return positions;
     }
     private IQueryable<BatchRow> Rows(IQueryable<Infrastructure.Persistence.Entities.Batch> batches) => batches.Select(b => new BatchRow(
