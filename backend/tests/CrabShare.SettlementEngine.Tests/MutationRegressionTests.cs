@@ -140,4 +140,52 @@ public class MutationRegressionTests
             new SettlementLineResult(2, 20_000_000_000, -20_000_000_000, 0, 0)
         ], result.Lines);
     }
+
+    [Fact]
+    public void Platform_fee_is_deducted_from_revenue_before_the_pool()
+    {
+        var result = SettlementCalculator.Calculate(new(200, 80, 10, 0, [(1, 100)], PlatformFee: 20));
+        Assert.Equal(100, result.RevenuePool);
+        Assert.Equal(10, result.OperatorRemuneration);
+        Assert.Equal(90, result.Distributable);
+        Assert.Equal(new SettlementLineResult(1, 100, 90, 0, 190), Assert.Single(result.Lines));
+    }
+
+    [Fact]
+    public void Platform_fee_can_turn_a_profit_into_a_loss()
+    {
+        var result = SettlementCalculator.Calculate(new(100, 90, 10, 5, [(1, 100)], PlatformFee: 30));
+        Assert.Equal(-20, result.RevenuePool);
+        Assert.Equal(0, result.OperatorRemuneration);
+        Assert.Equal(new SettlementLineResult(1, 100, -20, 0, 80), Assert.Single(result.Lines));
+    }
+
+    // Các lỗi đầu vào dùng chung kiểu exception và tên tham số, nên nội dung là thứ duy nhất cho biết dữ liệu nào sai.
+    public static TheoryData<SettlementInput, string> InvalidInputs => new()
+    {
+        { new(10, 0, 7, 5, []), "chưa có nhà đầu tư" },
+        { new(10, 0, 7, 5, [(1, 0)]), "Vốn đã chốt" },
+        { new(10, 0, 7, 5, [(1, 10), (1, 20)]), "chỉ có một dòng vốn" },
+        { new(10, 0, 101, 5, [(1, 10)]), "Tỷ lệ" },
+        { new(10, 0, 7, 5, [(1, 10)], PlatformFee: -1), "Phí nền tảng" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidInputs))]
+    public void Settlement_error_says_which_input_is_wrong(SettlementInput input, string expected)
+    {
+        var error = Assert.ThrowsAny<ArgumentException>(() => SettlementCalculator.Calculate(input));
+        Assert.Equal("input", error.ParamName);
+        Assert.Contains(expected, error.Message);
+    }
+
+    [Fact]
+    public void Allocator_error_says_which_input_is_wrong()
+    {
+        var empty = Assert.Throws<ArgumentException>(() =>
+            LargestRemainderAllocator.Allocate(10, Array.Empty<(long, long)>()));
+        var weight = Assert.Throws<ArgumentException>(() => LargestRemainderAllocator.Allocate(10, [(1L, 0L)]));
+        Assert.Contains("ít nhất một người nhận", empty.Message);
+        Assert.Contains("Trọng số phải dương", weight.Message);
+    }
 }
