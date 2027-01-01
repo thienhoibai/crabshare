@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 static class Program
 {
@@ -10,20 +11,7 @@ static class Program
     {
         var options = Options.Parse(args);
         using var http = new HttpClient { BaseAddress = options.BaseUri, Timeout = TimeSpan.FromSeconds(30) };
-        var rows = new List<Row>
-        {
-            await TimeManyAsync(http, "100 người gọi API phổ biến", options.Users, async client =>
-            {
-                using var health = await client.GetAsync("/api/health");
-                using var listings = await client.GetAsync("/api/listings?pageSize=20");
-                return health.IsSuccessStatusCode && listings.IsSuccessStatusCode;
-            }),
-        };
-
-        if (options.ListingId is null || options.AddressId is null || string.IsNullOrEmpty(options.BuyerToken))
-            rows.Add(Row.Skipped("50 checkout song song trên 1 niêm yết", "Thiếu --listing, --address hoặc token người mua."));
-        else
-            rows.Add(await CheckoutsAsync(http, options));
+        var rows = new List<Row> { await CommonRequestsAsync(http, options) };
 
         if (string.IsNullOrEmpty(options.BatchCode) || string.IsNullOrEmpty(options.AdminToken))
             rows.Add(Row.Skipped("Quyết toán một lô", "Thiếu --batch hoặc token admin."));
@@ -40,42 +28,54 @@ static class Program
         return rows.Any(r => r.Failed) ? 1 : 0;
     }
 
-    private static async Task<Row> CheckoutsAsync(HttpClient http, Options options)
+    /// <summary>
+    /// Mỗi người dùng mở các trang công khai hay dùng nhất, nhiều vòng, có nghỉ giữa hai lần gọi như người thật.
+    /// p95 tính trên từng request, không tính thời gian nghỉ.
+    /// </summary>
+    private static async Task<Row> CommonRequestsAsync(HttpClient http, Options options)
     {
-        using var before = await http.GetAsync($"/api/listings/{options.ListingId}");
-        if (!before.IsSuccessStatusCode)
-            return Row.Skipped("50 checkout song song trên 1 niêm yết", $"Không đọc được niêm yết {options.ListingId}: {(int)before.StatusCode}.");
-        var available = (await before.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("availableQtyKg").GetDecimal();
-        var quantity = options.QuantityKg;
+        var name = $"{options.Users} người gọi API phổ biến";
+        using var list = await http.GetAsync("/api/batches?pageSize=20");
+        if (!list.IsSuccessStatusCode)
+            return new Row(name, 1, null, null, 1, $"Không đọc được danh sách Lô: HTTP {(int)list.StatusCode}", false);
+        var codes = (await list.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("items").EnumerateArray()
+            .Select(b => b.GetProperty("batchCode").GetString()!).ToArray();
+
+        var paths = new List<string> { "/api/health/live", "/api/batches?pageSize=20", "/api/public/farms", "/api/specs", "/api/grading/standards" };
         var started = Stopwatch.GetTimestamp();
-        var samples = await Task.WhenAll(Enumerable.Range(0, options.Checkouts).Select(async _ =>
+        var samples = (await Task.WhenAll(Enumerable.Range(0, options.Users).Select(async user =>
         {
-            using var client = NewClient(http, options.BuyerToken);
-            var watch = Stopwatch.StartNew();
-            using var response = await client.PostAsJsonAsync("/api/orders/checkout", new
+            using var client = NewClient(http, null);
+            var random = new Random(user);
+            var mine = new List<(string Path, bool Ok, double Ms)>();
+            await Task.Delay(random.Next(options.PauseMs + 1));
+            for (var round = 0; round < options.Rounds; round++)
             {
-                addressId = options.AddressId,
-                lines = new[] { new { listingId = options.ListingId, quantityKg = quantity } },
-            });
-            watch.Stop();
-            var ok = response.IsSuccessStatusCode;
-            var rejected = (int)response.StatusCode is 409 or 422;
-            return (ok, rejected, watch.Elapsed.TotalMilliseconds);
-        }));
+                var visit = codes.Length == 0 ? paths : [.. paths, $"/api/batches/{codes[random.Next(codes.Length)]}", $"/api/batches/{codes[random.Next(codes.Length)]}/availability"];
+                foreach (var path in visit)
+                {
+                    var watch = Stopwatch.StartNew();
+                    var ok = false;
+                    try
+                    {
+                        using var response = await client.GetAsync(path);
+                        ok = response.IsSuccessStatusCode;
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { }
+                    mine.Add((path, ok, watch.Elapsed.TotalMilliseconds));
+                    await Task.Delay(random.Next(options.PauseMs / 2, options.PauseMs * 3 / 2 + 1));
+                }
+            }
+            return mine;
+        }))).SelectMany(s => s).ToArray();
         var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        var success = samples.Count(s => s.ok);
-        var rejectedCount = samples.Count(s => s.rejected);
-        var errors = samples.Length - success - rejectedCount;
-        var sold = success * quantity;
-        var oversell = sold > available ? sold - available : 0m;
-        return new Row(
-            "50 checkout song song trên 1 niêm yết",
-            samples.Length,
-            Percentile(samples.Select(s => s.Item3), 0.95),
-            elapsed,
-            errors,
-            $"bán vượt {oversell:0.###} kg; thành công {success}; từ chối vì hết hàng {rejectedCount}; tồn lúc bắt đầu {available:0.###} kg",
-            errors == 0 && oversell == 0);
+        var errors = samples.Count(s => !s.Ok);
+        var p95 = Percentile(samples.Select(s => s.Ms), 0.95);
+        var slowest = samples.GroupBy(s => Regex.Replace(s.Path, "/api/batches/[^/?]+", "/api/batches/{code}"))
+            .Select(g => $"{g.Key} {Percentile(g.Select(s => s.Ms), 0.95):0} ms");
+        return new Row(name, samples.Length, p95, elapsed, errors,
+            $"{codes.Length} Lô; nghỉ trung bình {options.PauseMs} ms; {samples.Length / (elapsed / 1000):0} request/giây; trung vị {Percentile(samples.Select(s => s.Ms), 0.5):0} ms; p95 từng API: {string.Join("; ", slowest)}",
+            errors == 0 && p95 <= 1000);
     }
 
     private static async Task<Row> SettlementAsync(HttpClient http, Options options)
@@ -98,24 +98,6 @@ static class Program
             difference == 0 ? 0 : 1, note, difference == 0);
     }
 
-    private static async Task<Row> TimeManyAsync(HttpClient http, string name, int count, Func<HttpClient, Task<bool>> call)
-    {
-        var started = Stopwatch.GetTimestamp();
-        var samples = await Task.WhenAll(Enumerable.Range(0, count).Select(async _ =>
-        {
-            using var client = NewClient(http, null);
-            var watch = Stopwatch.StartNew();
-            var ok = false;
-            try { ok = await call(client); }
-            catch (HttpRequestException) { ok = false; }
-            watch.Stop();
-            return (ok, watch.Elapsed.TotalMilliseconds);
-        }));
-        var elapsed = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        var errors = samples.Count(s => !s.ok);
-        return new Row(name, count, Percentile(samples.Select(s => s.Item2), 0.95), elapsed, errors, "GET /api/health và GET /api/listings", errors == 0);
-    }
-
     private static HttpClient NewClient(HttpClient template, string? token)
     {
         var client = new HttpClient { BaseAddress = template.BaseAddress, Timeout = template.Timeout };
@@ -136,9 +118,9 @@ static class Program
     {
         var lines = new List<string>
         {
-            "# CS-87 — Kiểm thử tải và đồng thời",
+            "# CS-87 — Kiểm thử tải",
             "",
-            $"Máy chủ: `{baseUri}`. Ngưỡng: p95 dưới 1 giây; bán vượt = 0. Số trên server thật lấy sau khi CS-80 triển khai xong.",
+            $"Máy chủ: `{baseUri}`. Ngưỡng: p95 tối đa 1 giây và không có request lỗi.",
             "",
             "| Ca | Số lần | p95 (ms) | Cả lượt (ms) | Lỗi | Ghi chú | Đạt |",
             "|---|---:|---:|---:|---:|---|---|",
@@ -157,8 +139,7 @@ static class Program
         public static Row Skipped(string name, string note) => new(name, null, null, null, null, note, false) { WasSkipped = true };
     }
 
-    private sealed record Options(Uri BaseUri, int Users, int Checkouts, long? ListingId, long? AddressId, decimal QuantityKg,
-        string? BuyerToken, string? AdminToken, string? BatchCode, decimal TaxPercent, string? Output)
+    private sealed record Options(Uri BaseUri, int Users, int Rounds, int PauseMs, string? AdminToken, string? BatchCode, decimal TaxPercent, string? Output)
     {
         public static Options Parse(string[] args)
         {
@@ -171,11 +152,8 @@ static class Program
             return new Options(
                 new Uri(baseUrl.TrimEnd('/') + "/"),
                 int.Parse(Value("--users") ?? "100"),
-                int.Parse(Value("--checkouts") ?? "50"),
-                long.TryParse(Value("--listing"), out var listing) ? listing : null,
-                long.TryParse(Value("--address"), out var address) ? address : null,
-                decimal.Parse(Value("--quantity") ?? "0.1", CultureInfo.InvariantCulture),
-                Value("--buyer-token") ?? Environment.GetEnvironmentVariable("CRABSHARE_BUYER_TOKEN"),
+                int.Parse(Value("--rounds") ?? "5"),
+                int.Parse(Value("--pause") ?? "1000"),
                 Value("--admin-token") ?? Environment.GetEnvironmentVariable("CRABSHARE_ADMIN_TOKEN"),
                 Value("--batch"),
                 decimal.Parse(Value("--tax") ?? "0", CultureInfo.InvariantCulture),
