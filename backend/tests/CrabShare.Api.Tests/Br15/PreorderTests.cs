@@ -596,6 +596,31 @@ public sealed class PreorderTests(Br15Fixture f) : IClassFixture<Br15Fixture>
         Assert.True(committed <= 50);
     }
 
+    [Fact]
+    public async Task Fifty_concurrent_preorders_never_exceed_funded_crabs()
+    {
+        var batch = await BatchWith100CrabsAsync();
+        var customers = new List<Br15Scenario.Customer>();
+        for (var i = 0; i < 50; i++) customers.Add(await Br15Scenario.CustomerAsync(f));
+        foreach (var c in customers) await Br15Scenario.InvestAsync(f, batch.Code, c.UserId); // góp trước, không góp giữa lúc tranh nhau đặt
+        var tasks = customers.Select(async c =>
+        {
+            using var client = c.Client(f);
+            var response = await Br15Fixture.PostJson(client, "/api/preorders", new
+            {
+                batchCode = batch.Code, deliverySiteId = c.SiteId, lines = new[] { new { specCode = "FAT-L-G1", mode = "ByCount", qtyCrabs = 12 } },
+            });
+            return response.StatusCode;
+        }).ToList();
+        var results = await Task.WhenAll(tasks);
+        Assert.Equal(4, results.Count(r => r == HttpStatusCode.Created)); // 4 × 12 = 48 ≤ 50 < 5 × 12 (trần 50% của 100 con)
+        Assert.All(results, r => Assert.True((int)r < 500, $"Máy chủ trả {(int)r}")); // đơn thừa bị từ chối, không phải lỗi máy chủ
+        await using var db = f.OpenDb();
+        var committed = await db.SalesOrderLines.Where(l => l.BatchId == batch.BatchId &&
+            db.SalesOrders.Any(o => o.OrderId == l.OrderId && o.Status == "PendingDeposit")).SumAsync(l => l.ConvertedCrabs);
+        Assert.Equal(48, committed);
+    }
+
     [Theory]
     [InlineData(49.999, false)]
     [InlineData(50, false)]
