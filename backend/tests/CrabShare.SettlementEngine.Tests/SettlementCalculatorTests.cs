@@ -84,7 +84,7 @@ public class SettlementCalculatorTests
     }
 
     // Bất biến bảo toàn: tổng phần chia − lỗ vượt trần = đúng phần đem chia, với mọi doanh thu, chi phí, cơ cấu vốn
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Tong_phan_chia_khop_tung_dong(NonNegativeInt revenueK, PositiveInt costK, NonEmptyArray<PositiveInt> capitalK)
     {
         var shares = capitalK.Get.Take(50).Select((c, i) => ((long)i + 1, (long)c.Get * 1_000)).ToArray();
@@ -93,7 +93,7 @@ public class SettlementCalculatorTests
     }
 
     // Trần lỗ: không ai mất quá vốn của mình, số nhận về không bao giờ âm
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Khong_ai_lo_qua_von(NonNegativeInt revenueK, PositiveInt costK, NonEmptyArray<PositiveInt> capitalK)
     {
         var shares = capitalK.Get.Take(50).Select((c, i) => ((long)i + 1, (long)c.Get * 1_000)).ToArray();
@@ -102,7 +102,7 @@ public class SettlementCalculatorTests
     }
 
     // Thù lao chỉ có khi Pool dương và không bao giờ vượt Pool
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Thu_lao_chi_tren_pool_duong(NonNegativeInt revenueK, PositiveInt costK)
     {
         var r = SettlementCalculator.Calculate(Input((long)revenueK.Get * 1_000, (long)costK.Get * 1_000, 10, 0, (1, 1_000_000)));

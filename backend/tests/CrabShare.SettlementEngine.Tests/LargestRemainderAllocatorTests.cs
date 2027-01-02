@@ -22,7 +22,7 @@ public class LargestRemainderAllocatorTests
     }
 
     // Bất biến bảo toàn: tổng các phần luôn bằng số tiền đem chia, kể cả khi âm
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Tong_cac_phan_bang_tong_dem_chia(long total, NonEmptyArray<PositiveInt> rawWeights)
     {
         var weights = rawWeights.Get.Select((w, i) => (i, (long)w.Get)).ToList();
@@ -31,7 +31,7 @@ public class LargestRemainderAllocatorTests
     }
 
     // Không ai lệch quá 1 đồng so với phần chính xác theo tỷ lệ
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Moi_phan_lech_khong_qua_1_dong(PositiveInt total, NonEmptyArray<PositiveInt> rawWeights)
     {
         var weights = rawWeights.Get.Select((w, i) => (i, (long)w.Get)).ToList();
@@ -41,7 +41,7 @@ public class LargestRemainderAllocatorTests
     }
 
     // Metamorphic: đổi thứ tự danh sách nhà đầu tư không làm đổi số tiền của từng người
-    [Property]
+    [Property(MaxTest = 1000)]
     public Property Doi_thu_tu_nguoi_nhan_khong_doi_ket_qua(PositiveInt total, NonEmptyArray<PositiveInt> rawWeights)
     {
         var weights = rawWeights.Get.Select((w, i) => (i, (long)w.Get)).ToList();
